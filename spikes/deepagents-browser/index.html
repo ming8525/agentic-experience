@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="data:," />
+    <title>DeepAgents browser SDK spike</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Agentic Workspace / SDK experiment</p>
+        <h1>DeepAgents，<br />在浏览器中运行。</h1>
+        <p class="notice"><strong id="mode-label">MOCK ONLY</strong> · <span id="mode-description">确定性内存模型，不是 ArcGIS 或真实 LLM。</span></p>
+        <p>写入一段指定文本，成功后读回，再由模型结束回合。用实际工具结果验证整条链路。</p>
+        <p class="hint">含最小平台/path 兼容配置与显式 backend runtime；仅验证文本与限定文件工具，不代表完整 SDK 浏览器兼容。</p>
+      </header>
+      <section aria-labelledby="run-heading">
+        <h2 id="run-heading">运行一个回合</h2>
+        <p><code>deepagents/browser</code> · <code>StateBackend</code>（内存虚拟文件系统，不是网络后端）</p>
+        <fieldset id="configuration" aria-label="模型配置" disabled>
+          <label class="field" for="mode">模型模式
+            <select id="mode">
+              <option value="mock">Mock · 无模型网络请求</option>
+              <option value="arcgis">ArcGIS · Responses API</option>
+            </select>
+          </label>
+          <fieldset id="mock-config" aria-label="Mock 配置">
+            <label class="check"><input id="fail-model" type="checkbox" /> 模拟模型错误，验证错误展示</label>
+          </fieldset>
+          <fieldset id="arcgis-config" class="fields" aria-label="ArcGIS Responses 配置" hidden disabled>
+            <label class="field wide" for="base-url">模型 API baseURL
+              <input id="base-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-model-service.example/api/v1" aria-describedby="endpoint-note" />
+            </label>
+            <p id="endpoint-note" class="hint wide">填写 API 基础地址，不是 Portal URL，也不包含 /responses。修改地址会清除旧 token。</p>
+            <label class="field" for="model">Org 中实际的 model ID
+              <input id="model" type="text" autocomplete="off" spellcheck="false" placeholder="填写部署的模型标识" />
+            </label>
+            <label class="field" for="token">短期 ArcGIS token
+              <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-note" />
+            </label>
+            <p id="token-note" class="hint wide">仅留在当前页面内存，不写入浏览器存储、日志或模型消息。运行时通过 x-Esri-Authorization 发送到所填地址。服务需允许本页 Origin 的 CORS 请求。</p>
+          </fieldset>
+        </fieldset>
+        <div class="actions">
+          <button id="run" type="button" disabled>运行 mock 回合</button>
+          <button id="cancel" class="secondary" type="button" disabled>取消运行</button>
+        </div>
+        <p id="status" role="status" data-state="loading">正在加载 SDK…</p>
+        <pre id="error" role="alert" hidden></pre>
+      </section>
+      <section aria-labelledby="evidence-heading">
+        <h2 id="evidence-heading">执行证据</h2>
+        <p>只展示实际工具结果、最终文本和验证文件；不展示内部推理回传数据或凭据。</p>
+        <pre id="evidence">尚未运行。通过实际工具结果和内存文件状态验证，不以模型的成功描述作为依据。</pre>
+      </section>
+      <footer>
+        <p id="runtime-note">Mock 不发出模型网络请求；仅开放验证文件的 read_file / write_file。无 shell 或任意代码执行。</p>
+        <p>每次运行使用新的内存状态。取消不保证远端未执行；浏览器校验不替代服务端权限控制。</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
