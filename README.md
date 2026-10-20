@@ -1,299 +1,299 @@
 # Agentic Workspace
 
-探索由 Agent 驱动的任务工作空间：围绕用户目标、数据与已有能力，在同一个环境中理解任务、补齐上下文、执行操作，并动态组织交互界面。
+An experiment in agent-driven task workspaces: understand tasks, fill in context, execute operations, and dynamically organize the interface around user goals, data, and available capabilities in one environment.
 
-构建规则与使用规则分为两个页面，但仍是同一个内存工作区。使用者可以直接操作当前定义，不必先构建或发布应用。
+Building rules and using them have separate pages, but share the same in-memory workspace. Users can work with the current definition directly, without first building or publishing an application.
 
-## 核心概念
+## Core concepts
 
-| 概念 | 职责 |
+| Concept | Responsibility |
 | --- | --- |
-| 任务上下文 | 当前目标、用户需求、业务规则与约束，通过交互逐步明确 |
-| 可用能力 | 平台实际提供的业务工具与 UI 组件，按需选择和组合 |
-| 业务状态 | 权威数据、操作进度与已确认结果，由 Host 维护 |
-| 交互视图 | 当前任务需要的列表、表单、摘要等界面，可随交互调整 |
+| Task context | The current goal, user requirements, business rules, and constraints, clarified through interaction |
+| Available capabilities | Business tools and UI components actually provided by the platform, selected and composed as needed |
+| Business state | Authoritative data, operation progress, and confirmed results, maintained by the Host |
+| Interaction view | Lists, forms, summaries, and other interfaces needed for the current task, adapted as interaction progresses |
 
-基本交互循环：
-
-```text
-提出任务 → 理解上下文 → 呈现有用的视图
-                ↑              ↓
-          更新任务与视图 ← 用户操作与业务执行
-```
-
-任务澄清和配置是这个循环的一部分，不是强制的前置应用构建阶段。可重复使用的工作方式将来可以保存为工作空间或模板；独立应用发布不是当前前提。
-
-## 项目边界
-
-本项目是独立实验仓库，不是 `agentic-ui-experience` monorepo 的一个应用 workspace。
-
-- UI 层通过 `@agentic-ui-experience/ui-core`、`ui-runtime`、`ui-react` 的公开 API 接入。
-- 使用发布包或打包制品，不通过源码路径别名、深层内部导入或跨仓库源文件引用连接旧项目。
-- 不依赖旧仓库的 `apps/*` 实现、场景注册、聊天状态或认证流程。
-- 模型访问层由本仓库维护。可以按需复制 `openai-agent` 的通用部分，但需检查许可证、记录来源并清理原 workspace 耦合；当前尚未复制。
-- UI packages 负责 UI 契约、状态处理与渲染，不替代本项目的业务数据、权限与工具执行逻辑。
-- 不因为一个任务而重新定义 UI 协议或生成可执行组件代码。
-
-当前消费 npm registry 发布的三个 ui-* 包，版本均固定为 `0.0.1-beta.8`，不再使用旧 `vendor/` tgz。这个仓库只做 demo 与分阶段验证，不维护制品来源或漏洞修复评估文档。
-
-## 运行原则
-
-- 多场景支持建立在明确的组件与业务能力边界上，不等于可以执行任意操作。
-- 复用已有数据契约；只有业务需要时才引入新的字段或规则，不为每次回答生成完整应用 schema。
-- 界面变化、业务规则变化与数据写入是不同的行为，分别应用适当的验证与确认。
-- Host 是业务状态与操作结果的权威来源。生成按钮或收到 UI Action，不代表业务已经执行成功。
-- 数据缺失、能力不足与执行失败必须明确呈现，不能用模拟反馈伪装真实结果。
-- 凭据不得进入前端构建产物、生成配置或版本控制。
-
-## 当前状态
-
-### 第二阶段当前切片：构建 Schema / 使用 Schema
-
-定义生成、记录对话、Schema 面板，以及 Portal 登录与内置模型连接均已获用户报告的本地验证成功。这次把已有的两种交互分成两个路由，而不是新增一套 Agent 或保存逻辑。根 demo 继续使用真实 `deepagents/browser` 与 ArcGIS Responses 适配器，不按场景名选择模板。
-
-| 页面 | 入口 | 操作 |
-| --- | --- | --- |
-| 构建 Schema | `/builder` | 需求对话、候选审阅与确认启用、当前/候选 Schema、手工示例和 JSON 编辑器 |
-| 使用 Schema | `/app` | 按当前规则对话准备记录、确认填入原表单、手工编辑、原保存按钮与 Host 记录/回执 |
-
-根路径 `/` 与未知应用路径会替换到 `/builder`。使用页可直接操作默认示例，不必先生成定义；启用新定义后仍留在构建页，点击“使用 Schema”进入使用页。
-
-**页内切换使用顶部导航。** 两页共用当前标签页的授权、定义、对话和业务状态，往返不清空未发送文本、待确认候选、JSON 编辑内容、Schema 展开状态、手工草稿或记录。在途生成可以在另一页完成，但不会自动启用定义、填表或保存。只有原有连接变化、定义替换、手工编辑等操作才按各自规则使候选失效。
-
-**刷新和新标签页不同于页内导航：**它们创建全新的内存工作区，恢复默认示例且未登录，不恢复自定义定义、候选或记录。路由地址不是已发布定义的分享链接；本轮没有增加存储、发布或跨标签同步。
-
-各个结果分别确认：
-
-| 结果 | 判据 | 不代表什么 |
-| --- | --- | --- |
-| 定义候选有效 | 本地完整校验通过，显示字段、规则、组件与只读 JSON | 尚未启用，也没有写入记录 |
-| 定义已启用 | 用户点击“确认并启用”，再确认清空旧记录和草稿 | 没有自动保存业务数据 |
-| 记录候选有效 | 字段值满足当前规则，完整映射为原表单可提交的数据 | 尚未填表；模型文字不是用户确认 |
-| 已填入表单 | 用户点击“确认填入表单”，原子替换整个未提交草稿 | **尚未保存**；不合并手工草稿、不改变记录或提交 nonce |
-| 记录已保存 | 用户点击原保存按钮，Host 校验、实际追加记录并返回回执 | 模型的成功描述不能替代此结果 |
-
-**怎样理解动态 Schema：**
+The basic interaction loop:
 
 ```text
-需求对话 → 生成/修改完整定义 → 本地校验 → 待确认候选
-                                          ↓ 确认启用
-                               当前定义 → 表单与校验规则
-                                          ↓
-记录对话 → 候选字段值 → 确认填入原表单 → 原保存按钮 → Host 记录/回执
+Describe a task → Understand the context → Present a useful view
+                            ↑                       ↓
+                  Update task and view ← User actions and business execution
 ```
 
-- **数据规则 `dataSchema` 会变**：例如增加交接备注、调整必填项或保存条件枚举，但只能使用当前支持的字段类型与约束。`required` 要求属性存在，非空需 `minLength`。
-- **组件子集 `componentRefs` 和 UI 声明 `uiMessages` 会变**：模型选择已有组件，声明实例、布局和数据绑定。底层 TextField、ChoicePicker 等**组件类型 Schema 不会生成或修改**，也不生成可执行组件代码。
-- 需求对话延续最近完整校验的生成定义作参考；手工载入的当前定义不会自动成为模型输入，“开始新需求”会清参考。初始夹具只是示例，不是模型按场景名选择的固定模板。
-- **记录对话、填表与保存不改 Schema**。候选通过校验也不等于生效；必须确认启用，才会更换当前规则与表单。
+Task clarification and configuration are part of this loop, not a mandatory application-building phase. Reusable ways of working may eventually be saved as workspaces or templates; publishing a standalone application is not a prerequisite.
 
-构建页需求对话下方的 **“Schema 实时查看”** 面板可展开/收起。左栏显示当前已启用定义，右栏显示尚未启用的候选；都可查看数据规则 JSON、组件子集及折叠的 UI 组件结构。生成新候选时左栏保持不变，确认启用后才切换；停止、失败或重置会撤下失效候选。
+## Project boundaries
 
-这里的“实时”是跟随本地有效状态更新，不是展示未校验的生成片段；展开/收起不调用模型。面板只读，不包含初始化草稿或实时业务值。底部编辑器中的 JSON 只有校验并确认载入后才生效，不能把未载入编辑当作当前 Schema。
+This is an independent experimental repository, not an application workspace in the `agentic-ui-experience` monorepo.
 
-**运行根 demo**（Node `^20.19.0 || >=22.12.0`）：
+- Integrate the UI layer through the public APIs of `@agentic-ui-experience/ui-core`, `ui-runtime`, and `ui-react`.
+- Consume published packages or packaged artifacts, not source-path aliases, deep internal imports, or cross-repository source references.
+- Do not depend on the other repository's `apps/*` implementations, scenario registry, chat state, or authentication flow.
+- Maintain model access in this repository. Generic parts of `openai-agent` may be copied when needed, after checking licenses, recording provenance, and removing workspace coupling; none have been copied so far.
+- The UI packages own UI contracts, state handling, and rendering. They do not replace this project's business data, permissions, or tool execution logic.
+- Do not redefine the UI protocol or generate executable component code for an individual task.
+
+The application currently consumes the three ui-* packages from the npm registry, all pinned to `0.0.1-beta.8`; the old `vendor/` tarballs are no longer used. This repository is for demos and staged validation only, not for maintaining artifact-provenance or vulnerability-remediation assessment documents.
+
+## Operating principles
+
+- Supporting multiple scenarios requires explicit component and business-capability boundaries; it does not mean arbitrary operations are allowed.
+- Reuse existing data contracts. Introduce fields or rules only when the business task requires them, rather than generating a complete application schema for every response.
+- Presentation changes, business-rule changes, and data writes are separate actions, each requiring appropriate validation and confirmation.
+- The Host is the authoritative source of business state and operation results. Generating a button or receiving a UI Action does not prove that a business operation succeeded.
+- Missing data, unavailable capabilities, and execution failures must be explicit. Do not present simulated feedback as a real result.
+- Credentials must not enter frontend build artifacts, generated configuration, or version control.
+
+## Current status
+
+### Current stage-two slice: Build Schema / Use Schema
+
+The user has reported successful local validation of definition generation, record dialogue, the Schema panel, Portal login, and built-in model connections. This slice separates the two existing interactions into two routes rather than adding another agent or save path. The root demo continues to use the real `deepagents/browser` SDK and ArcGIS Responses adapter; it does not select templates by scenario name.
+
+| Page | Route | Actions |
+| --- | --- | --- |
+| Build Schema | `/builder` | Describe requirements, review and confirm a candidate definition, inspect current/candidate schemas, load manual examples, and edit JSON |
+| Use Schema | `/app` | Prepare records through dialogue under the current rules, confirm insertion into the original form, edit manually, and use the original save button and Host records/receipts |
+
+The root path `/` and unknown application paths are replaced with `/builder`. The use page can work directly with the default example without generating a definition first. Enabling a new definition leaves the user on the builder page; use the Use Schema navigation link to open the use page.
+
+**Use the top navigation to switch pages within the application.** Both pages share the current tab's authorization, definition, dialogues, and business state. Navigation preserves unsent text, pending candidates, JSON edits, Schema disclosure state, manual drafts, and records. In-flight generation may finish on the other page, but never automatically enables a definition, fills a form, or saves a record. Existing operations such as connection changes, definition replacement, and manual editing invalidate candidates according to their respective rules.
+
+**Refreshing or opening a new tab is different from in-app navigation:** each creates a fresh in-memory workspace with the default example and no login. Custom definitions, candidates, and records are not restored. A route URL is not a share link for a published definition; this slice adds no storage, publishing, or cross-tab synchronization.
+
+Each outcome has its own confirmation boundary:
+
+| Outcome | Evidence | What it does not mean |
+| --- | --- | --- |
+| Valid definition candidate | Full local validation passes; fields, rules, components, and read-only JSON are displayed | The definition is not enabled, and no record has been written |
+| Definition enabled | The user confirms enabling it, then confirms clearing existing records and drafts | No business data is saved automatically |
+| Valid record candidate | Field values satisfy the current rules and map completely to data the original form can submit | The form has not been filled; model text is not user confirmation |
+| Form filled | The user confirms insertion into the form, atomically replacing the entire unsubmitted draft | **Not yet saved**; no merge with the manual draft, and no change to records or the submission nonce |
+| Record saved | The user clicks the original save button; the Host validates, actually appends the record, and returns a receipt | A model's success statement cannot substitute for this result |
+
+**How dynamic schemas work:**
+
+```text
+Requirements dialogue → Generate/revise a complete definition → Local validation → Pending candidate
+                                                                                       ↓ Confirm enabling
+                                                                        Current definition → Form and validation rules
+                                                                                       ↓
+Record dialogue → Candidate field values → Confirm insertion into the original form → Original save button → Host record/receipt
+```
+
+- **The data rules in `dataSchema` can change**: for example, add a handoff note, adjust required fields, or change the storage-condition enum, within the supported field types and constraints. `required` requires a property to exist; a non-empty string also needs `minLength`.
+- **The component subset in `componentRefs` and UI declarations in `uiMessages` can change**: the model selects existing components and declares instances, layout, and data bindings. It does **not generate or modify the component-type schemas** for TextField, ChoicePicker, or other underlying components, and does not generate executable component code.
+- Requirements dialogue uses the most recent fully validated generated definition as a reference. A manually loaded current definition does not automatically become model input; starting a new requirement clears the reference. Initial fixtures are examples, not fixed templates selected by scenario name.
+- **Record dialogue, form filling, and saving do not change the schema.** Passing candidate validation does not activate a definition; explicit confirmation is required to replace the current rules and form.
+
+The **live Schema inspector** below the requirements dialogue on the builder page can be expanded or collapsed. Its left column shows the enabled definition; its right column shows the candidate that has not yet been enabled. Both expose data-rule JSON, the component subset, and a collapsible UI component structure. Generating a new candidate leaves the left column unchanged; only confirming the candidate switches it. Stopping, failing, or resetting removes an invalidated candidate.
+
+“Live” means the panel follows valid local state, not unvalidated generation fragments. Expanding or collapsing it does not call the model. The panel is read-only and excludes initial drafts and live business values. JSON in the editor below takes effect only after validation and confirmed loading; unloaded edits are not the current schema.
+
+**Run the root demo** (Node `^20.19.0 || >=22.12.0`):
 
 ```sh
 npm ci
 npm run dev
-# http://127.0.0.1:5174/builder — 构建 Schema
-# http://127.0.0.1:5174/app     — 使用 Schema
+# http://127.0.0.1:5174/builder — Build Schema
+# http://127.0.0.1:5174/app     — Use Schema
 
 npm test
 npm run typecheck
 npm run build
 npm run preview
-# 生产构建： http://127.0.0.1:4174/builder 或 /app
+# Production build: http://127.0.0.1:4174/builder or /app
 ```
 
-只监听 `127.0.0.1`，端口占用时报错，不自动换端口；Ctrl+C 关闭。不需要 `.env`。页面加载、路由切换、切换模型、查看 Schema、手工定义、确认填表和保存记录都不调用模型；只有主动“发送需求”或“发送记录描述”才加载并调用对应 Agent。登录仅在点击登录按钮时发起。
+The server binds only to `127.0.0.1` and fails if the port is occupied rather than choosing another port. Stop it with Ctrl+C. No `.env` is required. Loading the page, navigating routes, switching models, inspecting schemas, loading manual definitions, confirming form insertion, and saving records do not call the model. Only explicitly sending requirements or a record description loads and invokes the corresponding agent. Login starts only when the login button is clicked.
 
-Vite 开发与 preview 服务提供这两个路由的直接访问与刷新入口。若以后放到其他静态宿主，需要将应用页面路径回退到 `index.html`，但优先正常提供静态资源和独立的 `/oauth-callback.html`；不能把 OAuth callback 替换成主应用。
+Vite's development and preview servers support direct navigation and refresh on both routes. A future static host must fall back to `index.html` for application paths while serving static assets and the independent `/oauth-callback.html` normally. The OAuth callback must not be replaced with the main application.
 
-**模型连接：**
+**Model connection:**
 
-1. 在共享的“模型连接”选择 **GPT-6 Astra**（默认）或 **GPT-6 Sol**，不再填写 baseURL、model ID 或 token。
-2. 确认 **Portal URL**，默认 `https://devext.arcgis.com`。可输入 HTTPS Portal 根地址或其 `/sharing/rest` 地址；修改 Portal 不会自动改变模型服务地址，也不保证该 Portal 支持当前公开 client ID 或模型权限。
-3. 点击 **“登录 ArcGIS”**，在弹窗完成应用授权。主页面不跳转，当前草稿与记录保留。已有 ArcGIS Online 网页登录不等于此 devext 应用已获授权；不要把密码、验证码或 token 发到聊天。
-4. 登录有效后才可发送两种对话。切换模型会清除两种对话和候选，但保留同一 Portal 的有效授权、当前定义、手工草稿和记录。修改 Portal、断开或凭据到期会清除本应用授权与对话候选；刷新也不会恢复登录。
+1. In the shared model-connection panel, select **GPT-6 Astra** (default) or **GPT-6 Sol**. There are no baseURL, model ID, or token fields to fill in.
+2. Confirm the **Portal URL**, which defaults to `https://devext.arcgis.com`. Enter an HTTPS Portal root URL or its `/sharing/rest` URL. Changing the Portal does not automatically change the model-service address, nor guarantee that the Portal supports the current public client ID or model permissions.
+3. Click the **ArcGIS login** button and complete application authorization in the popup. The main page does not navigate away, and current drafts and records are preserved. An existing ArcGIS Online website login does not mean this devext application is authorized. Do not send passwords, verification codes, or tokens to chat.
+4. Both dialogues require a valid login. Switching models clears both dialogues and candidates, but preserves valid authorization for the same Portal, the current definition, manual drafts, and records. Changing the Portal, disconnecting, or credential expiry clears this application's authorization and dialogue candidates. Refreshing does not restore login.
 
-**真实环境前提：**公开 OAuth client ID 为 `HpuiPucqx1hl0T0P`，需在目标 Portal 已注册实际使用的 callback：开发为 `http://127.0.0.1:5174/oauth-callback.html`，preview 为 `http://127.0.0.1:4174/oauth-callback.html`。本仓库不会自动创建或修改注册。Portal 还需支持 PKCE S256 与浏览器 token exchange/CORS；注册缺失、弹窗被拦截或服务不兼容时明确失败，不退回手填 token、代理或持久化登录。
+**Live-environment prerequisites:** the public OAuth client ID is `HpuiPucqx1hl0T0P`. The target Portal must already have the actual callback URL registered: `http://127.0.0.1:5174/oauth-callback.html` for development or `http://127.0.0.1:4174/oauth-callback.html` for preview. This repository does not automatically create or modify registrations. The Portal must also support PKCE S256 and browser token exchange/CORS. Missing registrations, blocked popups, or incompatible services fail explicitly, without falling back to manual token entry, a proxy, or persistent login.
 
-内置 profiles 集中在 `src/connection-config.ts`：`gpt-6-astra` / `gpt-6-sol`，直连地址分别为 `https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1` / `https://aimodelsdev.arcgis.com/gpt-6-sol/openai/v1`。**用户已报告当前连接改造验证成功；开发会话未独立复验真实服务，也不据此断言两个模型、其他 Portal 或 Origin 都已通过。**参考应用的 `localhost:4141` 服务没有移植进来。更换环境后仍需核实实际部署、权限和 OAuth 注册，不能用真实 token 试探猜测地址。
+Built-in profiles live in `src/connection-config.ts`: `gpt-6-astra` / `gpt-6-sol`, with direct endpoints `https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1` / `https://aimodelsdev.arcgis.com/gpt-6-sol/openai/v1`. **The user reported successful validation of the current connection changes; the development session did not independently revalidate the live service, and this does not establish compatibility for both models, other Portals, or other Origins.** The reference application's `localhost:4141` service was not ported. After changing environments, verify the actual deployment, permissions, and OAuth registration; do not probe guessed addresses with a real token.
 
-**连接有效后的业务验收：**
+**Business acceptance steps after connecting:**
 
-1. 在 **“构建 Schema”** 页使用已确认的样品交接定义。如果刷新后已丢失，可载入之前保存的定义 JSON，或在“需求对话”重新描述：“记录样品交接，样品编号和接收人必填且非空，保存条件从常温、冷藏、冷冻中选择，交接备注可空。”展开 Schema 面板审阅，再确认启用。**启用会清空旧记录与草稿，不做迁移。**
-2. 点击顶部 **“使用 Schema”** 导航，检查当前定义已生效，再在“对话填写记录”发送：“样品 S-042，接收人林工，交接备注为空。”回答缺失字段的追问，例如“保存条件是冷藏”；检查候选逐字段值及只读 JSON。候选出现时，原表单和已保存记录必须不变。
-3. 在同一业务对话中发送“把冷藏改成常温”，审阅更新后的完整候选。点击“确认填入表单”：原控件显示这些值、记录数不变，提示**尚未保存**。
-4. 核对或修改原表单，再点击其中的原保存按钮。此时记录数才增加，Host 读回实际字符串值并显示真实回执；业务对话和旧候选资格清除。
-5. 再生成一个候选，手工改原表单一个值，检查候选失效；改回原值也不能复活。也可试停止后立即重发、切换模型或断开连接。后两项清除两种候选，但不清手工草稿或已保存记录。点击“开始新记录”只清业务对话/候选，不清表单或记录。
+1. On **Build Schema**, use the confirmed sample-handoff definition. If refreshing has discarded it, load previously saved definition JSON or describe it again in the requirements dialogue: “Record sample handoffs. Sample ID and recipient must be present and non-empty. Storage conditions are room temperature, refrigerated, or frozen. Handoff notes may be empty.” Expand the Schema panel to review the definition, then confirm enabling it. **Enabling clears previous records and drafts; it does not migrate them.**
+2. Use the top **Use Schema** navigation link and confirm the current definition is active. In the record dialogue, send: “Sample S-042, recipient Lin, handoff notes empty.” Answer follow-up questions about missing fields, such as “Storage condition is refrigerated.” Review each candidate field and its read-only JSON. The original form and saved records must remain unchanged when the candidate appears.
+3. In the same record dialogue, send “Change refrigerated to room temperature” and review the updated complete candidate. Confirm insertion into the form: the original controls display those values, the record count remains unchanged, and the feedback states that the record is **not yet saved**.
+4. Review or edit the original form, then click its original save button. Only now should the record count increase, with the Host reading back actual string values and displaying a real receipt. The record dialogue and old candidate eligibility are cleared.
+5. Generate another candidate, manually change a value in the original form, and confirm the candidate is invalidated. Changing the value back must not revive it. Also try stopping and immediately retrying, switching models, or disconnecting. The latter two clear both kinds of candidates but preserve manual drafts and saved records. Starting a new record clears only the record dialogue/candidate, not the form or records.
 
-**发送范围与连接：**
+**Data sent and connection behavior:**
 
-- 定义对话发送需求、已完成的定义对话和最近校验定义。
-- 业务对话只发送当前数据规则、字段标签与实际控件类型、选项 label/value、组件子集、定义 id/version，以及业务文本/已完成业务对话/最近完整校验的候选值。参考候选只是已校验数据，不携带用户批准；标签和选项本身也会发送，请勿放入不应上传的内容。
-- 两种上下文和工具权限分离；不自动上传当前手工表单、初始草稿、静态 Text、已保存记录、回执、Host/runtime 或本地身份/提交控制信息。
-- access token 仅存在私有运行时内存与单轮调用闭包，不进入聊天、源码、env、日志或浏览器持久化存储；不保存 refresh token，也不自动续期。断开连接不等于退出整个 Portal SSO。停止丢弃未完成轮次，不能保证远端未执行或未计费。
+- Definition dialogue sends requirements, completed definition dialogue, and the most recent validated definition.
+- Record dialogue sends only the current data rules, field labels and actual control types, option label/value pairs, component subset, definition id/version, and the record text/completed record dialogue/latest fully validated candidate values. A reference candidate is validated data, not user approval. Labels and options are also sent; do not put content in them that should not be uploaded.
+- The two contexts and tool permissions are separate. Current manual form values, initial drafts, static Text, saved records, receipts, the Host/runtime, and local identity/submission-control information are not uploaded automatically.
+- The access token exists only in private runtime memory and per-turn closures. It does not enter chat, source code, env files, logs, or browser persistent storage. Refresh tokens are not saved, and tokens are not renewed automatically. Disconnecting does not sign the user out of the entire Portal SSO session. Stopping discards the unfinished turn but cannot guarantee that the remote service has not executed or charged for it.
 
-模型请求固定为 `POST {baseURL}/responses`、`x-Esri-Authorization: Bearer <token>`，使用原生 fetch、`stream:false`、`store:false`、`parallel_tool_calls:false` 和 encrypted reasoning replay；不使用 Chat Completions、代理或自动 HTTP 重试。服务需允许根页面实际 Origin（开发 `http://127.0.0.1:5174`，preview `http://127.0.0.1:4174`）、POST/OPTIONS、Content-Type 和 x-Esri-Authorization。无效凭据与权限不足分开处理：401/498/499 等明确凭据拒绝要求重新登录，403 不自动注销。当前 Portal/模型连接已获用户报告的本地验证成功；本轮路由开发只做合成 HTTP 回归，未调用真实模型。
+Model requests are fixed to `POST {baseURL}/responses` with `x-Esri-Authorization: Bearer <token>`, native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and encrypted reasoning replay. There is no Chat Completions, proxy, or automatic HTTP retry. The service must allow the root page's actual Origin (`http://127.0.0.1:5174` for development, `http://127.0.0.1:4174` for preview), POST/OPTIONS, Content-Type, and x-Esri-Authorization. Invalid credentials and insufficient permissions are handled separately: explicit credential rejection such as 401/498/499 requires login again, while 403 does not automatically log the user out. The user reported successful local validation of the current Portal/model connection; route development used only synthetic HTTP regression tests and did not call a live model.
 
-**保留的手工入口：**设备检查（ChoicePicker）、访谈记录（Divider）共用原 Host、子集 Catalog 和公开 renderer；也可编辑 JSON 后校验载入。无需配置模型即可手工保存。无效定义或取消切换保留当前实例；任何手工载入尝试（包括非法 JSON）都会结束两种生成并撤销候选资格。
+**Retained manual entry points:** equipment checks (ChoicePicker) and interview notes (Divider) share the original Host, subset Catalog, and public renderer. JSON can also be edited, validated, and loaded. Manual saving requires no model configuration. Invalid definitions or a canceled switch preserve the current instance. Every manual load attempt, including invalid JSON, ends both generation flows and revokes candidate eligibility.
 
-最小契约与边界：
+Minimal contracts and boundaries:
 
-- 定义仍为 `id / version / dataSchema / componentRefs / uiMessages`，手工示例见 [`fixtures/scenarios.ts`](fixtures/scenarios.ts)。数据仅限 1–12 个扁平 string 字段、字符串 enum、minLength、required、additionalProperties:false；不生成可执行代码。
-- 可选组件为 Column、Row、Text、TextField、ChoicePicker、Button、Divider；每个实例建立真正子集与 strict runtime，UI functions 为空，最多 48 个组件。生成的静态 Text 限显式 h1–h5/caption 纯文本变体；对话与记录候选作为普通文本展示，不执行 HTML/Markdown。没有修改包的富文本策略。
-- `/draft` 是未提交草稿，`/view` 是 Host 投影；输入不能绑定 `/view`。这是消费者校验，不是包提供的路径 ACL。唯一业务操作仍是 `record.create`，沿原 renderer → onAction → Host 保存，不新增第二条提交路径；保留幂等、真实回执和投影失败后的单独重建。
-- 业务候选只接收 `propose_record_draft({ values: { ... } })`。每个文本控件都要有显式字符串，即使属性可选；不自动补空、trim、转换类型或合并手工数据。可选单选的省略与显式空字符串选项不同。完整校验前不保留部分候选；值最多 8,000 code units、record 最多 32 KiB。
-- 填入前再次核对当前实例、提交 nonce、草稿 revision/baseline。真实手工编辑（包括改后改回）、保存、重建视图、切换定义或销毁使旧轮次/候选失效；取消之外也有迟到结果检查。事务明确拒绝时可保留仍有效的候选，已采用后的异常不能冒充回滚或重复填入。
-- Agent 只能提案，不能确认、填表或写记录。真实 SDK graph 的模型绑定和工具派发分别只允许 `propose_definition` 或 `propose_record_draft`；默认文件/task/execute/todo 能力不可用。关闭 offload，固定版本按名称替换 SummarizationMiddleware；SDK 升级需重跑隔离测试，不能把 `tools:[]` 当作禁用所有默认能力。
-- 每轮独立 graph/AbortController 和 SDK 内存 backend，不配置持久化。每种对话最多 6 轮、24 KiB 文本历史，每轮最多 4 次模型调用、3 次提案和 1 个成功候选。取消、失败、越权、超限或不完整结束都不发布候选；不自动截断/摘要，原始 Responses replay 不跨用户轮次保留。
-- 当前 token 出现在请求内容或响应文本、元数据、解析后的工具参数中时拒绝整轮，不脱敏后继续接受候选。首尾空白 token 在发送前拒绝；不声称能检测任意编码或碎片化秘密。
+- A definition remains `id / version / dataSchema / componentRefs / uiMessages`; see [`fixtures/scenarios.ts`](fixtures/scenarios.ts) for manual examples. Data is limited to 1–12 flat string fields, string enums, minLength, required, and additionalProperties:false. No executable code is generated.
+- Available components are Column, Row, Text, TextField, ChoicePicker, Button, and Divider. Each instance creates a true subset and strict runtime, with no UI functions and at most 48 components. Generated static Text is restricted to explicit h1–h5/caption plain-text variants. Dialogue and record candidates are displayed as plain text, without executing HTML/Markdown. Package rich-text policies are unchanged.
+- `/draft` is the unsubmitted draft; `/view` is the Host projection. Inputs cannot bind to `/view`. This is consumer-side validation, not a package-provided path ACL. The sole business operation remains `record.create`, using the original renderer → onAction → Host save path, with no second submission path. Idempotency, real receipts, and separate view rebuilding after projection failure are preserved.
+- Record candidates accept only `propose_record_draft({ values: { ... } })`. Every text control requires an explicit string, even for optional properties. Values are not automatically filled with empty strings, trimmed, coerced, or merged with manual data. Omitting an optional single-choice field is different from selecting an explicit empty-string option. Partial candidates are not retained before full validation. Each value is limited to 8,000 code units, and each record to 32 KiB.
+- Before insertion, the current instance, submission nonce, and draft revision/baseline are checked again. Real manual edits, including changing a value and changing it back, saving, rebuilding the view, switching definitions, or disposal invalidate old turns/candidates. Late-result checks supplement cancellation. An explicitly rejected transaction may preserve a still-valid candidate; an exception after adoption must not be presented as a rollback or trigger duplicate insertion.
+- Agents can propose, but cannot confirm, fill forms, or write records. Model binding and tool dispatch in each real SDK graph allow only `propose_definition` or `propose_record_draft`, respectively; default file/task/execute/todo capabilities are unavailable. Offload is disabled, and the pinned version replaces SummarizationMiddleware by name. SDK upgrades require rerunning isolation tests; `tools:[]` must not be treated as disabling every default capability.
+- Each turn has its own graph/AbortController and SDK in-memory backend, without persistence. Each dialogue allows at most 6 turns and 24 KiB of text history; each turn allows at most 4 model calls, 3 proposals, and 1 successful candidate. Canceled, failed, unauthorized, over-limit, or incomplete turns publish no candidate. There is no automatic truncation/summarization, and raw Responses replay is not retained across user turns.
+- If the current token appears in request content or response text, metadata, or parsed tool arguments, the entire turn is rejected rather than redacted and then accepted. Tokens with leading or trailing whitespace are rejected before sending. This does not claim to detect arbitrarily encoded or fragmented secrets.
 
-**2026-10-19 双路由实际验证：**
+**Actual dual-route validation on 2026-10-19:**
 
-以下自动化结果已在本轮开发会话实际执行；真实服务的用户验收记录单独列出，不以合成 HTTP 代替真实模型复验。
+The following automated results were produced in the route-development session. User acceptance of the live service is listed separately; synthetic HTTP tests do not substitute for live-model revalidation.
 
-| 检查 | 结果 |
+| Check | Result |
 | --- | --- |
-| 根 `npm test` | **555/555 通过**；新增 15 个路由测试，保留 Portal 规范化、PKCE 生命周期、连接失效与确认期间过期回归 |
-| 根 typecheck / build | **通过**；包含独立 OAuth callback 构建入口，保留既有构建警告 |
-| 公开 runtime 浏览器门槛 | **6 组通过**；真实控件 ABA、原子填入、事务替换后订阅、拒绝保留、原保存与失效 |
-| 手工生产浏览器回归 | **14 组通过**；跨页审阅 Schema、编辑表单与保存，无模型/业务 fetch、外部请求或 console error/warning |
-| 定义对话生产浏览器 + HTTP fixtures | **19 组通过，36 次拦截的模型请求**；原生确认弹窗保持到授权过期，接受和取消两条路径均撤销候选、保留业务状态；未登录仍可手工载入 |
-| 业务对话生产浏览器 + HTTP fixtures | **11 组通过，42 次拦截的模型请求**；真实 fetch → 适配器 → SDK → 候选 → 显式填表 → 原保存 → Host 读回，跨页查看 Schema 不撤销有效候选 |
-| Portal / 模型连接专项浏览器回归 | **8 组通过，31 次拦截的模型请求**；12 次合成授权尝试、8 次 token exchange、9 次真实本地 callback 导航；覆盖模型切换、取消、超时、到期、迟到授权/401、最新 record controller、403 不注销、窄屏键盘与刷新失效 |
-| 双路由专项浏览器回归 | **8 组通过，36 次拦截的模型请求**；深链与路径归一、History 前进/后退、真实 DOM 分离、输入/展开/授权/候选/草稿/回执保留、离页完成、取消重试与旧实例隔离、renderer 重挂后填表和单次保存、跨页 OAuth、刷新及原生新标签行为 |
-| 开发服务路由入口 | **两条路由直达与刷新通过**；生产 preview 的深链与刷新同时由路由专项覆盖 |
-| Schema 实时查看面板 | **已纳入手工、定义、记录及路由回归**：完整候选与当前定义分离、确认后切换、失效候选撤下、记录操作不改 Schema、键盘折叠与跨页展开状态保持、刷新不持久化；不展示初始/实时业务值 |
-| 上一切片根页面真实 ArcGIS / 实际 LLM | **用户报告本地验收通过**；开发会话未独立复验真实服务 |
-| 真实业务对话与 Schema 面板 | **用户已报告本地验收通过** |
-| Portal 登录与内置模型连接 | **用户已报告本地验证成功**；开发会话未独立复验真实服务，不扩展到所有模型、Portal 或 Origin |
+| Root `npm test` | **555/555 passed**; 15 route tests added, retaining Portal normalization, PKCE lifecycle, connection invalidation, and expiry-during-confirmation regressions |
+| Root typecheck / build | **Passed**; includes the independent OAuth callback build entry, with existing build warnings retained |
+| Public runtime browser gate | **6 groups passed**; real-control ABA edits, atomic insertion, subscriptions after transaction replacement, preservation on rejection, original saving, and invalidation |
+| Production-browser manual-workflow regression | **14 groups passed**; cross-page Schema review, form editing, and saving, with no model/business fetches, external requests, or console errors/warnings |
+| Production-browser definition dialogue + HTTP fixtures | **19 groups passed, 36 intercepted model requests**; native confirmation held open until authorization expired, with both accept and cancel paths revoking candidates and preserving business state; manual loading still works while logged out |
+| Production-browser record dialogue + HTTP fixtures | **11 groups passed, 42 intercepted model requests**; real fetch → adapter → SDK → candidate → explicit form insertion → original save → Host readback; cross-page Schema inspection does not revoke a valid candidate |
+| Portal / model-connection browser regression | **8 groups passed, 31 intercepted model requests**; 12 synthetic authorization attempts, 8 token exchanges, and 9 real local callback navigations; covers model switching, cancellation, timeout, expiry, late authorization/401, the latest record controller, no logout on 403, narrow-screen keyboard use, and invalidation on refresh |
+| Dual-route browser regression | **8 groups passed, 36 intercepted model requests**; deep links and path normalization, History back/forward, real DOM separation, preservation of input/disclosures/authorization/candidates/drafts/receipts, off-page completion, cancellation/retry and old-instance isolation, form insertion and single saving after renderer remount, cross-page OAuth, refresh, and native new-tab behavior |
+| Development-server route entry points | **Direct navigation and refresh passed for both routes**; production-preview deep links and refresh are also covered by the route suite |
+| Live Schema inspector | **Covered by manual-workflow, definition, record, and route regressions**: complete candidates remain separate from the current definition, switching occurs only after confirmation, invalidated candidates are removed, record operations do not change schemas, keyboard disclosure and cross-page expansion state work, and refresh does not persist state; initial/live business values are excluded |
+| Previous root-page slice with real ArcGIS / an actual LLM | **User reported local acceptance passed**; the development session did not independently revalidate the live service |
+| Live record dialogue and Schema panel | **User reported local acceptance passed** |
+| Portal login and built-in model connection | **User reported successful local validation**; the development session did not independently revalidate the live service, and the result does not extend to all models, Portals, or Origins |
 
-本轮六套浏览器检查合计 **66 组通过**。业务浏览器检查使用陌生定义和非固定 surface/submitter，覆盖澄清、未填入候选继续修改、非法提案修正、精确 replay/call_id、手工并发编辑/保存、取消立即重试、连接/手工切换隔离、私有草稿与记录不上传，以及纯文本资源边界。路由回归通过真实导航卸载/重挂页面；生成中的输入保持只读，后台完成只产生候选，停止或换实例后的旧完成不能清空新文本。已查看两页桌面和 390px 截图，检查键盘、标题焦点与 reduced-motion。没有 pageerror 或非预期外部请求；定义与业务两套 HTTP 脚本的 401 负例**各产生 1 条预期 HTTP console error**，连接专项的 401/403 负例**共产生 2 条预期 HTTP console error**，不计作意外错误。
+The six browser suites passed **66 groups** in total. Record-browser checks use an unfamiliar definition and non-fixed surface/submitter, covering clarification, continued revision of candidates not yet inserted, correction of invalid proposals, exact replay/call_id handling, concurrent manual editing/saving, cancellation with immediate retry, connection/manual-switch isolation, exclusion of private drafts and records from uploads, and plain-text resource boundaries. Route regressions unmount/remount pages through real navigation. Inputs remain read-only during generation; background completion produces only a candidate, and completion from an old turn after stopping or replacing an instance cannot clear new text. Desktop and 390px screenshots of both pages were inspected, along with keyboard behavior, heading focus, and reduced-motion support. There were no pageerrors or unexpected external requests. The definition and record HTTP suites each produced **1 expected HTTP console error** from a 401 negative case; the connection suite produced **2 expected HTTP console errors** from 401/403 negative cases. These are not counted as unexpected errors.
 
-浏览器脚本**不包含在 `npm test` 中**：
+Browser scripts are **not included in `npm test`**:
 
-- 启动生产 preview 后，用 Playwright MCP `browser_run_code_unsafe({ filename: "tests/routes-browser-check.mjs" })` 运行双路由专项；继续运行 [`tests/browser-check.mjs`](tests/browser-check.mjs)、[`tests/stage2-browser-check.mjs`](tests/stage2-browser-check.mjs)、[`tests/record-browser-check.mjs`](tests/record-browser-check.mjs) 和 [`tests/connection-browser-check.mjs`](tests/connection-browser-check.mjs)。`filename` 也可使用脚本绝对路径；截图在 `.playwright-mcp/`。
-- 公开 runtime 门槛运行 [`tests/runtime-browser-check.mjs`](tests/runtime-browser-check.mjs)，需要开发服务 `127.0.0.1:5174`；`tests/runtime-gate.html` 是独立测试入口，不被生产 App 导入。
-- 模型、连接与路由脚本使用独立浏览器 context、合成 OAuth code/token、真实本地回调 HTML，以及被精确拦截的 authorize、token exchange 和 Responses；不复用用户 SSO、不读取 storageState，不包含真实模型请求或生产 mock 模式。尚未配置浏览器 CI。
+- After starting production preview, run the dual-route suite with Playwright MCP `browser_run_code_unsafe({ filename: "tests/routes-browser-check.mjs" })`, followed by [`tests/browser-check.mjs`](tests/browser-check.mjs), [`tests/stage2-browser-check.mjs`](tests/stage2-browser-check.mjs), [`tests/record-browser-check.mjs`](tests/record-browser-check.mjs), and [`tests/connection-browser-check.mjs`](tests/connection-browser-check.mjs). `filename` also accepts an absolute script path. Screenshots are written to `.playwright-mcp/`.
+- Run [`tests/runtime-browser-check.mjs`](tests/runtime-browser-check.mjs) for the public runtime gate; it requires the development server at `127.0.0.1:5174`. `tests/runtime-gate.html` is an independent test entry, not imported by the production App.
+- Model, connection, and route scripts use isolated browser contexts, synthetic OAuth codes/tokens, the real local callback HTML, and precisely intercepted authorize, token-exchange, and Responses requests. They do not reuse user SSO, read storageState, call real models, or add a production mock mode. Browser CI is not configured yet.
 
-仍保留的提示：主应用与共享 Agent graph chunk 超过 500 kB，SDK 的 node:crypto、node:fs/promises、node:path、util 被外部化；只有 process.platform 常量替换和裸 path alias，没有扩大 Node shim。安装 SDK 时 audit 报 3 low、1 moderate、**4 high**；本轮未重新 audit 或强制修补，也不把未开放相应工具当作漏洞已修复。
+Remaining warnings: the main application and shared agent-graph chunks exceed 500 kB; the SDK's node:crypto, node:fs/promises, node:path, and util imports are externalized. Compatibility handling is limited to replacing the process.platform constant and aliasing bare path; no additional Node shims were added. The SDK installation audit reported 3 low, 1 moderate, and **4 high** findings. Route development did not rerun the audit or apply forced fixes, and disabling the corresponding tools is not claimed as a vulnerability fix.
 
-**这不是完整第二阶段。** 已实现受当前定义约束的业务候选和用户确认填表；尚未开放 Agent 自主修改当前 UI/Schema、直接写记录或调用业务工具，也未实现新复合 Component Schema、业务后端、持久化、更新/删除或迁移。独立 SDK spike 保持原样，本次未重跑。
+**This is not the complete second stage.** Record candidates constrained by the current definition and user-confirmed form insertion are implemented. Agents cannot autonomously modify the current UI/schema, directly write records, or call business tools. New composite Component Schemas, a business backend, persistence, update/delete operations, and migration are not implemented. The independent SDK spike was left unchanged and was not rerun during route development.
 
-### 已完成的独立 SDK spike
+### Completed independent SDK spike
 
-`spikes/deepagents-browser/` 是 Vite + 原生 TypeScript 的独立 SDK 验证，支持 **mock** 和 **ArcGIS Responses API** 两种模式。模型访问代码已实现；2026-10-13 用户在本地使用当前 ArcGIS 服务配置与 **`gpt-6-astra`** 实测通过完整工具回合。该结果仅适用于本次配置，不代表其他服务、模型或 Origin 均兼容。
+`spikes/deepagents-browser/` is an independent Vite + plain TypeScript SDK validation supporting **mock** and **ArcGIS Responses API** modes. Model access is implemented. On 2026-10-13, the user successfully ran a complete tool round locally with the current ArcGIS service configuration and **`gpt-6-astra`**. This result applies only to that configuration, not to other services, models, or Origins.
 
-这不是完整任务工作空间或 MVP。没有业务后端、模型代理、OAuth 登录、业务实现或 ui-* 集成；当前 Host 只是浏览器内受控的工具执行与结果校验层。
+This is not a complete task workspace or MVP. It has no business backend, model proxy, OAuth login, business implementation, or ui-* integration. Its Host is only an in-browser layer for controlled tool execution and result validation.
 
-### 安装与运行
+### Install and run
 
-在仓库根目录执行（验证环境：Node 22.23.2、npm 10.9.8；Vite 要求 Node `^20.19.0 || >=22.12.0`）：
+Run from the repository root (validated environment: Node 22.23.2, npm 10.9.8; Vite requires Node `^20.19.0 || >=22.12.0`):
 
 ```sh
 npm --prefix spikes/deepagents-browser ci
 npm --prefix spikes/deepagents-browser run dev
-# http://127.0.0.1:5173/，仅监听本机；Ctrl+C 关闭
+# http://127.0.0.1:5173/; loopback only; stop with Ctrl+C
 
 npm --prefix spikes/deepagents-browser test
 npm --prefix spikes/deepagents-browser run typecheck
 npm --prefix spikes/deepagents-browser run build
 npm --prefix spikes/deepagents-browser run preview
-# http://127.0.0.1:4173/，实际构建产物；Ctrl+C 关闭
+# http://127.0.0.1:4173/; actual build output; stop with Ctrl+C
 ```
 
-端口使用 `--strictPort`，占用时会报错而不自动换端口。不需要 `.env`，不要把凭据放入 `VITE_*` 构建变量。
+Ports use `--strictPort`: an occupied port produces an error instead of silently selecting another. No `.env` is required. Do not put credentials in `VITE_*` build variables.
 
-### 页面使用
+### Using the page
 
-- **Mock（默认）**：不需要配置，不发送模型网络请求。点击运行后，确定性模型请求真实文件工具写入、读回，最后返回文本；保留模拟模型错误的开关。
-- **ArcGIS · Responses API**：在本地页面填写模型 API **baseURL**、org 中实际的 **model ID** 和**短期 ArcGIS token**，然后点击运行。baseURL 不是 Portal/OAuth 地址，也不包含 `/responses`；token 填原始值，不添加 `Bearer ` 前缀。没有猜测的默认服务地址或模型 ID。
-- 页面加载只导入 SDK；每次点击才创建独立模型、agent、文件状态与 AbortController。运行期间配置锁定；取消后可立即重试，旧回合不能覆盖结果或解锁新回合。取消不能保证服务端尚未执行或未计费。
-- 任意配置变更清除旧结果；baseURL 变更清除 token，切回 mock 也清除 token。每轮使用配置与 token 的内存快照，不支持中途换 token、自动续期或断点继续。
+- **Mock (default):** no configuration or model network requests. After Run is clicked, a deterministic model requests real file-tool writes and readback, then returns text. A simulated model-error toggle remains available.
+- **ArcGIS · Responses API:** enter the model API **baseURL**, the actual **model ID** available in the organization, and a **short-lived ArcGIS token** on the local page, then click Run. The baseURL is not a Portal/OAuth URL and does not include `/responses`. Enter the raw token without a `Bearer ` prefix. There is no guessed default service address or model ID.
+- Page loading only imports the SDK. Each click creates an independent model, agent, file state, and AbortController. Configuration is locked while running. After cancellation, retry can start immediately; the old round cannot overwrite results or unlock the new round. Cancellation cannot guarantee the server has not executed or charged for the request.
+- Any configuration change clears old results. Changing the baseURL clears the token, as does switching back to mock mode. Each round uses an in-memory snapshot of configuration and token; mid-round token replacement, automatic renewal, and checkpoint resumption are not supported.
 
-只填写自己信任且有权使用的模型服务地址：token 会发送到所填地址，URL 校验不是可信域名白名单。正常服务仅允许 HTTPS；loopback HTTP 仅供本地测试。拒绝 URL 用户名/密码、query、fragment 和误填的完整推理 endpoint。
+Enter only a model-service address you trust and are authorized to use: the token is sent to that address, and URL validation is not a trusted-domain allowlist. Normal services require HTTPS; loopback HTTP is for local testing only. URL usernames/passwords, queries, fragments, and accidentally entered full inference endpoints are rejected.
 
-凭据不进入模型消息、工具 schema、可序列化模型配置、日志、env bundle 或 localStorage/sessionStorage。密码框仅遮蔽显示，不是对本机用户或浏览器扩展的保密边界。页面不展示原始错误正文、graph 状态或内部推理数据，并脱敏成功响应中完全匹配当前 token 的回显。不要把真实 token 发到聊天或提交到仓库。
+Credentials do not enter model messages, tool schemas, serializable model configuration, logs, env bundles, or localStorage/sessionStorage. A password field only masks the display; it is not a secrecy boundary against local users or browser extensions. The page does not display raw error bodies, graph state, or internal reasoning data, and redacts exact echoes of the current token in successful responses. Do not send real tokens to chat or commit them to the repository.
 
-### 固定 Responses 契约
+### Fixed Responses contract
 
-[`arcgis-responses-model.ts`](spikes/deepagents-browser/src/arcgis-responses-model.ts) 使用公开 `BaseChatModel` 和浏览器原生 `fetch`；[`responses-protocol.ts`](spikes/deepagents-browser/src/responses-protocol.ts) 处理 JSON 协议。没有另一套 Agent Runner，也没有供应商 SDK。
+[`arcgis-responses-model.ts`](spikes/deepagents-browser/src/arcgis-responses-model.ts) uses the public `BaseChatModel` and browser-native `fetch`; [`responses-protocol.ts`](spikes/deepagents-browser/src/responses-protocol.ts) handles the JSON protocol. There is no second agent runner or vendor SDK.
 
 ```text
 POST {baseURL}/responses
 Content-Type: application/json
-x-Esri-Authorization: Bearer <运行时短期 token>
+x-Esri-Authorization: Bearer <short-lived runtime token>
 ```
 
-- 固定 `stream: false`、`store: false`、`parallel_tool_calls: false`、`include: ["reasoning.encrypted_content"]`。不使用 `previous_response_id`、conversation、item_reference 或 Chat Completions 回退。
-- 请求使用 `input` 和扁平的 Responses 函数工具定义，显式 `strict: false`。通过公开 schema **输入**转换保留 `read_file` 可选的 offset/limit；不可变工具 binding 不修改原工具或共享模型配置。
-- `function_call.call_id → AIMessage.tool_calls[].id → ToolMessage.tool_call_id → function_call_output.call_id`；不误用 output item 的 `id` 或整个 response 的 `id`。
-- 文本从 `output` 中 assistant message 的 `output_text` 块提取，不依赖 SDK convenience 属性 `response.output_text`。完整有序的 output 保存在该轮消息的 `response_metadata.responsesReplay`，下一轮逐字段重放一次；reasoning 不解密、不展示，不使用模型实例级累计历史。
-- 仅支持文本与自定义函数工具。非法参数、缺失/重复 call_id、孤立工具结果、缺少必要的 encrypted reasoning、多个并行调用、未支持类型、模型拒绝、失败或不完整响应均明确失败，不冒充完成。
-- 每次请求读取本轮 token 闭包；不发送普通 Authorization 或 cookies，不跟随重定向，不自动重试。401/403/498/499 等认证错误使用安全摘要；DeepAgents 多层包装错误时，仅沿有界 cause 链识别本项目的安全错误类型。
+- Requests use fixed `stream: false`, `store: false`, `parallel_tool_calls: false`, and `include: ["reasoning.encrypted_content"]`. There is no `previous_response_id`, conversation, item_reference, or Chat Completions fallback.
+- Requests use `input` and flat Responses function-tool definitions with explicit `strict: false`. Public schema **input** conversion preserves optional `read_file` offset/limit fields. Immutable tool binding does not mutate original tools or shared model configuration.
+- IDs map as `function_call.call_id → AIMessage.tool_calls[].id → ToolMessage.tool_call_id → function_call_output.call_id`; neither the output item's `id` nor the response's `id` is substituted.
+- Text is extracted from assistant-message `output_text` blocks inside `output`, not from the SDK convenience property `response.output_text`. Complete, ordered output is stored in that round's message as `response_metadata.responsesReplay` and replayed once, field for field, on the next model call. Reasoning is neither decrypted nor displayed, and no model-instance-level accumulated history is used.
+- Only text and custom function tools are supported. Invalid arguments, missing/duplicate call_id values, orphaned tool results, missing required encrypted reasoning, multiple parallel calls, unsupported types, model refusal, failed responses, and incomplete responses fail explicitly rather than being presented as completion.
+- Each request reads the current round's token closure. It sends neither a standard Authorization header nor cookies, follows no redirects, and retries nothing automatically. Authentication errors such as 401/403/498/499 use safe summaries. When DeepAgents wraps errors in multiple layers, only this project's safe error types are recognized along a bounded cause chain.
 
-服务端需允许页面的实际 Origin（例如 `http://127.0.0.1:4173`）、POST/OPTIONS、Content-Type 和 x-Esri-Authorization。当前配置的用户本地实测结果见下方；更换 org、服务、模型或 Origin 后，仍需分别确认上述 Responses 字段、stateless reasoning 与 token audience/权限的兼容性。不会用代理后端或 API 回退掩盖不兼容。
+The service must allow the page's actual Origin, such as `http://127.0.0.1:4173`, POST/OPTIONS, Content-Type, and x-Esri-Authorization. See the user's local live-test result below for the current configuration. After changing the organization, service, model, or Origin, separately verify compatibility with these Responses fields, stateless reasoning, and the token audience/permissions. A proxy backend or API fallback will not be used to hide incompatibility.
 
-### 真实 graph 与成功判据
+### Real graph and success criteria
 
-- 真实导入 `createDeepAgent`、`createFilesystemMiddleware`、`StateBackend` 自 **`deepagents/browser`**，通过 `agent.invoke` 执行，递归上限 20。mock 只按固定序列产生 `AIMessage.tool_calls`，不会直接执行工具或修改文件。
-- `StateBackend` 是 SDK 的**内存虚拟文件系统**，不是 HTTP 后端，也不访问用户磁盘。没有 store/checkpointer 或持久化；每个运行实例只调用一次。
-- 模型只看到 `read_file`、`write_file`。派发层再次检查工具名与固定路径 `/browser-proof.txt`；不开放 `execute`、`task`、shell、eval 或任意 JS。浏览器限制不替代外部服务权限。
-- 按 call ID 关联工具请求和实际 `ToolMessage`，要求正确内容写入成功、写入完成后再读回匹配、最终文件内容精确匹配，并以无待执行工具调用的非空 AI 文本结束。仅派发尝试、模型自称成功、只写不读或内容错误均不通过。
-- mock 严格要求 3 次模型调用、2 次工具调用和 6 条消息；ArcGIS 模式不固定调用次数，仍受 graph 上限约束。证据只展示已核验的工具结果、最终文本和验证文件，不转储整个内部状态。
+- `createDeepAgent`, `createFilesystemMiddleware`, and `StateBackend` are imported from **`deepagents/browser`**, with execution through `agent.invoke` and a recursion limit of 20. The mock only emits `AIMessage.tool_calls` in a fixed sequence; it never executes tools or changes files directly.
+- `StateBackend` is the SDK's **in-memory virtual filesystem**, not an HTTP backend, and does not access the user's disk. There is no store/checkpointer or persistence; each run instance is invoked only once.
+- The model sees only `read_file` and `write_file`. Dispatch checks tool names and the fixed path `/browser-proof.txt` again. No `execute`, `task`, shell, eval, or arbitrary JS is exposed. Browser restrictions do not replace external-service permissions.
+- Tool requests are correlated with actual `ToolMessage` results by call ID. Success requires a completed write of the correct content, matching readback after the write, an exact match in the final file content, and non-empty final AI text with no pending tool calls. A dispatch attempt, a model's success claim, writing without reading, or incorrect content does not pass.
+- Mock mode requires exactly 3 model calls, 2 tool calls, and 6 messages. ArcGIS mode does not fix the call count, but remains bounded by the graph limit. Evidence includes only verified tool results, final text, and the verification file, not a dump of internal state.
 
-当前验证内容为 `Hello from the real DeepAgents browser graph.`。这段固定文本仅用于 SDK spike，不是未来工作空间按业务场景硬编码的架构。
+The current verification content is `Hello from the real DeepAgents browser graph.` This fixed text is specific to the SDK spike, not a future architecture hardcoded around business scenarios.
 
-### 实际依赖与公开 API
+### Actual dependencies and public APIs
 
-- 直接依赖固定为 `deepagents@1.14.2`、`@langchain/core@1.2.17`、`langchain@1.5.16`、`path-browserify@1.0.1`；开发依赖 `vite@8.3.4`、`typescript@7.0.2`、`tsx@4.23.15`。
-- lockfile 固定的 SDK peer runtime：`@langchain/langgraph@1.5.0`、`@langchain/langgraph-checkpoint@1.2.0`、`@langchain/langgraph-sdk@1.12.4`、`langsmith@0.9.0`。安装这些包不表示启用了网络服务或 tracing。
-- `tsx` 只用于 Node 内置 test runner；协议测试使用真实 LangChain 消息，graph 测试使用真实 DeepAgents 与文件工具。没有新增业务运行时依赖或更多 shim。
+- Direct dependencies are pinned to `deepagents@1.14.2`, `@langchain/core@1.2.17`, `langchain@1.5.16`, and `path-browserify@1.0.1`; development dependencies are `vite@8.3.4`, `typescript@7.0.2`, and `tsx@4.23.15`.
+- The lockfile pins SDK peer runtimes: `@langchain/langgraph@1.5.0`, `@langchain/langgraph-checkpoint@1.2.0`, `@langchain/langgraph-sdk@1.12.4`, and `langsmith@0.9.0`. Installing these packages does not mean network services or tracing are enabled.
+- `tsx` is used only with Node's built-in test runner. Protocol tests use real LangChain messages; graph tests use real DeepAgents and file tools. No business-runtime dependencies or additional shims were added.
 
-### 已验证与尚未验证
+### Verified and unverified behavior
 
-2026-10-13 的验证分层如下，不能互相替代：
+Validation on 2026-10-13 was separated into the following layers; none substitutes for another:
 
-| 层级 | 结果 |
+| Layer | Result |
 | --- | --- |
-| Node 协议、模型适配与 graph 回归 | **67/67 通过**；含 call_id、schema、完整 replay、四次模型回合、状态隔离、工具越界、错误与取消 |
-| TypeScript / 生产构建 | **通过**；保留下面列出的构建警告 |
-| 真实 Chromium 生产页面 | **19 组检查通过**；使用合成 token 和被拦截的 HTTP fixtures |
-| 真实 ArcGIS / 实际 LLM / 当前 Origin 的浏览器直连 | **用户本地实测通过**；`gpt-6-astra` 完成工具回合，未由开发会话独立复验 |
+| Node protocol, model-adapter, and graph regressions | **67/67 passed**; includes call_id, schemas, complete replay, four-call model rounds, state isolation, out-of-scope tools, errors, and cancellation |
+| TypeScript / production build | **Passed**; build warnings listed below remain |
+| Real Chromium production page | **19 check groups passed**; synthetic tokens and intercepted HTTP fixtures |
+| Direct browser connection to real ArcGIS / an actual LLM / the current Origin | **User's local live test passed**; `gpt-6-astra` completed the tool round; not independently revalidated by the development session |
 
-用户于 2026-10-13 提供的本地执行证据显示：3 次模型调用、6 条消息；`write_file` 成功后执行 `read_file`，两个独立 call ID 正确关联工具结果，读回内容与最终 `files["/browser-proof.txt"].content` 均精确匹配验证文本。最终模型返回非空文本。此记录不包含服务地址、token 或原始网络响应，不据此扩大到其他模型、Origin、流式或未开放功能的兼容性结论。
+Local execution evidence provided by the user on 2026-10-13 showed 3 model calls and 6 messages: `write_file` succeeded before `read_file` ran; two distinct call IDs correctly correlated tool results; readback and final `files["/browser-proof.txt"].content` both exactly matched the verification text. The model ended with non-empty text. This record contains no service address, token, or raw network response, and does not establish compatibility with other models, Origins, streaming, or unexposed capabilities.
 
-浏览器检查使用 Playwright MCP 与 Chromium **155.0.8059.40**，覆盖：
+Browser checks used Playwright MCP and Chromium **155.0.8059.40**, covering:
 
-1. SDK 加载无模型请求；mock 连续成功、预期错误与恢复，mock 回合模型 HTTP 请求和 console error/warning 均为 0。
-2. 真实 `fetch → Responses 适配器 → DeepAgents graph → 文件工具`，call_id 与 item id 不同，reasoning/output 逐字段按序回传且不重复，不同运行无旧历史。
-3. 配置校验；401、HTTP 200 认证错误、非法 JSON/参数、不完整响应、缺失 reasoning、未授权工具与虚假成功描述都未通过。错误响应带合成 token 也不泄露。
-4. 配置变更清除结果、改地址清除 token；取消后立即重试，旧成功/错误不能覆盖或解锁仍运行的新回合；成功响应中的 token 回显被遮蔽。
-5. 共 **31 次被拦截的 fixture 请求**，没有真实服务请求或非预期外部请求；pageerror 与非预期 console error/warning 均为 0。401 负例产生 **1 条预期浏览器 HTTP console error**，没有隐藏为“全部 console 为 0”。
-6. 生产页 `process`、`Buffer`、`require` 均为 `undefined`，localStorage/sessionStorage 为空；已查看桌面与 390px 窄屏截图，无横向溢出。
+1. SDK loading without model requests; repeated mock success, expected errors, and recovery, with zero model HTTP requests or console errors/warnings during mock rounds.
+2. Real `fetch → Responses adapter → DeepAgents graph → file tools`, distinct call_id and item id values, reasoning/output replayed field for field in order without duplication, and no stale history between runs.
+3. Configuration validation; rejection of 401 responses, authentication errors inside HTTP 200, invalid JSON/arguments, incomplete responses, missing reasoning, unauthorized tools, and false success claims. Error responses containing synthetic tokens did not leak them.
+4. Result clearing on configuration changes and token clearing on address changes; immediate retry after cancellation, with old successes/errors unable to overwrite or unlock a new in-flight round; token echoes in successful responses were masked.
+5. **31 intercepted fixture requests**, no live-service requests or unexpected external requests, and zero pageerrors or unexpected console errors/warnings. The 401 negative case produced **1 expected browser HTTP console error**, rather than being hidden behind an “all console counts are zero” claim.
+6. `process`, `Buffer`, and `require` were all `undefined` on the production page; localStorage/sessionStorage were empty. Desktop and 390px narrow-screen screenshots were inspected, with no horizontal overflow.
 
-可复用的浏览器检查逻辑位于 [`tests/browser-check.mjs`](spikes/deepagents-browser/tests/browser-check.mjs)，接收外部 Playwright `Browser`。本次将它与 fixtures 组装为自包含函数交给 MCP 执行，未给应用增加 Playwright 依赖。`npm test` **不包含**这些浏览器检查；本仓库尚未配置浏览器 CI。HTTP fixtures 是测试手段，不是页面的第三种产品模式。
+Reusable browser-check logic lives in [`tests/browser-check.mjs`](spikes/deepagents-browser/tests/browser-check.mjs) and accepts an external Playwright `Browser`. For that validation, it was assembled with fixtures into a self-contained function for MCP execution, without adding a Playwright dependency to the application. `npm test` **does not include** these browser checks, and browser CI is not configured. HTTP fixtures are a testing mechanism, not a third product mode.
 
-### 保留的兼容性与依赖限制
+### Remaining compatibility and dependency limitations
 
-**这不是未经适配的原生浏览器兼容性通过，也不代表已经适合生产上线。**
+**This is not a claim of unmodified native-browser compatibility or production readiness.**
 
-- 原始 `deepagents/browser` 经 `micromatch → picomatch` 在导入时访问 `process.platform`，直接报 `process is not defined`。`vite.config.ts` 仅把该常量替换为 `"browser"`，并将裸 `path` 映射为 MIT 的 `path-browserify`；不映射 `process.env`，不注入机器环境或秘密。Vite 开发页可能创建仅供 define 使用的平台对象，不是 Node runtime。
-- 零参数 `new StateBackend()` 在已测浏览器的 `write_file` 中报 `Cannot read properties of undefined (reading 'configurable')`。spike 使用仍公开支持、但**已 deprecated** 的 `(runtime) => new StateBackend(runtime)`；升级 SDK 后需重新验证。
-- build 仍警告 `node:crypto`、`node:fs/promises`、`node:path`、`util` 被外部化，以及约 838 kB / 569 kB 的两个 chunk 大于 500 kB。未隐藏警告或继续扩大 shim；这里只验证受限文本路径，不保证未开放功能可用。
-- 安装依赖后的审计仍报 **4 high**，来自 `braces@3.0.3` 栈耗尽问题及其 `micromatch` / `fast-glob` / `deepagents` 依赖链，见 [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)。未开放 glob/grep 不等于修复漏洞；没有执行建议降级到 `deepagents@0.0.2` 的 `audit fix --force`。
-- 没有 OAuth、自动续期、streaming、多模态、Responses 内置工具、服务端会话、业务持久化、sandbox、ui-* 集成或通用工作流平台。
+- Unmodified `deepagents/browser` accesses `process.platform` during import through `micromatch → picomatch`, immediately failing with `process is not defined`. `vite.config.ts` only replaces that constant with `"browser"` and maps bare `path` to the MIT-licensed `path-browserify`. It does not map `process.env` or inject machine environment variables or secrets. Vite's development page may create a platform object solely for define replacement; this is not a Node runtime.
+- Zero-argument `new StateBackend()` failed in browser `write_file` with `Cannot read properties of undefined (reading 'configurable')`. The spike uses the still-public but **deprecated** `(runtime) => new StateBackend(runtime)` form; SDK upgrades require revalidation.
+- Builds still warn about externalized `node:crypto`, `node:fs/promises`, `node:path`, and `util`, and about two chunks of approximately 838 kB / 569 kB exceeding 500 kB. Warnings have not been hidden and shims have not been expanded. Only the restricted text path is validated; unexposed capabilities are not guaranteed to work.
+- The post-install audit still reports **4 high** findings from the `braces@3.0.3` stack-exhaustion issue and its `micromatch` / `fast-glob` / `deepagents` dependency chain; see [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm). Not exposing glob/grep does not fix the vulnerability. The suggested `audit fix --force` downgrade to `deepagents@0.0.2` was not applied.
+- There is no OAuth, automatic renewal, streaming, multimodal support, Responses built-in tools, server-side sessions, business persistence, sandbox, ui-* integration, or generic workflow platform.
 
-复现未经平台/path 兼容处理的失败（先关闭普通 dev server，不要同时运行两种 dev 模式）：
+To reproduce the failure without platform/path compatibility handling, first stop the normal development server; do not run both development modes at once:
 
 ```sh
 npm --prefix spikes/deepagents-browser run dev -- --mode baseline --force
-# http://127.0.0.1:5173/：SDK 加载失败，运行按钮禁用
-# 关闭后再运行普通 dev 即恢复兼容模式
+# http://127.0.0.1:5173/: SDK loading fails and the Run button is disabled
+# Stop this server and run normal dev again to restore compatibility mode
 npm --prefix spikes/deepagents-browser audit
 ```
 
-来源与许可：ArcGIS 协议与鉴权参考相邻仓库 `agentic-ui-experience/packages/openai-agent`，本项目独立实现薄层，**未复制其私有 wrapper 或旧 apps 代码**。已核对 [官方 npm 包与 browser 入口](https://www.npmjs.com/package/deepagents)、[DeepAgents 官方 README](https://github.com/langchain-ai/deepagentsjs#runtime-entrypoints)、[模型配置文档](https://docs.langchain.com/oss/javascript/deepagents/customization#model)、[Esri 认证 header 文档](https://developers.arcgis.com/documentation/security-and-authentication/reference/http-authorization-headers/)。DeepAgents、LangChain runtime、path-browserify 为 MIT；其余已检查依赖包含 ISC、Apache-2.0、BSD-3-Clause 和构建用 Lightning CSS MPL-2.0。Vite 生成 `dist/.vite/license.md`，分发构建产物时应保留第三方许可。
+Sources and licensing: ArcGIS protocol and authentication were referenced from the sibling repository's `agentic-ui-experience/packages/openai-agent`. This project implements its own thin layer and **has not copied private wrappers or old apps code**. References reviewed include the [official npm package and browser entry](https://www.npmjs.com/package/deepagents), [official DeepAgents README](https://github.com/langchain-ai/deepagentsjs#runtime-entrypoints), [model configuration documentation](https://docs.langchain.com/oss/javascript/deepagents/customization#model), and [Esri authorization-header documentation](https://developers.arcgis.com/documentation/security-and-authentication/reference/http-authorization-headers/). DeepAgents, the LangChain runtime, and path-browserify are MIT-licensed. Other inspected dependencies include ISC, Apache-2.0, BSD-3-Clause, and build-time Lightning CSS under MPL-2.0. Vite generates `dist/.vite/license.md`; retain third-party licenses when distributing build artifacts.
