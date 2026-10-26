@@ -517,7 +517,7 @@ test('request bytes and history counts reject before token access, without silen
   const model = createModel({ fetch, getArcGISToken: () => { tokenReads++; return TOKEN; } });
   for (const messages of [
     [new HumanMessage('x'.repeat(RESPONSES_LIMITS.requestBytes + 1))],
-    [new HumanMessage('界'.repeat(Math.ceil(RESPONSES_LIMITS.requestBytes / 3)))],
+    [new HumanMessage('€'.repeat(Math.ceil(RESPONSES_LIMITS.requestBytes / 3)))],
     Array.from({ length: RESPONSES_LIMITS.historyMessages + 1 }, () => user()),
   ]) await assert.rejects(model._generate(messages, {}), safeError('request_limit'));
   assert.equal(tokenReads, 0);
@@ -559,7 +559,7 @@ test('oversized declared successful bodies are cancelled without reading; exact 
 });
 
 test('UTF-8 decoding preserves multi-byte characters split across network chunks', async () => {
-  const text = '样品 🧪';
+  const text = 'sample 🧪';
   const bytes = new TextEncoder().encode(JSON.stringify(completed([textItem(text)])));
   let offset = 0;
   const body = new ReadableStream<Uint8Array>({

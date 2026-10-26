@@ -238,5 +238,5 @@ test('JSON depth/nodes, replay items, history and request UTF-8 bytes have expli
   assert.throws(() => toResponsesInput(history, []), safeError('request_limit'));
   const replay = parse(Array.from({ length: RESPONSES_LIMITS.outputItems }, () => textItem('x')));
   assert.throws(() => toResponsesInput([{ role: 'user', content: 'x' }, assistant(replay)], []), safeError('request_limit'));
-  assert.throws(() => toResponsesInput([{ role: 'user', content: '界'.repeat(Math.ceil(RESPONSES_LIMITS.requestBytes / 3)) }], []), safeError('request_limit'));
+  assert.throws(() => toResponsesInput([{ role: 'user', content: '€'.repeat(Math.ceil(RESPONSES_LIMITS.requestBytes / 3)) }], []), safeError('request_limit'));
 });

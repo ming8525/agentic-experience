@@ -11,39 +11,69 @@ An app is a scope, not an interface. The concrete interface is generated per tur
 runtime, constrained by the scope the builder produced. See [`AGENTS.md`](AGENTS.md) for the
 architecture decisions and the hard rules that follow from this.
 
-## Current status: stripped, mid-rewrite
+## Current status: the end-user half works, generated
 
 The previous slice froze a component tree at build time and let the end-user side only fill
-values into it. That is the thing being replaced, so its implementation has been removed.
-The full prior implementation remains on the `develop` branch
-(`git show develop:src/ui-bridge.ts`, etc.).
+values into it. It has been removed; the full prior implementation remains on the `develop`
+branch (`git show develop:src/ui-bridge.ts`, etc.).
 
-**What is here right now**
+In its place is a food-ordering walkthrough that runs in two modes over one Host and one
+scope. **Hand-written** turns are the reference — they define what a correct surface looks
+like at each step. **Generated** turns ask a model for the same surface from the same
+scope, and everything downstream is identical, so a difference in outcome is a difference
+in the prompt.
 
 | Area | State |
 | --- | --- |
-| Model transport — ArcGIS Responses adapter, protocol handling | Kept, tested |
-| Auth — PKCE session, Portal normalisation, OAuth callback | Kept, tested |
-| Model connection UI | Kept |
-| App shell | Deliberately empty; renders only the connection panel |
-| Service contract, Host, generated UI | **Not implemented yet** |
+| Food-ordering Host — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
+| Scope artifact — component subset, function subset, method contract, intent | Hand-written TypeScript |
+| Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
+| Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
+| Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
+| Turn conventions — Host regions, WYSIWYS, no agent data writes | Checked before ingest |
+| Builder — the conversation that produces a scope | **Not started** |
 
-**What was removed:** the build-time definition compiler and its flat-string data schema,
-the UI bridge, the record draft layer, both dialogue agents and their panels, the two-route
-shell, the demo fixtures, the independent DeepAgents SDK spike, and the unused `vendor/`
-tarballs — together with their tests and browser checks.
+**The thesis holds.** From a scope of nine components, six catalog functions, three method
+declarations and one sentence of intent, the model produced all three turns: a `List`
+template over the Host's array, per-row actions carrying that row's id, checkboxes bound
+into the Host-seeded draft, `formatCurrency(divide(priceCents, 100))` for money, and an
+order confirmation read back from what the Host wrote. Its layout differed from the
+hand-written reference — which is the point.
+
+The screen showed prices that were never in the model's context, so they can only have
+come from bindings.
+
+**What the live runs found.** Both failures were in this repository, not in the model:
+
+- **Identity paths cannot be hand-maintained.** The first generated surface was rejected
+  for submitting `/result/restaurants/*/id` — correct output, failed by a list that only
+  covered one turn. Identity is now declared per field and derived with `identityPathsOf`.
+- **An action name must come from the contract.** The app routed on a hard-coded
+  `viewMenu`; the model picked its own name and the click silently did nothing. An action
+  name is now the method name, routing is a lookup, and `onAction` holds no business
+  branches.
+
+**Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
+
+- **The Host's writes must be ingested before the agent's components** in each turn. A
+  node binds its dynamic props when it is created, so structure that arrives ahead of its
+  data renders blank and stays blank.
+- **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
+  `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
+- **`formatString` interpolates**, despite a Zod signature that reads like a plain
+  coercion. It takes JSON Pointer paths and nested calls.
+- **Function names are not validated by the catalog.** `FunctionCallSchema.call` is a
+  plain string, so an invented function passes validation and renders blank;
+  `createScopedCatalog` checks names itself.
+- **`createDeepAgent({ tools: [] })` is not tool-free.** It registers ls, read_file,
+  write_file, edit_file, delete, glob, grep and task. The narrowest the harness allows is
+  `read_file` plus `task`, over an empty in-memory backend.
 
 ## Next step
 
-A no-model spike, in this order:
-
-1. An in-memory Host implementing a small food-ordering service (`searchRestaurants`,
-   `getMenu`, `createOrder`) against fixture data.
-2. Hand-written A2UI messages for three conversation turns, rendered through the real
-   runtime and `UIAgentSurface`.
-
-That is enough to clear the technical risk in template rendering, Host-written data,
-WYSIWYS, and selection round-trips, before any scope data structure or prompt is designed.
+The builder: the conversation that produces a scope. That needs the scope to become data
+rather than TypeScript, which also means deciding how much of `createFoodHost` is contract
+and how much is the backend standing behind it.
 
 ## Run
 
@@ -51,7 +81,7 @@ Node `^20.19.0 || >=22.12.0`.
 
 ```sh
 npm ci
-npm run dev        # http://127.0.0.1:5174 — connection panel only
+npm run dev        # http://127.0.0.1:5174 — the walkthrough, then the connection panel
 npm test
 npm run typecheck
 npm run build
@@ -59,7 +89,9 @@ npm run preview    # http://127.0.0.1:4174
 ```
 
 Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
-No `.env` is required. Nothing currently calls a model; only clicking login starts a request.
+No `.env` is required. The walkthrough runs hand-written turns with no model at all; the
+**Generate the interface with the model** toggle is disabled until you sign in, and a
+generation that fails for any reason falls back to the hand-written turn and says why.
 
 ## Model connection
 
@@ -82,25 +114,38 @@ reasoning replay. No Chat Completions, proxy, or automatic retry.
 
 ## Verification
 
-`npm test` — **111/111 passing** after the strip: Responses protocol, the ArcGIS model
-adapter, PKCE session lifecycle, and Portal normalisation. Typecheck passes.
+`npm test` — **164/164 passing**: the food-ordering Host, the turn conventions, the three
+turns rendered headlessly, the scoped catalog and the prompt it produces, the generation
+pipeline with a scripted model in place of a live one, the renderer constraints the design
+depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session lifecycle
+and Portal normalisation. Typecheck and build pass.
 
-These cover transport and auth only. Browser checks were tied to the removed UI and were
-deleted; browser CI is not configured. The user previously reported successful local
+The turn tests render through `NodeResolver` with no DOM, which is the same resolution the
+React renderer draws. The generation tests replace the model with a scripted one, so they
+cover envelope splitting, catalog validation and the turn conventions, but say nothing
+about whether a real model writes a good surface.
+
+The browser path was checked by hand on 2026-10-26, in both modes: all three turns, a
+checkbox edit, a note and a submit, with no console errors. The generated run was repeated
+after the fixtures were translated to English. Browser CI is not configured, so neither
+result is reproduced automatically, and a live run depends on a model and Portal this
+repository does not control.
+
+Transport and auth coverage is unchanged. The user previously reported successful local
 validation of Portal login and both model profiles against the live service; that result was
 never independently revalidated in a development session, and does not extend to other
 models, Portals, or Origins.
 
 ## Dependencies
 
-`deepagents` is currently referenced only by the ArcGIS adapter test, which exercises the
-adapter against the real SDK's tool middleware. Nothing imports it in the browser bundle, so
-the previous build warnings (externalised `node:*` imports, chunks over 500 kB) no longer
-appear — the bundle is now ~232 kB. The `process.platform` define and the bare-`path` alias
-in [`vite.config.ts`](vite.config.ts) are kept because they become load-bearing again the
-moment an in-browser agent layer returns.
+`deepagents/browser` is the agent harness for both halves of the app. The browser entry
+needs the `process.platform` define and the bare-`path` alias in
+[`vite.config.ts`](vite.config.ts); both were already there from an earlier SDK spike.
 
-Which agent SDK the new architecture uses is an open question; the tool set it needs
-(`render_ui`, service invocation) differs from what the removed slice bound. The dependency
-audit still reports findings from the `braces`/`micromatch` chain under `deepagents`; not
-exposing glob tools is not a fix for them.
+The bundle is ~2.39 MB (~702 kB gzipped) and the build reports `node:path` and `util` as
+externalised through `langsmith` and `fill-range`. That cost is accepted for now on the
+grounds that the builder will need the harness and the two halves should not diverge;
+code splitting is the obvious later fix, since the builder is a separate route.
+
+The dependency audit still reports findings from the `braces`/`micromatch` chain under
+`deepagents`; narrowing the filesystem toolset is not a fix for them.

@@ -17,11 +17,20 @@ This is the thesis the repository exists to validate. Everything below follows f
 ```jsonc
 {
   "id": "...", "version": "...",
-  "service": { "types": { /* named, $ref-able */ }, "methods": [ /* see below */ ] },
-  "intent":  { /* generation prior, NOT enforceable */ },
-  "componentProfile": { /* derived from service, then manually narrowed */ }
+  "catalogId": "...",            // distinct from the basic catalog, so a surface opts in
+  "componentNames": [ /* a subset of the 18 basics */ ],
+  "functionNames":  [ /* a subset of the catalog functions */ ],
+  "methods": [ /* see below */ ],
+  "intent": "..."                // generation prior, NOT enforceable
 }
 ```
+
+`src/scope/food-scope.ts` is this, hand-written. It is still TypeScript rather than data,
+which is the first thing the builder will have to change.
+
+**The component subset must narrow the renderer and the prompt from one list.** Doing only
+the first lets a model emit components the surface then rejects; doing only the second
+makes the subset a suggestion. `createScopedCatalog` derives both.
 
 **Two conceptual layers, not three.** The service contract is enforceable; the intent is a
 prior. Never let the intent carry a safety guarantee — boundaries are held by the service
@@ -38,38 +47,71 @@ Each method carries more than an OpenAPI/MCP signature needs:
 
 | Field | Why it exists |
 | --- | --- |
-| `input` / `output` | `$ref` the shared types |
+| `input` | parameter names and types; a button's action context must use these keys |
 | `effect` (`read`/`write`) | decides the confirmation gate |
 | `confirm` | writes require an explicit user action; an agent can never self-confirm |
 | `idempotent` | write methods reuse the Host nonce mechanism |
-| `resultPath` | where the Host writes the result in the data model, so components can bind it |
+| `output` | where the Host writes the result and what fields it has, so components can bind it |
+| `seed` | the editable draft the result implies, if any — Host-seeded, user-edited |
+| `identity` (per field) | an id the user is not asked to check; exempt from the display rule |
 | `agentSummary` | which fields reach the agent's context; the rest go to the data model only |
 
 `agentSummary` is the single point where display integrity, token cost and privacy meet.
 Full data goes to the screen; a bounded summary goes to the model.
 
+**A method name is also an action name.** A button's `action.event.name` is the method the
+app runs next, and routing is a lookup rather than a branch. Anything else means the model
+has to guess a name the app happens to handle, and a wrong guess is a click that silently
+does nothing.
+
 Methods may be **task-shaped**, not only CRUD-shaped. `reorderLastOrder()` is better than
 making the agent compose three CRUD calls: fewer chances to err, and it gives `intent`
 somewhere to land. The method set is what the builder is really designing.
 
-## Hard rules for generated UI
+## Rules for generated UI
 
-These are not style preferences. Each one closes a concrete failure.
+Two of these are enforced in code. The rest are preferences carried by the prompt, and
+are marked as such — a preference that pretends to be a guarantee is worse than no rule.
 
-1. **The agent owns `updateComponents`; the Host owns `updateDataModel`.**
-   If the agent relays capability results into the data model, every price and name on
-   screen becomes model-authored. Structure from the agent, content from the Host.
-2. **Two data-model regions.** An interaction region the agent may write, and a
-   capability-result region only the Host may write. This generalises the older
-   `/draft` writable vs `/view` read-only split, whose instinct was correct.
-3. **WYSIWYS — what you see is what you submit.** Every path bound in a submit action's
-   `context` must be displayed by some component on the current surface. Otherwise the
-   agent can render one total and submit another.
-4. **Per-turn full surface replacement is A2UI's own designed model** ("Emit a full surface
+**Enforced.**
+
+1. **The boundary is at the capability, not at the surface.** The Host revalidates every
+   call, refuses a write that no user action triggered, and recomputes results from its
+   own records — submitted names and prices are display copies and are discarded. A
+   generated surface can be wrong, mis-bound, or hostile; it cannot change what is
+   charged. This is the only place safety lives.
+2. **Within a turn, the Host's writes are ingested before the agent's components.**
+   A node binds its dynamic props when it is created, so structure that arrives ahead
+   of its data renders blank and stays blank. Data first also means a surface is never
+   briefly visible as an empty shape.
+3. **No executable code generation, ever.** The agent emits A2UI messages, never HTML,
+   JSX, CSS, JS, or component implementations. Enforced by strict catalog validation.
+
+**Preferences, carried by the prompt.**
+
+4. **Prefer binding to transcription — but only where A2UI itself calls for it.**
+   The protocol's own guidance is explicit: *"If every value you render is static and
+   known now, plain literal props with fixed children arrays are fine — reach for the
+   data model when content repeats or changes after render."* So binding is required for
+   repetition (a template needs an array path) and for values that change after render
+   (a `CheckBox` the user toggles). Everywhere else it is optional, and A2UI's own
+   example has the agent writing `updateDataModel` with literal values.
+   Our addition: when the Host already holds the data, let the Host write it. The reason
+   is cost, not safety — re-emitting twenty restaurants through the model wastes tokens
+   and latency, and rule 1 already covers the part that matters.
+5. **Two data-model regions, by convention.** `/result` is Host-written and read-only;
+   `/draft` is Host-seeded and edited by bound inputs. A template renders one array and
+   A2UI has no join, so per-item interaction state (a `checked` flag) has to sit in the
+   same array as the item it belongs to — which is why the Host seeds `/draft` rather
+   than the agent. This sharpens the older `/draft` vs `/view` instinct.
+6. **WYSIWYS — what you see is what you submit.** Every path bound in a submit action's
+   `context` should be displayed by some component on the current surface, unless the
+   method declares it as identity (an id has nothing meaningful to show).
+   `assertWhatYouSeeIsWhatYouSubmit` catches the obvious cases statically; it cannot
+   prove every field of a submitted container is on screen. Rule 1 is what closes it.
+7. **Per-turn full surface replacement is A2UI's own designed model** ("Emit a full surface
    replacement on each turn unless you are only updating bound data"). Do not freeze a
    component tree at build time — that is precisely the mistake this rewrite undoes.
-5. **No executable code generation, ever.** The agent emits A2UI messages, never HTML,
-   JSX, CSS, JS, or component implementations.
 
 ## Use the packages' own primitives
 
@@ -84,12 +126,37 @@ hand-rolled equivalents, and report defects at the package layer rather than byp
 - `splitUIEnvelope` — extracting `<a2ui-json>` from model text.
 - `useUIAgent` / `UIAgentSurface` / `createUIRuntime` — rendering.
 
-Known protocol limits worth designing around: binding paths are JSON Pointer only and
-**cannot filter or query**; to show a selected item, store its index or value in the data
-model and bind by that path.
+Known limits worth designing around, measured against the installed versions and pinned
+in `tests/a2ui-renderer-contract.test.ts`:
+
+- Binding paths are JSON Pointer only and **cannot filter or query**. To show a selected
+  item, store its index or value in the data model and bind by that path.
+- `formatString` **does interpolate**, despite a Zod signature that reads like a plain
+  coercion: `{ value: "about ${etaMinutes} min" }`. It takes JSON Pointer paths (relative
+  or absolute) and nested calls —
+  `"${name} · ${formatCurrency(value:${cents}, currency:'CNY')}"` resolves. Read the
+  catalog's `description` fields, not just the inferred types.
+- A v0.9.1 Button action is `{ event: { name, context } }`. The bare `{ name, context }`
+  form in `@a2ui-sdk/types` 0.4.0 is rejected by the renderer; that package's types lag
+  the schema the runtime actually validates against.
+- Inside a template, binding paths and action-context paths resolve against the current
+  array item, so one component definition yields per-item identity for free.
+- **Function names are not validated.** `FunctionCallSchema.call` is a plain `z.string()`,
+  so an invented function passes catalog validation and then resolves to `undefined` at
+  render — a blank label with no error. `createScopedCatalog` checks names itself.
+- The runtime implements eleven functions the published catalog JSON does not declare
+  (`divide`, `add`, comparisons). They work, but `buildUIInstructions` cannot list them,
+  so any you allow must be described to the model by hand.
 
 ## Dependency boundaries
 
+- `deepagents/browser` is the agent harness for both halves — the end-user runtime and,
+  when it exists, the builder. The builder is a longer-horizon task that will want
+  planning and subagents, and there is no reason for the two halves to diverge. The
+  bundle cost of that choice is real and is recorded in the README; code splitting is the
+  intended fix, not a different SDK.
+- `createDeepAgent({ tools: [] })` is not a tool-free agent. Narrow the filesystem
+  middleware explicitly and tell the model not to reach for what is left.
 - Consume `ui-core`, `ui-runtime`, `ui-react` through public package APIs and published
   versions. No source-path aliases, deep internal imports, or cross-repo source references.
 - Do not adopt the sibling `agentic-ui-experience` repo's `apps/*`, scenario registry, chat

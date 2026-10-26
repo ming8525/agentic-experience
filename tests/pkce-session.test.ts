@@ -237,7 +237,7 @@ test("exchange timeout aborts fetch; disposal or cancellation cancels an active 
 
 test("token response parsing is strict, bounded and discards remote errors/refresh tokens", async (t) => {
   const bad = [null, [], {}, { access_token: "x" }, { access_token: " x", expires_in: 60 }, { access_token: "x\n", expires_in: 60 },
-    { access_token: "界", expires_in: 60 }, { access_token: "x".repeat(AUTH_LIMITS.tokenCharacters + 1), expires_in: 60 },
+    { access_token: "€", expires_in: 60 }, { access_token: "x".repeat(AUTH_LIMITS.tokenCharacters + 1), expires_in: 60 },
     ...[0, -1, 1.5, "60", null, AUTH_LIMITS.lifetimeSeconds + 1].map((expires_in) => ({ access_token: TOKEN, expires_in })),
     { access_token: TOKEN, expires_in: 60, token_type: "mac" }, { access_token: TOKEN, expires_in: 60, error: { code: 498, message: TOKEN } },
     { error: { message: TOKEN, details: [REFRESH] } },

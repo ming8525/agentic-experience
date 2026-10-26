@@ -5,18 +5,18 @@ import { parseOAuthMessage, type CallbackError } from "./oauth-message.js";
 
 export const AUTH_LIMITS = Object.freeze({ timeoutMs: 120_000, pollMs: 250, responseBytes: 32 * 1024, tokenCharacters: 8192, lifetimeSeconds: 86400 });
 const errors = Object.freeze({
-  invalid_portal: "Portal 必须是 HTTPS 根地址或 /sharing/rest 地址，不能包含账号、查询或片段。",
-  popup_blocked: "登录窗口未能打开。请允许本站弹窗后重试。",
-  popup_closed: "登录窗口已关闭，未建立连接。",
-  cancelled: "本次登录已取消。",
-  timeout: "登录或授权交换超时，请重新登录。",
-  crypto_unavailable: "无法安全生成 PKCE。请使用支持 Web Crypto 的安全页面。",
-  denied: "授权已取消或被拒绝。请确认目标 Portal 和应用授权。",
-  authorization_failed: "Portal 未完成授权。请检查应用注册和回调地址后重试。",
-  invalid_callback: "授权返回不符合本应用的登录协议，请重新登录。",
-  exchange_failed: "授权交换失败。请检查 Portal、回调注册及 token endpoint 的 CORS 支持。",
-  invalid_token_response: "Portal 未返回有效的短期访问凭据，请重新登录。",
-  credential_rejected: "模型服务拒绝了本次凭据，请重新登录。此错误不一定表示凭据已过期。",
+  invalid_portal: "The Portal must be an HTTPS root address or a /sharing/rest address, with no credentials, query string or fragment.",
+  popup_blocked: "The sign-in window could not be opened. Allow popups for this site and try again.",
+  popup_closed: "The sign-in window was closed, and no connection was established.",
+  cancelled: "This sign-in was cancelled.",
+  timeout: "The sign-in or the authorization exchange timed out. Please sign in again.",
+  crypto_unavailable: "PKCE values could not be generated securely. Use a secure page that supports Web Crypto.",
+  denied: "The authorization was cancelled or refused. Check the target Portal and the application authorization.",
+  authorization_failed: "The Portal did not complete the authorization. Check the application registration and the callback address, then try again.",
+  invalid_callback: "The authorization callback does not match this application's sign-in protocol. Please sign in again.",
+  exchange_failed: "The authorization exchange failed. Check the Portal, the callback registration, and CORS support on the token endpoint.",
+  invalid_token_response: "The Portal did not return a valid short-lived access credential. Please sign in again.",
+  credential_rejected: "The model service rejected this credential. Please sign in again. This error does not necessarily mean the credential has expired.",
 });
 export type AuthError = keyof typeof errors;
 export function authErrorMessage(code: AuthError | null): string | null { return code ? errors[code] : null; }
@@ -116,7 +116,7 @@ interface Attempt {
   poll?: unknown;
 }
 interface Credential { value: string; expiresAt: number; }
-const preserved = "两种对话和候选已清除；当前表单、草稿和记录保持不变。";
+const preserved = "Both dialogues and their candidates have been cleared; the current form, drafts and records are unchanged.";
 
 /** One closure owns all secrets. Snapshots are public, immutable and credential-free. */
 export function createPKCESession(onChange: (notice: string) => void, env: AuthEnvironment = browserEnvironment()) {
@@ -149,12 +149,12 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   function fail(a: Attempt, error: AuthError | CallbackError) {
     if (!current(a)) return;
     generation++; stopAttempt();
-    publish({ phase: "error", expiresAt: null, error }, "登录未完成。");
+    publish({ phase: "error", expiresAt: null, error }, "The sign-in did not complete. ");
   }
   function expire(c: Credential) {
     if (disposed || credential !== c) return;
     generation++; clearCredential();
-    publish({ phase: "expired", expiresAt: null, error: null }, "本应用凭据已过期，请重新登录。");
+    publish({ phase: "expired", expiresAt: null, error: null }, "This application's credential has expired; please sign in again. ");
   }
   function scheduleExpiry(c: Credential) {
     expiryTimer = env.setTimer(() => {
@@ -189,7 +189,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       generation++; stopAttempt();
       const c = { value: token.value, expiresAt };
       credential = c; scheduleExpiry(c);
-      publish({ phase: "connected", expiresAt, error: null }, "本应用已取得短期授权。");
+      publish({ phase: "connected", expiresAt, error: null }, "This application now holds a short-lived authorization. ");
     } catch (error) { fail(a, error instanceof TokenResponseError ? "invalid_token_response" : "exchange_failed"); }
     // No shared finally: an old request must never close or clear a later attempt.
   }
@@ -210,13 +210,13 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       if (disposed || value === state.portalInput) return;
       generation++; stopAttempt(); clearCredential();
       const portal = normalizePortal(value);
-      publish({ portalInput: value, portal: portal?.root ?? null, phase: "signed_out", expiresAt: null, error: portal ? null : "invalid_portal" }, "Portal 已变更，本应用授权已清除。");
+      publish({ portalInput: value, portal: portal?.root ?? null, phase: "signed_out", expiresAt: null, error: portal ? null : "invalid_portal" }, "The Portal changed, so this application's authorization has been cleared. ");
     },
     changeModel(model: string) {
       if (disposed || model === state.model || !MODEL_PROFILES.some((profile) => profile.model === model)) return;
       generation++; stopAttempt();
       if (credential && (!Number.isFinite(env.now()) || env.now() >= credential.expiresAt)) clearCredential();
-      publish({ model: model as ModelId, phase: credential ? "connected" : "signed_out", expiresAt: credential?.expiresAt ?? null, error: state.portal ? null : "invalid_portal" }, "模型已变更，未过期的同 Portal 授权可继续使用。");
+      publish({ model: model as ModelId, phase: credential ? "connected" : "signed_out", expiresAt: credential?.expiresAt ?? null, error: state.portal ? null : "invalid_portal" }, "The model changed; an unexpired authorization for the same Portal remains usable. ");
     },
     login() {
       if (disposed || attempt) return;
@@ -225,7 +225,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       generation++; clearCredential();
       let popup: AuthPopup | null = null;
       try { popup = env.openPopup(); } catch { /* Fixed blocked-window status below. */ }
-      if (!popup) { publish({ phase: "error", expiresAt: null, error: "popup_blocked" }, "未打开登录窗口。"); return; }
+      if (!popup) { publish({ phase: "error", expiresAt: null, error: "popup_blocked" }, "The sign-in window did not open. "); return; }
       const a: Attempt = { generation, portal, popup, abort: new AbortController(), state: "", verifier: "", consumed: false };
       attempt = a;
       a.unlisten = env.listen((event) => {
@@ -236,23 +236,23 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
         if ("error" in message) { fail(a, message.error); return; }
         a.unlisten?.(); a.unlisten = undefined; clearTimer(a.poll); a.poll = undefined;
         a.state = ""; closePopup(a);
-        publish({ phase: "exchanging", error: null }, "正在交换本次授权。");
+        publish({ phase: "exchanging", error: null }, "Exchanging this authorization. ");
         if (current(a)) void exchange(a, message.code);
       });
       a.timeout = env.setTimer(() => fail(a, "timeout"), AUTH_LIMITS.timeoutMs);
       poll(a);
-      publish({ phase: "authorizing", expiresAt: null, error: null }, "已开始新的登录，本应用旧授权已清除。");
+      publish({ phase: "authorizing", expiresAt: null, error: null }, "A new sign-in has started, and this application's previous authorization has been cleared. ");
       if (current(a)) void prepare(a);
     },
     cancel() {
       if (disposed || !attempt) return;
       generation++; stopAttempt();
-      publish({ phase: "signed_out", expiresAt: null, error: "cancelled" }, "已取消登录。");
+      publish({ phase: "signed_out", expiresAt: null, error: "cancelled" }, "The sign-in was cancelled. ");
     },
     disconnect() {
       if (disposed) return;
       generation++; stopAttempt(); clearCredential();
-      publish({ phase: "signed_out", expiresAt: null, error: null }, "已断开本应用连接（不退出 Portal SSO 或撤销服务端授权）。");
+      publish({ phase: "signed_out", expiresAt: null, error: null }, "This application's connection has been closed (this does not sign you out of Portal SSO or revoke the server-side authorization). ");
     },
     readConnection(): ConnectionSettings | null {
       const c = credential;
@@ -264,7 +264,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
         onCredentialRejected() {
           if (disposed || version !== generation || credential !== c) return;
           generation++; stopAttempt(); clearCredential();
-          publish({ phase: "error", expiresAt: null, error: "credential_rejected" }, "本次模型请求的凭据被拒绝。");
+          publish({ phase: "error", expiresAt: null, error: "credential_rejected" }, "The credential for this model request was rejected. ");
         },
       });
     },
