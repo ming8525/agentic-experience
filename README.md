@@ -164,9 +164,17 @@ about whether a real model writes a good surface.
 
 The browser path was checked by hand on 2026-10-26, in both modes: all three turns, a
 checkbox edit, a note and a submit, with no console errors. The generated run was repeated
-after the fixtures were translated to English. Browser CI is not configured, so neither
-result is reproduced automatically, and a live run depends on a model and Portal this
-repository does not control.
+after the fixtures were translated to English.
+
+It was re-run on 2026-10-28, once the scope became data, driven through Playwright against
+the live service with a user-supplied login. Both modes, all three turns each: the
+hand-written mode priced a two-dish order at CN¥50.00, and the generated mode produced
+three surfaces from six requests, all 200, with no console errors and no repair attempt
+spent — CN¥76.00 for the two dishes ticked, recomputed by the Host. The generated turn 1
+showed each restaurant's cuisine and ETA, neither of which was in the model's context.
+
+Browser CI is not configured, so none of these results is reproduced automatically, and a
+live run depends on a model and Portal this repository does not control.
 
 Transport and auth coverage is unchanged. The user previously reported successful local
 validation of Portal login and both model profiles against the live service; that result was
