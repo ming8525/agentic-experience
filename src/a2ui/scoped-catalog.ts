@@ -1,20 +1,28 @@
 /**
  * The component half of a scope, turned into something enforceable.
  *
- * A component profile is just a list of names until it is both narrowed into
- * a `Catalog` the renderer validates against and rendered into the prompt the
- * model reads. Doing only the first lets a model emit components the surface
- * then rejects; doing only the second makes the subset a suggestion. Both come
- * from the same array here, so they cannot disagree.
+ * A component profile is just a list of names until it is narrowed into a
+ * `Catalog` the renderer validates against, rendered into the prompt the model
+ * reads, and turned into the tool the model generates through. Doing only the
+ * first lets a model emit components the surface then rejects; doing only the
+ * rest makes the subset a suggestion. All three come from the same array here,
+ * so they cannot disagree.
  */
 
 import {
   A2UI_BASIC_COMPONENTS,
-  A2UI_BASIC_FUNCTIONS,
+  A2UI_PROTOCOL_VERSION,
   buildUIInstructions,
   normalizeUIResponse,
+  type CatalogPromptDescriptor,
   type SpecA2UIMessage,
 } from "@agentic-ui-experience/ui-core";
+import {
+  createUISendNormalizer,
+  createUISendToolSpec,
+  createUIToolCatalog,
+  type UIToolSpec,
+} from "@agentic-ui-experience/ui-core/tool-mode";
 import {
   basicCatalog,
   Catalog,
@@ -29,13 +37,36 @@ export interface ScopedCatalog<TComponent extends ComponentApi = ComponentApi> {
   readonly catalog: Catalog<TComponent>;
   readonly componentNames: readonly BasicComponentName[];
   readonly functionNames: readonly string[];
-  /** The prompt fragment describing exactly this subset. */
+  /**
+   * The prompt fragment describing exactly this subset.
+   *
+   * No longer injected into the system prompt — `sendTool` carries the same
+   * ground in a form the model generates against rather than reads. Kept as
+   * the prompt-mode projection of the subset, and cross-checked against
+   * `sendTool` so a future divergence between the two shows up as a test
+   * failure rather than as a surface the renderer refuses.
+   */
   readonly instructions: string;
   /**
-   * Parses a model response into A2UI messages, rejecting any component
-   * outside the subset. Throws on anything it cannot accept.
+   * The `send_ui_to_client` tool for exactly this subset: the name to force
+   * with `tool_choice`, the description, and the JSON Schema the model
+   * generates against.
+   */
+  readonly sendTool: UIToolSpec;
+  /**
+   * Parses a model response into A2UI messages against the renderer's own
+   * catalog, rejecting any component outside the subset. Throws on anything
+   * it cannot accept. Prompt-mode path; a tool call goes through
+   * `parseToolArguments`, which is the stricter of the two.
    */
   parse(payload: unknown): SpecA2UIMessage[];
+  /**
+   * Validates one `send_ui_to_client` call. `surfaceId` is the id the Host
+   * asked for, not the one the model claims. Throws with a message that names
+   * the component id or path at fault, so the caller can hand the model
+   * something it can act on.
+   */
+  parseToolArguments(args: unknown, surfaceId: string): SpecA2UIMessage[];
 }
 
 export interface ScopedCatalogOptions<TComponent extends ComponentApi = ComponentApi> {
@@ -53,30 +84,53 @@ export interface ScopedCatalogOptions<TComponent extends ComponentApi = Componen
 }
 
 /**
- * Rejects `{ call: "..." }` naming a function the catalog does not have.
+ * Reads the two arguments `send_ui_to_client` declares.
  *
- * The catalog validator does not do this: `FunctionCallSchema.call` is a plain
- * `z.string()`, so an invented function name passes validation and then
- * resolves to `undefined` at render — a silently blank label instead of an
- * error. Checked here because a scoped catalog knows its own function set.
+ * A JSON string in `messages` is accepted even though the tool description
+ * forbids it: it is a shape a model reaches for, it costs nothing to absorb,
+ * and spending one of a small number of repair attempts on it would push a
+ * genuinely broken surface past the cap.
  */
-function assertKnownFunctions(messages: readonly SpecA2UIMessage[], known: ReadonlySet<string>): void {
-  const visit = (value: unknown, where: string): void => {
-    if (Array.isArray(value)) {
-      value.forEach((entry, index) => visit(entry, `${where}[${index}]`));
-      return;
+function readSendArguments(args: unknown): { messages: unknown; surfaceId?: string } {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new Error("the tool call carried no arguments; send { messages: [ ... ] }");
+  }
+  const record = args as Record<string, unknown>;
+  const raw = record["messages"];
+  if (raw === undefined || raw === null) {
+    throw new Error('the tool call has no "messages" argument; the whole surface goes in { messages: [ ... ] }');
+  }
+  let messages = raw;
+  if (typeof raw === "string") {
+    try {
+      messages = JSON.parse(raw);
+    } catch {
+      throw new Error('"messages" is a string that is not valid JSON; send the messages as an array, not as text');
     }
-    if (!value || typeof value !== "object") return;
-    const record = value as Record<string, unknown>;
-    if (typeof record["call"] === "string" && !known.has(record["call"])) {
-      throw new Error(`${where} calls "${record["call"]}", which this catalog does not define`);
-    }
-    for (const [key, entry] of Object.entries(record)) visit(entry, `${where}.${key}`);
-  };
-  for (const message of messages) {
-    if (!("updateComponents" in message)) continue;
-    for (const component of message.updateComponents.components) {
-      visit(component, `component "${component.id}"`);
+  }
+  const surfaceId = record["surfaceId"];
+  return { messages, ...(typeof surfaceId === "string" ? { surfaceId } : {}) };
+}
+
+/**
+ * The one part of the tool's contract that is this app's rather than A2UI's:
+ * the turn writes to the surface the Host named, not to the one the model
+ * claims. Everything else `createUISendNormalizer` already refuses — a missing
+ * or misplaced `createSurface`, a foreign catalogId, components and functions
+ * outside the subset, and a surface left without a `root` to render from.
+ *
+ * The target is a required argument rather than one defaulting to the model's
+ * own `createSurface.surfaceId`, because that default would make the check
+ * agree with whatever it was meant to catch.
+ */
+function assertHostSurface(messages: readonly SpecA2UIMessage[], target: string): void {
+  for (const [index, message] of messages.entries()) {
+    // Every message body but the shared `version` discriminator carries the
+    // surface it targets; which key holds it depends on the message type.
+    const body = Object.values(message).find((value) => value && typeof value === "object") as
+      { surfaceId?: unknown } | undefined;
+    if (body && typeof body.surfaceId === "string" && body.surfaceId !== target) {
+      throw new Error(`message ${index} targets surface "${body.surfaceId}"; this turn's surface is "${target}"`);
     }
   }
 }
@@ -97,37 +151,48 @@ export function createScopedCatalog<TComponent extends ComponentApi = ComponentA
   const validateComponent = createCatalogComponentValidator(catalog);
 
   const allowed = new Set(functions.map((fn) => fn.name));
-  // `buildUIInstructions` can only name functions the published catalog JSON
-  // declares. The runtime implements eleven more (arithmetic and comparison),
-  // so any of those we allow have to be described by hand or the model will
-  // never know they exist.
-  const documented = options.functionNames?.filter((name) => DOCUMENTED_FUNCTIONS.has(name));
-  const undocumented = [...allowed].filter((name) => !DOCUMENTED_FUNCTIONS.has(name));
+  // One descriptor behind all three projections. `baseFunctionNames` is the
+  // same array the catalog above was narrowed from, so the renderer, the
+  // prompt fragment and the tool schema cannot name different function sets.
+  // Omitting it means every catalog function, which is what the runtime
+  // catalog above also falls back to.
+  const descriptor: CatalogPromptDescriptor = {
+    id: options.id,
+    baseComponentNames: options.componentNames,
+    ...(options.functionNames ? { baseFunctionNames: options.functionNames } : {}),
+  };
 
   const instructions = buildUIInstructions({
-    basicComponentNames: options.componentNames,
-    ...(documented ? { basicFunctionNames: documented } : {}),
-    additionalInstructions: [
-      ...(undocumented.length > 0
-        ? [`Additional catalog functions, not listed above but available: ${undocumented
-          .map((name) => `${name}(a, b)`).join(", ")}. Each takes numeric args and returns a number.`]
-        : []),
-      ...(options.additionalInstructions ?? []),
-    ],
+    customCatalog: descriptor,
+    ...(options.additionalInstructions ? { additionalInstructions: options.additionalInstructions } : {}),
   });
+
+  const toolCatalog = createUIToolCatalog(descriptor, A2UI_PROTOCOL_VERSION);
+  const sendTool = createUISendToolSpec(toolCatalog);
+  const normalizeSend = createUISendNormalizer({ mode: "strict", catalog: toolCatalog });
+
+  const parse = (payload: unknown): SpecA2UIMessage[] => {
+    const { uiMessages } = normalizeUIResponse(payload, { mode: "strict", validateComponent });
+    return uiMessages;
+  };
 
   return {
     catalog,
     componentNames: options.componentNames,
     functionNames: [...allowed],
     instructions,
-    parse(payload) {
-      const { uiMessages } = normalizeUIResponse(payload, { mode: "strict", validateComponent });
-      assertKnownFunctions(uiMessages, allowed);
+    sendTool,
+    parse,
+    // `createUISendNormalizer` validates against the descriptor above, so it
+    // is the closed world: components outside the subset, functions outside
+    // the subset, invented function names, and a surface left without a root
+    // are all refused here. `parse` stays the renderer-catalog projection of
+    // the same subset, used where there is no tool call to read.
+    parseToolArguments(args, surfaceId) {
+      const { messages } = readSendArguments(args);
+      const { uiMessages } = normalizeSend({ messages });
+      assertHostSurface(uiMessages, surfaceId);
       return uiMessages;
     },
   };
 }
-
-/** Functions the published basic-catalog JSON declares, and only those. */
-const DOCUMENTED_FUNCTIONS = new Set<string>(A2UI_BASIC_FUNCTIONS as readonly string[]);

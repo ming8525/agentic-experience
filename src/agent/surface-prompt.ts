@@ -8,7 +8,6 @@
  * the values already are, draw the surface.
  */
 
-import type { ScopedCatalog } from "../a2ui/scoped-catalog.js";
 import type { AppScope } from "../scope/food-scope.js";
 import type { FieldSpec, MethodSpec, ShapeSpec } from "../service/food-service.js";
 
@@ -73,32 +72,45 @@ export function describeServiceContract(scope: AppScope): string {
   ].join("\n");
 }
 
-/** Rules that are about this app rather than about A2UI. */
+/**
+ * Rules that are about this app rather than about A2UI.
+ *
+ * Everything the `send_ui_to_client` description already states is gone from
+ * here: the catalog id, full surface replacement, the `root` id, flat
+ * component arrays, one template over an array instead of N copies, relative
+ * paths inside a template, and the ban on emitting markup. What is left is
+ * what the tool cannot know — that the Host owns the data model and has
+ * already written it, what the paths and action names in this contract mean,
+ * and how this app renders money.
+ *
+ * The first rule is the one that now has to argue: the tool description's own
+ * worked example writes the data model with literal values, which is exactly
+ * what this app must not do.
+ */
 const APP_RULES: readonly string[] = [
-  "Emit only createSurface and updateComponents. Do not emit updateDataModel — the Host has already written the data, and writing it again only overwrites it with values you made up.",
+  "Emit only createSurface and updateComponents. Never emit updateDataModel, including in the template pattern the tool description demonstrates — the Host has already written this turn's data, and writing it again replaces real values with ones you made up.",
   "Every name, price and quantity on screen must be bound to one of the paths listed above; do not write such a value as a literal. Fixed wording like titles and button labels is literal.",
-  "For repeated content, use one template component plus { componentId, path } over the array; do not hand-write N copies. Binding paths inside a template are relative to the current array item (write \"name\", not \"/result/menu/items/0/name\").",
   "Every path that appears in a submit button's action.event.context must be displayed by some component on the same screen; only identifiers such as ids are exempt.",
   "Money fields are in cents, so render them as currency with formatCurrency(value: divide(thatField, 100), currency: 'CNY').",
-  "Redraw the whole screen every turn, and the root component's id must be \"root\".",
   "A button's action.event.name must be one of the method names listed above; do not invent one. The app uses that name to decide which method to run next.",
-  // The harness always registers read_file and task. Neither has anything to
-  // offer here, and a call to either just costs a round trip.
-  "Do not call any tool. Everything you need for this turn is in this message; answer directly and give the <a2ui-json>.",
 ];
 
 export interface SurfacePromptOptions {
   readonly scope: AppScope;
-  readonly scoped: ScopedCatalog;
 }
 
-export function buildSurfaceSystemPrompt({ scope, scoped }: SurfacePromptOptions): string {
+/**
+ * The catalog is no longer described here. `scoped.sendTool` carries the
+ * component schemas, the protocol rules and the catalog id in the one place
+ * the model is generating against; repeating them in the system prompt would
+ * be ~29 KB of duplicate text that can drift out of agreement with the schema
+ * the call is actually checked by.
+ */
+export function buildSurfaceSystemPrompt({ scope }: SurfacePromptOptions): string {
   return [
     `You generate the interface for a food-ordering app. The app's intent: ${scope.intent}`,
     "",
-    scoped.instructions,
-    "",
-    `createSurface's catalogId must be "${scope.catalogId}", not A2UI's generic basic catalog id.`,
+    `Answer every turn by calling send_ui_to_client exactly once with the whole screen, then saying one short sentence to the user. The tool checks the surface against this app's catalog and rules; if it refuses, read what it says, fix that, and call it again.`,
     "",
     "== This app's service contract ==",
     describeServiceContract(scope),
@@ -127,6 +139,6 @@ export function buildTurnMessage(turn: TurnContext): string {
     `Result summary (a summary only — the full data is at the paths above; do not hard-code values from this summary into the surface):`,
     JSON.stringify(turn.agentSummary),
     "",
-    `Emit this turn's surface. Use "${turn.surfaceId}" as the surfaceId.`,
+    `Emit this turn's surface through send_ui_to_client. Use "${turn.surfaceId}" as the surfaceId.`,
   ].join("\n");
 }

@@ -1,4 +1,9 @@
-/** JSON-only, stateless Responses protocol, deliberately migrated from the local browser spike. */
+/**
+ * The parts of the Responses contract the SDK does not hold for us: bounded JSON
+ * copying, the exact-token echo guard, a fixed safe error vocabulary, and
+ * fail-closed validation of a raw response before `@langchain/openai` parses it.
+ * Protocol shape, tool conversion, history and output parsing are the SDK's job.
+ */
 export type JSONValue = null | boolean | number | string | JSONValue[] | JSONObject;
 export interface JSONObject { [key: string]: JSONValue }
 
@@ -33,8 +38,6 @@ const SAFE_ERRORS = {
   unknown_tool: "The model requested a tool that was not offered for this request.",
   invalid_call_id: "A function call ID is missing, duplicated or already used.",
   parallel_tool_calls: "The service returned multiple function calls despite the single-call policy.",
-  invalid_history: "The message history has missing, unmatched or inconsistent tool replay data.",
-  missing_reasoning_replay: "Reasoning cannot be replayed without encrypted stateless continuation data.",
   refusal: "The model refused the request. The task is not complete.",
   unsupported_options: "This adapter only supports non-streaming stateless Responses requests.",
   aborted: "The run was cancelled. No late model result will be executed.",
@@ -52,8 +55,8 @@ export class ArcGISResponsesError extends Error {
   }
 }
 
-function fail(code: ResponsesErrorCode): never { throw new ArcGISResponsesError(code); }
-function record(value: unknown): value is Record<string, unknown> {
+export function fail(code: ResponsesErrorCode): never { throw new ArcGISResponsesError(code); }
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function nonempty(value: unknown): value is string {
@@ -97,52 +100,18 @@ export function copyJSON(value: unknown, code: ResponsesErrorCode): JSONValue {
   try { return copy(value, 0); } catch { return fail(code); }
 }
 
-export interface ResponsesFunctionTool extends JSONObject {
-  type: "function";
-  name: string;
-  parameters: JSONObject;
-  strict: false;
-}
-
-/** Input is the public convertToOpenAITool(tool) result, without strict overrides. */
-export function toResponsesTools(converted: readonly unknown[]): ResponsesFunctionTool[] {
-  const snapshot = copyJSON(converted, "invalid_tools");
-  if (!Array.isArray(snapshot)) fail("invalid_tools");
-  const names = new Set<string>();
-  return snapshot.map((tool) => {
-    if (!record(tool) || tool.type !== "function" || !record(tool.function)) fail("invalid_tools");
-    const fn = tool.function;
-    if (!nonempty(fn.name) || !/^[A-Za-z0-9_-]{1,64}$/.test(fn.name) || names.has(fn.name)) fail("invalid_tools");
-    if (!record(fn.parameters)) fail("invalid_tools");
-    if (fn.description !== undefined && typeof fn.description !== "string") fail("invalid_tools");
-    names.add(fn.name);
-    // No schema normalization: optional/defaulted inputs stay optional.
-    return {
-      type: "function", name: fn.name,
-      ...(fn.description !== undefined ? { description: fn.description } : {}),
-      parameters: fn.parameters as JSONObject, strict: false,
-    };
-  });
-}
-
-export interface ResponsesToolCall {
-  type: "tool_call";
-  id: string;
-  name: string;
-  args: JSONObject;
-}
-export interface ParsedResponsesOutput {
-  text: string;
-  toolCalls: ResponsesToolCall[];
-  output: JSONObject[];
-}
-
 function parseArguments(value: unknown): JSONObject {
   if (typeof value !== "string") fail("invalid_arguments");
   let parsed: unknown;
   try { parsed = JSON.parse(value); } catch { fail("invalid_arguments"); }
   if (!record(parsed)) fail("invalid_arguments");
   return copyJSON(parsed, "invalid_arguments") as JSONObject;
+}
+
+/** The text a block list renders as, so a split credential cannot slip through. */
+function joinText(blocks: readonly JSONValue[]): string {
+  return blocks.map((block) => typeof block === "string" ? block
+    : record(block) && typeof block.text === "string" ? block.text : "").join("");
 }
 
 /** Exact current-token matches only, including JSON-escaped function arguments; not arbitrary encodings. */
@@ -160,55 +129,10 @@ export function assertNoCredential(value: unknown, token: string): void {
         pending.push(entry);
       }
       if (node.type === "function_call" && typeof node.arguments === "string") pending.push(parseArguments(node.arguments));
+      // A secret split across adjacent text blocks is still the secret.
+      if (Array.isArray(node.content)) pending.push(joinText(node.content));
     }
   }
-}
-
-function parseOutput(value: unknown, toolNames: ReadonlySet<string>): ParsedResponsesOutput {
-  if (!Array.isArray(value) || value.length === 0) fail("invalid_response");
-  if (value.length > RESPONSES_LIMITS.outputItems) fail("response_limit");
-  const output = copyJSON(value, "invalid_response") as JSONObject[];
-  const texts: string[] = [];
-  const toolCalls: ResponsesToolCall[] = [];
-  const callIds = new Set<string>();
-  for (const item of output) {
-    if (!record(item) || typeof item.type !== "string") fail("invalid_response");
-    // status is optional on standard reasoning / function_call items.
-    if (item.status !== undefined && item.status !== "completed") fail("incomplete_response");
-    switch (item.type) {
-      case "reasoning":
-        if (!nonempty(item.encrypted_content)) fail("missing_reasoning_replay");
-        if (item.summary !== undefined && (!Array.isArray(item.summary) || item.summary.some((block) =>
-          !record(block) || block.type !== "summary_text" || typeof block.text !== "string"))) fail("invalid_response");
-        if (item.content !== undefined && (!Array.isArray(item.content) || item.content.some((block) =>
-          !record(block) || block.type !== "reasoning_text" || typeof block.text !== "string"))) fail("unsupported_content");
-        break;
-      case "message":
-        // Unlike reasoning/function_call, an output message requires a status.
-        if (item.status !== "completed") fail("incomplete_response");
-        if (item.role !== "assistant" || !Array.isArray(item.content)) fail("invalid_response");
-        for (const block of item.content) {
-          if (!record(block)) fail("invalid_response");
-          if (block.type === "refusal") fail("refusal");
-          if (block.type !== "output_text") fail("unsupported_content");
-          if (typeof block.text !== "string") fail("invalid_response");
-          texts.push(block.text);
-        }
-        break;
-      case "function_call":
-        if (!nonempty(item.call_id) || callIds.has(item.call_id)) fail("invalid_call_id");
-        callIds.add(item.call_id);
-        if (typeof item.name !== "string" || !toolNames.has(item.name)) fail("unknown_tool");
-        toolCalls.push({ type: "tool_call", id: item.call_id, name: item.name, args: parseArguments(item.arguments) });
-        break;
-      default:
-        fail("unsupported_content");
-    }
-  }
-  if (toolCalls.length > 1) fail("parallel_tool_calls");
-  const text = texts.join("");
-  if (!text.trim() && toolCalls.length === 0) fail("invalid_response");
-  return { text, toolCalls, output };
 }
 
 export function isAuthenticationCode(code: unknown): boolean {
@@ -231,11 +155,69 @@ export function isCredentialRejection(error: unknown): boolean {
   return false;
 }
 
-export function parseResponsesResponse(
-  value: unknown,
-  tools: readonly ResponsesFunctionTool[],
-  previousCallIds: readonly string[] = [],
-): ParsedResponsesOutput {
+/**
+ * The SDK accepts a refusal, an unfinished response and an unoffered tool as
+ * ordinary output. None of those may ever become an AIMessage here, so the raw
+ * payload is judged before it is parsed.
+ *
+ * A reasoning item carrying no `encrypted_content` used to be rejected, because
+ * replaying the ciphertext was the policy. It no longer is — the adapter neither
+ * requests reasoning ciphertext nor replays reasoning items at all — so a bare
+ * reasoning item is now the normal shape and is simply shape-checked.
+ */
+function assertValidOutput(value: unknown, toolNames: ReadonlySet<string>): string {
+  if (!Array.isArray(value) || value.length === 0) fail("invalid_response");
+  if (value.length > RESPONSES_LIMITS.outputItems) fail("response_limit");
+  let text = "";
+  let calls = 0;
+  const callIds = new Set<string>();
+  for (const item of value) {
+    if (!record(item) || typeof item.type !== "string") fail("invalid_response");
+    // status is optional on standard reasoning / function_call items.
+    if (item.status !== undefined && item.status !== "completed") fail("incomplete_response");
+    switch (item.type) {
+      case "reasoning":
+        if (item.summary !== undefined && (!Array.isArray(item.summary) || item.summary.some((block) =>
+          !record(block) || block.type !== "summary_text" || typeof block.text !== "string"))) fail("invalid_response");
+        if (item.content !== undefined && (!Array.isArray(item.content) || item.content.some((block) =>
+          !record(block) || block.type !== "reasoning_text" || typeof block.text !== "string"))) fail("unsupported_content");
+        break;
+      case "message":
+        // Unlike reasoning/function_call, an output message requires a status.
+        if (item.status !== "completed") fail("incomplete_response");
+        if (item.role !== "assistant" || !Array.isArray(item.content)) fail("invalid_response");
+        for (const block of item.content) {
+          if (!record(block)) fail("invalid_response");
+          if (block.type === "refusal") fail("refusal");
+          if (block.type !== "output_text") fail("unsupported_content");
+          if (typeof block.text !== "string") fail("invalid_response");
+          text += block.text;
+        }
+        break;
+      case "function_call":
+        if (!nonempty(item.call_id) || callIds.has(item.call_id)) fail("invalid_call_id");
+        callIds.add(item.call_id);
+        if (typeof item.name !== "string" || !toolNames.has(item.name)) fail("unknown_tool");
+        parseArguments(item.arguments);
+        calls += 1;
+        break;
+      default:
+        fail("unsupported_content");
+    }
+  }
+  if (calls > 1) fail("parallel_tool_calls");
+  if (!text.trim() && calls === 0) fail("invalid_response");
+  return text;
+}
+
+/**
+ * Returns the hardened snapshot the SDK is allowed to see, plus the assistant
+ * text joined across output items — a credential split over two messages is
+ * only visible once they are joined. Callers hand the SDK the copy rather than
+ * the original so a getter cannot present one value to validation and another
+ * to parsing.
+ */
+export function assertValidResponsePayload(value: unknown, toolNames: ReadonlySet<string>): { payload: JSONObject; text: string } {
   const snapshot = copyJSON(value, "invalid_response");
   if (!record(snapshot)) fail("invalid_response");
   if (snapshot.error != null) {
@@ -245,87 +227,8 @@ export function parseResponsesResponse(
     fail("service_error");
   }
   if (snapshot.status !== "completed" || snapshot.incomplete_details != null) fail("incomplete_response");
-  const parsed = parseOutput(snapshot.output, new Set(tools.map((tool) => tool.name)));
-  if (parsed.toolCalls.some((call) => previousCallIds.includes(call.id))) fail("invalid_call_id");
-  return parsed;
-}
-
-export interface ResponsesHistoryMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: unknown;
-  toolCalls?: unknown;
-  toolCallId?: unknown;
-  replay?: unknown;
-}
-
-/** LangChain string or text-block content only; no lossy image/audio conversion. */
-function textContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) fail("unsupported_content");
-  const blocks = copyJSON(content, "unsupported_content") as JSONValue[];
-  return blocks.map((block) => {
-    if (!record(block) || block.type !== "text" || typeof block.text !== "string") fail("unsupported_content");
-    return block.text;
-  }).join("");
-}
-
-function equalJSON(a: JSONValue, b: JSONValue): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((entry, index) => equalJSON(entry, b[index]));
-  if (record(a) && record(b)) {
-    const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && equalJSON(a[key] as JSONValue, b[key] as JSONValue));
-  }
-  return false;
-}
-
-export function toResponsesInput(history: readonly ResponsesHistoryMessage[], tools: readonly ResponsesFunctionTool[]): {
-  input: JSONObject[];
-  callIds: string[];
-} {
-  if (history.length > RESPONSES_LIMITS.historyMessages) fail("request_limit");
-  const input: JSONObject[] = [];
-  const seen = new Set<string>();
-  const pending = new Set<string>();
-  const toolNames = new Set(tools.map((tool) => tool.name));
-  for (const message of history) {
-    const text = textContent(message.content);
-    if (text.length > RESPONSES_LIMITS.requestBytes) fail("request_limit");
-    if (message.role === "tool") {
-      if (!nonempty(message.toolCallId) || !pending.delete(message.toolCallId)) fail("invalid_history");
-      input.push({ type: "function_call_output", call_id: message.toolCallId, output: text });
-    } else {
-      if (pending.size > 0) fail("invalid_history");
-      if (message.role === "assistant" && message.replay !== undefined) {
-        const calls = message.toolCalls ?? [];
-        if (!Array.isArray(calls)) fail("invalid_history");
-        const replay = parseOutput(message.replay, toolNames);
-        // Fail closed if another layer has dropped or changed the executable call.
-        if (replay.text !== text || calls.length !== replay.toolCalls.length) fail("invalid_history");
-        replay.toolCalls.forEach((expected, index) => {
-          const call: unknown = calls[index];
-          if (!record(call) || call.id !== expected.id || call.name !== expected.name ||
-            (call.type !== undefined && call.type !== "tool_call") ||
-            !equalJSON(copyJSON(call.args, "invalid_history"), expected.args)) fail("invalid_history");
-          if (seen.has(expected.id)) fail("invalid_call_id");
-          seen.add(expected.id);
-          pending.add(expected.id);
-        });
-        // Replay the exact ordered JSON items once, never regenerate assistant text.
-        input.push(...replay.output);
-      } else {
-        if (message.role === "assistant") {
-          const calls = message.toolCalls ?? [];
-          if (!Array.isArray(calls) || calls.length > 0) fail("invalid_history");
-        } else if (message.role !== "system" && message.role !== "user") fail("unsupported_content");
-        input.push({ role: message.role, content: text });
-      }
-    }
-    if (input.length > RESPONSES_LIMITS.inputItems) fail("request_limit");
-  }
-  if (pending.size > 0) fail("invalid_history");
-  if (new TextEncoder().encode(JSON.stringify(input)).byteLength > RESPONSES_LIMITS.requestBytes) fail("request_limit");
-  return { input, callIds: [...seen] };
+  const text = assertValidOutput(snapshot.output, toolNames);
+  return { payload: snapshot as JSONObject, text };
 }
 
 export function assertNotAborted(signal?: AbortSignal): void {

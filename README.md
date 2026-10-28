@@ -55,9 +55,10 @@ come from bindings.
 
 **Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
 
-- **The Host's writes must be ingested before the agent's components** in each turn. A
-  node binds its dynamic props when it is created, so structure that arrives ahead of its
-  data renders blank and stays blank.
+- **A node built before its data renders blank, then picks the data up.** An earlier
+  measurement said it stayed blank, which is why each turn ingests the Host's writes
+  first; against the installed renderer that ordering is now a precaution against an
+  empty-shape flash rather than a correctness requirement.
 - **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
   `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
 - **`formatString` interpolates**, despite a Zod signature that reads like a plain
@@ -109,12 +110,36 @@ files, logs, or browser storage; refresh tokens are not kept and tokens are not 
 Disconnecting does not end the Portal SSO session.
 
 Requests are fixed to `POST {baseURL}/responses` with `x-Esri-Authorization: Bearer <token>`,
-native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and encrypted
-reasoning replay. No Chat Completions, proxy, or automatic retry.
+native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and **no `include`**
+— encrypted reasoning is neither requested nor replayed. No Chat Completions, proxy, or
+automatic retry.
+
+**Why reasoning is not replayed.** A turn makes at least two model calls — the model submits
+the surface through the send tool, then writes its sentence on a second call. Against the
+live endpoint that second call failed intermittently with
+`invalid_encrypted_content: the encrypted content for item rs_… could not be verified`.
+Captured response headers show why: `aimodelsdev.arcgis.com` load-balances across at least
+two backends with no session affinity — successes carry `server: Microsoft-IIS/10.0` and no
+region header, failures carry `server: istio-envoy` and `x-ms-region: South Central US`. A
+ZDR encrypted-reasoning blob is bound to the instance that minted it, so replaying it is a
+coin flip. That is a service-side defect, raised separately.
+
+The deliberate trade: stop requesting `reasoning.encrypted_content` **and** strip reasoning
+items out of the replayed history. Dropping the request alone is not enough —
+`@langchain/openai`'s converter replays an assistant message's `response_metadata.output`
+array verbatim and never reaches its reasoning-aware branch, so a reasoning item would still
+go back out carrying a server-assigned `id` under `store: false`, which is a different
+failure rather than a fix. `stripReasoningFromReplay` in
+[`src/agent/arcgis-responses-model.ts`](src/agent/arcgis-responses-model.ts) does this where
+the next request's history is shaped, not in the hardened fetch, which stays a faithful
+report of what the service returned. The model therefore loses its chain of thought between
+tool rounds; the tool result text carries what the next round needs, and the tool loop works.
+`include` is now forbidden by `assertConformingRequest`, so an SDK change that starts sending
+it again fails closed.
 
 ## Verification
 
-`npm test` — **164/164 passing**: the food-ordering Host, the turn conventions, the three
+`npm test` — **165/165 passing**: the food-ordering Host, the turn conventions, the three
 turns rendered headlessly, the scoped catalog and the prompt it produces, the generation
 pipeline with a scripted model in place of a live one, the renderer constraints the design
 depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session lifecycle
@@ -142,7 +167,7 @@ models, Portals, or Origins.
 needs the `process.platform` define and the bare-`path` alias in
 [`vite.config.ts`](vite.config.ts); both were already there from an earlier SDK spike.
 
-The bundle is ~2.39 MB (~702 kB gzipped) and the build reports `node:path` and `util` as
+The bundle is ~2.74 MB (~776 kB gzipped) and the build reports `node:path` and `util` as
 externalised through `langsmith` and `fill-range`. That cost is accepted for now on the
 grounds that the builder will need the harness and the two halves should not diverge;
 code splitting is the obvious later fix, since the builder is a separate route.

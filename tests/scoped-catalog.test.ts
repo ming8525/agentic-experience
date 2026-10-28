@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { A2UI_BASIC_FUNCTIONS, A2UI_PROTOCOL_VERSION as V } from "@agentic-ui-experience/ui-core";
+import { A2UI_PROTOCOL_VERSION as V, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
 import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
@@ -14,11 +14,16 @@ const scoped = createScopedCatalog({
   functionNames: FOOD_SCOPE.functionNames,
 });
 
-function messages(components: unknown[]): unknown {
+function messages(components: unknown[]): unknown[] {
   return [
     { version: V, createSurface: { surfaceId: "food", catalogId: FOOD_SCOPE.catalogId } },
     { version: V, updateComponents: { surfaceId: "food", components } },
   ];
+}
+
+/** One `send_ui_to_client` call for this scope's surface. */
+function sent(components: unknown[]): SpecA2UIMessage[] {
+  return scoped.parseToolArguments({ messages: messages(components) }, "food");
 }
 
 test("the scope narrows the catalog to its component profile", () => {
@@ -48,28 +53,49 @@ test("a component inside the profile is accepted", () => {
 });
 
 test("an invented catalog function is rejected rather than rendering blank", () => {
-  // The catalog validator alone will not catch this: `FunctionCallSchema.call`
-  // is a plain string, so the component passes schema validation and the value
-  // resolves to undefined at render.
+  // Function names used to pass validation and resolve to undefined at render.
+  // The descriptor's function set is closed now, so this is the package's job;
+  // the test stays because a regression either way is silent on screen.
   assert.throws(
-    () => scoped.parse(messages([
-      { id: "root", component: "Text", text: { call: "sumOf", args: { a: 1 }, returnType: "string" } },
-    ])),
-    /calls "sumOf"/,
+    () => sent([{ id: "root", component: "Text", text: { call: "sumOf", args: { a: 1 }, returnType: "string" } }]),
+    /sumOf/,
   );
 });
 
-test("a function the scope excludes is rejected even though the runtime has it", () => {
-  const narrow = createScopedCatalog({
-    id: "https://agentic-workspace.invalid/narrow.json",
-    componentNames: ["Text"],
-    functionNames: ["formatString"],
-  });
+test("a function the scope excludes is rejected even though the catalog declares it", () => {
+  // formatDate is one of the 25 the catalog declares and not one of the six
+  // FOOD_SCOPE allows, so this is the scope being enforced, not the catalog.
+  assert.ok(!FOOD_SCOPE.functionNames.includes("formatDate"));
   assert.throws(
-    () => narrow.parse(messages([
-      { id: "root", component: "Text", text: { call: "formatCurrency", args: { value: 1, currency: "CNY" }, returnType: "string" } },
-    ])),
-    /calls "formatCurrency"/,
+    () => sent([
+      { id: "root", component: "Text", text: { call: "formatDate", args: { value: 1, format: "yyyy" }, returnType: "string" } },
+    ]),
+    /formatDate/,
+  );
+});
+
+test("formatCurrency over divide is accepted — the way this app renders cents", () => {
+  const parsed = sent([{
+    id: "root",
+    component: "Text",
+    text: {
+      call: "formatCurrency",
+      returnType: "string",
+      args: {
+        value: { call: "divide", returnType: "number", args: { a: { path: "/result/order/totalCents" }, b: 100 } },
+        currency: "CNY",
+      },
+    },
+  }]);
+  assert.equal(parsed.length, 2);
+});
+
+test("a surface with no root component is rejected", () => {
+  // It is not a protocol error: it validates, renders nothing, and the WYSIWYS
+  // check passes because there is no tree to walk.
+  assert.throws(
+    () => sent([{ id: "body", component: "Text", text: "hello" }]),
+    /root/,
   );
 });
 
@@ -79,15 +105,6 @@ test("the prompt names the profile's components and no others", () => {
   for (const excluded of ["Slider", "ChoicePicker", "DateTimeInput", "AudioPlayer"]) {
     assert.ok(!prompt.includes(`Allowed components:`.concat(" ", excluded)), excluded);
   }
-});
-
-test("functions the catalog JSON omits are still described to the model", () => {
-  // `divide` is implemented by the runtime but absent from the published
-  // catalog schema, so `buildUIInstructions` cannot list it and the prompt has
-  // to say so by hand — otherwise cents can never be rendered as currency.
-  assert.ok(!(A2UI_BASIC_FUNCTIONS as readonly string[]).includes("divide"));
-  assert.ok(scoped.functionNames.includes("divide"));
-  assert.match(scoped.instructions, /divide\(a, b\)/);
 });
 
 test("the service contract tells the model the field names it must bind", () => {
@@ -115,13 +132,34 @@ test("a write method is marked as something the model cannot call", () => {
   assert.ok(!/searchRestaurants\(query: string\)\s+\[write:/.test(text));
 });
 
-test("the system prompt carries the catalog, the contract and the app rules", () => {
-  const prompt = buildSurfaceSystemPrompt({ scope: FOOD_SCOPE, scoped });
+test("the send tool is the same subset as the catalog and the prompt", () => {
+  assert.equal(scoped.sendTool.name, "send_ui_to_client");
+  const schema = JSON.stringify(scoped.sendTool.parameters);
+  for (const name of FOOD_SCOPE.componentNames) assert.ok(schema.includes(`"${name}"`), name);
+  for (const excluded of ["Slider", "ChoicePicker", "DateTimeInput", "AudioPlayer", "Tabs", "Modal"]) {
+    assert.ok(!schema.includes(`"${excluded}"`), excluded);
+    assert.ok(!scoped.instructions.includes(`Allowed components:`.concat(" ", excluded)), excluded);
+  }
+  // The function set is the scope's too, so the schema the model generates
+  // against is the same closed world `parseToolArguments` judges it by.
+  for (const name of FOOD_SCOPE.functionNames) assert.ok(schema.includes(`"${name}"`), name);
+  for (const excluded of ["formatDate", "openUrl", "greater_than"]) {
+    assert.ok(!schema.includes(`"${excluded}"`), excluded);
+  }
+  // The catalog id is in the tool description, which is why the system prompt
+  // no longer repeats it.
+  assert.ok(scoped.sendTool.description.includes(FOOD_SCOPE.catalogId));
+});
+
+test("the system prompt carries the contract and the app rules, not the catalog", () => {
+  const prompt = buildSurfaceSystemPrompt({ scope: FOOD_SCOPE });
   assert.ok(prompt.includes(FOOD_SCOPE.intent));
-  assert.ok(prompt.includes(FOOD_SCOPE.catalogId));
-  assert.ok(prompt.includes("Allowed components:"));
   assert.ok(prompt.includes("/draft/order/lines"));
-  assert.ok(prompt.includes("Do not emit updateDataModel"));
+  assert.ok(prompt.includes("Never emit updateDataModel"));
+  // The tool description owns these; repeating them here is what this change
+  // removed.
+  assert.ok(!prompt.includes("Allowed components:"));
+  assert.ok(!prompt.includes("Do not call any tool"));
 });
 
 test("every declared output path sits in a region the Host is allowed to write", () => {

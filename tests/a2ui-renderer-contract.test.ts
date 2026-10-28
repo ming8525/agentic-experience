@@ -123,16 +123,16 @@ test("a tree resolved after its data renders that data", () => {
   runtime.dispose();
 });
 
-test("a node binds its dynamic props once, when the node is created", () => {
-  // A component that arrives before the data it binds renders blank and stays
-  // blank: a later `updateDataModel` does not reach the node that was already
-  // built for it.
+test("a node built before its data renders blank, then picks the data up", () => {
+  // An earlier revision of this test asserted the opposite tail: that a built
+  // node stayed blank forever, which is why `AGENTS.md` orders the Host's
+  // writes ahead of the agent's components. Against the installed renderer a
+  // later `updateDataModel` does reach the node, so that ordering is no longer
+  // what makes a surface correct.
   //
-  // This is the constraint behind the ordering rule in `AGENTS.md` — within a
-  // turn, the Host's writes are ingested before the agent's components. Under
-  // that order a surface renders correctly and keeps doing so across turns,
-  // because replacing a component builds a new node against data that is
-  // already present (see the test below).
+  // It is still worth doing — data-first means the surface is never briefly
+  // visible as an empty shape — but the live turn-2 hang that first prompted
+  // the rule has not been re-tested under this behaviour.
   const runtime = open();
   runtime.ingest([components(boundTree)]);
   const surface = runtime.getState().surfaces[0]!;
@@ -144,12 +144,11 @@ test("a node binds its dynamic props once, when the node is created", () => {
   });
 
   runtime.ingest([data("/x", "X")]);
-  assert.deepEqual(
+  assert.equal(
     (getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
-    undefined,
-    "renderer behaviour changed — a built node now tracks later data writes",
+    "X",
+    "renderer behaviour changed — a built node no longer tracks later data writes",
   );
-  // The surface itself is correct; only the already-built node is blank.
   assert.equal(surface.dataModel.get("/x"), "X");
   resolver.dispose();
   runtime.dispose();

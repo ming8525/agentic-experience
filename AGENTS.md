@@ -70,8 +70,8 @@ somewhere to land. The method set is what the builder is really designing.
 
 ## Rules for generated UI
 
-Two of these are enforced in code. The rest are preferences carried by the prompt, and
-are marked as such — a preference that pretends to be a guarantee is worse than no rule.
+Two of these are enforced in code. The rest are preferences, and are marked as such —
+a preference that pretends to be a guarantee is worse than no rule.
 
 **Enforced.**
 
@@ -80,15 +80,19 @@ are marked as such — a preference that pretends to be a guarantee is worse tha
    own records — submitted names and prices are display copies and are discarded. A
    generated surface can be wrong, mis-bound, or hostile; it cannot change what is
    charged. This is the only place safety lives.
-2. **Within a turn, the Host's writes are ingested before the agent's components.**
-   A node binds its dynamic props when it is created, so structure that arrives ahead
-   of its data renders blank and stays blank. Data first also means a surface is never
-   briefly visible as an empty shape.
-3. **No executable code generation, ever.** The agent emits A2UI messages, never HTML,
+2. **No executable code generation, ever.** The agent emits A2UI messages, never HTML,
    JSX, CSS, JS, or component implementations. Enforced by strict catalog validation.
 
 **Preferences, carried by the prompt.**
 
+3. **Within a turn, ingest the Host's writes before the agent's components.** This was
+   an enforced rule, on the grounds that a node binds its dynamic props once at
+   creation and so stays blank if its data arrives later. Against the installed
+   renderer that is no longer true — a later `updateDataModel` does reach a built node
+   (`tests/a2ui-renderer-contract.test.ts`). Keep the ordering anyway, so a surface is
+   never briefly visible as an empty shape, but do not treat it as what makes a surface
+   correct. The live turn-2 hang that produced the rule has not been re-tested under
+   the current behaviour.
 4. **Prefer binding to transcription — but only where A2UI itself calls for it.**
    The protocol's own guidance is explicit: *"If every value you render is static and
    known now, plain literal props with fixed children arrays are fine — reach for the
@@ -141,12 +145,16 @@ in `tests/a2ui-renderer-contract.test.ts`:
   the schema the runtime actually validates against.
 - Inside a template, binding paths and action-context paths resolve against the current
   array item, so one component definition yields per-item identity for free.
-- **Function names are not validated.** `FunctionCallSchema.call` is a plain `z.string()`,
-  so an invented function passes catalog validation and then resolves to `undefined` at
-  render — a blank label with no error. `createScopedCatalog` checks names itself.
-- The runtime implements eleven functions the published catalog JSON does not declare
-  (`divide`, `add`, comparisons). They work, but `buildUIInstructions` cannot list them,
-  so any you allow must be described to the model by hand.
+- **The renderer's own catalog does not validate function names.**
+  `FunctionCallSchema.call` is a plain `z.string()`, so an invented function passes
+  catalog validation and then resolves to `undefined` at render — a blank label with no
+  error. Fixed in 0.0.1-beta.9 on the descriptor path only: a `CatalogPromptDescriptor`
+  carries `baseFunctionNames`/`customFunctions`, and `createUISendNormalizer` rejects
+  unknown and out-of-scope names against it. Validate tool calls through that path, not
+  through `normalizeUIResponse` with a renderer catalog alone.
+- The published catalog JSON declares all 25 functions as of 0.0.1-beta.9, so
+  `buildUIInstructions` and the generated send-tool schema can both name `divide` and the
+  arithmetic and comparison functions. Nothing needs describing to the model by hand.
 
 ## Dependency boundaries
 
@@ -162,6 +170,33 @@ in `tests/a2ui-renderer-contract.test.ts`:
 - Do not adopt the sibling `agentic-ui-experience` repo's `apps/*`, scenario registry, chat
   lifecycle, or auth flow as an implicit foundation.
 - Keep model transport separate from task reasoning and business execution.
+
+### The ArcGIS Responses transport replays no reasoning
+
+A turn makes at least two model calls, and against the live endpoint the second one failed
+intermittently with `invalid_encrypted_content` for a `rs_…` item. Response headers show
+`aimodelsdev.arcgis.com` load-balancing across at least two backends with no session
+affinity (`server: Microsoft-IIS/10.0` on successes; `server: istio-envoy` with
+`x-ms-region: South Central US` on failures). A ZDR encrypted-reasoning blob is bound to the
+instance that minted it, so replaying it is a coin flip. Service-side defect, raised
+separately.
+
+**The deliberate trade:** the adapter neither requests `reasoning.encrypted_content` nor
+replays reasoning items, and the model loses its chain of thought between tool rounds. The
+tool result text carries what the next round needs, and it buys a tool loop that works.
+
+Two things are easy to get wrong here and are pinned by tests:
+
+- Dropping `include` is not sufficient. `@langchain/openai`'s converter replays an assistant
+  message's whole `response_metadata.output` array verbatim and never reaches its
+  reasoning-aware branch, so a reasoning item still goes out — without ciphertext but with a
+  server-assigned `id` under `store: false`, which is a different failure rather than a fix.
+  `stripReasoningFromReplay` filters that array where the next request's history is shaped,
+  not in the hardened fetch, which must keep reporting faithfully what the service said.
+  Assert on what reaches `fetch` across two turns, never on the message object alone.
+- `include` is now **forbidden** by `assertConformingRequest`, not pinned, so an SDK change
+  that starts sending it again fails closed. A reasoning item with no `encrypted_content` is
+  normal output and must be accepted.
 
 ## Safety and honesty
 
