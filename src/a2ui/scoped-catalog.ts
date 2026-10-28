@@ -31,8 +31,8 @@ import {
 
 // Defined with the rest of the scope's types; re-exported here because a
 // component profile is read far more often than it is declared.
-export type { BasicComponentName } from "../scope/contract.js";
-import type { BasicComponentName } from "../scope/contract.js";
+export type { BasicComponentName } from "../capability/contract.js";
+import type { BasicComponentName } from "../capability/contract.js";
 
 export interface ScopedCatalog<TComponent extends ComponentApi = ComponentApi> {
   /** Narrowed catalog; its id differs from the basic one, so surfaces must opt in. */

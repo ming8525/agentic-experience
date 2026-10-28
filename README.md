@@ -26,7 +26,8 @@ in the prompt.
 | Area | State |
 | --- | --- |
 | Food-ordering Host — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
-| Scope artifact — component subset, function subset, method contract, intent | Hand-written JSON, validated on load |
+| Capability declarations — what a provider really implements | JSON beside the code, validated on load |
+| Scope artifact — chosen capabilities, component subset, function subset, intent | Hand-written JSON, resolved against the registry |
 | Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
 | Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
 | Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
@@ -74,18 +75,22 @@ come from bindings.
 
 The builder: the conversation that produces a scope.
 
-The scope is now data — `src/scope/food-ordering.scope.json`, read through `parseAppScope`,
-which refuses a scope that is malformed or that breaks an invariant the rest of the app
-relies on (a write with `confirm: false`, an output outside `/result`, a component or
-function the catalog does not have). The end-user half runs from that file unchanged. That
-also answers where the line falls: the contract — names, parameters, effects, declared
-writes, intent — is the scope, and `createFoodHost` is only the backend behind it, which
-now refuses a declared method it does not implement rather than mis-routing the call.
+The builder designs against a **capability registry**, and that input now exists.
+Capabilities are declared beside their implementation
+(`src/service/food-capabilities.json`) and validated when the registry is built; a scope
+(`src/scope/food-ordering.scope.json`) only chooses which of them an app uses, which
+components and functions its surfaces may draw with, and what it is for. A scope may
+re-word a capability for the model but cannot reshape one, so a generated scope can get
+only three things wrong: an unprovided capability, a component or function the catalog does
+not have, and another app's catalog id. The end-user half runs from those two files
+unchanged.
 
-What remains is the builder's own conversation, and the open question is what it designs
-against: a capability list it carves a scope out of, or a scope whose method
-implementations are generated too. The first is the safer shape — the Host is the single
-place safety lives, so generating it generates the boundary.
+A provider need not be remote. A client-side map that answers queries and operates layers
+registers the same way — see `AGENTS.md`, including why a map is a capability rather than a
+component that carries data, and what a client-side Host's boundary does and does not
+cover. The next slice is a small stateful client-side provider, to settle what a
+side-effect-shaped `output` looks like and who owns a selection the user makes outside the
+generated surface.
 
 ## Run
 
@@ -150,7 +155,7 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **175/175 passing**: the food-ordering Host, the scope loader and what it
+`npm test` — **182/182 passing**: the food-ordering Host, the capability registry, the scope loader and what each
 refuses, the turn conventions, the three
 turns rendered headlessly, the scoped catalog and the prompt it produces, the generation
 pipeline with a scripted model in place of a live one, the renderer constraints the design

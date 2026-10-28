@@ -1,22 +1,32 @@
 /**
  * The scope that defines this app, loaded from data.
  *
- * `food-ordering.scope.json` is the whole app: the component subset narrows
- * the catalog the renderer validates with, and the method list is the entire
- * domain the agent can see. It is hand-written today and is what a builder
- * conversation will produce instead — which is why it is JSON read through
- * `parseAppScope` rather than TypeScript. A scope the program cannot check is
- * one no builder may be trusted to write.
+ * `food-ordering.scope.json` chooses the app: which of the Host's capabilities
+ * it uses, which components its surfaces may draw with, and its intent. The
+ * component subset narrows the catalog the renderer validates with, and the
+ * resolved method list is the entire domain the agent can see. It is
+ * hand-written today and is what a builder conversation will produce instead —
+ * which is why it is JSON read through `parseAppScope` rather than TypeScript.
+ * A scope the program cannot check is one no builder may be trusted to write.
  *
  * Loading happens at module load, so a malformed scope fails on import rather
  * than at the first turn.
  */
 
+import { createCapabilityRegistry } from "../capability/registry.js";
+import rawFoodCapabilities from "../service/food-capabilities.json";
 import { type AppScope, type FieldSpec, type ShapeSpec } from "./contract.js";
 import { parseAppScope } from "./load-scope.js";
 import rawFoodScope from "./food-ordering.scope.json";
 
-export const FOOD_SCOPE: AppScope = parseAppScope(rawFoodScope);
+/**
+ * What this build can do. One provider today; the point of the registry is
+ * that a client-side provider — a map answering queries and operating layers —
+ * registers here the same way.
+ */
+export const FOOD_CAPABILITIES = createCapabilityRegistry([rawFoodCapabilities]);
+
+export const FOOD_SCOPE: AppScope = parseAppScope(rawFoodScope, FOOD_CAPABILITIES);
 
 function identityFieldPaths(fields: readonly FieldSpec[], base: string, into: string[]): void {
   for (const field of fields) {

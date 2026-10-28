@@ -1,21 +1,21 @@
 /**
  * An in-memory food-ordering Host.
  *
- * This is the first half of the no-model spike: the implementation standing
- * behind the thing `AGENTS.md` calls the service contract. The contract itself
- * is data now and lives in `src/scope/food-ordering.scope.json`; this file is
- * what actually runs when one of its methods is invoked. The declared method
- * table is still the app's entire domain — there is no separately authored
- * data schema, only what those three signatures return.
+ * This is the first half of the no-model spike: one capability provider, and
+ * the implementation behind what `food-capabilities.json` beside it declares.
+ * The declared method table is still the app's entire domain — there is no
+ * separately authored data schema, only what those three signatures return.
  *
- * The split is the point: everything here is the backend, and everything in
- * the scope is what a builder conversation will produce.
+ * Three layers, each with one job: the declarations say what can be done and
+ * cannot be reshaped by a scope, this file does it, and the scope chooses
+ * which of it an app uses. Only the last is what a builder conversation
+ * produces.
  */
 
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { A2UI_PROTOCOL_VERSION } from "@agentic-ui-experience/ui-core";
 import { FOOD_SCOPE } from "../scope/food-scope.js";
-import type { MethodSpec } from "../scope/contract.js";
+import type { MethodSpec } from "../capability/contract.js";
 
 export interface Restaurant {
   readonly id: string;

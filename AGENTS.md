@@ -12,27 +12,78 @@ generated per turn at runtime and constrained by that scope.
 
 This is the thesis the repository exists to validate. Everything below follows from it.
 
-## The scope artifact
+## Capabilities and the scope artifact
+
+Two artifacts, with a line between them that matters:
 
 ```jsonc
+// src/service/food-capabilities.json — what exists. Declared with the implementation.
+{
+  "provider": "food-ordering-host",
+  "capabilities": [ { "name": "...", "input": [...], "effect": "...", "confirm": true,
+                      "idempotent": true, "output": {...}, "seed": {...},
+                      "requires": [ /* preconditions, e.g. a mounted view */ ] } ]
+}
+
+// src/scope/food-ordering.scope.json — what this app chose. Soon generated.
 {
   "id": "...", "version": "...",
   "catalogId": "...",            // distinct from the basic catalog, so a surface opts in
   "componentNames": [ /* a subset of the 18 basics */ ],
   "functionNames":  [ /* a subset of the catalog functions */ ],
-  "methods": [ /* see below */ ],
+  "methods": [ { "capability": "getMenu", "description": "optional re-wording" } ],
   "intent": "..."                // generation prior, NOT enforceable
 }
 ```
 
-`src/scope/food-ordering.scope.json` is this, hand-written for now and loaded through
-`parseAppScope` (`src/scope/load-scope.ts`). A scope is untrusted input — a builder
-conversation will write one — so the loader is the only way one enters the program: it
-checks the shape, and it enforces the few invariants nothing downstream re-checks (a write
-must declare `confirm`, `output` lands in `/result`, `seed` in `/draft`, the catalog id is
-not the basic one, and every component and function name exists in the catalog). The types
-live in `src/scope/contract.ts`; `src/scope/food-scope.ts` loads the file and derives the
-identity paths.
+**A scope chooses; it does not declare.** Everything enforceable about a method —
+parameters, effect, confirmation, the paths written, the seeded draft — comes from the
+capability, where it sits beside the code that implements it. A scope may re-word a
+capability, because wording is a prior that only the prompt reads; it cannot reshape one.
+So the class of mistake a generated scope can make shrinks to three: naming a capability
+nothing provides, naming a component or function the catalog does not have, and claiming
+another app's catalog. A scope therefore does not read as self-describing —
+`{ "capability": "getMenu" }` means nothing without the registry, which is correct,
+because only the registry knows what `getMenu` does.
+
+**A capability is not a service endpoint, and need not be remote.** A client-side map that
+answers queries and operates layers is a provider in exactly the same sense as an HTTP
+backend. What makes something a capability is who implements it at runtime and who
+revalidates and recomputes — rule 1 is about that, not about which machine the code runs
+on. Two consequences:
+
+- Client-side capabilities are **conditional** in a way a service directory is not. There
+  is no `zoomToPlace` until a view is mounted. `requires` is declared, the registry
+  reports it, and the provider refuses at invoke; a scope naming such a capability is
+  still legitimate in a session where the precondition is unmet.
+- When a client-side Host holds real privileges, note what the client boundary does and
+  does not do. It enforces user-action gating and recomputation; it cannot be the
+  authority on permissions. What stops a generated surface from reaching the map directly
+  is rule 2 — the surface is not code, so it can only emit an action name and a context
+  the Host validates.
+
+**A map is a capability, not a component that carries data.** Thousands of features cannot
+reach the model's context and should not: the map answers questions and accepts operations
+through declared methods, and the generated surface binds only to the bounded projection
+the provider wrote into the data model. If a map component ever exists in a catalog, its
+job is **rendering** — it takes a handle and draws — never carrying a feature array through
+an A2UI message. The same reasoning produced `agentSummary`; a map is where it stops being
+a token-cost argument and becomes the only way the app can work at all.
+
+For a capability whose real product is a change to something stateful, `output` is the
+*summary* of what happened (layer id, hit count, extent), not the thing itself. A
+capability with nothing to say in the data model would leave the generated surface unable
+to report its own effect.
+
+`createCapabilityRegistry` (`src/capability/registry.ts`) reads provider declarations and
+enforces the invariants nothing downstream re-checks: a write must declare `confirm`
+(the Host gates on `confirm`, not on `effect`), `output` lands in `/result`, `seed` in
+`/draft`, and two providers may not claim one name — a method name is also an action name,
+so resolving a collision would decide at load time what the user thinks they are clicking.
+`parseAppScope` (`src/scope/load-scope.ts`) is then the only way a scope enters the
+program. The shared readers are in `src/capability/read-contract.ts`; every refusal names
+the value at fault, because the reader of that message will eventually be a model
+repairing its own scope.
 
 **The component subset must narrow the renderer and the prompt from one list.** Doing only
 the first lets a model emit components the surface then rejects; doing only the second
