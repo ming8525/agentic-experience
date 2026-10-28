@@ -25,8 +25,14 @@ This is the thesis the repository exists to validate. Everything below follows f
 }
 ```
 
-`src/scope/food-scope.ts` is this, hand-written. It is still TypeScript rather than data,
-which is the first thing the builder will have to change.
+`src/scope/food-ordering.scope.json` is this, hand-written for now and loaded through
+`parseAppScope` (`src/scope/load-scope.ts`). A scope is untrusted input — a builder
+conversation will write one — so the loader is the only way one enters the program: it
+checks the shape, and it enforces the few invariants nothing downstream re-checks (a write
+must declare `confirm`, `output` lands in `/result`, `seed` in `/draft`, the catalog id is
+not the basic one, and every component and function name exists in the catalog). The types
+live in `src/scope/contract.ts`; `src/scope/food-scope.ts` loads the file and derives the
+identity paths.
 
 **The component subset must narrow the renderer and the prompt from one list.** Doing only
 the first lets a model emit components the surface then rejects; doing only the second

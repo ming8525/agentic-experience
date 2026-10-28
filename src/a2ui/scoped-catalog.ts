@@ -10,7 +10,6 @@
  */
 
 import {
-  A2UI_BASIC_COMPONENTS,
   A2UI_PROTOCOL_VERSION,
   buildUIInstructions,
   normalizeUIResponse,
@@ -30,7 +29,10 @@ import {
   type ComponentApi,
 } from "@agentic-ui-experience/ui-runtime";
 
-export type BasicComponentName = (typeof A2UI_BASIC_COMPONENTS)[number];
+// Defined with the rest of the scope's types; re-exported here because a
+// component profile is read far more often than it is declared.
+export type { BasicComponentName } from "../scope/contract.js";
+import type { BasicComponentName } from "../scope/contract.js";
 
 export interface ScopedCatalog<TComponent extends ComponentApi = ComponentApi> {
   /** Narrowed catalog; its id differs from the basic one, so surfaces must opt in. */

@@ -6,7 +6,8 @@ import { createScopedCatalog } from "./a2ui/scoped-catalog.js";
 import { createSurfaceAgent, SurfaceGenerationError, type SurfaceAgent } from "./agent/surface-agent.js";
 import type { ConnectionSettings } from "./agent/dialogue-safety.js";
 import { FOOD_SCOPE, identityPathsOf } from "./scope/food-scope.js";
-import { createFoodHost, type FoodHost, type InvokeResult, type MethodSpec } from "./service/food-service.js";
+import type { MethodSpec } from "./scope/contract.js";
+import { createFoodHost, type FoodHost, type InvokeResult } from "./service/food-service.js";
 import {
   createFoodSurface,
   FOOD_SURFACE_ID,

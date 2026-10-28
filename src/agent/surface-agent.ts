@@ -25,7 +25,7 @@ import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
 import type { ScopedCatalog } from "../a2ui/scoped-catalog.js";
 import { assertNoAgentDataWrites, assertWhatYouSeeIsWhatYouSubmit, type ComponentDefinition } from "../a2ui/regions.js";
-import type { AppScope } from "../scope/food-scope.js";
+import type { AppScope } from "../scope/contract.js";
 import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
 import type { ConnectionSettings } from "./dialogue-safety.js";
 import { buildSurfaceSystemPrompt, buildTurnMessage, type TurnContext } from "./surface-prompt.js";

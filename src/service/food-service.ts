@@ -1,15 +1,21 @@
 /**
  * An in-memory food-ordering Host.
  *
- * This is the first half of the no-model spike: a concrete instance of the
- * thing `AGENTS.md` calls the service contract. The method table is the app's
- * entire domain — there is no separately authored data schema, only what these
- * three signatures return.
+ * This is the first half of the no-model spike: the implementation standing
+ * behind the thing `AGENTS.md` calls the service contract. The contract itself
+ * is data now and lives in `src/scope/food-ordering.scope.json`; this file is
+ * what actually runs when one of its methods is invoked. The declared method
+ * table is still the app's entire domain — there is no separately authored
+ * data schema, only what those three signatures return.
+ *
+ * The split is the point: everything here is the backend, and everything in
+ * the scope is what a builder conversation will produce.
  */
 
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { A2UI_PROTOCOL_VERSION } from "@agentic-ui-experience/ui-core";
-import { DRAFT_REGION, RESULT_REGION } from "../a2ui/regions.js";
+import { FOOD_SCOPE } from "../scope/food-scope.js";
+import type { MethodSpec } from "../scope/contract.js";
 
 export interface Restaurant {
   readonly id: string;
@@ -83,146 +89,6 @@ const MENUS: Readonly<Record<string, readonly MenuItem[]>> = {
   "r-yuexiang": [{ id: "m-changfen", name: "Rice Noodle Rolls", priceCents: 2600 }],
 };
 
-/** `read` never needs a confirmation gate; `write` always does. */
-export type Effect = "read" | "write";
-
-export interface MethodSpec {
-  readonly name: string;
-  readonly description: string;
-  readonly effect: Effect;
-  /** A write may only be invoked from a user action, never by the agent alone. */
-  readonly confirm: boolean;
-  /** A replayed write with the same nonce returns the first result unchanged. */
-  readonly idempotent: boolean;
-  readonly input: readonly ParamSpec[];
-  /** What the Host writes, and where. The agent binds against this. */
-  readonly output: ShapeSpec;
-  /** The editable draft this result implies, if any. */
-  readonly seed?: ShapeSpec;
-}
-
-export interface ParamSpec {
-  readonly name: string;
-  readonly type: "string" | "string[]" | "object[]";
-  readonly required: boolean;
-}
-
-export interface FieldSpec {
-  readonly name: string;
-  readonly type: "string" | "number" | "boolean" | "object[]";
-  /** Present when `type` is `object[]`. */
-  readonly fields?: readonly FieldSpec[];
-  readonly note?: string;
-  /**
-   * Carries identity rather than a value the user is being asked to check.
-   *
-   * A submit action may send one of these without displaying it: an id has
-   * nothing meaningful to show. Declared on the field rather than kept as a
-   * list of paths, because a hand-maintained list is one someone forgets to
-   * extend — which is exactly how the first generated surface was wrongly
-   * rejected for binding a restaurant id a template row never printed.
-   */
-  readonly identity?: boolean;
-}
-
-/**
- * A Host write, declared.
- *
- * Without this an agent has no way to know a field is called `priceCents`
- * rather than `price`, and binding paths become guesswork. The Host writes
- * through `path`, so the declaration cannot drift from the behaviour.
- */
-export interface ShapeSpec {
-  readonly path: string;
-  readonly kind: "object" | "object[]";
-  readonly fields: readonly FieldSpec[];
-  readonly note?: string;
-}
-
-const MENU_ITEM_FIELDS: readonly FieldSpec[] = [
-  { name: "id", type: "string", identity: true },
-  { name: "name", type: "string" },
-  { name: "priceCents", type: "number", note: "cents; render with formatCurrency(divide(priceCents,100))" },
-];
-
-export const FOOD_SERVICE_METHODS: readonly MethodSpec[] = [
-  {
-    name: "searchRestaurants",
-    description: "Search the restaurants that can take an order, by cuisine or by name.",
-    effect: "read",
-    confirm: false,
-    idempotent: true,
-    input: [{ name: "query", type: "string", required: true }],
-    output: {
-      path: `${RESULT_REGION}/restaurants`,
-      kind: "object[]",
-      fields: [
-        { name: "id", type: "string", identity: true },
-        { name: "name", type: "string" },
-        { name: "cuisine", type: "string" },
-        { name: "etaMinutes", type: "number", note: "minutes until delivery" },
-      ],
-    },
-  },
-  {
-    name: "getMenu",
-    description: "Read one restaurant's menu and seed a tickable order draft from it.",
-    effect: "read",
-    confirm: false,
-    idempotent: true,
-    input: [{ name: "restaurantId", type: "string", required: true }],
-    output: {
-      path: `${RESULT_REGION}/menu`,
-      kind: "object",
-      fields: [
-        { name: "restaurantId", type: "string", identity: true },
-        { name: "restaurantName", type: "string" },
-        { name: "items", type: "object[]", fields: MENU_ITEM_FIELDS },
-      ],
-    },
-    seed: {
-      path: `${DRAFT_REGION}/order`,
-      kind: "object",
-      note: "User-editable. Bind the checkboxes and the note here; a list template must iterate lines, because lines is the only array carrying the dish name and the ticked state together.",
-      fields: [
-        { name: "restaurantId", type: "string", identity: true },
-        { name: "restaurantName", type: "string" },
-        { name: "note", type: "string" },
-        {
-          name: "lines",
-          type: "object[]",
-          fields: [...MENU_ITEM_FIELDS.map((field) => (field.name === "id" ? { ...field, name: "itemId" } : field)),
-            { name: "checked", type: "boolean", note: "whether the user has ticked this line; starts false" }],
-        },
-      ],
-    },
-  },
-  {
-    name: "createOrder",
-    description: "Place an order for the dishes ticked in the draft. The Host recomputes prices and names; the submitted copy is not trusted.",
-    effect: "write",
-    confirm: true,
-    idempotent: true,
-    input: [
-      { name: "restaurantId", type: "string", required: true },
-      { name: "lines", type: "object[]", required: true },
-      { name: "note", type: "string", required: false },
-    ],
-    output: {
-      path: `${RESULT_REGION}/order`,
-      kind: "object",
-      fields: [
-        { name: "id", type: "string", note: "order number" },
-        { name: "restaurantId", type: "string", identity: true },
-        { name: "restaurantName", type: "string" },
-        { name: "lines", type: "object[]", fields: [{ name: "itemId", type: "string", identity: true }, ...MENU_ITEM_FIELDS.slice(1)] },
-        { name: "totalCents", type: "number" },
-        { name: "note", type: "string" },
-      ],
-    },
-  },
-];
-
 /** Where a call came from. A write rejects anything the user did not trigger. */
 export type CallOrigin = "user-action" | "agent";
 
@@ -279,8 +145,13 @@ function validate(spec: MethodSpec, args: Record<string, unknown>): string | und
   return unknown ? `unexpected argument "${unknown}"` : undefined;
 }
 
-export function createFoodHost(): FoodHost {
-  const specs = new Map(FOOD_SERVICE_METHODS.map((spec) => [spec.name, spec]));
+/**
+ * @param methods The contract to serve. Defaults to this app's scope; a test
+ * or a second scope over the same backend passes its own, which is also the
+ * only way to find out that a declared method has no implementation here.
+ */
+export function createFoodHost(methods: readonly MethodSpec[] = FOOD_SCOPE.methods): FoodHost {
+  const specs = new Map(methods.map((spec) => [spec.name, spec]));
   // Writes go through the declared paths, so a declaration the agent binds
   // against cannot drift from where the Host actually puts the value.
   const pathOf = (method: string, which: "output" | "seed" = "output") => {
@@ -381,8 +252,17 @@ export function createFoodHost(): FoodHost {
     };
   }
 
+  // Keyed by method name, so a contract naming something this backend does
+  // not implement is a refusal rather than a call landing in the wrong
+  // function. With the contract in data that stopped being hypothetical.
+  const implementations: Readonly<Record<string, (surfaceId: string, args: Record<string, unknown>) => InvokeResult>> = {
+    searchRestaurants: (surfaceId, args) => searchRestaurants(surfaceId, args["query"] as string),
+    getMenu: (surfaceId, args) => getMenu(surfaceId, args["restaurantId"] as string),
+    createOrder,
+  };
+
   return {
-    methods: FOOD_SERVICE_METHODS,
+    methods,
     listOrders: () => [...orders],
     invoke(surfaceId, request) {
       const spec = specs.get(request.method);
@@ -410,11 +290,15 @@ export function createFoodHost(): FoodHost {
         if (previous) return { ...previous, replayed: true };
       }
 
-      const result = spec.name === "searchRestaurants"
-        ? searchRestaurants(surfaceId, request.args["query"] as string)
-        : spec.name === "getMenu"
-          ? getMenu(surfaceId, request.args["restaurantId"] as string)
-          : createOrder(surfaceId, request.args);
+      const run = implementations[spec.name];
+      if (!run) {
+        return {
+          ok: false,
+          code: "unknown_method",
+          message: `${spec.name} is declared by the scope, but this Host implements no such method`,
+        };
+      }
+      const result = run(surfaceId, request.args);
 
       if (result.ok && replayKey && spec.idempotent) replays.set(replayKey, result);
       return result;

@@ -8,8 +8,7 @@
  * the values already are, draw the surface.
  */
 
-import type { AppScope } from "../scope/food-scope.js";
-import type { FieldSpec, MethodSpec, ShapeSpec } from "../service/food-service.js";
+import type { AppScope, FieldSpec, MethodSpec, ShapeSpec } from "../scope/contract.js";
 
 /**
  * Lists a shape's fields.

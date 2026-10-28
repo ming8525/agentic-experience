@@ -26,7 +26,7 @@ in the prompt.
 | Area | State |
 | --- | --- |
 | Food-ordering Host — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
-| Scope artifact — component subset, function subset, method contract, intent | Hand-written TypeScript |
+| Scope artifact — component subset, function subset, method contract, intent | Hand-written JSON, validated on load |
 | Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
 | Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
 | Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
@@ -72,9 +72,20 @@ come from bindings.
 
 ## Next step
 
-The builder: the conversation that produces a scope. That needs the scope to become data
-rather than TypeScript, which also means deciding how much of `createFoodHost` is contract
-and how much is the backend standing behind it.
+The builder: the conversation that produces a scope.
+
+The scope is now data — `src/scope/food-ordering.scope.json`, read through `parseAppScope`,
+which refuses a scope that is malformed or that breaks an invariant the rest of the app
+relies on (a write with `confirm: false`, an output outside `/result`, a component or
+function the catalog does not have). The end-user half runs from that file unchanged. That
+also answers where the line falls: the contract — names, parameters, effects, declared
+writes, intent — is the scope, and `createFoodHost` is only the backend behind it, which
+now refuses a declared method it does not implement rather than mis-routing the call.
+
+What remains is the builder's own conversation, and the open question is what it designs
+against: a capability list it carves a scope out of, or a scope whose method
+implementations are generated too. The first is the safer shape — the Host is the single
+place safety lives, so generating it generates the boundary.
 
 ## Run
 
@@ -139,7 +150,8 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **165/165 passing**: the food-ordering Host, the turn conventions, the three
+`npm test` — **175/175 passing**: the food-ordering Host, the scope loader and what it
+refuses, the turn conventions, the three
 turns rendered headlessly, the scoped catalog and the prompt it produces, the generation
 pipeline with a scripted model in place of a live one, the renderer constraints the design
 depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session lifecycle

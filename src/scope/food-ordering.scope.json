@@ -1,0 +1,105 @@
+{
+  "id": "food-ordering",
+  "version": "0.1.0",
+  "catalogId": "https://agentic-workspace.invalid/scopes/food-ordering/catalog.json",
+  "componentNames": ["Text", "Row", "Column", "List", "Card", "Divider", "Button", "CheckBox", "TextField"],
+  "functionNames": ["formatString", "formatCurrency", "formatNumber", "pluralize", "required", "divide"],
+  "intent": "Help the user place one food delivery order: pick a restaurant, pick the dishes, then confirm the order. Keep the surface compact — one screen says one thing.",
+  "methods": [
+    {
+      "name": "searchRestaurants",
+      "description": "Search the restaurants that can take an order, by cuisine or by name.",
+      "effect": "read",
+      "confirm": false,
+      "idempotent": true,
+      "input": [{ "name": "query", "type": "string", "required": true }],
+      "output": {
+        "path": "/result/restaurants",
+        "kind": "object[]",
+        "fields": [
+          { "name": "id", "type": "string", "identity": true },
+          { "name": "name", "type": "string" },
+          { "name": "cuisine", "type": "string" },
+          { "name": "etaMinutes", "type": "number", "note": "minutes until delivery" }
+        ]
+      }
+    },
+    {
+      "name": "getMenu",
+      "description": "Read one restaurant's menu and seed a tickable order draft from it.",
+      "effect": "read",
+      "confirm": false,
+      "idempotent": true,
+      "input": [{ "name": "restaurantId", "type": "string", "required": true }],
+      "output": {
+        "path": "/result/menu",
+        "kind": "object",
+        "fields": [
+          { "name": "restaurantId", "type": "string", "identity": true },
+          { "name": "restaurantName", "type": "string" },
+          {
+            "name": "items",
+            "type": "object[]",
+            "fields": [
+              { "name": "id", "type": "string", "identity": true },
+              { "name": "name", "type": "string" },
+              { "name": "priceCents", "type": "number", "note": "cents; render with formatCurrency(divide(priceCents,100))" }
+            ]
+          }
+        ]
+      },
+      "seed": {
+        "path": "/draft/order",
+        "kind": "object",
+        "note": "User-editable. Bind the checkboxes and the note here; a list template must iterate lines, because lines is the only array carrying the dish name and the ticked state together.",
+        "fields": [
+          { "name": "restaurantId", "type": "string", "identity": true },
+          { "name": "restaurantName", "type": "string" },
+          { "name": "note", "type": "string" },
+          {
+            "name": "lines",
+            "type": "object[]",
+            "fields": [
+              { "name": "itemId", "type": "string", "identity": true },
+              { "name": "name", "type": "string" },
+              { "name": "priceCents", "type": "number", "note": "cents; render with formatCurrency(divide(priceCents,100))" },
+              { "name": "checked", "type": "boolean", "note": "whether the user has ticked this line; starts false" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "createOrder",
+      "description": "Place an order for the dishes ticked in the draft. The Host recomputes prices and names; the submitted copy is not trusted.",
+      "effect": "write",
+      "confirm": true,
+      "idempotent": true,
+      "input": [
+        { "name": "restaurantId", "type": "string", "required": true },
+        { "name": "lines", "type": "object[]", "required": true },
+        { "name": "note", "type": "string", "required": false }
+      ],
+      "output": {
+        "path": "/result/order",
+        "kind": "object",
+        "fields": [
+          { "name": "id", "type": "string", "note": "order number" },
+          { "name": "restaurantId", "type": "string", "identity": true },
+          { "name": "restaurantName", "type": "string" },
+          {
+            "name": "lines",
+            "type": "object[]",
+            "fields": [
+              { "name": "itemId", "type": "string", "identity": true },
+              { "name": "name", "type": "string" },
+              { "name": "priceCents", "type": "number", "note": "cents; render with formatCurrency(divide(priceCents,100))" }
+            ]
+          },
+          { "name": "totalCents", "type": "number" },
+          { "name": "note", "type": "string" }
+        ]
+      }
+    }
+  ]
+}
