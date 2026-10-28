@@ -1,0 +1,14 @@
+{
+  "id": "place-finder",
+  "version": "0.1.0",
+  "catalogId": "https://agentic-workspace.invalid/scopes/place-finder/catalog.json",
+  "componentNames": ["Text", "Row", "Column", "List", "Card", "Divider", "Button", "CheckBox", "TextField"],
+  "functionNames": ["formatString", "formatNumber", "pluralize", "required"],
+  "intent": "Help the user explore what is nearby on the map and keep a short walking route. The map is beside your surface and shows the pins already — so describe, compare and let the user choose, rather than restating the map.",
+  "methods": [
+    { "capability": "findPlaces" },
+    { "capability": "focusPlace" },
+    { "capability": "describeSelection" },
+    { "capability": "saveRoute" }
+  ]
+}

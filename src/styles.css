@@ -273,3 +273,25 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .spike-head button:disabled { opacity: .5; cursor: default; }
 .log-agent { color: #6a4fb3; }
 .log-error { color: var(--danger); }
+
+/* Example-app switch. */
+.demo-switch { display: flex; gap: 8px; margin-top: 18px; }
+.demo-switch button { padding: 7px 14px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.demo-switch button.is-current { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+
+/* Place finder: the map is drawn from the provider's state, never generated. */
+.spike-body-map { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 2fr); }
+@media (max-width: 1200px) { .spike-body-map { grid-template-columns: minmax(0, 1fr); } }
+.place-map { margin: 0; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.place-map svg { display: block; width: 100%; height: auto; border-radius: 8px; }
+.place-map figcaption { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.place-map-bg { fill: #f4f1ea; }
+.place-map-grid line { stroke: #e2ddd1; stroke-width: .4; }
+.place-map-route { fill: none; stroke: var(--accent); stroke-width: .9; stroke-dasharray: 2 1.6; }
+.place-pin text { font-size: 3.4px; fill: var(--muted); }
+.place-pin circle[role="button"] { fill: #b9b2a4; cursor: pointer; }
+.place-pin-focused circle[role="button"] { fill: var(--ink); }
+.place-pin-selected circle[role="button"] { fill: var(--accent); }
+.place-pin-halo { fill: none; stroke: var(--accent); stroke-width: .6; }
+.place-pin-focused .place-pin-halo { stroke: var(--ink); }
+.place-pin-selected text { fill: var(--ink); font-weight: 600; }

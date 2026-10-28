@@ -12,10 +12,17 @@
  * produces.
  */
 
-import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
-import { A2UI_PROTOCOL_VERSION } from "@agentic-ui-experience/ui-core";
-import { FOOD_SCOPE } from "../scope/food-scope.js";
 import type { MethodSpec } from "../capability/contract.js";
+import {
+  createHost,
+  dataModelWrite as write,
+  type Host,
+  type Implementation,
+  type InvokeResult,
+} from "../capability/host.js";
+import { FOOD_CAPABILITIES, FOOD_SCOPE } from "../scope/food-scope.js";
+
+export type { CallOrigin, InvokeRequest, InvokeResult } from "../capability/host.js";
 
 export interface Restaurant {
   readonly id: string;
@@ -89,66 +96,15 @@ const MENUS: Readonly<Record<string, readonly MenuItem[]>> = {
   "r-yuexiang": [{ id: "m-changfen", name: "Rice Noodle Rolls", priceCents: 2600 }],
 };
 
-/** Where a call came from. A write rejects anything the user did not trigger. */
-export type CallOrigin = "user-action" | "agent";
-
-export interface InvokeRequest {
-  readonly method: string;
-  readonly args: Record<string, unknown>;
-  readonly origin: CallOrigin;
-  /** Required for write methods; a repeat of a seen nonce replays the result. */
-  readonly nonce?: string;
-}
-
-export type InvokeResult =
-  | {
-    readonly ok: true;
-    /** Host-authored data-model writes, ready to ingest. */
-    readonly messages: readonly SpecA2UIMessage[];
-    /** The bounded projection that reaches the model's context. */
-    readonly agentSummary: unknown;
-    readonly replayed: boolean;
-  }
-  | {
-    readonly ok: false;
-    readonly code: "unknown_method" | "invalid_args" | "confirmation_required" | "not_found";
-    readonly message: string;
-  };
-
-export interface FoodHost {
-  readonly methods: readonly MethodSpec[];
-  invoke(surfaceId: string, request: InvokeRequest): InvokeResult;
+export interface FoodHost extends Host {
   /** Orders the Host has actually written, in creation order. */
   listOrders(): readonly Order[];
 }
 
-function write(surfaceId: string, path: string, value: unknown): SpecA2UIMessage {
-  return { version: A2UI_PROTOCOL_VERSION, updateDataModel: { surfaceId, path, value } };
-}
-
-function validate(spec: MethodSpec, args: Record<string, unknown>): string | undefined {
-  for (const param of spec.input) {
-    const value = args[param.name];
-    if (value === undefined || value === null) {
-      if (param.required) return `missing required argument "${param.name}"`;
-      continue;
-    }
-    const ok = param.type === "string"
-      ? typeof value === "string"
-      : Array.isArray(value)
-        && value.every((entry) => (param.type === "string[]"
-          ? typeof entry === "string"
-          : !!entry && typeof entry === "object" && !Array.isArray(entry)));
-    if (!ok) return `argument "${param.name}" is not ${param.type}`;
-  }
-  const unknown = Object.keys(args).find((key) => !spec.input.some((p) => p.name === key));
-  return unknown ? `unexpected argument "${unknown}"` : undefined;
-}
-
 /**
  * @param methods The contract to serve. Defaults to this app's scope; a test
- * or a second scope over the same backend passes its own, which is also the
- * only way to find out that a declared method has no implementation here.
+ * or a second scope over the same provider passes its own, which is also how
+ * a scope narrower than the registry stays narrow at invoke time.
  */
 export function createFoodHost(methods: readonly MethodSpec[] = FOOD_SCOPE.methods): FoodHost {
   const specs = new Map(methods.map((spec) => [spec.name, spec]));
@@ -159,7 +115,6 @@ export function createFoodHost(methods: readonly MethodSpec[] = FOOD_SCOPE.metho
     if (!shape) throw new Error(`method ${method} declares no ${which}`);
     return shape.path;
   };
-  const replays = new Map<string, InvokeResult & { ok: true }>();
   const orders: Order[] = [];
 
   function searchRestaurants(surfaceId: string, query: string): InvokeResult {
@@ -252,56 +207,20 @@ export function createFoodHost(methods: readonly MethodSpec[] = FOOD_SCOPE.metho
     };
   }
 
-  // Keyed by method name, so a contract naming something this backend does
-  // not implement is a refusal rather than a call landing in the wrong
-  // function. With the contract in data that stopped being hypothetical.
-  const implementations: Readonly<Record<string, (surfaceId: string, args: Record<string, unknown>) => InvokeResult>> = {
+  const implementations: Readonly<Record<string, Implementation>> = {
     searchRestaurants: (surfaceId, args) => searchRestaurants(surfaceId, args["query"] as string),
     getMenu: (surfaceId, args) => getMenu(surfaceId, args["restaurantId"] as string),
     createOrder,
   };
 
+  // Nothing here is conditional: an order can be placed in any session, so no
+  // `available` is passed. The gate, the confirmation and the nonce replay are
+  // the shared ones — this file only recomputes the order.
+  const host = createHost({ methods, registry: FOOD_CAPABILITIES, implementations });
+
   return {
     methods,
     listOrders: () => [...orders],
-    invoke(surfaceId, request) {
-      const spec = specs.get(request.method);
-      if (!spec) {
-        return { ok: false, code: "unknown_method", message: `no method ${request.method}` };
-      }
-      if (spec.confirm && request.origin !== "user-action") {
-        return {
-          ok: false,
-          code: "confirmation_required",
-          message: `${spec.name} is a write and may only run from a user action`,
-        };
-      }
-      if (spec.effect === "write" && !request.nonce) {
-        return { ok: false, code: "invalid_args", message: `${spec.name} requires a nonce` };
-      }
-      const invalid = validate(spec, request.args);
-      if (invalid) return { ok: false, code: "invalid_args", message: invalid };
-
-      const replayKey = request.nonce ? `${spec.name}:${request.nonce}` : undefined;
-      if (replayKey && spec.idempotent) {
-        const previous = replays.get(replayKey);
-        // The replay re-sends the original messages so a reconnecting surface
-        // converges, but does not execute the write a second time.
-        if (previous) return { ...previous, replayed: true };
-      }
-
-      const run = implementations[spec.name];
-      if (!run) {
-        return {
-          ok: false,
-          code: "unknown_method",
-          message: `${spec.name} is declared by the scope, but this Host implements no such method`,
-        };
-      }
-      const result = run(surfaceId, request.args);
-
-      if (result.ok && replayKey && spec.idempotent) replays.set(replayKey, result);
-      return result;
-    },
+    invoke: host.invoke,
   };
 }

@@ -17,15 +17,27 @@ The previous slice froze a component tree at build time and let the end-user sid
 values into it. It has been removed; the full prior implementation remains on the `develop`
 branch (`git show develop:src/ui-bridge.ts`, etc.).
 
-In its place is a food-ordering walkthrough that runs in two modes over one Host and one
+In its place are two example apps, each running in two modes over one provider and one
 scope. **Hand-written** turns are the reference — they define what a correct surface looks
 like at each step. **Generated** turns ask a model for the same surface from the same
 scope, and everything downstream is identical, so a difference in outcome is a difference
 in the prompt.
 
+The second app, **place finder**, exists to show that a capability provider need not be
+remote: it is a small stateful map in the browser. The map is not a component and is never
+generated — it renders from the provider's own state and answers through capabilities,
+because thousands of features cannot reach a model's context. It also settles two things
+the food app could not: a capability whose product is a side effect (`focusPlace` moves the
+camera, and `/result/view` is the declared summary of the move), and who owns a selection
+the user makes outside the generated surface (the map does — a pin click is not an A2UI
+action, and nothing in the registry can set it, so the agent may move the camera but cannot
+choose for the user).
+
 | Area | State |
 | --- | --- |
-| Food-ordering Host — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
+| Food-ordering provider — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
+| Place-finder provider — a stateful client-side map, four capabilities | In the browser, tested |
+| The capability gate — scope narrowing, confirmation, nonce replay, preconditions | One shared copy, tested |
 | Capability declarations — what a provider really implements | JSON beside the code, validated on load |
 | Scope artifact — chosen capabilities, component subset, function subset, intent | Hand-written JSON, resolved against the registry |
 | Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
@@ -155,12 +167,12 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **182/182 passing**: the food-ordering Host, the capability registry, the scope loader and what each
-refuses, the turn conventions, the three
-turns rendered headlessly, the scoped catalog and the prompt it produces, the generation
-pipeline with a scripted model in place of a live one, the renderer constraints the design
-depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session lifecycle
-and Portal normalisation. Typecheck and build pass.
+`npm test` — **196/196 passing**: both providers and the shared capability gate, the
+capability registry, the scope loader and what each refuses, the turn conventions, both
+apps' turns rendered headlessly, the scoped catalog and the prompt it produces, the
+generation pipeline with a scripted model in place of a live one, the renderer constraints
+the design depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session
+lifecycle and Portal normalisation. Typecheck and build pass.
 
 The turn tests render through `NodeResolver` with no DOM, which is the same resolution the
 React renderer draws. The generation tests replace the model with a scripted one, so they
@@ -177,6 +189,17 @@ hand-written mode priced a two-dish order at CN¥50.00, and the generated mode p
 three surfaces from six requests, all 200, with no console errors and no repair attempt
 spent — CN¥76.00 for the two dishes ticked, recomputed by the Host. The generated turn 1
 showed each restaurant's cuisine and ETA, neither of which was in the model's context.
+
+The place finder was checked the same day, hand-written mode only: a category switch, a pin
+click, a centre, two ticks, a name and a save — `rt-1`, 20 minutes on foot, recomputed by
+the provider, no console errors. Its generated mode has not been run against a live model
+yet.
+
+That check found one defect, since fixed: `describeSelection` drew its neighbours from every
+place the provider knows, so `/result/selection` carried ids that matched no pin, and the
+Centre button beside them called `focusPlace` with one — a surface offering an action that
+could only be refused. Neighbours are now the nearest among the pins, and every id a
+projection carries is a pin.
 
 Browser CI is not configured, so none of these results is reproduced automatically, and a
 live run depends on a model and Portal this repository does not control.

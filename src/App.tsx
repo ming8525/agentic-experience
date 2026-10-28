@@ -1,10 +1,31 @@
+import { useState } from "react";
 import { FoodSpike } from "./FoodSpike.js";
+import { PlaceSpike } from "./places/PlaceSpike.js";
 import { ModelConnection, useModelConnection } from "./ModelConnection.js";
 
+const DEMOS = {
+  food: {
+    label: "Food ordering",
+    eyebrow: "An in-memory provider, three capabilities, turns that may be hand-written or generated",
+    blurb: "Every name, price and total on screen is bound to a path the Host wrote; placing the order"
+      + " must be triggered by a click, and the Host reprices it from its own menu alone.",
+  },
+  places: {
+    label: "Place finder",
+    eyebrow: "A stateful client-side provider — the same mechanism, nothing remote",
+    blurb: "The map is not a component and is never generated: it renders from the provider's own state"
+      + " and answers through capabilities. Selection belongs to the map, so the agent can move the"
+      + " camera but cannot choose for you.",
+  },
+} as const;
+
+type DemoName = keyof typeof DEMOS;
+
 export function App() {
-  // Nothing consumes the connection yet; the notice hook stays wired so auth
-  // transitions keep a single, observable place to invalidate future state.
   const connection = useModelConnection(() => {});
+  const [demo, setDemo] = useState<DemoName>("food");
+  const { eyebrow, blurb } = DEMOS[demo];
+
   return (
     <main className="app-shell">
       <header className="masthead">
@@ -13,17 +34,29 @@ export function App() {
       </header>
       <section className="intro">
         <div>
-          <p className="eyebrow">In-memory Host plus three hand-written A2UI turns, validating the rendering path</p>
+          <p className="eyebrow">{eyebrow}</p>
           <h1 id="main-heading" tabIndex={-1}>The interface is generated per turn, not frozen at build time.</h1>
-          <p>
-            The walkthrough below runs without a model: the three A2UI turns are hand-written and
-            the Host is an in-memory implementation. Every name, price and total on screen is bound
-            to a path the Host wrote; placing the order must be triggered by a click, and the Host
-            reprices it from its own menu alone.
-          </p>
+          <p>{blurb}</p>
+          <nav className="demo-switch" aria-label="Example apps">
+            {(Object.keys(DEMOS) as DemoName[]).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={demo === name}
+                className={demo === name ? "is-current" : undefined}
+                onClick={() => setDemo(name)}
+              >
+                {DEMOS[name].label}
+              </button>
+            ))}
+          </nav>
         </div>
       </section>
-      <FoodSpike readConnection={connection.read} connectionReady={connection.ready} />
+      {/* Each demo keeps its own provider state, so remounting on switch is
+          deliberate: a half-finished order is not carried into the other app. */}
+      {demo === "food"
+        ? <FoodSpike readConnection={connection.read} connectionReady={connection.ready} />
+        : <PlaceSpike readConnection={connection.read} connectionReady={connection.ready} />}
       <ModelConnection connection={connection} />
       <footer>Signing in only checks PKCE and Portal connectivity; right now no conversation or business action calls the model.</footer>
     </main>
