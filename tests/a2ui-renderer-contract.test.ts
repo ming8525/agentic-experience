@@ -123,33 +123,47 @@ test("a tree resolved after its data renders that data", () => {
   runtime.dispose();
 });
 
-test("a node built before its data renders blank, then picks the data up", () => {
-  // An earlier revision of this test asserted the opposite tail: that a built
-  // node stayed blank forever, which is why `AGENTS.md` orders the Host's
-  // writes ahead of the agent's components. Against the installed renderer a
-  // later `updateDataModel` does reach the node, so that ordering is no longer
-  // what makes a surface correct.
+test("a built node never picks up a later data write; a new resolver does", () => {
+  // Measured 2026-10-29, and it reverses what this test asserted the day
+  // before. A node binds its dynamic props once, when it is built: the data
+  // model does receive the later write, and a resolver created afterwards
+  // renders it, but the node that already exists stays blank forever.
   //
-  // It is still worth doing — data-first means the surface is never briefly
-  // visible as an empty shape — but the live turn-2 hang that first prompted
-  // the rule has not been re-tested under this behaviour.
+  // So `AGENTS.md` rule 3 — ingest the Host's writes before the agent's
+  // components — is a correctness requirement under this install, not a
+  // precaution against an empty-shape flash. Both spikes already order it that
+  // way, which is why nothing in the app depended on the softer reading.
+  //
+  // The reversal has no version behind it: the integrity hashes of
+  // @a2ui/web_core, ui-core, ui-runtime and ui-react are identical in both
+  // lockfiles. What changed between the two measurements is that the tree was
+  // reinstalled with a different package manager. The earlier measurement is
+  // simply not reproducible here, so this is what the test now records.
   const runtime = open();
   runtime.ingest([components(boundTree)]);
   const surface = runtime.getState().surfaces[0]!;
   const resolver = new NodeResolver(surface, basicCatalog);
-  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), {
-    id: "root",
-    type: "Column",
-    children: [{ id: "label", type: "Text", text: undefined }],
-  });
+  const blank = { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: undefined }] };
+  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), blank);
 
   runtime.ingest([data("/x", "X")]);
-  assert.equal(
-    (getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
-    "X",
-    "renderer behaviour changed — a built node no longer tracks later data writes",
-  );
+  // The write landed, on the same surface object and the same data model.
   assert.equal(surface.dataModel.get("/x"), "X");
+  assert.equal(runtime.getState().surfaces[0], surface);
+  assert.deepEqual(
+    getValue(resolver.rootNode)?.toJSON(),
+    blank,
+    "renderer behaviour changed — a built node now tracks later data writes",
+  );
+
+  // The escape hatch, and why per-turn full surface replacement works: a
+  // resolver built after the write renders it.
+  const later = new NodeResolver(surface, basicCatalog);
+  assert.equal(
+    (getValue(later.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
+    "X",
+  );
+  later.dispose();
   resolver.dispose();
   runtime.dispose();
 });

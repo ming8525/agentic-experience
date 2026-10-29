@@ -68,10 +68,11 @@ come from bindings.
 
 **Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
 
-- **A node built before its data renders blank, then picks the data up.** An earlier
-  measurement said it stayed blank, which is why each turn ingests the Host's writes
-  first; against the installed renderer that ordering is now a precaution against an
-  empty-shape flash rather than a correctness requirement.
+- **A node built before its data stays blank forever.** The write does reach the data
+  model, and a resolver created afterwards renders it, but the node that already exists
+  never does. So each turn ingests the Host's writes before the agent's components as a
+  correctness requirement. This reverses what the same test measured on 2026-10-28, with no
+  version behind the reversal — see `AGENTS.md` rule 3.
 - **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
   `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
 - **`formatString` interpolates**, despite a Zod signature that reads like a plain
@@ -167,12 +168,22 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **196/196 passing**: both providers and the shared capability gate, the
-capability registry, the scope loader and what each refuses, the turn conventions, both
-apps' turns rendered headlessly, the scoped catalog and the prompt it produces, the
-generation pipeline with a scripted model in place of a live one, the renderer constraints
-the design depends on, plus the Responses protocol, the ArcGIS model adapter, PKCE session
-lifecycle and Portal normalisation. Typecheck and build pass.
+`npm test` — **218/218 passing**: the provider conformance suite over three providers,
+both apps' own provider tests and the shared capability gate, the capability registry, the
+scope loader and what each refuses, the turn conventions, both apps' turns rendered
+headlessly, the scoped catalog and the prompt it produces, the generation pipeline with a
+scripted model in place of a live one, the renderer constraints the design depends on, plus
+the Responses protocol, the ArcGIS model adapter, PKCE session lifecycle and Portal
+normalisation. Typecheck and build pass.
+
+**The conformance suite is where the abstraction is checked.**
+`tests/support/capability-conformance.ts` states what is true of any provider — without
+naming a restaurant, a pin or a badge — and `tests/capability-conformance.test.ts` runs it
+over three: an in-memory backend, a stateful client-side map, and a device fixture that is
+unavailable until the user connects it. Two of its rules are not the shared gate and so are
+aimed at a deliberately wrong provider as well: a provider writes only where its
+declaration said it would, and what reaches the model is smaller than what reached the
+screen.
 
 The turn tests render through `NodeResolver` with no DOM, which is the same resolution the
 React renderer draws. The generation tests replace the model with a scripted one, so they
