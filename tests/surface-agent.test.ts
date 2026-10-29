@@ -213,10 +213,14 @@ test("a rejected surface is repaired inside the same generate call", async () =>
   const refusal = model.seen[1]!;
   assert.match(refusal, /was not accepted \(attempt 1 of 3\)/);
   assert.match(refusal, /Slider/);
-  // The catalog's own advice for an unknown component — "Register it in the
-  // catalog descriptor" — is addressed to whoever builds the catalog, so the
-  // line the model can actually act on has to be ours.
-  assert.match(refusal, /What to do: You cannot add anything to this catalog/);
+  // Since 0.0.1-beta.11 the catalog's own message is one the model can act on:
+  // it names what is available instead of telling whoever builds the catalog
+  // to register something. We no longer add a line of our own here, so this
+  // asserts the upstream wording — if a future version regresses it, the
+  // refusal goes back to being unactionable and this fails.
+  assert.match(refusal, /Available components: Text, Row, Column, List, Card, Divider, Button, CheckBox, TextField/);
+  assert.match(refusal, /Replace this component with an available component/);
+  assert.doesNotMatch(refusal, /What to do:/);
   assert.match(refusal, /2 attempts left/);
 });
 

@@ -181,13 +181,16 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
    * edit to make instead, and how many attempts are left. A developer log
    * line here would be a rejection the model cannot act on.
    *
-   * `advice` may be omitted where the underlying message already prescribes an
-   * edit the model can make. Not every one does: as of 0.0.1-beta.10 the
-   * catalog normalizer answers an unknown function well ("Replace this call
-   * with an available function, a literal value, or a data binding") but
-   * answers an unknown component with "Register it in the catalog descriptor",
-   * which is addressed to whoever builds the catalog, not to the model
-   * submitting into it. So the catalog branch still carries a line of ours.
+   * `advice` is for refusals whose reason is about this app rather than about
+   * A2UI — the two rules below, which no catalog message could prescribe.
+   *
+   * The catalog branch no longer carries one. Up to 0.0.1-beta.10 it had to:
+   * an unknown component was answered with "Register it in the catalog
+   * descriptor", addressed to whoever builds the catalog rather than to the
+   * model submitting into it, and a wrong function argument never named the
+   * accepted arguments. 0.0.1-beta.11 answers both in a form the model can act
+   * on — it lists the available components, and lists a function's accepted
+   * properties with their types — so a line of ours would only repeat it.
    */
   function refuse(submission: Submission, error: unknown, advice?: string): string {
     const reason = error instanceof Error ? error.message : String(error);
@@ -213,8 +216,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         try {
           messages = scoped.parseToolArguments(args, turn.surfaceId);
         } catch (error) {
-          return refuse(submission, error,
-            "You cannot add anything to this catalog. Replace the offending component, function or field with one this tool's schema already lists, and keep the rest of the surface as it is.");
+          return refuse(submission, error);
         }
 
         // The checks the hand-written turns are held to, and the ones

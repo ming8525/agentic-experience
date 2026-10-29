@@ -212,6 +212,14 @@ in `tests/a2ui-renderer-contract.test.ts`:
 - The published catalog JSON declares all 25 functions as of 0.0.1-beta.9, so
   `buildUIInstructions` and the generated send-tool schema can both name `divide` and the
   arithmetic and comparison functions. Nothing needs describing to the model by hand.
+- **Since 0.0.1-beta.11 the normalizer's refusals are addressed to the model.** An unknown
+  or out-of-scope component is answered with the available components and "Replace this
+  component with an available component"; a wrong or missing function argument lists the
+  accepted properties with their types. Up to beta.10 the first said "Register it in the
+  catalog descriptor" — advice only whoever builds the catalog can act on — so the repair
+  loop had to add a line of its own. It no longer does, and
+  `tests/surface-agent.test.ts` asserts the upstream wording, so a regression there shows
+  up as a refusal the model cannot act on rather than as a surface that never converges.
 
 ## Dependency boundaries
 

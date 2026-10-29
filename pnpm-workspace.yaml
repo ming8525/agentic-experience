@@ -1,2 +1,6 @@
 allowBuilds:
-  esbuild: set this to true or false
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@agentic-ui-experience/ui-core@0.0.1-beta.11'
+  - '@agentic-ui-experience/ui-react@0.0.1-beta.11'
+  - '@agentic-ui-experience/ui-runtime@0.0.1-beta.11'

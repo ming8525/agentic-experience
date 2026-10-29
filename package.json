@@ -15,9 +15,9 @@
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort"
   },
   "dependencies": {
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.10",
-    "@agentic-ui-experience/ui-react": "0.0.1-beta.10",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.10",
+    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
+    "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
+    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
     "@langchain/core": "1.2.17",
     "@langchain/openai": "1.6.2",
     "deepagents": "1.14.2",

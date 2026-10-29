@@ -80,6 +80,11 @@ come from bindings.
 - **Function names are not validated by the catalog.** `FunctionCallSchema.call` is a
   plain string, so an invented function passes validation and renders blank;
   `createScopedCatalog` checks names itself.
+- **The normalizer's refusals are now written for the model** (`0.0.1-beta.11`): an
+  unknown component is answered with the list of available ones, and a wrong function
+  argument with the accepted properties and their types. The repair loop used to add a
+  line of its own because beta.10 answered the first with "Register it in the catalog
+  descriptor"; it no longer needs to.
 - **`createDeepAgent({ tools: [] })` is not tool-free.** It registers ls, read_file,
   write_file, edit_file, delete, glob, grep and task. The narrowest the harness allows is
   `read_file` plus `task`, over an empty in-memory backend.
