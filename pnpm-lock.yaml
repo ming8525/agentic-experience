@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@a2ui/web_core':
+        specifier: 0.11.0
+        version: 0.11.0
       '@agentic-ui-experience/ui-core':
         specifier: 0.0.1-beta.11
         version: 0.0.1-beta.11

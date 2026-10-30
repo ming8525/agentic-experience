@@ -170,3 +170,38 @@ export function createHost(options: HostOptions): Host {
     },
   };
 }
+
+/**
+ * One Host over several providers, for an app whose scope spans more than one.
+ *
+ * A router rather than a merged implementation table, and the reason is that
+ * each provider owns state the others cannot see: the map answers its own
+ * `available` from pins only it knows about, and each sub-host keeps its own
+ * nonce replay map. Flattening them would put one provider's preconditions in
+ * front of another's calls.
+ *
+ * A name collision is refused here as well as in the registry, because the
+ * methods arriving here are a scope's and nothing guarantees they came from one
+ * registry. An action name resolving to two providers would make a click
+ * ambiguous.
+ */
+export function createCompositeHost(hosts: readonly Host[]): Host {
+  const owner = new Map<string, Host>();
+  for (const host of hosts) {
+    for (const spec of host.methods) {
+      if (owner.has(spec.name)) {
+        throw new Error(`two providers in this app both serve ${spec.name}; a click could not be routed`);
+      }
+      owner.set(spec.name, host);
+    }
+  }
+  const methods = hosts.flatMap((host) => [...host.methods]);
+  return {
+    methods,
+    invoke(surfaceId, request) {
+      const host = owner.get(request.method);
+      if (!host) return { ok: false, code: "unknown_method", message: `no method ${request.method}` };
+      return host.invoke(surfaceId, request);
+    },
+  };
+}

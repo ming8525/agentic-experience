@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FoodSpike } from "./FoodSpike.js";
 import { PlaceSpike } from "./places/PlaceSpike.js";
+import { BuilderSpike } from "./builder/BuilderSpike.js";
 import { ModelConnection, useModelConnection } from "./ModelConnection.js";
 
 const DEMOS = {
@@ -16,6 +17,13 @@ const DEMOS = {
     blurb: "The map is not a component and is never generated: it renders from the provider's own state"
       + " and answers through capabilities. Selection belongs to the map, so the agent can move the"
       + " camera but cannot choose for you.",
+  },
+  builder: {
+    label: "Builder",
+    eyebrow: "The other half: a conversation whose product is an app",
+    blurb: "Say what the app is for. What comes back is a scope over the capabilities this build already"
+      + " provides — and then it runs, in the same runner the two example apps use, because a scope is"
+      + " the app.",
   },
 } as const;
 
@@ -54,11 +62,14 @@ export function App() {
       </section>
       {/* Each demo keeps its own provider state, so remounting on switch is
           deliberate: a half-finished order is not carried into the other app. */}
-      {demo === "food"
-        ? <FoodSpike readConnection={connection.read} connectionReady={connection.ready} />
-        : <PlaceSpike readConnection={connection.read} connectionReady={connection.ready} />}
+      {demo === "food" && <FoodSpike readConnection={connection.read} connectionReady={connection.ready} />}
+      {demo === "places" && <PlaceSpike readConnection={connection.read} connectionReady={connection.ready} />}
+      {demo === "builder" && <BuilderSpike readConnection={connection.read} connectionReady={connection.ready} />}
       <ModelConnection connection={connection} />
-      <footer>Signing in only checks PKCE and Portal connectivity; right now no conversation or business action calls the model.</footer>
+      <footer>
+        The two walkthroughs run hand-written turns with no model at all; generated turns and the builder
+        need a signed-in model.
+      </footer>
     </main>
   );
 }

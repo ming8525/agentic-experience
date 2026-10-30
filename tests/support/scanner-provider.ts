@@ -53,6 +53,7 @@ export const SCANNER_CAPABILITIES_RAW = {
       effect: "write",
       confirm: true,
       idempotent: true,
+      provides: ["scanner"],
       input: [{ name: "deskId", type: "string", required: true }],
       output: {
         path: "/result/scanner",

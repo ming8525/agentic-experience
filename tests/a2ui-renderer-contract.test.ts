@@ -3,8 +3,11 @@
  *
  * These tests do not assert what the protocol should do; they record what the
  * installed renderer actually does, so a package upgrade that changes it shows
- * up as a failure here rather than as a mis-rendered surface. The second test
- * records a limitation, not an endorsement of it.
+ * up as a failure here rather than as a mis-rendered surface.
+ *
+ * They are only as trustworthy as the tree they ran against — see the
+ * reactivity test, which spent a day recording the opposite of the truth
+ * because two package managers had both written `node_modules`.
  */
 
 import assert from "node:assert/strict";
@@ -123,47 +126,45 @@ test("a tree resolved after its data renders that data", () => {
   runtime.dispose();
 });
 
-test("a built node never picks up a later data write; a new resolver does", () => {
-  // Measured 2026-10-29, and it reverses what this test asserted the day
-  // before. A node binds its dynamic props once, when it is built: the data
-  // model does receive the later write, and a resolver created afterwards
-  // renders it, but the node that already exists stays blank forever.
+test("a live node does pick up a later data write", () => {
+  // This test has recorded both answers, and the disagreement was never the
+  // renderer's. On 2026-10-29 it measured the opposite — a built node stayed
+  // blank forever — and that was then written into `AGENTS.md` rule 3 as a
+  // correctness requirement. It was an artifact of the installed tree:
   //
-  // So `AGENTS.md` rule 3 — ingest the Host's writes before the agent's
-  // components — is a correctness requirement under this install, not a
-  // precaution against an empty-shape flash. Both spikes already order it that
-  // way, which is why nothing in the app depended on the softer reading.
+  //   - `@a2ui/web_core` was an *undeclared* dependency, so it only resolved
+  //     through npm's flat hoist at node_modules/@a2ui/web_core;
+  //   - `ui-runtime` resolved its own copy out of the pnpm store;
+  //   - each copy loaded its own `@preact/signals-core` (two distinct files on
+  //     disk, 103 npm-flat real directories beside 15 pnpm symlinks).
   //
-  // The reversal has no version behind it: the integrity hashes of
-  // @a2ui/web_core, ui-core, ui-runtime and ui-react are identical in both
-  // lockfiles. What changed between the two measurements is that the tree was
-  // reinstalled with a different package manager. The earlier measurement is
-  // simply not reproducible here, so this is what the test now records.
+  // So the data model's signals came from one signals instance and this
+  // resolver's effects from another, and no write could ever reach a node. The
+  // fix is in package.json: `@a2ui/web_core` is declared at the exact version
+  // `ui-runtime` pins, which under pnpm is one shared instance. Reactivity
+  // works, and rule 3 is back to being a preference.
+  //
+  // The lesson worth keeping is not about this renderer: a measurement taken
+  // against a tree two package managers both wrote is not a measurement.
   const runtime = open();
   runtime.ingest([components(boundTree)]);
   const surface = runtime.getState().surfaces[0]!;
   const resolver = new NodeResolver(surface, basicCatalog);
-  const blank = { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: undefined }] };
-  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), blank);
+  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), {
+    id: "root",
+    type: "Column",
+    children: [{ id: "label", type: "Text", text: undefined }],
+  });
 
   runtime.ingest([data("/x", "X")]);
-  // The write landed, on the same surface object and the same data model.
   assert.equal(surface.dataModel.get("/x"), "X");
   assert.equal(runtime.getState().surfaces[0], surface);
   assert.deepEqual(
     getValue(resolver.rootNode)?.toJSON(),
-    blank,
-    "renderer behaviour changed — a built node now tracks later data writes",
+    { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: "X" }] },
+    "a built node stopped tracking data writes — check for two copies of @preact/signals-core",
   );
 
-  // The escape hatch, and why per-turn full surface replacement works: a
-  // resolver built after the write renders it.
-  const later = new NodeResolver(surface, basicCatalog);
-  assert.equal(
-    (getValue(later.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
-    "X",
-  );
-  later.dispose();
   resolver.dispose();
   runtime.dispose();
 });

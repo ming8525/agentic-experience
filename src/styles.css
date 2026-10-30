@@ -295,3 +295,25 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .place-pin-halo { fill: none; stroke: var(--accent); stroke-width: .6; }
 .place-pin-focused .place-pin-halo { stroke: var(--ink); }
 .place-pin-selected text { fill: var(--ink); font-weight: 600; }
+
+/* Builder: a conversation on the left, the app it produced on the right. */
+.spike-body-builder { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+@media (max-width: 900px) { .spike-body-builder { grid-template-columns: minmax(0, 1fr); } }
+.builder-chat { display: flex; flex-direction: column; gap: 12px; }
+.builder-transcript { margin: 0; padding: 16px; list-style: none; min-height: 180px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.7; }
+.builder-transcript li { margin-bottom: 10px; }
+.builder-transcript li:last-child { margin-bottom: 0; }
+.builder-user { padding-left: 12px; border-left: 2px solid var(--ink); }
+.builder-assistant { padding-left: 12px; border-left: 2px solid var(--accent); }
+.builder-hint, .builder-pending { color: var(--muted); font-size: 13px; }
+.builder-compose { display: flex; gap: 8px; }
+.builder-compose input { flex: 1; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 14px; }
+.builder-error { margin: 0; color: var(--accent); font-size: 13px; }
+.builder-rejections { margin: 0; padding-left: 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.builder-scope h3 { margin: 0 0 10px; font-size: 14px; }
+.builder-scope pre { margin: 0 0 12px; padding: 14px; max-height: 420px; overflow: auto; background: var(--paper); border: 1px dashed var(--line); border-radius: 12px; font-size: 12px; line-height: 1.6; }
+.builder-scope p { color: var(--muted); font-size: 13px; }
+.entry-calls { display: flex; flex-wrap: wrap; gap: 8px; }
+.entry-calls form { display: flex; gap: 6px; }
+.entry-calls input { width: 9em; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
+.entry-calls-empty { margin: 0; color: var(--muted); font-size: 13px; }

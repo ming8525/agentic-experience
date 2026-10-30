@@ -14,6 +14,7 @@
 
 import { createCapabilityRegistry } from "../capability/registry.js";
 import rawPlaceCapabilities from "../places/place-capabilities.json";
+import { assertScopeCanRender } from "./can-render.js";
 import type { AppScope } from "./contract.js";
 import { parseAppScope } from "./load-scope.js";
 import rawPlaceScope from "./place-finder.scope.json";
@@ -21,3 +22,5 @@ import rawPlaceScope from "./place-finder.scope.json";
 export const PLACE_CAPABILITIES = createCapabilityRegistry([rawPlaceCapabilities]);
 
 export const PLACE_SCOPE: AppScope = parseAppScope(rawPlaceScope, PLACE_CAPABILITIES);
+
+assertScopeCanRender(PLACE_SCOPE);

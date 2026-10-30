@@ -17,10 +17,9 @@
  * skills, planning and subagents are all unused at this depth.
  */
 
-import { createDeepAgent, createFilesystemMiddleware, StateBackend, type CreateDeepAgentParams } from "deepagents/browser";
+import { createDeepAgent, createFilesystemMiddleware, StateBackend } from "deepagents/browser";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
-import { DynamicStructuredTool, type ToolRunnableConfig } from "@langchain/core/tools";
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
 import type { ScopedCatalog } from "../a2ui/scoped-catalog.js";
@@ -29,6 +28,7 @@ import type { AppScope } from "../scope/contract.js";
 import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
 import type { ConnectionSettings } from "./dialogue-safety.js";
 import { buildSurfaceSystemPrompt, buildTurnMessage, type TurnContext } from "./surface-prompt.js";
+import { ANY_ARGUMENTS, ContractTool, forceTool, lastText } from "./tool-loop.js";
 
 /**
  * How many submissions one turn may make. Three is enough for the repair the
@@ -68,40 +68,6 @@ export interface SurfaceAgent {
   readonly systemPrompt: string;
 }
 
-type AgentMiddleware = NonNullable<CreateDeepAgentParams["middleware"]>[number];
-type ModelCall = Parameters<NonNullable<AgentMiddleware["wrapModelCall"]>>[0];
-
-/** Accepts any arguments; the handler is what decides whether they are good. */
-const ANY_ARGUMENTS = { type: "object", additionalProperties: true } as const;
-
-/**
- * The catalog schema is the model's contract, not an input filter.
- *
- * `DynamicStructuredTool` runs every JSON-Schema input through
- * `@cfworker/json-schema`, which cannot resolve the generated schema's
- * `#/$defs/catalog/functions/...` references — they sit under a non-keyword,
- * so that resolver never registers them — and throws out of the whole run
- * before the handler is reached. Resolved, it would still be the wrong gate:
- * a schema violation would die as an exception instead of coming back as
- * something the model can repair.
- *
- * So the contract is what the model is given and `parseToolArguments` is what
- * judges the call. The swap is held only across the validation the base class
- * does on entry; concurrent calls would see the permissive schema, which is
- * the intent either way.
- */
-class SurfaceSubmissionTool extends DynamicStructuredTool<typeof ANY_ARGUMENTS> {
-  override async call(arg: never, config?: ToolRunnableConfig, tags?: string[]) {
-    const contract = this.schema;
-    this.schema = ANY_ARGUMENTS;
-    try {
-      return await super.call(arg, config, tags);
-    } finally {
-      this.schema = contract;
-    }
-  }
-}
-
 /** What one `generate` call learns from the model, and nothing across calls. */
 interface Submission {
   /** The last surface that passed every check. Null until one does. */
@@ -111,49 +77,12 @@ interface Submission {
 }
 
 /**
- * Forces the send tool until the turn has a surface, then stops forcing.
- *
- * Forcing it for the whole loop would never terminate: the model could not
- * answer with text, so it would resubmit until the graph's recursion limit.
- * Releasing the choice once there is an accepted surface — or once the
- * attempts are spent — is what lets the loop end on the model's own last
- * message.
+ * The send tool is forced until the turn has a surface, because a turn without
+ * one is a failed turn. The builder's tool is deliberately not forced — see
+ * `forceTool` in tool-loop.ts.
  */
-function forceSendTool(toolName: string, submission: Submission): AgentMiddleware {
-  return {
-    name: "ForceSurfaceSubmission",
-    wrapModelCall: (request: ModelCall, handler) => {
-      const done = submission.accepted !== null || submission.rejections.length >= MAX_SURFACE_ATTEMPTS;
-      // LangChain types `toolChoice` as the keyword forms plus Chat
-      // Completions' nested object. A bare tool name is the one form that
-      // survives `@langchain/openai`'s Responses path, so it is what goes on
-      // the wire — see `normalizeToolChoice` in arcgis-responses-model.ts.
-      const toolChoice = done ? undefined : (toolName as unknown as ModelCall["toolChoice"]);
-      return handler({ ...request, toolChoice });
-    },
-  };
-}
-
-/**
- * The assistant's prose for this turn.
- *
- * Scans backwards for the last AI message that actually says something: the
- * message carrying the tool call usually has empty content, and that is not
- * the turn's answer.
- */
-function lastText(messages: readonly BaseMessage[]): string {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]!;
-    if (message.getType() !== "ai") continue;
-    const { content } = message;
-    const text = typeof content === "string"
-      ? content
-      : content
-        .map((part) => (typeof part === "object" && part && "text" in part ? String(part.text) : ""))
-        .join("");
-    if (text.trim()) return text;
-  }
-  return "";
+function surfaceSubmitted(submission: Submission): boolean {
+  return submission.accepted !== null || submission.rejections.length >= MAX_SURFACE_ATTEMPTS;
 }
 
 export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
@@ -207,7 +136,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
   }
 
   function buildAgent(turn: TurnContext, submission: Submission) {
-    const send = new SurfaceSubmissionTool({
+    const send = new ContractTool({
       name: scoped.sendTool.name,
       description: scoped.sendTool.description,
       schema: scoped.sendTool.parameters as unknown as typeof ANY_ARGUMENTS,
@@ -258,7 +187,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
       subagents: [],
       middleware: [
         createFilesystemMiddleware({ tools: ["read_file"], backend: new StateBackend() }),
-        forceSendTool(scoped.sendTool.name, submission),
+        forceTool(scoped.sendTool.name, () => surfaceSubmitted(submission)),
       ],
     });
   }

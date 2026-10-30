@@ -16,6 +16,7 @@
 
 import { createCapabilityRegistry } from "../capability/registry.js";
 import rawFoodCapabilities from "../service/food-capabilities.json";
+import { assertScopeCanRender } from "./can-render.js";
 import type { AppScope } from "./contract.js";
 import { parseAppScope } from "./load-scope.js";
 import rawFoodScope from "./food-ordering.scope.json";
@@ -26,3 +27,7 @@ export { identityPathsOf } from "./identity.js";
 export const FOOD_CAPABILITIES = createCapabilityRegistry([rawFoodCapabilities]);
 
 export const FOOD_SCOPE: AppScope = parseAppScope(rawFoodScope, FOOD_CAPABILITIES);
+
+// A hand-written scope is held to the same floor a generated one is: its
+// component subset has to be able to draw the shapes its capabilities declare.
+assertScopeCanRender(FOOD_SCOPE);

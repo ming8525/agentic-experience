@@ -64,7 +64,7 @@ function resolveMethod(value: unknown, at: string, registry: CapabilityRegistry)
     fail(`${at}.capability`, `is "${name}", which nothing provides. Available: ${registry.names.join(", ")}`);
   }
   const description = optionalText(raw["description"], `${at}.description`);
-  const { provider: _provider, requires: _requires, ...method } = capability;
+  const { provider: _provider, requires: _requires, provides: _provides, ...method } = capability;
   // Wording may be the app's; shape may not. Everything but `description` is
   // taken from the capability, so there is nothing here for a scope to bend.
   return description === undefined ? method : { ...method, description };

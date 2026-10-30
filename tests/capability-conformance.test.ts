@@ -18,6 +18,7 @@ import { createPlaceMapHost } from "../src/places/place-map.js";
 import type { Host } from "../src/capability/host.js";
 import { dataModelWrite } from "../src/capability/host.js";
 import { createCapabilityRegistry } from "../src/capability/registry.js";
+import { createHostFor } from "../src/providers.js";
 import { parseAppScope } from "../src/scope/load-scope.js";
 import {
   assertBoundedSummary,
@@ -91,6 +92,36 @@ runProviderConformance({
         origin: "user-action",
         nonce: "connect",
       });
+    },
+  },
+});
+
+/**
+ * Two providers at once, which is what an app the builder designs may be.
+ *
+ * Nothing above proves the rules survive composition: each case runs over one
+ * provider, and the Host each app uses knows one. `createHostFor` routes by
+ * action name across both, and the rules have to hold through the router —
+ * particularly the preconditions, which belong to one provider and must not be
+ * consulted for the other's calls.
+ */
+runProviderConformance({
+  name: "both providers",
+  declarations: [rawFoodCapabilities, rawPlaceCapabilities],
+  createHost: (methods) => createHostFor(methods).host,
+  read: { method: "searchRestaurants", args: { query: "Sichuan" } },
+  write: {
+    call: {
+      method: "createOrder",
+      args: { restaurantId: "r-shuwei", lines: [{ itemId: "m-mapo", checked: true }], note: "" },
+    },
+  },
+  conditional: {
+    // A map precondition, reached through a Host that also serves a provider
+    // with none. The food capabilities beside it stay unconditional.
+    call: { method: "focusPlace", args: { placeId: "p-beilu-coffee" } },
+    satisfy: (host: Host) => {
+      host.invoke(SURFACE, { method: "findPlaces", args: { category: "cafe" }, origin: "agent" });
     },
   },
 });

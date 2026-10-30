@@ -93,8 +93,19 @@ export interface MethodSpec {
  * mounted, and no `describeSelection` until something is selected. It is
  * declared here so a provider can refuse rather than guess, and so a builder
  * can be told which capabilities depend on state it cannot see.
+ *
+ * `provides` is the other half of that sentence, and exists only so the answer
+ * is derivable rather than hard-coded: told that `focusPlace` requires
+ * "places", a builder's next question is which capability establishes it, and
+ * the alternative to declaring it is a table of provider-specific knowledge in
+ * a prompt builder that should know nothing about maps. It is deliberately not
+ * a gate — a precondition may legitimately be established from outside the
+ * registry, as a selection is by a pin click — so the Host still asks the
+ * provider at invoke, and this is read by the prompt alone.
  */
 export interface CapabilitySpec extends MethodSpec {
   readonly provider: string;
   readonly requires: readonly string[];
+  /** Requirements running this capability satisfies, for the rest of a session. */
+  readonly provides: readonly string[];
 }

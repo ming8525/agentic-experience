@@ -11,69 +11,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BaseChatModel, type BaseChatModelParams } from "@langchain/core/language_models/chat_models";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
-
 import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
 import { createSurfaceAgent, MAX_SURFACE_ATTEMPTS, SurfaceGenerationError } from "../src/agent/surface-agent.js";
 import { FOOD_SCOPE, identityPathsOf } from "../src/scope/food-scope.js";
 import { FOOD_SURFACE_ID } from "../src/turns/food-turns.js";
+import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 /** One scripted model turn: either a submission or the model's closing text. */
 type Step = { readonly submits: unknown } | { readonly says: string };
 
-/**
- * Replays a fixed script, and records what it was asked with.
- *
- * `bindTools` is where the agent's tool set and the forced `tool_choice`
- * arrive, once per model call, so both are recorded per call rather than
- * overwritten.
- */
-class ScriptedModel extends BaseChatModel {
-  /** The flattened content of every message the model was given, per call. */
-  readonly seen: string[] = [];
-  boundTools: string[] = [];
-  readonly toolChoices: unknown[] = [];
-  calls = 0;
-
-  constructor(private readonly script: readonly Step[], params: BaseChatModelParams = {}) {
-    super({ ...params, maxRetries: 0 });
-  }
-
-  _llmType(): string {
-    return "scripted";
-  }
-
-  override bindTools(tools: unknown[], kwargs?: Record<string, unknown>): this {
-    this.boundTools = tools.map((entry) => {
-      const named = entry as { name?: string; function?: { name?: string } };
-      return named.name ?? named.function?.name ?? "?";
-    });
-    this.toolChoices.push(kwargs?.["tool_choice"]);
-    return this;
-  }
-
-  async _generate(messages: BaseMessage[]): Promise<ChatResult> {
-    this.seen.push(messages.map((message) => String(message.content)).join("\n"));
-    const step = this.script[this.calls];
-    this.calls += 1;
-    // Running off the end of the script ends the turn rather than looping:
-    // a script that forgot its last line should fail as a missing surface.
-    if (!step || "says" in step) {
-      const text = step && "says" in step ? step.says : "";
-      return { generations: [{ text, message: new AIMessage(text) }] };
-    }
-    const message = new AIMessage({
-      content: "",
-      tool_calls: [{
-        id: `call-${this.calls}`,
-        name: "send_ui_to_client",
-        args: { messages: step.submits, surfaceId: FOOD_SURFACE_ID },
-      }],
-    });
-    return { generations: [{ text: "", message }] };
-  }
+/** A submission, as the step the shared scripted model takes. */
+function stepOf(step: Step): ScriptStep {
+  return "says" in step
+    ? step
+    : { calls: "send_ui_to_client", args: { messages: step.submits, surfaceId: FOOD_SURFACE_ID } };
 }
 
 const scoped = createScopedCatalog({
@@ -99,7 +50,7 @@ function surface(components: unknown[]): unknown {
 }
 
 function agentRunning(script: readonly Step[], identityPaths = identityPathsOf(FOOD_SCOPE)) {
-  const model = new ScriptedModel(script);
+  const model = new ScriptedModel(script.map(stepOf));
   const agent = createSurfaceAgent({ scope: FOOD_SCOPE, scoped, model, identityPaths });
   return { agent, model };
 }

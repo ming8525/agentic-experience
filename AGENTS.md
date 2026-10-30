@@ -22,7 +22,8 @@ Two artifacts, with a line between them that matters:
   "provider": "food-ordering-host",
   "capabilities": [ { "name": "...", "input": [...], "effect": "...", "confirm": true,
                       "idempotent": true, "output": {...}, "seed": {...},
-                      "requires": [ /* preconditions, e.g. a mounted view */ ] } ]
+                      "requires": [ /* preconditions, e.g. a mounted view */ ],
+                      "provides": [ /* preconditions running this one establishes */ ] } ]
 }
 
 // src/scope/food-ordering.scope.json — what this app chose. Soon generated.
@@ -55,7 +56,12 @@ on. Two consequences:
 - Client-side capabilities are **conditional** in a way a service directory is not. There
   is no `zoomToPlace` until a view is mounted. `requires` is declared, the registry
   reports it, and the provider refuses at invoke; a scope naming such a capability is
-  still legitimate in a session where the precondition is unmet.
+  still legitimate in a session where the precondition is unmet. `provides` is the other
+  half of that sentence and exists so the answer to "which capability establishes this?"
+  is derivable rather than hard-coded in a prompt builder that should know nothing about
+  maps. It is **not** a gate: a precondition may be established from outside the registry
+  entirely — a selection is, by a pin click — so a scope over `describeSelection` alone is
+  legitimate, while a scope choosing `focusPlace` without `findPlaces` is refused.
 - When a client-side Host holds real privileges, note what the client boundary does and
   does not do. It enforces user-action gating and recomputation; it cannot be the
   authority on permissions. What stops a generated surface from reaching the map directly
@@ -125,6 +131,45 @@ Methods may be **task-shaped**, not only CRUD-shaped. `reorderLastOrder()` is be
 making the agent compose three CRUD calls: fewer chances to err, and it gives `intent`
 somewhere to land. The method set is what the builder is really designing.
 
+## The builder, and where a rule lives
+
+The builder designs against the combined registry (`src/providers.ts`), submits through one
+tool, and the app it produces runs in the same runner the hand-written examples use — which
+is the only way "a scope is an app" stops being an argument.
+
+Guidance for it will keep growing, so where each piece lives is settled by one question:
+**what happens if the model never reads it?**
+
+| Lives in | Holds | Because |
+| --- | --- | --- |
+| **Code** — the tool schema's enums, `parseAppScope`, `assertScopeCanRender`, the Host | everything enforceable | a rule the model can skip is not a rule |
+| **System prompt**, always sent | the job, the submission protocol, the capability catalogue | the catalogue is the *input*; a builder that has not read it cannot design |
+| **Skill**, read on demand | reference: how a provider is meant to be used, worked examples | long, situational, and shippable by whoever implements the capability |
+
+A skill is therefore the weakest of the three — `deepagents` puts only its name and
+description in the prompt and leaves the body behind `read_file` — so **a constraint
+expressed as a skill is a suggestion.** Fine for "prefer the narrower app", wrong for "a
+write must declare `confirm`". `tests/skills.test.ts` asserts the body is absent from the
+prompt, because a skill whose content has quietly moved back into every call is a file the
+prompt inlines, not a skill.
+
+Two checks the builder slice added, both derived rather than opinionated:
+
+- `assertScopeCanRender` (`src/scope/can-render.ts`) — can the chosen component subset draw
+  the shapes the chosen capabilities declare? An array output with no repeater, a boolean
+  draft field with no `CheckBox`, a write with no `Button`: each passes every other check
+  and then cannot be drawn, which surfaces as the model failing to generate and reads as a
+  prompt problem. It is a floor, not an opinion, and one rule knowingly over-reaches (a
+  display-only string in a `/draft` is indistinguishable from one meant to be typed).
+- `createCompositeHost` (`src/capability/host.ts`) — one Host over several providers,
+  routing by action name. A router rather than a merged table, because each provider owns
+  state the others cannot see: its own `available`, its own replay map.
+
+What a generated app cannot have: an opening turn. A scope says what an app can do, not how
+its conversation starts, so the prototype offers a button per read capability whose
+parameters are all strings. Writes are excluded — a console button is a user action, so it
+would satisfy the confirmation gate while bypassing WYSIWYS entirely.
+
 ## Rules for generated UI
 
 Two of these are enforced in code. The rest are preferences, and are marked as such —
@@ -139,17 +184,20 @@ a preference that pretends to be a guarantee is worse than no rule.
    charged. This is the only place safety lives.
 2. **No executable code generation, ever.** The agent emits A2UI messages, never HTML,
    JSX, CSS, JS, or component implementations. Enforced by strict catalog validation.
-
 **Preferences, carried by the prompt.**
 
-3. **Within a turn, ingest the Host's writes before the agent's components.** This was
-   an enforced rule, on the grounds that a node binds its dynamic props once at
-   creation and so stays blank if its data arrives later. Against the installed
-   renderer that is no longer true — a later `updateDataModel` does reach a built node
-   (`tests/a2ui-renderer-contract.test.ts`). Keep the ordering anyway, so a surface is
-   never briefly visible as an empty shape, but do not treat it as what makes a surface
-   correct. The live turn-2 hang that produced the rule has not been re-tested under
-   the current behaviour.
+3. **Within a turn, ingest the Host's writes before the agent's components.** A live node
+   *does* track a later `updateDataModel`, so this is not what makes a surface correct —
+   keep the ordering so a surface is never briefly visible as an empty shape, and because
+   `useAppRunner` is the single place it lives. **This rule was wrongly promoted to
+   "enforced" on 2026-10-29** on the strength of a test that measured the opposite; the
+   cause was a `node_modules` that both npm and pnpm had written, in which an undeclared
+   `@a2ui/web_core` resolved to npm's flat copy while `ui-runtime` resolved the pnpm store
+   copy, each loading its own `@preact/signals-core`. Two signals instances cannot see each
+   other's writes. `@a2ui/web_core` is now a declared dependency pinned to the version
+   `ui-runtime` itself pins, and the test fails with that diagnosis in the message. A
+   measurement taken against a tree two package managers both wrote is not a measurement.
+
 4. **Prefer binding to transcription — but only where A2UI itself calls for it.**
    The protocol's own guidance is explicit: *"If every value you render is static and
    known now, plain literal props with fixed children arrays are fine — reach for the
@@ -229,7 +277,13 @@ in `tests/a2ui-renderer-contract.test.ts`:
   bundle cost of that choice is real and is recorded in the README; code splitting is the
   intended fix, not a different SDK.
 - `createDeepAgent({ tools: [] })` is not a tool-free agent. Narrow the filesystem
-  middleware explicitly and tell the model not to reach for what is left.
+  middleware explicitly and tell the model not to reach for what is left. The floor —
+  `read_file` plus `task` over a `StateBackend` — turns out to be exactly what skills need:
+  `createDeepAgent({ skills: ["/skills/"] })` with the files seeded through
+  `invoke({ messages, files })` injects name and description only. Subagents are supported
+  the same way (per-subagent `skills`, `responseFormat`, `mode: "isolated" | "fork"`) and
+  are deliberately still unused: every one is extra round trips on a transport that replays
+  no reasoning, so each has to be justified by something a live run shows going wrong.
 - Consume `ui-core`, `ui-runtime`, `ui-react` through public package APIs and published
   versions. No source-path aliases, deep internal imports, or cross-repo source references.
 - Do not adopt the sibling `agentic-ui-experience` repo's `apps/*`, scenario registry, chat

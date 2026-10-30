@@ -185,6 +185,7 @@ export function readCapability(value: unknown, at: string, provider: string): Ca
     input: readParams(raw["input"], `${at}.input`),
     output: readShape(raw["output"], `${at}.output`, RESULT_REGION),
     requires: raw["requires"] === undefined ? [] : names(raw["requires"], `${at}.requires`, true),
+    provides: raw["provides"] === undefined ? [] : names(raw["provides"], `${at}.provides`, true),
     ...(seed ? { seed } : {}),
   };
 }
