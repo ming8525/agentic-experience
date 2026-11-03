@@ -141,8 +141,8 @@ test("a live node does pick up a later data write", () => {
   // So the data model's signals came from one signals instance and this
   // resolver's effects from another, and no write could ever reach a node. The
   // fix is in package.json: `@a2ui/web_core` is declared at the exact version
-  // `ui-runtime` pins, which under pnpm is one shared instance. Reactivity
-  // works, and rule 3 is back to being a preference.
+  // `ui-runtime` pins, so it dedupes to one shared instance. Reactivity works,
+  // and rule 3 is back to being a preference.
   //
   // The lesson worth keeping is not about this renderer: a measurement taken
   // against a tree two package managers both wrote is not a measurement.

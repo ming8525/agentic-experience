@@ -18,15 +18,15 @@
  * mechanism is general without shipping a demo nobody asked for.
  */
 
-import type { MethodSpec } from "../../src/capability/contract.js";
-import { createCapabilityRegistry } from "../../src/capability/registry.js";
+import type { MethodSpec } from "../../src/shared/capability/contract.js";
+import { createCapabilityRegistry } from "../../src/shared/capability/registry.js";
 import {
   createHost,
   dataModelWrite as write,
   type Host,
   type Implementation,
   type InvokeResult,
-} from "../../src/capability/host.js";
+} from "../../src/shared/capability/host.js";
 
 export const SCANNER_CAPABILITIES_RAW = {
   provider: "badge-scanner",
@@ -120,7 +120,6 @@ export function createScannerHost(methods: readonly MethodSpec[]): ScannerHost {
       ok: true,
       replayed: false,
       messages: [write(surfaceId, pathOf("listBadgeTypes"), BADGE_TYPES)],
-      agentSummary: { count: BADGE_TYPES.length },
     }),
     connectScanner: (surfaceId, args): InvokeResult => {
       const desk = args["deskId"] as string;
@@ -136,7 +135,6 @@ export function createScannerHost(methods: readonly MethodSpec[]): ScannerHost {
           model: "Reader 2",
           connected: true,
         })],
-        agentSummary: { connected: true },
       };
     },
     scanBadge: (surfaceId): InvokeResult => {
@@ -147,7 +145,6 @@ export function createScannerHost(methods: readonly MethodSpec[]): ScannerHost {
         replayed: false,
         messages: [write(surfaceId, pathOf("scanBadge"), badge)],
         // The holder's name is on the screen; the model is told a type only.
-        agentSummary: { typeId: badge.typeId },
       };
     },
   };

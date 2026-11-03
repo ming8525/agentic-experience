@@ -1,31 +1,48 @@
 /**
- * The generation pipeline, with the model replaced by a script.
+ * One turn, with the model replaced by a script.
  *
- * Everything between "the model called the tool" and "the runtime ingests it"
- * is exercised here: the forced tool choice, catalog validation, the app's own
- * rules, the repair the tool result is supposed to provoke, and the shape of
- * the failure when repair runs out. A live run that fails can then be read as
- * a prompt problem rather than a wiring one.
+ * Everything between "the model called a tool" and "the runtime ingests it" is
+ * exercised here: which capabilities become tools, the Host gate a tool call
+ * passes through, catalog validation, the app's own rules, the repair the tool
+ * result is supposed to provoke, and the shape of the failure when repair runs
+ * out. A live run that fails can then be read as a prompt problem rather than
+ * a wiring one.
+ *
+ * The forced tool choice is gone and is asserted absent: forcing the send tool
+ * on every model call would end the loop before a second capability call could
+ * happen, which is the whole point of giving the model capabilities.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
-import { createSurfaceAgent, MAX_SURFACE_ATTEMPTS, SurfaceGenerationError } from "../src/agent/surface-agent.js";
-import { FOOD_SCOPE, identityPathsOf } from "../src/scope/food-scope.js";
-import { FOOD_SURFACE_ID } from "../src/turns/food-turns.js";
+import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { createFoodHost } from "../src/providers/food/food-service.js";
+import { createSurfaceAgent, MAX_SURFACE_ATTEMPTS, SurfaceGenerationError } from "../src/app/agent/surface-agent.js";
+import { FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
+import { FOOD_SURFACE_ID } from "./support/food-turns.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
-/** One scripted model turn: either a submission or the model's closing text. */
-type Step = { readonly submits: unknown } | { readonly says: string };
+/** One scripted model turn: a capability call, a submission, or closing text. */
+type Step =
+  | { readonly runs: string; readonly args: Record<string, unknown> }
+  | { readonly submits: unknown }
+  | { readonly says: string };
 
-/** A submission, as the step the shared scripted model takes. */
 function stepOf(step: Step): ScriptStep {
-  return "says" in step
-    ? step
-    : { calls: "send_ui_to_client", args: { messages: step.submits, surfaceId: FOOD_SURFACE_ID } };
+  if ("says" in step) return step;
+  if ("runs" in step) return { calls: step.runs, args: step.args };
+  return { calls: "send_ui_to_client", args: { messages: step.submits, surfaceId: FOOD_SURFACE_ID } };
 }
+
+/**
+ * The capability call a drawing turn starts with.
+ *
+ * Every test below that expects a surface to be *required* needs one: a turn
+ * that ran nothing is allowed to end in words, so without this the refusals
+ * would simply not happen.
+ */
+const RUNS_GET_MENU = { runs: "getMenu", args: { restaurantId: "r-shuwei" } } as const;
 
 const scoped = createScopedCatalog({
   id: FOOD_SCOPE.catalogId,
@@ -35,10 +52,10 @@ const scoped = createScopedCatalog({
 
 const getMenu = FOOD_SCOPE.methods.find((method) => method.name === "getMenu")!;
 
+/** A turn the user typed. The model decides what, if anything, to run. */
 const TURN = {
-  userIntent: "show this place's menu",
-  calledMethod: getMenu,
-  agentSummary: { restaurantName: "Shu Flavor House", itemNames: ["Mapo Tofu"] },
+  userIntent: "show me the menu at Shu Flavor House",
+  history: [],
   surfaceId: FOOD_SURFACE_ID,
 };
 
@@ -49,11 +66,28 @@ function surface(components: unknown[]): unknown {
   ];
 }
 
+/**
+ * A real Host, because a tool call is only interesting if it is gated.
+ *
+ * A stub would let the test assert that the model called something; this lets
+ * it assert what the Host did about it — which is the part that has to hold
+ * when the caller is a model rather than a click.
+ */
 function agentRunning(script: readonly Step[], identityPaths = identityPathsOf(FOOD_SCOPE)) {
   const model = new ScriptedModel(script.map(stepOf));
-  const agent = createSurfaceAgent({ scope: FOOD_SCOPE, scoped, model, identityPaths });
-  return { agent, model };
+  const host = createFoodHost(FOOD_SCOPE.methods);
+  const called: string[] = [];
+  const agent = createSurfaceAgent({
+    scope: FOOD_SCOPE,
+    scoped,
+    model,
+    identityPaths,
+    invoke: (name, args) => host.invoke(FOOD_SURFACE_ID, { method: name, args, origin: "agent" }),
+    onCalled: (method) => called.push(method.name),
+  });
+  return { agent, model, host, called };
 }
+
 
 const GOOD_MENU = surface([
   { id: "root", component: "Column", children: ["title", "lines", "submit"] },
@@ -118,38 +152,125 @@ test("an accepted submission becomes ingestable messages, with the prose kept ap
   assert.ok("updateComponents" in result.messages[1]!);
 });
 
-test("the turn message tells the model where the data is, and only summarises it", async () => {
-  const { agent, model } = agentRunning([{ submits: GOOD_MENU }, { says: "Here it is." }]);
+test("a capability's whole result reaches the model, with the paths it landed at", async () => {
+  // The reversal: the Host used to hand-write an `agentSummary` and the
+  // surface agent only ever saw that. Now the tool returns what the provider
+  // wrote, and the size question is the harness's — which is why the result
+  // says where the data *is*, so the model binds to the path rather than
+  // retyping the values it can now see.
+  const { agent, model } = agentRunning([
+    RUNS_GET_MENU, { submits: GOOD_MENU }, { says: "Here it is." },
+  ]);
   await agent.generate(TURN);
   const sent = model.seen.join("\n");
   assert.ok(sent.includes("/result/menu"), "result path missing");
   assert.ok(sent.includes("/draft/order"), "seed path missing");
-  assert.ok(sent.includes("Already run: getMenu"));
-  // The summary travels; the full menu does not exist in this process at all.
+  assert.match(sent, /getMenu ran: 1 result at/);
+  assert.match(sent, /do not copy these values into a component as a literal/);
   assert.ok(sent.includes("Shu Flavor House"));
-  assert.ok(!sent.includes("priceCents\":2800"));
+  // The full menu, prices included — the thing a summary used to withhold.
+  assert.ok(sent.includes("\"priceCents\": 2800"), "the price should reach the model now");
 });
 
-test("the send tool joins the two the harness refuses to drop", async () => {
+test("a turn message carries the conversation and the screen, not past tool results", async () => {
+  const { agent, model } = agentRunning([{ says: "Which one did you mean?" }]);
+  await agent.generate({
+    userIntent: "the second one",
+    history: [
+      { role: "user", text: "find me somewhere for noodles" },
+      { role: "assistant", text: "Here are three." },
+    ],
+    workspace: "On screen right now:\n{\n  \"/result/restaurants\": []\n}",
+    surfaceId: FOOD_SURFACE_ID,
+  });
+  const sent = model.seen.join("\n");
+  assert.match(sent, /User: find me somewhere for noodles/);
+  assert.match(sent, /You: Here are three\./);
+  assert.match(sent, /On screen right now/);
+  assert.match(sent, /User: the second one/);
+});
+
+test("the tool table is the scope's read capabilities, and never its writes", async () => {
+  // A write is absent rather than present-and-always-refused: a tool whose
+  // every call fails teaches the model a lesson that stops being true as soon
+  // as the confirmation card exists.
+  const { agent, model } = agentRunning([{ says: "ok" }]);
+  await agent.generate(TURN);
+  assert.ok(model.boundTools.includes("searchRestaurants"));
+  assert.ok(model.boundTools.includes("getMenu"));
+  assert.ok(!model.boundTools.includes("createOrder"), "a write must not be a tool");
+  assert.ok(FOOD_SCOPE.methods.some((method) => method.name === "createOrder"),
+    "the scope should still declare the write this asserts is absent");
+});
+
+test("the Host gates a model's call exactly as it gates a click", async () => {
+  // The tool is not a second door. `getMenu` with an id nothing matches is
+  // refused by the provider, and the refusal is addressed to the model.
+  const { agent, model, called } = agentRunning([
+    { runs: "getMenu", args: { restaurantId: "r-nonexistent" } },
+    { says: "I could not find that restaurant." },
+  ]);
+  const result = await agent.generate(TURN);
+  assert.deepEqual(called, [], "a refused call must not be reported as a call");
+  assert.deepEqual(result.messages, [], "a turn that ran nothing may end in words");
+  assert.match(model.seen.at(-1)!, /getMenu was refused \(not_found\)/);
+});
+
+test("an argument the contract does not declare is refused, not passed through", async () => {
+  const { agent, model } = agentRunning([
+    { runs: "getMenu", args: { restaurantId: "r-shuwei", limit: "3" } },
+    { says: "Sorry." },
+  ]);
+  await agent.generate(TURN);
+  assert.match(model.seen.at(-1)!, /getMenu was refused \(invalid_args\).*unexpected argument "limit"/s);
+  assert.match(model.seen.at(-1)!, /Fix the arguments this message names/);
+});
+
+test("the tools are the app's, plus the two the harness refuses to drop", async () => {
   // `tools: []` is not a tool-free agent: the standard middleware registers
-  // ls, read_file, write_file, edit_file, delete, glob, grep and task. This
-  // is the narrowest the harness allows, plus the one tool that does the work.
+  // ls, read_file, write_file, edit_file, delete, glob, grep and task. This is
+  // the narrowest the harness allows. `read_file` has a job now rather than
+  // merely being tolerated — it is how the model reads back a tool result the
+  // middleware evicted to a file.
   const { agent, model } = agentRunning([{ submits: GOOD_MENU }, { says: "Here it is." }]);
   await agent.generate(TURN);
-  assert.deepEqual(model.boundTools.sort(), ["read_file", "send_ui_to_client", "task"]);
+  assert.deepEqual(model.boundTools.sort(),
+    ["getMenu", "read_file", "searchRestaurants", "send_ui_to_client", "task"]);
 });
 
-test("the surface tool is forced by bare name, and released once a surface is accepted", async () => {
-  // The bare name is the only form `@langchain/openai` carries through on the
-  // Responses path. Releasing it afterwards is what lets the turn end: a model
-  // that must call a tool can never answer with text.
-  const { agent, model } = agentRunning([{ submits: GOOD_MENU }, { says: "Here it is." }]);
+test("no tool is forced, because forcing one would end composition", async () => {
+  // `forceTool` pins the choice on every model call, so forcing the send tool
+  // after the first capability call would make a second call impossible —
+  // and "find a noodle place then show me its menu" is two calls whose second
+  // argument comes out of the first. The rule it used to guarantee is enforced
+  // after the loop instead; see the two tests at the end of this file.
+  const { agent, model } = agentRunning([
+    RUNS_GET_MENU, { submits: GOOD_MENU }, { says: "Here it is." },
+  ]);
   await agent.generate(TURN);
-  assert.deepEqual(model.toolChoices, ["send_ui_to_client", undefined]);
+  assert.deepEqual(model.toolChoices, [undefined, undefined, undefined]);
+});
+
+test("a second capability call may use what the first returned", async () => {
+  const { agent, called } = agentRunning([
+    { runs: "searchRestaurants", args: { query: "Sichuan" } },
+    RUNS_GET_MENU,
+    { submits: GOOD_MENU },
+    { says: "Shu Flavor House looks best — here is its menu." },
+  ]);
+  const result = await agent.generate({
+    userIntent: "find somewhere Sichuan and show me the menu",
+    history: [],
+    surfaceId: FOOD_SURFACE_ID,
+  });
+  assert.deepEqual(called, ["searchRestaurants", "getMenu"]);
+  assert.deepEqual(result.called, ["searchRestaurants", "getMenu"]);
+  assert.equal(result.messages.length, 2);
 });
 
 test("a rejected surface is repaired inside the same generate call", async () => {
   const { agent, model } = agentRunning([
+    RUNS_GET_MENU,
     { submits: SLIDER_SURFACE },
     { submits: GOOD_MENU },
     { says: "Sorry about that — here is the menu." },
@@ -158,10 +279,10 @@ test("a rejected surface is repaired inside the same generate call", async () =>
 
   assert.equal(result.messages.length, 2);
   assert.equal(result.text, "Sorry about that — here is the menu.");
-  assert.equal(model.calls, 3, "repair should not need a second generate()");
+  assert.equal(model.calls, 4, "repair should not need a second generate()");
 
   // What the model was told, which is the only reason it could repair.
-  const refusal = model.seen[1]!;
+  const refusal = model.seen.at(-1)!;
   assert.match(refusal, /was not accepted \(attempt 1 of 3\)/);
   assert.match(refusal, /Slider/);
   // Since 0.0.1-beta.11 the catalog's own message is one the model can act on:
@@ -177,6 +298,7 @@ test("a rejected surface is repaired inside the same generate call", async () =>
 
 test("a rejected surface is never what gets returned", async () => {
   const { agent } = agentRunning([
+    RUNS_GET_MENU,
     { submits: DATA_WRITING_SURFACE },
     { submits: GOOD_MENU },
     { says: "Fixed." },
@@ -187,22 +309,22 @@ test("a rejected surface is never what gets returned", async () => {
 });
 
 test("a surface that writes the data model is refused, and the refusal says why", async () => {
-  const { agent, model } = agentRunning([{ submits: DATA_WRITING_SURFACE }, { says: "I cannot." }]);
+  const { agent, model } = agentRunning([RUNS_GET_MENU, { submits: DATA_WRITING_SURFACE }, { says: "I cannot." }]);
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.ok(error instanceof SurfaceGenerationError);
     assert.match(error.detail ?? "", /writes the data model/);
     return true;
   });
-  assert.match(model.seen[1]!, /Remove that updateDataModel message/);
+  assert.match(model.seen.at(-1)!, /Remove that updateDataModel message/);
 });
 
 test("a surface that submits a total it never displays is refused", async () => {
-  const { agent, model } = agentRunning([{ submits: UNDISPLAYED_TOTAL_SURFACE }, { says: "I cannot." }]);
+  const { agent, model } = agentRunning([RUNS_GET_MENU, { submits: UNDISPLAYED_TOTAL_SURFACE }, { says: "I cannot." }]);
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.match((error as SurfaceGenerationError).detail ?? "", /totalCents/);
     return true;
   });
-  assert.match(model.seen[1]!, /add a component that displays that path|drop it from the button/);
+  assert.match(model.seen.at(-1)!, /add a component that displays that path|drop it from the button/);
 });
 
 test("an identity path in a submit action does not need to be displayed", async () => {
@@ -211,7 +333,7 @@ test("an identity path in a submit action does not need to be displayed", async 
   const { agent } = agentRunning([{ submits: GOOD_MENU }, { says: "Here it is." }]);
   await assert.doesNotReject(agent.generate(TURN));
 
-  const strict = agentRunning([{ submits: GOOD_MENU }, { says: "I cannot." }], []);
+  const strict = agentRunning([RUNS_GET_MENU, { submits: GOOD_MENU }, { says: "I cannot." }], []);
   await assert.rejects(strict.agent.generate(TURN), (error: unknown) => {
     assert.match((error as SurfaceGenerationError).detail ?? "", /restaurantId/);
     return true;
@@ -223,12 +345,12 @@ test("a surface targeting another app's catalog is refused", async () => {
     { version: "v0.9.1", createSurface: { surfaceId: FOOD_SURFACE_ID, catalogId: "https://a2ui.org/specification/v0_9/basic_catalog.json" } },
     { version: "v0.9.1", updateComponents: { surfaceId: FOOD_SURFACE_ID, components: [{ id: "root", component: "Text", text: "hi" }] } },
   ];
-  const { agent, model } = agentRunning([{ submits: foreign }, { says: "I cannot." }]);
+  const { agent, model } = agentRunning([RUNS_GET_MENU, { submits: foreign }, { says: "I cannot." }]);
   await assert.rejects(agent.generate(TURN), /could not produce a surface/);
   // The refusal names this app's catalog, so the model has the id to correct
   // to. `createUISendNormalizer` makes this check now, so the wording is the
   // package's rather than ours.
-  assert.match(model.seen[1]!, /createSurface\.catalogId must be '.*food-ordering/);
+  assert.match(model.seen.at(-1)!, /createSurface\.catalogId must be '.*food-ordering/);
 });
 
 test("the messages argument is accepted as a JSON string rather than spending a repair", async () => {
@@ -242,6 +364,7 @@ test("the messages argument is accepted as a JSON string rather than spending a 
 
 test("repair attempts are capped, and the cap is stated to the model", async () => {
   const script: Step[] = [
+    RUNS_GET_MENU,
     { submits: SLIDER_SURFACE },
     { submits: SLIDER_SURFACE },
     { submits: SLIDER_SURFACE },
@@ -254,21 +377,28 @@ test("repair attempts are capped, and the cap is stated to the model", async () 
     return true;
   });
 
-  assert.equal(model.calls, 4, "the model should not be asked for a fourth surface");
-  assert.match(model.seen[3]!, /attempt 3 of 3/);
-  assert.match(model.seen[3]!, /No attempts are left/);
-  // The force is lifted with the last attempt, so the loop can end on text.
-  assert.deepEqual(model.toolChoices, [
-    "send_ui_to_client", "send_ui_to_client", "send_ui_to_client", undefined,
-  ]);
+  assert.equal(model.calls, 5, "the model should not be asked for a fourth surface");
+  assert.match(model.seen.at(-1)!, /attempt 3 of 3/);
+  assert.match(model.seen.at(-1)!, /No attempts are left/);
 });
 
-test("a turn that never submits is a generation failure, not an empty surface", async () => {
-  const { agent } = agentRunning([{ says: "I am not sure what to draw here." }]);
+test("a turn that ran nothing may answer in words alone", async () => {
+  // Asking which restaurant, or answering something the screen already says.
+  // This is what the removed force made impossible.
+  const { agent } = agentRunning([{ says: "Which restaurant did you mean?" }]);
+  const result = await agent.generate(TURN);
+  assert.equal(result.text, "Which restaurant did you mean?");
+  assert.deepEqual(result.messages, []);
+  assert.deepEqual(result.called, []);
+});
+
+test("a turn that ran something and drew nothing is a failure, not a stale screen", async () => {
+  // The guarantee the force used to give, enforced after the loop instead:
+  // data that moved without the surface moving is a screen that lies.
+  const { agent } = agentRunning([RUNS_GET_MENU, { says: "Done." }]);
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.ok(error instanceof SurfaceGenerationError);
-    assert.match(error.message, /without submitting a surface/);
-    assert.equal(error.detail, "I am not sure what to draw here.");
+    assert.match(error.message, /ran getMenu and then ended the turn without drawing/);
     return true;
   });
 });

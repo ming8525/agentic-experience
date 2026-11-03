@@ -23,10 +23,10 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 
 import { createScopeBuilderAgent } from "../src/builder/scope-agent.js";
-import { ALL_CAPABILITIES } from "../src/providers.js";
-import { readSkill, skillFiles } from "../src/skills/skill.js";
+import { ALL_CAPABILITIES } from "../src/providers/registry.js";
+import { readSkill, skillFiles } from "../src/shared/skills/skill.js";
 
-const GUIDANCE_PATH = new URL("../src/places/place-guidance.md", import.meta.url);
+const GUIDANCE_PATH = new URL("../src/providers/places/place-guidance.md", import.meta.url);
 const PLACE_GUIDANCE = readSkill(readFileSync(GUIDANCE_PATH, "utf8"), "place-guidance.md");
 
 /** Records the system prompt as the model actually receives it. */

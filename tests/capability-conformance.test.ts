@@ -11,17 +11,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import rawFoodCapabilities from "../src/service/food-capabilities.json";
-import rawPlaceCapabilities from "../src/places/place-capabilities.json";
-import { createFoodHost } from "../src/service/food-service.js";
-import { createPlaceMapHost } from "../src/places/place-map.js";
-import type { Host } from "../src/capability/host.js";
-import { dataModelWrite } from "../src/capability/host.js";
-import { createCapabilityRegistry } from "../src/capability/registry.js";
-import { createHostFor } from "../src/providers.js";
-import { parseAppScope } from "../src/scope/load-scope.js";
+import rawFoodCapabilities from "../src/providers/food/food-capabilities.json";
+import rawPlaceCapabilities from "../src/providers/places/place-capabilities.json";
+import { createFoodHost } from "../src/providers/food/food-service.js";
+import { createPlaceMapHost } from "../src/providers/places/place-map.js";
+import type { Host } from "../src/shared/capability/host.js";
+import { dataModelWrite } from "../src/shared/capability/host.js";
+import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
+import { createHostFor } from "../src/providers/registry.js";
+import { parseAppScope } from "../src/shared/scope/load-scope.js";
 import {
-  assertBoundedSummary,
   assertWritesOnlyWhereDeclared,
   runProviderConformance,
 } from "./support/capability-conformance.js";
@@ -162,12 +161,11 @@ const LEAKY_METHOD = parseAppScope({
 
 const THING = { label: "A thing", detail: "with some detail on screen" };
 
-function leakyResult(overrides: Partial<{ path: string; summary: unknown }>) {
+function leakyResult(overrides: Partial<{ path: string }>) {
   return {
     ok: true as const,
     replayed: false,
     messages: [dataModelWrite(SURFACE, overrides.path ?? "/result/thing", THING)],
-    agentSummary: "summary" in overrides ? overrides.summary : { label: THING.label },
   };
 }
 
@@ -182,14 +180,5 @@ test("the conformance rules reject a provider that writes outside its declaratio
   assert.throws(
     () => assertWritesOnlyWhereDeclared(LEAKY_METHOD, { ...leakyResult({}), messages: [] }),
     /wrote nothing/,
-  );
-});
-
-test("the conformance rules reject a summary that is really the payload", () => {
-  assert.doesNotThrow(() => assertBoundedSummary(LEAKY_METHOD, leakyResult({})));
-  assert.throws(() => assertBoundedSummary(LEAKY_METHOD, leakyResult({ summary: THING })));
-  // Smaller but not smaller *enough* is still a leak if it is the same data.
-  assert.throws(
-    () => assertBoundedSummary(LEAKY_METHOD, leakyResult({ summary: { ...THING, label: "A thing" } })),
   );
 });

@@ -26,8 +26,8 @@ import {
   describeBasicFunctions,
 } from "@agentic-ui-experience/ui-core";
 
-import type { CapabilitySpec, FieldSpec, ShapeSpec } from "../capability/contract.js";
-import type { CapabilityRegistry } from "../capability/registry.js";
+import type { CapabilitySpec, FieldSpec, ShapeSpec } from "../shared/capability/contract.js";
+import type { CapabilityRegistry } from "../shared/capability/registry.js";
 
 /** `name: type` for every field, with arrays marked as such. */
 function fieldSummary(fields: readonly FieldSpec[]): string {

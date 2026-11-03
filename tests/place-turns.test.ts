@@ -5,12 +5,12 @@ import {
   assertNoAgentDataWrites,
   assertWhatYouSeeIsWhatYouSubmit,
   describeSurfaceBindings,
-} from "../src/a2ui/regions.js";
-import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
-import { componentsOf } from "../src/turns/food-turns.js";
-import { createPlaceMapHost, type PlaceMapHost } from "../src/places/place-map.js";
-import { identityPathsOf } from "../src/scope/identity.js";
-import { PLACE_SCOPE } from "../src/scope/place-scope.js";
+} from "../src/shared/a2ui/regions.js";
+import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { componentsOf } from "./support/food-turns.js";
+import { createPlaceMapHost, type PlaceMapHost } from "../src/providers/places/place-map.js";
+import { identityPathsOf } from "../src/shared/scope/identity.js";
+import { PLACE_SCOPE } from "./support/example-scopes.js";
 import {
   createPlaceSurface,
   PLACE_SURFACE_ID as SURFACE,
@@ -18,7 +18,7 @@ import {
   turnPlaces,
   turnRouteSaved,
   turnSelection,
-} from "../src/turns/place-turns.js";
+} from "./support/place-turns.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 
 /** The same narrowed catalog the app renders with — a different subset. */
@@ -33,7 +33,7 @@ const IDENTITY = identityPathsOf(PLACE_SCOPE);
 function opened(): { ui: HeadlessSurface; host: PlaceMapHost } {
   const ui = createHeadlessSurface(scoped.catalog);
   ui.ingest([createPlaceSurface]);
-  return { ui, host: createPlaceMapHost() };
+  return { ui, host: createPlaceMapHost(PLACE_SCOPE.methods) };
 }
 
 function playTurn(

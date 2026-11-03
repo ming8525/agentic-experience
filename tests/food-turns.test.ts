@@ -6,10 +6,10 @@ import {
   assertNoAgentDataWrites,
   assertWhatYouSeeIsWhatYouSubmit,
   describeSurfaceBindings,
-} from "../src/a2ui/regions.js";
+} from "../src/shared/a2ui/regions.js";
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
-import { createFoodHost, type FoodHost } from "../src/service/food-service.js";
+import { createFoodHost, type FoodHost } from "../src/providers/food/food-service.js";
 import {
   componentsOf,
   createFoodSurface,
@@ -17,9 +17,9 @@ import {
   turnMenu,
   turnOrderConfirmed,
   turnRestaurantList,
-} from "../src/turns/food-turns.js";
-import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
-import { FOOD_SCOPE, identityPathsOf } from "../src/scope/food-scope.js";
+} from "./support/food-turns.js";
+import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 
 /** The same narrowed catalog the app renders with. */
@@ -34,7 +34,7 @@ const IDENTITY = identityPathsOf(FOOD_SCOPE);
 function opened(): { ui: HeadlessSurface; host: FoodHost } {
   const ui = createHeadlessSurface(scoped.catalog);
   ui.ingest([createFoodSurface]);
-  return { ui, host: createFoodHost() };
+  return { ui, host: createFoodHost(FOOD_SCOPE.methods) };
 }
 
 /**

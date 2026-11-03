@@ -26,11 +26,11 @@ import {
   A2UI_BASIC_FUNCTIONS,
 } from "@agentic-ui-experience/ui-core";
 
-import type { CapabilityRegistry } from "../capability/registry.js";
-import { array, fail, names, object, text } from "../capability/read-contract.js";
-import { assertScopeCanRender } from "../scope/can-render.js";
-import type { AppScope } from "../scope/contract.js";
-import { parseAppScope } from "../scope/load-scope.js";
+import type { CapabilityRegistry } from "../shared/capability/registry.js";
+import { array, fail, names, object, text } from "../shared/capability/read-contract.js";
+import { assertScopeCanRender } from "../shared/scope/can-render.js";
+import type { AppScope } from "../shared/scope/contract.js";
+import { parseAppScope, serializeAppScope } from "../shared/scope/load-scope.js";
 
 export const SCOPE_TOOL_NAME = "send_app_scope";
 
@@ -196,15 +196,7 @@ export function readScopeSubmission(args: unknown, registry: CapabilityRegistry)
   return scope;
 }
 
-/** The scope as JSON, in the form the two hand-written app scopes are in. */
+/** The scope as JSON, for a human to read: the seven fields, nothing resolved. */
 export function scopeToJson(scope: AppScope): string {
-  return JSON.stringify({
-    id: scope.id,
-    version: scope.version,
-    catalogId: scope.catalogId,
-    componentNames: scope.componentNames,
-    functionNames: scope.functionNames,
-    intent: scope.intent,
-    methods: scope.methods.map((method) => ({ capability: method.name, description: method.description })),
-  }, null, 2);
+  return JSON.stringify(serializeAppScope(scope), null, 2);
 }

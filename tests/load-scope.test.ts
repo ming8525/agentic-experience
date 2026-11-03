@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createCapabilityRegistry } from "../src/capability/registry.js";
-import { ContractError, parseAppScope } from "../src/scope/load-scope.js";
-import { FOOD_CAPABILITIES, FOOD_SCOPE, identityPathsOf } from "../src/scope/food-scope.js";
-import { createFoodHost } from "../src/service/food-service.js";
-import { describeServiceContract } from "../src/agent/surface-prompt.js";
-import rawFoodScope from "../src/scope/food-ordering.scope.json";
+import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
+import { ContractError, parseAppScope } from "../src/shared/scope/load-scope.js";
+import { FOOD_CAPABILITIES, FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
+import { createFoodHost } from "../src/providers/food/food-service.js";
+import { describeServiceContract } from "../src/app/agent/surface-prompt.js";
+import rawFoodScope from "./support/food-ordering.scope.json";
 
 /** A scope over the food capabilities, small enough to break one thing at a time. */
 const MINIMAL = {
@@ -56,7 +56,7 @@ test("the app's own scope is data, and loads", () => {
 });
 
 test("everything downstream reads the resolved scope, not a TypeScript copy of it", () => {
-  assert.deepEqual(createFoodHost().methods, FOOD_SCOPE.methods);
+  assert.deepEqual(createFoodHost(FOOD_SCOPE.methods).methods, FOOD_SCOPE.methods);
   const contract = describeServiceContract(FOOD_SCOPE);
   assert.match(contract, /searchRestaurants\(query: string\)/);
   assert.match(contract, /\[write: only a user click may trigger it/);

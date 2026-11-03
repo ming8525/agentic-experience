@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../src/a2ui/regions.js";
-import { createPlaceMapHost, type PlaceMapHost } from "../src/places/place-map.js";
-import { identityPathsOf } from "../src/scope/identity.js";
-import { PLACE_CAPABILITIES, PLACE_SCOPE } from "../src/scope/place-scope.js";
+import { assertHostAuthored } from "../src/shared/a2ui/regions.js";
+import { createPlaceMapHost, type PlaceMapHost } from "../src/providers/places/place-map.js";
+import { identityPathsOf } from "../src/shared/scope/identity.js";
+import { PLACE_CAPABILITIES, PLACE_SCOPE } from "./support/example-scopes.js";
 
 const SURFACE = "places";
 
@@ -20,7 +20,7 @@ function pathsOf(result: ReturnType<PlaceMapHost["invoke"]>): string[] {
   return result.messages.map((message) => ("updateDataModel" in message ? message.updateDataModel.path! : ""));
 }
 
-function found(host = createPlaceMapHost(), category = "cafe") {
+function found(host = createPlaceMapHost(PLACE_SCOPE.methods), category = "cafe") {
   const result = host.invoke(SURFACE, { method: "findPlaces", args: { category }, origin: "agent" });
   assert.ok(result.ok, "expected findPlaces to succeed");
   return host;
@@ -48,7 +48,7 @@ test("the place scope resolves against its own provider", () => {
 });
 
 test("a search shows pins, projects them, and seeds the route draft", () => {
-  const host = createPlaceMapHost();
+  const host = createPlaceMapHost(PLACE_SCOPE.methods);
   const result = host.invoke(SURFACE, { method: "findPlaces", args: { category: "cafe" }, origin: "agent" });
   assert.ok(result.ok);
   assertHostAuthored(result.messages);
@@ -67,12 +67,8 @@ test("a search shows pins, projects them, and seeds the route draft", () => {
   // business; no capability projects it.
   assert.equal("x" in places[0]!, false);
 
-  // The model gets a count and three names, never the set.
-  assert.deepEqual(result.agentSummary, {
-    count: 3,
-    category: "cafe",
-    sample: ["Beilu Coffee", "Slow Roast", "Canal Cafe"],
-  });
+  assert.deepEqual(places.map((place) => place["name"]),
+    ["Beilu Coffee", "Slow Roast", "Canal Cafe"]);
 });
 
 test("a capability whose product is a side effect still reports it", () => {
@@ -90,7 +86,7 @@ test("a capability whose product is a side effect still reports it", () => {
 });
 
 test("a conditional capability is refused until its precondition holds", () => {
-  const fresh = createPlaceMapHost();
+  const fresh = createPlaceMapHost(PLACE_SCOPE.methods);
   const early = fresh.invoke(SURFACE, { method: "focusPlace", args: { placeId: "p-beilu-coffee" }, origin: "agent" });
   assert.equal(early.ok, false);
   assert.equal(early.ok === false && early.code, "precondition_failed");
@@ -132,13 +128,9 @@ test("the agent may move the camera; it may not choose for the user", () => {
     origin: "user-action",
   });
   assert.equal(centred.ok, true);
-  // Nothing in the registry moves a selection, so this is as much as the agent
-  // ever learns about the user's own choice.
-  assert.deepEqual(described.ok && described.agentSummary, {
-    name: "Canal Cafe",
-    category: "cafe",
-    neighbourCount: 2,
-  });
+  // Nothing in the registry moves a selection: the pin click did, from
+  // outside, and `describeSelection` is how the app learns what it was.
+  assert.equal(PLACE_CAPABILITIES.names.includes("selectPlace"), false);
   assert.equal(PLACE_CAPABILITIES.names.includes("selectPlace"), false);
 });
 

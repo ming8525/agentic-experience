@@ -4,9 +4,9 @@ import test from "node:test";
 import { A2UI_PROTOCOL_VERSION as V, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
-import { createScopedCatalog } from "../src/a2ui/scoped-catalog.js";
-import { FOOD_SCOPE } from "../src/scope/food-scope.js";
-import { buildSurfaceSystemPrompt, describeServiceContract } from "../src/agent/surface-prompt.js";
+import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { FOOD_SCOPE } from "./support/example-scopes.js";
+import { buildSurfaceSystemPrompt, describeServiceContract } from "../src/app/agent/surface-prompt.js";
 
 const scoped = createScopedCatalog({
   id: FOOD_SCOPE.catalogId,
@@ -126,10 +126,14 @@ test("each method states the action name and context keys a button must use", ()
   assert.match(text, /action\.event\.name = "createOrder", and the context keys must be restaurantId, lines, note/);
 });
 
-test("a write method is marked as something the model cannot call", () => {
+test("the contract says which capabilities are the model's tools and which are not", () => {
+  // The read/write split is now also the tool/not-a-tool split, so the
+  // contract has to say so: a model told it may "call" everything would spend
+  // a turn discovering that the write is not on its tool list.
   const text = describeServiceContract(FOOD_SCOPE);
-  assert.match(text, /createOrder\(.*\)\s+\[write: only a user click may trigger it; you cannot call it\]/);
-  assert.ok(!/searchRestaurants\(query: string\)\s+\[write:/.test(text));
+  assert.match(text, /createOrder\(.*\)\s+\[write: only a user click may trigger it\. It is not one of your tools/);
+  assert.match(text, /searchRestaurants\(query: string\)\s+\[read: also one of your tools/);
+  assert.match(text, /getMenu\(.*\)\s+\[read: also one of your tools/);
 });
 
 test("the send tool is the same subset as the catalog and the prompt", () => {

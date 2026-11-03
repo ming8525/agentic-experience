@@ -20,12 +20,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../../src/a2ui/regions.js";
-import type { MethodSpec } from "../../src/capability/contract.js";
-import type { Host, InvokeResult } from "../../src/capability/host.js";
-import { createCapabilityRegistry, type CapabilityRegistry } from "../../src/capability/registry.js";
-import { parseAppScope } from "../../src/scope/load-scope.js";
-import type { AppScope } from "../../src/scope/contract.js";
+import { assertHostAuthored } from "../../src/shared/a2ui/regions.js";
+import type { MethodSpec } from "../../src/shared/capability/contract.js";
+import type { Host, InvokeResult } from "../../src/shared/capability/host.js";
+import { createCapabilityRegistry, type CapabilityRegistry } from "../../src/shared/capability/registry.js";
+import { parseAppScope } from "../../src/shared/scope/load-scope.js";
+import type { AppScope } from "../../src/shared/scope/contract.js";
 
 export interface Call {
   readonly method: string;
@@ -79,15 +79,6 @@ function declaredPaths(method: MethodSpec): string[] {
   return [method.output.path, ...(method.seed ? [method.seed.path] : [])];
 }
 
-function wroteValues(result: Extract<InvokeResult, { ok: true }>): unknown[] {
-  return result.messages.map((message) =>
-    ("updateDataModel" in message ? message.updateDataModel.value : undefined));
-}
-
-function sizeOf(value: unknown): number {
-  return JSON.stringify(value ?? null).length;
-}
-
 /**
  * The two rules that are not the shared gate, exported so they can be aimed at
  * a deliberately wrong provider. A conformance suite nothing can fail is worse
@@ -112,20 +103,16 @@ export function assertWritesOnlyWhereDeclared(
   assert.ok(written.length > 0, `${method.name} wrote nothing, so no surface could report it`);
 }
 
-export function assertBoundedSummary(
-  method: MethodSpec,
-  result: Extract<InvokeResult, { ok: true }>,
-): void {
-  const screen = wroteValues(result);
-  // The point of agentSummary: full data to the screen, a bounded projection
-  // to the model. Equality would mean the summary is the payload, which is the
-  // failure this is here to catch.
-  assert.notDeepEqual(result.agentSummary, screen.length === 1 ? screen[0] : screen);
-  assert.ok(
-    sizeOf(result.agentSummary) < sizeOf(screen),
-    `${method.name}: the summary (${sizeOf(result.agentSummary)}) is not smaller than the data (${sizeOf(screen)})`,
-  );
-}
+/*
+ * There was an `assertBoundedSummary` here: every capability had to return an
+ * `agentSummary` smaller than what it wrote to the screen. It went when the
+ * capabilities became the model's tools and a tool started returning its whole
+ * result. The rule was real but it was enforcing a hand-written projection
+ * nothing could derive or check for correctness — only for size — and the size
+ * problem now belongs to the harness, which evicts an oversized tool result to
+ * a file. What is left of the idea is `assertWritesOnlyWhereDeclared` above:
+ * a provider may only write where it said it would.
+ */
 
 export function runProviderConformance(provider: ProviderCase): void {
   const registry = createCapabilityRegistry(provider.declarations);
@@ -213,18 +200,6 @@ export function runProviderConformance(provider: ProviderCase): void {
         call.method,
       );
       assertWritesOnlyWhereDeclared(methodNamed(call.method), result);
-    }
-  });
-
-  test(where("what reaches the model is smaller than what reached the screen"), () => {
-    const host = fresh();
-    provider.write.prepare?.(host);
-    for (const [index, call] of [provider.read, provider.write.call].entries()) {
-      const result = ok(
-        host.invoke(SURFACE, { ...call, origin: "user-action", nonce: `s-${index}` }),
-        call.method,
-      );
-      assertBoundedSummary(methodNamed(call.method), result);
     }
   });
 

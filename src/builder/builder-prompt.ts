@@ -19,8 +19,8 @@
  * for anything in `scope-tool.ts`.
  */
 
-import type { CapabilityRegistry } from "../capability/registry.js";
-import { renderingComponentHints } from "../scope/can-render.js";
+import type { CapabilityRegistry } from "../shared/capability/registry.js";
+import { renderingComponentHints } from "../shared/scope/can-render.js";
 import { describeCapabilitiesForBuilder, describeDrawingKit } from "./registry-prompt.js";
 import { SCOPE_TOOL_NAME } from "./scope-tool.js";
 

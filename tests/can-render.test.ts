@@ -10,13 +10,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ContractError } from "../src/capability/read-contract.js";
-import { assertScopeCanRender } from "../src/scope/can-render.js";
-import type { AppScope } from "../src/scope/contract.js";
-import { FOOD_CAPABILITIES, FOOD_SCOPE } from "../src/scope/food-scope.js";
-import { parseAppScope } from "../src/scope/load-scope.js";
-import { PLACE_CAPABILITIES, PLACE_SCOPE } from "../src/scope/place-scope.js";
-import { createCapabilityRegistry } from "../src/capability/registry.js";
+import { ContractError } from "../src/shared/capability/read-contract.js";
+import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
+import type { AppScope } from "../src/shared/scope/contract.js";
+import { FOOD_CAPABILITIES, FOOD_SCOPE } from "./support/example-scopes.js";
+import { parseAppScope } from "../src/shared/scope/load-scope.js";
+import { PLACE_CAPABILITIES, PLACE_SCOPE } from "./support/example-scopes.js";
+import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
 import { SCANNER_CAPABILITIES_RAW } from "./support/scanner-provider.js";
 
 const SCANNER = createCapabilityRegistry([SCANNER_CAPABILITIES_RAW]);

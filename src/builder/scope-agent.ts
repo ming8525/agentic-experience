@@ -23,12 +23,12 @@ import { createDeepAgent, createFilesystemMiddleware, StateBackend } from "deepa
 import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
-import { ArcGISResponsesModel } from "../agent/arcgis-responses-model.js";
-import type { ConnectionSettings } from "../agent/dialogue-safety.js";
-import { ANY_ARGUMENTS, ContractTool, forceTool, lastText } from "../agent/tool-loop.js";
-import type { CapabilityRegistry } from "../capability/registry.js";
-import type { AppScope } from "../scope/contract.js";
-import { skillFiles, SKILL_SOURCES, type AgentSkill } from "../skills/skill.js";
+import { ArcGISResponsesModel } from "../shared/model/arcgis-responses-model.js";
+import type { ConnectionSettings } from "../shared/model/dialogue-safety.js";
+import { ANY_ARGUMENTS, ContractTool, forceTool, lastText } from "../shared/model/tool-loop.js";
+import type { CapabilityRegistry } from "../shared/capability/registry.js";
+import type { AppScope } from "../shared/scope/contract.js";
+import { skillFiles, SKILL_SOURCES, type AgentSkill } from "../shared/skills/skill.js";
 import { buildScopeBuilderSystemPrompt } from "./builder-prompt.js";
 import { createScopeToolSpec, readScopeSubmission } from "./scope-tool.js";
 

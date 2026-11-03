@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ArcGISResponsesError, assertNoCredential, assertNotAborted, assertValidResponsePayload, copyJSON, RESPONSES_LIMITS,
   type ResponsesErrorCode,
-} from '../src/agent/responses-protocol.js';
+} from '../src/shared/model/responses-protocol.js';
 
 // Migrated protocol fixtures are synthetic JSON only, not a service integration.
 const TOKEN = 'synthetic-token-DO-NOT-USE-AS-A-CREDENTIAL';

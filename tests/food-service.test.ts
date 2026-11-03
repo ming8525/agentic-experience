@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../src/a2ui/regions.js";
-import { createFoodHost, type Order } from "../src/service/food-service.js";
+import { assertHostAuthored } from "../src/shared/a2ui/regions.js";
+import { createFoodHost, type Order } from "../src/providers/food/food-service.js";
+import { FOOD_SCOPE } from "./support/example-scopes.js";
 
 const SURFACE = "food";
 
@@ -20,7 +21,7 @@ const LINES = [
 ];
 
 test("every Host write lands in /result or /draft and nowhere else", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const search = host.invoke(SURFACE, { method: "searchRestaurants", args: { query: "Sichuan" }, origin: "agent" });
   const menu = host.invoke(SURFACE, { method: "getMenu", args: { restaurantId: "r-shuwei" }, origin: "agent" });
   assert.ok(search.ok && menu.ok);
@@ -32,7 +33,7 @@ test("every Host write lands in /result or /draft and nowhere else", () => {
 });
 
 test("the agent's context gets a bounded summary, the surface gets everything", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const result = host.invoke(SURFACE, { method: "searchRestaurants", args: { query: "Sichuan" }, origin: "agent" });
   assert.ok(result.ok);
   const message = result.messages[0];
@@ -40,15 +41,11 @@ test("the agent's context gets a bounded summary, the surface gets everything", 
   const onScreen = message.updateDataModel.value as Record<string, unknown>[];
   assert.equal(onScreen.length, 3);
   assert.ok("etaMinutes" in onScreen[0]! && "cuisine" in onScreen[0]!);
-  assert.deepEqual(result.agentSummary, [
-    { id: "r-shuwei", name: "Shu Flavor House" },
-    { id: "r-chuanyu", name: "Chuanyu Diner" },
-    { id: "r-jianghu", name: "Jianghu Kitchen" },
-  ]);
+  assert.deepEqual(onScreen.map((row) => row["id"]), ["r-shuwei", "r-chuanyu", "r-jianghu"]);
 });
 
 test("getMenu seeds an order draft the user can edit, with Host-authored names and prices", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const result = host.invoke(SURFACE, { method: "getMenu", args: { restaurantId: "r-shuwei" }, origin: "agent" });
   assert.ok(result.ok);
   const seed = result.messages[1];
@@ -60,7 +57,7 @@ test("getMenu seeds an order draft the user can edit, with Host-authored names a
 });
 
 test("a write refuses to run unless a user action triggered it", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const result = host.invoke(SURFACE, {
     method: "createOrder",
     args: { restaurantId: "r-shuwei", lines: LINES, note: "" },
@@ -73,7 +70,7 @@ test("a write refuses to run unless a user action triggered it", () => {
 });
 
 test("a write refuses to run without a nonce", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const result = host.invoke(SURFACE, {
     method: "createOrder",
     args: { restaurantId: "r-shuwei", lines: LINES, note: "" },
@@ -83,7 +80,7 @@ test("a write refuses to run without a nonce", () => {
 });
 
 test("createOrder prices only the checked lines, from the Host's own menu", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const order = orderOf(host.invoke(SURFACE, {
     method: "createOrder",
     args: { restaurantId: "r-shuwei", lines: LINES, note: "Less spicy" },
@@ -97,7 +94,7 @@ test("createOrder prices only the checked lines, from the Host's own menu", () =
 });
 
 test("a submitted price or name is display copy; the Host recomputes both", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const order = orderOf(host.invoke(SURFACE, {
     method: "createOrder",
     origin: "user-action",
@@ -114,7 +111,7 @@ test("a submitted price or name is display copy; the Host recomputes both", () =
 });
 
 test("replaying a nonce re-sends the result without placing a second order", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const request = {
     method: "createOrder",
     args: { restaurantId: "r-shuwei", lines: LINES, note: "" },
@@ -131,7 +128,7 @@ test("replaying a nonce re-sends the result without placing a second order", () 
 });
 
 test("a different nonce places a second, separately numbered order", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const base = { method: "createOrder", args: { restaurantId: "r-shuwei", lines: LINES, note: "" }, origin: "user-action" as const };
   assert.equal(orderOf(host.invoke(SURFACE, { ...base, nonce: "n1" })).id, "o-1");
   assert.equal(orderOf(host.invoke(SURFACE, { ...base, nonce: "n2" })).id, "o-2");
@@ -139,7 +136,7 @@ test("a different nonce places a second, separately numbered order", () => {
 });
 
 test("argument validation rejects wrong shapes and unexpected keys", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const cases: [Record<string, unknown>, string][] = [
     [{ restaurantId: "r-shuwei", lines: "Mapo Tofu" }, "not object[]"],
     [{ restaurantId: "r-shuwei" }, "missing lines"],
@@ -154,7 +151,7 @@ test("argument validation rejects wrong shapes and unexpected keys", () => {
 });
 
 test("an unknown method and an unknown restaurant are distinguishable failures", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const unknown = host.invoke(SURFACE, { method: "cancelOrder", args: {}, origin: "user-action", nonce: "n" });
   assert.equal(unknown.ok === false && unknown.code, "unknown_method");
   const missing = host.invoke(SURFACE, { method: "getMenu", args: { restaurantId: "r-nope" }, origin: "agent" });
@@ -162,7 +159,7 @@ test("an unknown method and an unknown restaurant are distinguishable failures",
 });
 
 test("selecting nothing is a Host-side failure, not an empty order", () => {
-  const host = createFoodHost();
+  const host = createFoodHost(FOOD_SCOPE.methods);
   const result = host.invoke(SURFACE, {
     method: "createOrder",
     args: { restaurantId: "r-shuwei", lines: LINES.map((line) => ({ ...line, checked: false })), note: "" },

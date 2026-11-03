@@ -21,10 +21,10 @@ import {
   SCOPE_TOOL_NAME,
   scopeToJson,
 } from "../src/builder/scope-tool.js";
-import { ContractError } from "../src/capability/read-contract.js";
-import { ALL_CAPABILITIES, createHostForScope } from "../src/providers.js";
-import { assertScopeCanRender } from "../src/scope/can-render.js";
-import { parseAppScope } from "../src/scope/load-scope.js";
+import { ContractError } from "../src/shared/capability/read-contract.js";
+import { ALL_CAPABILITIES, createHostForScope } from "../src/providers/registry.js";
+import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
+import { parseAppScope } from "../src/shared/scope/load-scope.js";
 
 const spec = createScopeToolSpec(ALL_CAPABILITIES);
 
@@ -88,8 +88,9 @@ test("an accepted submission is a scope the app can serve", () => {
   // The point of the slice: a scope is enough to build the thing that runs it.
   const app = createHostForScope(scope);
   assert.deepEqual(app.host.methods.map((method) => method.name), ["findPlaces", "saveRoute"]);
-  assert.ok(app.map, "a scope using map capabilities needs the map handle");
-  assert.equal(app.food, undefined, "a walking app must not instantiate the food provider");
+  // A map is also a thing on screen, so the provider contributes a panel. The
+  // runner never asks for one by name — this is the whole of how it gets drawn.
+  assert.deepEqual(app.panels.map((panel) => panel.provider), ["place-map"]);
 });
 
 test("a capability nothing provides is refused with the list of what does exist", () => {
@@ -175,8 +176,10 @@ test("an app may reach across both providers", () => {
   }, ALL_CAPABILITIES);
 
   const app = createHostForScope(scope);
-  assert.ok(app.food);
-  assert.ok(app.map);
+  // Two providers, one of which has something to draw. The food provider is
+  // present only as routed methods, which is all a provider owes an app.
+  assert.deepEqual(app.panels.map((panel) => panel.provider), ["place-map"]);
+  assert.deepEqual(new Set(app.host.methods.map((method) => method.name)), new Set(scope.methods.map((method) => method.name)));
   // One Host over both, routing by action name — which is all a generated
   // surface ever emits.
   const result = app.host.invoke("builder-test", {

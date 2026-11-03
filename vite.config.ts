@@ -6,6 +6,6 @@ export default defineConfig({
   resolve: { alias: [{ find: /^path$/, replacement: "path-browserify" }] },
   build: {
     license: true,
-    rolldownOptions: { input: { main: "index.html", oauthCallback: "oauth-callback.html" } },
+    rolldownOptions: { input: { builder: "index.html", app: "app.html", oauthCallback: "oauth-callback.html" } },
   },
 });

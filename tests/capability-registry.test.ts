@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ContractError } from "../src/capability/read-contract.js";
-import { createCapabilityRegistry } from "../src/capability/registry.js";
-import rawFoodCapabilities from "../src/service/food-capabilities.json";
+import { ContractError } from "../src/shared/capability/read-contract.js";
+import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
+import rawFoodCapabilities from "../src/providers/food/food-capabilities.json";
 
 /** One valid declaration, small enough that each test can break one thing. */
 const PROVIDER = {

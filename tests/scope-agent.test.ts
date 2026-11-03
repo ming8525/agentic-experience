@@ -14,8 +14,8 @@ import test from "node:test";
 
 import { createScopeBuilderAgent, MAX_SCOPE_ATTEMPTS } from "../src/builder/scope-agent.js";
 import { BUILT_SCOPE_VERSION, SCOPE_TOOL_NAME } from "../src/builder/scope-tool.js";
-import { ALL_CAPABILITIES, createHostForScope } from "../src/providers.js";
-import { assertScopeCanRender } from "../src/scope/can-render.js";
+import { ALL_CAPABILITIES, createHostForScope } from "../src/providers/registry.js";
+import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 const CAFE_WALKS = {
