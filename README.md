@@ -274,7 +274,7 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **286/286 passing**: the provider conformance suite over three providers and
+`npm test` — **290/290 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
@@ -380,6 +380,18 @@ The surface stays empty in all of that, because without a model there are no com
 the hand-written turns are fixtures now. **The no-login browser walkthrough is gone**, and
 that is the deliberate cost of deleting the example apps: the headless turn tests keep the
 assertions, but checking a UI change in a browser now needs a live model.
+
+**2026-11-05, the opening turn and a click, driven against a stub model.** The live
+endpoint still has not been used, but the whole in-browser path can be exercised without
+it by pointing the connection at a local server that answers the Responses API: the app
+opens, asks for its own opening screen unprompted, draws two suggestion buttons from its
+scope, and a click on one arrives at the Host as `searchRestaurants ← {"query":"川菜"}` —
+a literal action context, which is what makes a suggestion a real call rather than a hint.
+No console errors. That run found a bug no test had: a click invokes the capability before
+the model is asked anything, so the model's own call list is empty and the
+"data moved ⇒ redraw" check passed — a button that fetched fresh results and drew nothing
+left a stale screen and logged "answered without running anything". Both the check and the
+log now count the click.
 
 **2026-11-03, after the capabilities became tools**, Playwright, no console errors. Only
 the shell is checkable without a model, and this says exactly that much: the food scope

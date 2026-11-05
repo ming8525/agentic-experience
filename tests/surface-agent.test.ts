@@ -382,6 +382,39 @@ test("repair attempts are capped, and the cap is stated to the model", async () 
   assert.match(model.seen.at(-1)!, /No attempts are left/);
 });
 
+test("the opening turn asks for a screen and forbids calling anything", async () => {
+  // A scope says what an app can do, not how its conversation starts — which
+  // was the argument for having no opening turn, and left a freshly opened
+  // app as a blank page. The scope is enough to introduce the app; it just
+  // cannot be written ahead of time, so it is generated like everything else.
+  const { agent, model } = agentRunning([{ submits: GOOD_MENU }, { says: "What would you like?" }]);
+  const result = await agent.generate({ ...TURN, opening: true });
+  const sent = model.seen[0]!;
+  assert.match(sent, /The app has just opened\. Nobody has said anything yet/);
+  assert.match(sent, /Set each button's action\.event\.name to a read capability's name/);
+  assert.match(sent, /literal values/);
+  assert.match(sent, /Do not call any capability yet/);
+  // The user's own words are not in it, because there are none.
+  assert.ok(!sent.includes("User:"));
+  assert.equal(result.messages.length, 2);
+});
+
+test("an empty screen is stated, and is the one case where words alone are wrong", async () => {
+  // The failure this came from: the first thing typed into a fresh app was
+  // answered in words, nothing was drawn, and the app looked broken. The rule
+  // "only a turn that moved data owes a redraw" is right mid-conversation and
+  // wrong at the start, where there is no screen to leave as it is.
+  const { agent, model } = agentRunning([{ submits: GOOD_MENU }, { says: "Here." }]);
+  await agent.generate(TURN);
+  assert.match(model.seen[0]!, /The screen is empty: nothing is drawn yet\./);
+  assert.match(agent.systemPrompt, /while the screen is empty, every turn must draw/);
+
+  // With something on screen the claim is not made, because it is not true.
+  const withScreen = agentRunning([{ submits: GOOD_MENU }, { says: "Here." }]);
+  await withScreen.agent.generate({ ...TURN, workspace: "On screen right now: a menu" });
+  assert.ok(!withScreen.model.seen[0]!.includes("The screen is empty"));
+});
+
 test("a turn that ran nothing may answer in words alone", async () => {
   // Asking which restaurant, or answering something the screen already says.
   // This is what the removed force made impossible.
@@ -398,7 +431,26 @@ test("a turn that ran something and drew nothing is a failure, not a stale scree
   const { agent } = agentRunning([RUNS_GET_MENU, { says: "Done." }]);
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.ok(error instanceof SurfaceGenerationError);
-    assert.match(error.message, /ran getMenu and then ended the turn without drawing/);
+    assert.match(error.message, /ran getMenu and then ended without drawing/);
     return true;
   });
+});
+
+test("a click counts as the turn having moved the data, even though the model called nothing", async () => {
+  // Found by clicking a suggestion button in the browser. The app invokes the
+  // capability itself on a click — the user already chose it — so the model's
+  // own call list is empty and the check used to pass, leaving fresh results
+  // behind a stale screen and a log line reading "answered without running
+  // anything" after something had plainly run.
+  const { agent } = agentRunning([{ says: "Found a few." }]);
+  const ran = { method: getMenu, written: ["/result/menu"] };
+  await assert.rejects(agent.generate({ ...TURN, ran }), (error: unknown) => {
+    assert.match((error as SurfaceGenerationError).message, /ran getMenu and then ended without drawing/);
+    return true;
+  });
+
+  // And it is reported as part of the turn, so the caller can say what ran.
+  const drawing = agentRunning([{ submits: GOOD_MENU }, { says: "Here." }]);
+  const result = await drawing.agent.generate({ ...TURN, ran });
+  assert.deepEqual(result.called, ["getMenu"]);
 });

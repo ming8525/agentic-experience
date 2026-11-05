@@ -75,6 +75,41 @@ test("v0.9.1 wraps a Button action as { event: { name, context } }", () => {
   strict.dispose();
 });
 
+test("an action context may carry literal values, not only bindings", async () => {
+  // The generated opening screen rests on this. With nothing in the data model
+  // yet — and the model forbidden from writing it — a suggestion button can
+  // only carry its arguments as literals, so `findPlaces cafe` has to be
+  // expressible as `context: { category: "cafe" }`. The schema says the
+  // context arrives "after resolving all data bindings", which leaves open
+  // whether an unbound value survives; it does.
+  const seen: { name: string; context: Record<string, unknown> }[] = [];
+  const runtime = createUIRuntime({
+    catalog: basicCatalog,
+    normalizeMode: "strict",
+    onAction: (action) => seen.push(action as never),
+  });
+  runtime.ingest([
+    { version: V, createSurface: { surfaceId, catalogId: basicCatalog.id } },
+    components([
+      {
+        id: "root",
+        component: "Button",
+        child: "t",
+        action: { event: { name: "searchRestaurants", context: { query: "Sichuan" } } },
+      },
+      { id: "t", component: "Text", text: "Sichuan" },
+    ]),
+  ]);
+  const surface = runtime.getState().surfaces[0]!;
+  const button = surface.componentsModel.get("root") as { properties: Record<string, unknown> };
+  await surface.dispatchAction(button.properties["action"], "root");
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.name, "searchRestaurants");
+  assert.deepEqual(seen[0]!.context, { query: "Sichuan" });
+  runtime.dispose();
+});
+
 test("formatString interpolates paths and nested calls, despite its Zod signature", () => {
   // The inferred type is `{ value: string }`, which reads like a coercion. The
   // catalog's description is what says otherwise, and it is the description

@@ -121,10 +121,14 @@ export function buildSurfaceSystemPrompt({ scope }: SurfacePromptOptions): strin
     + " sentence. The send tool checks the surface against this app's catalog and rules; if it refuses, read what it says,"
     + " fix that, and call it again.",
     "",
-    "Two turns do not end in a surface. If you need something from the user before you can act — which restaurant, which"
+    "Some turns do not end in a surface. If you need something from the user before you can act — which restaurant, which"
     + " date — ask in plain text and stop; the screen stays as it is. And if you called no capability and nothing on screen"
     + " changed, a plain sentence is a complete answer. Otherwise the screen must be redrawn: data that changed without the"
     + " surface changing is a screen that lies.",
+    "",
+    "That last allowance has one exception, and it is absolute: **while the screen is empty, every turn must draw**. There"
+    + " is no \"as it is\" to leave it in. If you cannot answer without knowing more, draw the question — a line of text and"
+    + " a button or a TextField — rather than saying it and leaving a blank page.",
     "",
     "== This app's service contract ==",
     describeServiceContract(scope),
@@ -156,14 +160,49 @@ export interface TurnContext {
   readonly ran?: { readonly method: MethodSpec; readonly written: readonly string[] };
   /** The surface's data model as it stands, or undefined when empty. */
   readonly workspace?: string;
+  /**
+   * The app has just opened and nobody has said anything yet.
+   *
+   * A scope says what an app can do, not how its conversation starts, which
+   * used to be the argument for having no opening turn at all — and left a
+   * freshly opened app as a blank page waiting to be typed at. The scope is
+   * enough to introduce the app and offer a way in; it just cannot be done
+   * ahead of time, because what to offer depends on which capabilities this
+   * particular app chose. So it is generated, like everything else here.
+   */
+  readonly opening?: boolean;
   readonly surfaceId: string;
 }
 
+/**
+ * What the model is asked for when the app opens.
+ *
+ * Buttons rather than prose, and the reason is that a button's
+ * `action.event.context` may carry literal values — pinned in
+ * `tests/a2ui-renderer-contract.test.ts`, because the whole opening screen
+ * depends on it. So a suggestion is not a hint for the user to retype; it is
+ * a real call, through the same gate, with the arguments already in it.
+ */
+const OPENING_INSTRUCTION = [
+  "The app has just opened. Nobody has said anything yet and the screen is empty.",
+  "Draw its opening screen: one short line saying what this app is for, then a Button for each",
+  "sensible way to begin. Set each button's action.event.name to a read capability's name and put",
+  "plausible starting arguments in its action.event.context as literal values — the label the user",
+  "reads must match the arguments the button carries.",
+  "Do not call any capability yet: there is nothing to show until the user picks one.",
+].join("\n");
+
 export function buildTurnMessage(turn: TurnContext): string {
+  if (turn.opening) {
+    return `${OPENING_INSTRUCTION}\n\nUse "${turn.surfaceId}" as the surfaceId.`;
+  }
   return [
     ...turn.history.map((message) => `${message.role === "user" ? "User" : "You"}: ${message.text}`),
     ...(turn.history.length > 0 ? [""] : []),
-    ...(turn.workspace ? [turn.workspace, ""] : []),
+    // Said explicitly, because "nothing on screen" is the one state in which
+    // answering in words alone is wrong, and the absence of a snapshot is not
+    // something a model should have to infer.
+    ...(turn.workspace ? [turn.workspace, ""] : ["The screen is empty: nothing is drawn yet.", ""]),
     ...(turn.ran
       ? [
         `The user clicked, so the app already ran ${turn.ran.method.name} and it wrote ${turn.ran.written.join(", ")}.`

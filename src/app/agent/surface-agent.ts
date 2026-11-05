@@ -91,7 +91,12 @@ export interface TurnOutcome {
   readonly text: string;
   /** The surface, or empty when the turn answered in words alone. */
   readonly messages: readonly SpecA2UIMessage[];
-  /** Capabilities the model called, in order. */
+  /**
+   * Capabilities this turn ran, in order — the click's first, if there was
+   * one, then the model's. Not "what the model called": the caller needs to
+   * know whether the data model moved, and a click moves it without the
+   * model being involved at all.
+   */
   readonly called: readonly string[];
 }
 
@@ -274,15 +279,23 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
       // asking which restaurant, or answering something the screen already
       // says. A turn that ran something is not — the data model has moved and
       // the surface has to move with it.
-      if (submission.accepted === null && submission.called.length > 0) {
+      //
+      // `turn.ran` counts. It is the click case, where the app invoked the
+      // capability before the model was asked anything, so `called` is empty
+      // and the data moved anyway. Leaving it out made a click that fetched
+      // new results and drew nothing a silent stale screen, which is the
+      // exact failure this check exists to prevent — found by clicking a
+      // button in the browser, not by any test here.
+      const moved = [...(turn.ran ? [turn.ran.method.name] : []), ...submission.called];
+      if (submission.accepted === null && moved.length > 0) {
         throw new SurfaceGenerationError(
           submission.rejections.length === 0
-            ? `The model ran ${submission.called.join(", ")} and then ended the turn without drawing the result.`
+            ? `This turn ran ${moved.join(", ")} and then ended without drawing the result.`
             : `The model could not produce a surface this app accepts within ${MAX_SURFACE_ATTEMPTS} attempts.`,
           submission.rejections.at(-1) ?? text,
         );
       }
-      return { text, messages: submission.accepted ?? [], called: submission.called };
+      return { text, messages: submission.accepted ?? [], called: moved };
     },
   };
 }

@@ -21,7 +21,7 @@
  * which is the honest reason for the entry bar at the bottom of this file.
  */
 
-import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { basicCatalog, UIAgentSurface, useUIRuntime, type UIAction } from "@agentic-ui-experience/ui-react";
 import { A2UI_PROTOCOL_VERSION, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
@@ -218,8 +218,13 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
    */
   const playTurn = useCallback(async (
     userIntent: string,
-    ran?: { readonly method: MethodSpec; readonly messages: readonly SpecA2UIMessage[] },
+    options: {
+      readonly ran?: { readonly method: MethodSpec; readonly messages: readonly SpecA2UIMessage[] };
+      /** The app opening. Nothing is recorded as said, because nobody said it. */
+      readonly opening?: boolean;
+    } = {},
   ) => {
+    const { ran, opening } = options;
     const connection = readConnection();
     if (!connection) {
       note({ kind: "error", text: "There is no model connection, and this app has no interface except the one a model writes." });
@@ -230,7 +235,7 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
       workspacePathsOf(appRef.current!.host.methods),
     );
     pendingWrites.current = [...(ran?.messages ?? [])];
-    setDialogue((entries) => [...entries, { role: "user", text: userIntent }]);
+    if (!opening) setDialogue((entries) => [...entries, { role: "user", text: userIntent }]);
     setBusy(true);
     try {
       const turn = await agentFor(connection).generate({
@@ -238,6 +243,7 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
         history: dialogueRef.current,
         workspace: describeWorkspace(snapshot),
         ...(ran ? { ran: { method: ran.method, written: writtenPathsOf(ran.messages) } } : {}),
+        ...(opening ? { opening: true } : {}),
         surfaceId,
       });
       const components = turn.messages.filter((message) => !("createSurface" in message));
@@ -245,11 +251,16 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
       runtime.ingest([...pendingWrites.current, ...components]);
       if (components.length > 0) setDrawn(true);
       if (turn.text) setDialogue((entries) => [...entries, { role: "assistant", text: turn.text }]);
+      // Three outcomes, and they are the first thing to look at when a turn
+      // does not do what was expected, so each is said in its own words
+      // rather than one of them standing in for the others.
       note({
         kind: "agent",
         text: turn.called.length > 0
-          ? `Called ${turn.called.join(" → ")}, then drew ${components.length} message(s).`
-          : "Answered without running anything.",
+          ? `Ran ${turn.called.join(" → ")}, then drew ${components.length} message(s).`
+          : components.length > 0
+            ? `Drew ${components.length} message(s) without running anything.`
+            : "Answered in words; nothing ran and nothing was redrawn.",
       });
     } catch (error) {
       const detail = error instanceof SurfaceGenerationError && error.detail ? ` (${error.detail})` : "";
@@ -288,7 +299,8 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
       note({ kind: "error", text: `The Host refused ${method.name}: ${result.code} — ${result.message}` });
       return;
     }
-    void playTurn(runOptions.userIntent ?? method.description, { method, messages: result.messages });
+    void playTurn(runOptions.userIntent ?? method.description,
+      { ran: { method, messages: result.messages } });
   }, [methodNamed, note, playTurn, surfaceId]);
 
   const restart = useCallback(() => {
@@ -298,12 +310,36 @@ export function useAppRunner(options: AppRunnerOptions): AppRunner {
     setDrawn(false);
     setTick((value) => value + 1);
     pendingWrites.current = [];
+    openedRef.current = false;
     runtime.reset();
     runtime.ingest([{
       version: A2UI_PROTOCOL_VERSION,
       createSurface: { surfaceId, catalogId: scope.catalogId },
     }]);
   }, [createApp, runtime, scope.catalogId, surfaceId]);
+
+  /**
+   * The opening turn: the app introducing itself, generated from its scope.
+   *
+   * It waits for a connection rather than firing on mount, because a preview
+   * frame's authorization arrives by `postMessage` a tick after the page
+   * does, and a standalone app has none until the user signs in. The ref is
+   * what keeps it to one turn — including under StrictMode, which mounts,
+   * unmounts and remounts while refs survive.
+   *
+   * Without it a freshly opened app was a blank page with a text box, and
+   * nothing obliged the first turn to draw: the rule is that only a turn
+   * which moved the data model owes a redraw, which is right in the middle of
+   * a conversation and wrong at the start of one, where there is no screen to
+   * leave as it is. That is exactly how it failed — the first thing typed was
+   * answered in words and the app still looked broken.
+   */
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (openedRef.current || !connectionReady || !readConnection()) return;
+    openedRef.current = true;
+    void playTurn("the app opening", { opening: true });
+  }, [connectionReady, playTurn, readConnection]);
 
   /**
    * The one verb a panel gets.
@@ -443,12 +479,15 @@ export function AppRunnerView(props: AppRunnerViewProps) {
           {runner.drawn
             ? <UIAgentSurface runtime={runner.runtime} onAction={runner.onAction} />
             : (
+              // Reached in two cases now that the app draws its own opening:
+              // before the connection arrives, and after an opening turn that
+              // failed — in which case the log says what went wrong and this
+              // should not also try to explain it.
               <p className="surface-empty">
                 {runner.busy
-                  ? "Working…"
+                  ? "Opening…"
                   : runner.connectionReady
-                    ? `Nothing drawn yet — this app has no interface except the one it writes in answer to you.`
-                      + ` What it is for: ${runner.scope.intent}`
+                    ? `Nothing drawn. ${runner.scope.intent}`
                     : "Sign in first: this app has no interface except the one a model writes each turn."}
               </p>
             )}

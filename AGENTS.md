@@ -217,6 +217,13 @@ does now — the scope's read capabilities are the surface agent's tools (`src/a
 capability-tools.ts`) — so the front door is a composer and which capability answers a
 sentence is the model's problem, as it is in every other conversation.
 
+And the app draws its own **opening turn**: on open it is asked to introduce itself from its
+scope and offer a Button per sensible way to begin. Those buttons are real calls, not hints
+to retype, because an action's `context` may carry literal values — pinned in
+`tests/a2ui-renderer-contract.test.ts`, since nothing is in the data model yet and the model
+may not write it. A composer alone was not enough: a blank page with a text box, where the
+first thing typed could legitimately be answered in words, reads as a broken app.
+
 Writes are **not** tools, and the reason is temporary rather than principled. A user is
 entitled to order dinner by typing, and the gate already distinguishes the two origins. But
 a write may only run from a user action, so a write tool today would be a tool whose every
@@ -240,7 +247,11 @@ Three consequences, each paid for knowingly:
   turn that called a capability and submitted no surface throws. Weaker in one way, and
   worth naming: a model that simply forgets to draw now costs a failed turn.
 - **A turn may end in words.** Asking which restaurant, or answering from what is already
-  on screen. Only a turn that moved the data model owes a redraw.
+  on screen. Only a turn that moved the data model owes a redraw — with one exception that
+  is absolute: **while the screen is empty there is no "as it is" to leave it in**, so every
+  turn must draw. "Moved the data model" includes a *click*, which invokes before the model
+  is asked anything; leaving that out left a button that fetched new results and drew
+  nothing looking like a button that did nothing.
 - **The conversation remembers sentences, not results.** Resending tool results would grow
   without bound and would be *wrong* — the user has been editing since. Each turn carries a
   snapshot of the data model instead (`src/app/agent/workspace.ts`), which is the only
