@@ -219,12 +219,25 @@ is how this broke three times in a week; it was blamed on "a stray `pnpm install
 is why nobody looked at `pnpm run` for ten days. The last occurrence was *during a live
 model run*, served out of a `.pnpm` store a later `npm ci` had already unlinked.
 
-Two guards, layered, both verified by trying them:
+One guard: `"packageManager": "npm@11.19.1"`. `pnpm` here is a Corepack shim, so Corepack
+reads that field and refuses **every** pnpm subcommand — `dev`, `add`, `install`, `update`
+— before pnpm executes anything. Verified by running them.
 
-- `"packageManager": "npm@11.19.1"` — `pnpm` here is a corepack shim, so corepack refuses
-  **every** pnpm subcommand, `pnpm dev` included, before pnpm does anything at all.
-- `"preinstall": "node scripts/only-npm.mjs"` — catches a pnpm that is not shimmed. The
-  install aborts with nothing written.
+There was briefly a second, a `preinstall` script refusing a non-npm `npm_config_user_agent`,
+and it is worth recording why it went. `preinstall` means *before the project's dependencies
+are installed*, not *before any dependency change*, so it never fires for `npm install <pkg>`
+or `pnpm add <pkg>` — **and npm behaves exactly the same way**, which is how we know this is
+the hook's defined scope and not a pnpm defect:
+
+```
+npm install          preinstall ran: YES      pnpm install   preinstall ran: YES
+npm install lodash   preinstall ran: NO       pnpm add lodash  preinstall ran: NO
+npm ci               preinstall ran: NO
+```
+
+It did not even cover `npm ci`, the command this file tells people to run. A second guard
+that covers less than the first while implying `add` and `ci` are handled is worse than no
+second guard, so there is one, and what it covers is written down.
 
 `tests/lockfile.test.ts` is then the detector of last resort: a second lockfile, a stale
 one, or a `node_modules` holding both `.package-lock.json` and `.pnpm`. Why it matters is

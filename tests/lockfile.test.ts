@@ -8,10 +8,20 @@
  *
  * The lockfile is not the whole story, though — it describes the repository,
  * and what the renderer loads is the *tree*. A clean `npm ci` followed by one
- * stray `pnpm install` leaves `package-lock.json` untouched and the tree
- * broken, which has now happened twice in two days on this machine. So the
- * last test looks at `node_modules` itself and names the fix, because
+ * pnpm invocation leaves `package-lock.json` untouched and the tree broken, so
+ * the last test looks at `node_modules` itself and names the fix, because
  * "reactivity is broken" is the most expensive way to find this out.
+ *
+ * Which invocation, exactly, took three occurrences to establish: **`pnpm dev`**.
+ * pnpm 12 installs before `pnpm run <script>` (`verifyDepsBeforeRun`), so a
+ * command nobody reads as an install is enough. It was written up as "a stray
+ * `pnpm install`" instead, which is why `pnpm run` went unexamined for ten
+ * days. What refuses it now is one line in `package.json` — `packageManager`,
+ * which a Corepack-shimmed pnpm obeys for every subcommand; these tests are the
+ * detector behind it. A `preinstall` guard was tried and removed: `preinstall`
+ * runs before *the project's dependencies* are installed, so it never fires for
+ * `pnpm add <pkg>` — nor for `npm install <pkg>` or `npm ci`, which is how one
+ * can tell it is the hook's scope rather than a pnpm defect.
  */
 
 import assert from "node:assert/strict";

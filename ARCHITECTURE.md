@@ -192,7 +192,17 @@ skill 是三者中最弱的一级:`deepagents` 只把名称与描述注入提示
 - **`assertScopeCanRender` 的一条规则明知过宽**:`/draft` 里一个只用于展示的字符串,与一个要用户输入的字符串,在声明里无法区分,因此一律要求 `TextField`。诚实的替代方案是「干脆不设这条规则」,那会放过「播种了一份自己编辑不了的草稿」。
 - **`intent` 不可校验**,这是构造性的。提示词约束它能写什么,没有任何东西验证它。宁可直说,也不加一个证明不了任何事的检查。
 - **包体 ~3.05 MB(gzip ~858 kB)**。两半共用 `deepagents` harness 的代价;代码分割是预期的解法。
-- 仓库里 `pnpm-lock.yaml` 与 `package-lock.json` 同时存在,README 写的是 `npm ci`。
+- **只许 npm,而破坏它的命令是 `pnpm dev`。** pnpm 12 在 `pnpm run <script>` 之前会先装一遍
+  (`verifyDepsBeforeRun`),所以一条谁都不会当成安装的命令就足以写出 `pnpm-lock.yaml` 和
+  `node_modules/.pnpm`,盖在 npm 的树上。一周内坏了三次;前两次被记成「误跑了 `pnpm install`」,
+  这个错误的归因正是 `pnpm run` 十天没人去看的原因。最后一次发生在**一次真实模型运行当中**,
+  服务它的 `.pnpm` store 在随后的 `npm ci` 里已被解除链接。现在只有一道闸:`package.json` 里的
+  `packageManager`——此机 `pnpm` 是 corepack shim,corepack 会在 pnpm 执行任何动作之前拒掉
+  **所有**子命令(`dev` / `add` / `install` / `update` 均已实测)。`tests/lockfile.test.ts`
+  是最后一道探测。曾加过第二道 `preinstall` 闸,已撤:`preinstall` 的语义是「安装本项目依赖之前」,
+  因此 `pnpm add <pkg>` 根本不触发它——**`npm install <pkg>` 和 `npm ci` 同样不触发**,
+  可见这是钩子的既定范围,不是 pnpm 的缺陷。一道覆盖面更小、却让人误以为 `add` 和 `ci` 也被管住的
+  闸,比没有这道闸更糟。
 - 浏览器端没有 CI,所有浏览器结果都是手工 / Playwright 驱动的一次性记录。
 - ArcGIS 传输层**不回放推理内容**(服务端按请求在多后端间负载均衡且无会话亲和,ZDR 加密推理 blob 绑定在签发它的实例上,回放等于抛硬币)。代价是模型在工具轮之间丢失思维链;工具结果文本承载下一轮所需信息。
 
