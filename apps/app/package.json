@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The app's deployable: a saved scope, running (index.html), and its own OAuth callback.",
+  "description": "The app's deployable: an app over a map, running (index.html), and its own OAuth callback.",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5175 --strictPort",
     "build": "vite build",
@@ -12,9 +12,10 @@
   },
   "dependencies": {
     "@a2ui/web_core": "0.11.0",
-    "@agentic-workspace/providers": "workspace:*",
+    "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/runtime": "workspace:*",
     "@agentic-workspace/web": "workspace:*",
+    "@arcgis/core": "5.2.0",
     "path-browserify": "1.0.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"

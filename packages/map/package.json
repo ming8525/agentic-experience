@@ -1,0 +1,17 @@
+{
+  "name": "@agentic-workspace/map",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "What a conversation can do to a map: read its layers, query and summarize them, filter, highlight and zoom. Knows layers and fields, never a particular map.",
+  "exports": {
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-workspace/core": "workspace:*",
+    "@arcgis/core": "5.2.0"
+  }
+}

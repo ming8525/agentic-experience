@@ -1,0 +1,68 @@
+/**
+ * What a query produced, kept as a handle rather than handed to the model.
+ *
+ * Experience Builder's data-source agent never puts a large result in a
+ * prompt: a query becomes an output data source with a name that says what it
+ * is, and whatever shows it is given the id. The same idea here, sized to a
+ * conversation: a result gets an id, a description written when it was asked
+ * for, and a bounded set of rows that the turn's surface binds to at
+ * `/results/<id>`. The model sees the count, the columns and a few rows — what
+ * it needs to decide what to draw — and never retypes the values.
+ */
+
+import type { Row } from "./port.js";
+
+/** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
+export const MAX_RESULT_ROWS = 200;
+
+/** Rows a result's tool reply shows the model. */
+export const SAMPLE_ROWS = 10;
+
+export interface MapResult {
+  readonly id: string;
+  readonly layerId: string;
+  /** What the result is, as the model named it when it asked: "robberies in 2015". */
+  readonly description: string;
+  readonly kind: "features" | "statistics";
+  /** The where clause that ran, including any filter the layer had. */
+  readonly where: string;
+  /** Everything that matched: features for a feature query, groups for statistics. */
+  readonly total: number;
+  /** Column names, in order. A feature row also has `objectId`. */
+  readonly columns: readonly string[];
+  readonly rows: readonly Row[];
+}
+
+/** Where a result sits in a surface's data model. */
+export function resultPath(id: string): string {
+  return `/results/${id}`;
+}
+
+/** What a surface binds: the rows, and enough to label them honestly. */
+export function resultDataModel(result: MapResult): Record<string, unknown> {
+  return {
+    description: result.description,
+    total: result.total,
+    shown: result.rows.length,
+    rows: result.rows,
+  };
+}
+
+export interface ResultStore {
+  add(result: Omit<MapResult, "id">): MapResult;
+  get(id: string): MapResult | undefined;
+  list(): readonly MapResult[];
+}
+
+export function createResultStore(): ResultStore {
+  const results: MapResult[] = [];
+  return {
+    add(result) {
+      const stored = { ...result, id: `r${results.length + 1}` };
+      results.push(stored);
+      return stored;
+    },
+    get: (id) => results.find((result) => result.id === id),
+    list: () => results,
+  };
+}

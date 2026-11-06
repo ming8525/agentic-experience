@@ -6,18 +6,22 @@ import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
 import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { assertReferencedComponentsExist, type ComponentDefinition } from "@agentic-workspace/core/a2ui/regions.js";
-import { FOOD_SCOPE } from "./support/example-scopes.js";
-import { buildSurfaceSystemPrompt, describeServiceContract } from "@agentic-workspace/runtime/agent/surface-prompt.js";
+
+const PROFILE = {
+  catalogId: "test-catalog",
+  componentNames: ["Text", "Row", "Column", "List", "Card", "Divider", "Button", "CheckBox", "TextField"] as BasicComponentName[],
+  functionNames: ["formatString", "formatNumber", "formatCurrency", "divide"],
+};
 
 const scoped = createScopedCatalog({
-  id: FOOD_SCOPE.catalogId,
-  componentNames: FOOD_SCOPE.componentNames,
-  functionNames: FOOD_SCOPE.functionNames,
+  id: PROFILE.catalogId,
+  componentNames: PROFILE.componentNames,
+  functionNames: PROFILE.functionNames,
 });
 
 function messages(components: unknown[]): unknown[] {
   return [
-    { version: V, createSurface: { surfaceId: "food", catalogId: FOOD_SCOPE.catalogId } },
+    { version: V, createSurface: { surfaceId: "food", catalogId: PROFILE.catalogId } },
     { version: V, updateComponents: { surfaceId: "food", components } },
   ];
 }
@@ -28,7 +32,7 @@ function sent(components: unknown[]): SpecA2UIMessage[] {
 }
 
 test("the scope narrows the catalog to its component profile", () => {
-  assert.deepEqual([...scoped.catalog.components.keys()], [...FOOD_SCOPE.componentNames]);
+  assert.deepEqual([...scoped.catalog.components.keys()], [...PROFILE.componentNames]);
   assert.equal(scoped.catalog.components.size, 9);
   assert.equal(basicCatalog.components.size, 18);
   assert.notEqual(scoped.catalog.id, basicCatalog.id);
@@ -128,8 +132,8 @@ test("a children array and a template are both held to resolving", () => {
 
 test("a function the scope excludes is rejected even though the catalog declares it", () => {
   // formatDate is one of the 25 the catalog declares and not one of the six
-  // FOOD_SCOPE allows, so this is the scope being enforced, not the catalog.
-  assert.ok(!FOOD_SCOPE.functionNames.includes("formatDate"));
+  // PROFILE allows, so this is the scope being enforced, not the catalog.
+  assert.ok(!PROFILE.functionNames.includes("formatDate"));
   assert.throws(
     () => sent([
       { id: "root", component: "Text", text: { call: "formatDate", args: { value: 1, format: "yyyy" }, returnType: "string" } },
@@ -171,68 +175,21 @@ test("the prompt names the profile's components and no others", () => {
   }
 });
 
-test("the service contract tells the model the field names it must bind", () => {
-  const text = describeServiceContract(FOOD_SCOPE);
-  assert.match(text, /searchRestaurants\(query: string\)/);
-  assert.match(text, /writes \/result\/restaurants {2}\(array/);
-  assert.match(text, /etaMinutes: number/);
-  assert.match(text, /and derives an editable draft at \/draft\/order/);
-  // The exact string a template needs, not something to compose from parts.
-  assert.match(text, /\/draft\/order\/lines {2}\(array/);
-  assert.match(text, /checked: boolean/);
-});
-
-test("each method states the action name and context keys a button must use", () => {
-  // The first live generation emitted a well-formed surface whose button used
-  // an invented action name, so the click matched no method and did nothing.
-  const text = describeServiceContract(FOOD_SCOPE);
-  assert.match(text, /action\.event\.name = "getMenu", and the context keys must be restaurantId/);
-  assert.match(text, /action\.event\.name = "createOrder", and the context keys must be restaurantId, lines, note/);
-});
-
-test("the contract says which capabilities are the model's tools and which are not", () => {
-  // The read/write split is now also the tool/not-a-tool split, so the
-  // contract has to say so: a model told it may "call" everything would spend
-  // a turn discovering that the write is not on its tool list.
-  const text = describeServiceContract(FOOD_SCOPE);
-  assert.match(text, /createOrder\(.*\)\s+\[write: only a user click may trigger it\. It is not one of your tools/);
-  assert.match(text, /searchRestaurants\(query: string\)\s+\[read: also one of your tools/);
-  assert.match(text, /getMenu\(.*\)\s+\[read: also one of your tools/);
-});
-
 test("the send tool is the same subset as the catalog and the prompt", () => {
   assert.equal(scoped.sendTool.name, "send_ui_to_client");
   const schema = JSON.stringify(scoped.sendTool.parameters);
-  for (const name of FOOD_SCOPE.componentNames) assert.ok(schema.includes(`"${name}"`), name);
+  for (const name of PROFILE.componentNames) assert.ok(schema.includes(`"${name}"`), name);
   for (const excluded of ["Slider", "ChoicePicker", "DateTimeInput", "AudioPlayer", "Tabs", "Modal"]) {
     assert.ok(!schema.includes(`"${excluded}"`), excluded);
     assert.ok(!scoped.instructions.includes(`Allowed components:`.concat(" ", excluded)), excluded);
   }
   // The function set is the scope's too, so the schema the model generates
   // against is the same closed world `parseToolArguments` judges it by.
-  for (const name of FOOD_SCOPE.functionNames) assert.ok(schema.includes(`"${name}"`), name);
+  for (const name of PROFILE.functionNames) assert.ok(schema.includes(`"${name}"`), name);
   for (const excluded of ["formatDate", "openUrl", "greater_than"]) {
     assert.ok(!schema.includes(`"${excluded}"`), excluded);
   }
   // The catalog id is in the tool description, which is why the system prompt
   // no longer repeats it.
-  assert.ok(scoped.sendTool.description.includes(FOOD_SCOPE.catalogId));
-});
-
-test("the system prompt carries the contract and the app rules, not the catalog", () => {
-  const prompt = buildSurfaceSystemPrompt({ scope: FOOD_SCOPE });
-  assert.ok(prompt.includes(FOOD_SCOPE.intent));
-  assert.ok(prompt.includes("/draft/order/lines"));
-  assert.ok(prompt.includes("Never emit updateDataModel"));
-  // The tool description owns these; repeating them here is what this change
-  // removed.
-  assert.ok(!prompt.includes("Allowed components:"));
-  assert.ok(!prompt.includes("Do not call any tool"));
-});
-
-test("every declared output path sits in a region the Host is allowed to write", () => {
-  for (const method of FOOD_SCOPE.methods) {
-    assert.ok(method.output.path.startsWith("/result/"), method.name);
-    if (method.seed) assert.ok(method.seed.path.startsWith("/draft/"), method.name);
-  }
+  assert.ok(scoped.sendTool.description.includes(PROFILE.catalogId));
 });

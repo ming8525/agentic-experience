@@ -1,0 +1,97 @@
+/**
+ * What a map app's model is told: once per conversation, and once per turn.
+ *
+ * The system prompt is the job and the rules — the parts that are the same
+ * for every map. The schema and the map's state go in each turn's message
+ * instead, because both change: the state with every filter and zoom, and the
+ * schema with the question, once an index selects layers and fields per
+ * question rather than sending them all.
+ *
+ * Nothing here says ChicagoCr or crime. A rule that only makes sense for one
+ * map belongs in that app's intent.
+ */
+
+import { MAP_ACTIONS } from "@agentic-workspace/map/session.js";
+
+/** The button action that comes back as the user's next message. */
+export const ASK_ACTION = "ask";
+
+/** Every action name a generated button may carry. */
+export const CLICKABLE_ACTIONS: readonly string[] = [...MAP_ACTIONS, ASK_ACTION];
+
+const RULES: readonly string[] = [
+  "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
+  "Reply in the language the user wrote in.",
+  "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
+  + " are case-sensitive and often codes ('FALSE', not false; 'ROBBERY', not robbery).",
+  "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
+  "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
+  + " asks to see a subset on the map, not to answer a question.",
+];
+
+const SURFACE_RULES: readonly string[] = [
+  "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
+  + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
+  + " button that clears it.",
+  "A surface may bind only the results this turn's queries produced, at the paths each query reported"
+  + " (/results/<id>/rows, /results/<id>/total, /results/<id>/description). Earlier turns' results are not in this"
+  + " turn's data model; query again to show them.",
+  "To show rows, use one template over the rows array: a List whose children are { componentId, path: \"/results/<id>/rows\" }."
+  + " Inside the template, paths are relative to the row: { path: \"Year\" }, { path: \"objectId\" }.",
+  "Never emit updateDataModel, and never type a value from a result into a component — bind it. Fixed wording (titles,"
+  + " labels) is literal. To compose text from values, use formatString: { call: \"formatString\", args: { value: \"${/results/r1/total} cases\" }, returnType: \"string\" }.",
+  `A button's action.event.name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
+  + " zoomTo needs context { layer, objectId } — inside a row template, objectId: { path: \"objectId\" }."
+  + " setLayerFilter needs { layer, where }; clearLayerFilter needs { layer }. These run on the map at once, without you."
+  + ` ${ASK_ACTION} needs { text } and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
+  "Keep the closing sentence short and do not restate what the surface shows.",
+];
+
+export function buildMapSystemPrompt({ intent }: { readonly intent: string }): string {
+  return [
+    "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
+    `What this app is for: ${intent}`,
+    "",
+    "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
+    + " earlier one returned), then either answer in a sentence, or call send_ui_to_client once with a surface and then say"
+    + " one short sentence. If send_ui_to_client refuses, read what it says, fix that, and call it again.",
+    "",
+    "== Rules ==",
+    ...RULES.map((rule, index) => `${index + 1}. ${rule}`),
+    "",
+    "== Surfaces ==",
+    ...SURFACE_RULES.map((rule, index) => `${index + 1}. ${rule}`),
+  ].join("\n");
+}
+
+/** One line of the conversation. Sentences only — never a tool result. */
+export interface DialogueMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+export interface MapTurnContext {
+  readonly userText: string;
+  /** Earlier turns, oldest first. */
+  readonly history: readonly DialogueMessage[];
+  /** The layers and fields this turn may use. */
+  readonly schema: string;
+  /** The view, filters, highlight and earlier results, as they stand. */
+  readonly mapState: string;
+  readonly surfaceId: string;
+}
+
+export function buildMapTurnMessage(turn: MapTurnContext): string {
+  return [
+    ...(turn.history.length > 0
+      ? ["Conversation so far:", ...turn.history.map((message) => `${message.role === "user" ? "User" : "You"}: ${message.text}`), ""]
+      : []),
+    turn.schema,
+    "",
+    turn.mapState,
+    "",
+    `User: ${turn.userText}`,
+    "",
+    `Answer it. If you draw a surface, use "${turn.surfaceId}" as the surfaceId.`,
+  ].join("\n");
+}

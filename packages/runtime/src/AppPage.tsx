@@ -1,203 +1,224 @@
 /**
- * An app, opened by id.
+ * A map app: the app's web map, and a conversation about it beside it.
  *
- * This page has never heard of the builder. It takes a saved scope, checks it
- * against the capabilities this build actually has, and runs it — which is the
- * same thing whether the user opened the URL themselves or the builder put it
- * in an iframe. That sameness is the point of the split: a preview that went
- * down a different path would prove nothing about the app.
+ * An app is not this page. It is a binding — which web map, and what the app
+ * is for — and everything about the map's contents is read from the map when
+ * the page opens; see `app-definition.ts`.
  *
- * Three ways this ends, and all three are worth showing:
- *
- *   - no id: the apps that exist, as links. An app launcher, nothing more.
- *   - a scope the current registry refuses: named, with the refusal. A scope
- *     pins no registry version, so a build that dropped a provider legitimately
- *     cannot open an app that used it, and pretending otherwise would run an
- *     app that is not the one that was saved.
- *   - a scope that loads: the runner, and nothing else on the page.
+ * The map loads without signing in, because looking at a public map is not
+ * work a model does; the conversation needs a model, so the sign-in stands in
+ * front of the chat and not in front of the map.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { UIAgentSurface, basicCatalog } from "@agentic-ui-experience/ui-react";
+import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
-import type { AppStore, SavedApp } from "@agentic-workspace/web/apps/store.js";
-import type { ProviderSet } from "@agentic-workspace/web/capability/provider-set.js";
-import { isPreview, requestConnection } from "@agentic-workspace/web/model/connection-bridge.js";
-import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
-import { AppRunnerView, useAppRunner } from "./AppRunner.js";
+import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { openWebMap, type OpenedMap, type WebMapBinding } from "@agentic-workspace/map/arcgis/arcgis-port.js";
+import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
+import { createMapSession } from "@agentic-workspace/map/session.js";
+import { ConnectionBadge, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { authErrorMessage } from "@agentic-workspace/web/auth/pkce-session.js";
+import { createMapAgent } from "./agent/map-agent.js";
+import { createChatRunner, type ChatEntry, type ChatRunner } from "./agent/chat-runner.js";
+import type { MapAppDefinition } from "./app-definition.js";
 
+/** The components and functions every answer may be drawn with. */
+const COMPONENTS: readonly BasicComponentName[] = ["Text", "Row", "Column", "List", "Card", "Divider", "Button"];
+const FUNCTIONS: readonly string[] = ["formatString", "formatNumber"];
+const CATALOG_ID = "map-app";
 
-/** The id in `#<id>`, kept in sync with the address bar. */
-function useAppId(): string {
-  return useSyncExternalStore(
-    (listener) => {
-      window.addEventListener("hashchange", listener);
-      return () => window.removeEventListener("hashchange", listener);
-    },
-    () => decodeURIComponent(location.hash.replace(/^#\/?/, "")),
+type MapState =
+  | { readonly phase: "loading" }
+  | { readonly phase: "ready"; readonly opened: OpenedMap }
+  | { readonly phase: "failed"; readonly error: string };
+
+function useWebMap(binding: WebMapBinding) {
+  const container = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<MapState>({ phase: "loading" });
+  useEffect(() => {
+    let opened: OpenedMap | undefined;
+    let cancelled = false;
+    setState({ phase: "loading" });
+    openWebMap(container.current!, binding)
+      .then((map) => {
+        opened = map;
+        if (cancelled) map.destroy();
+        else setState({ phase: "ready", opened: map });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setState({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
+      });
+    return () => {
+      cancelled = true;
+      opened?.destroy();
+    };
+  }, [binding.portal, binding.itemId]);
+  return { container, state };
+}
+
+/** One answer's renderer runtime: its own surface, its own data model. */
+type SurfaceRuntime = Parameters<typeof UIAgentSurface>[0]["runtime"];
+
+function useChat(opened: OpenedMap, intent: string, connection: ModelConnection) {
+  const readConnection = useRef(connection.read);
+  readConnection.current = connection.read;
+
+  return useMemo(() => {
+    const scoped = createScopedCatalog({ source: basicCatalog, id: CATALOG_ID, componentNames: COMPONENTS, functionNames: FUNCTIONS });
+    const session = createMapSession(opened.port);
+    let runner: ChatRunner<SurfaceRuntime> | undefined;
+    function createRuntime(): SurfaceRuntime {
+      return createUIRuntime({
+        catalog: scoped.catalog,
+        normalizeMode: "strict",
+        // Clicks are taken here rather than from the surface component, which
+        // is the same path the headless tests drive.
+        onAction: (action) => void runner?.click(action.name, action.context),
+        onError: (error) => runner?.report({ kind: "error", text: `Render error: ${error.message}` }),
+      });
+    }
+    try {
+      const schema = createInlineSchemaIndex(opened.port.layers);
+      runner = createChatRunner({
+        session,
+        schema,
+        catalogId: CATALOG_ID,
+        createSurface: createRuntime,
+        readConnection: () => readConnection.current(),
+        createAgent: (settings, hooks) => createMapAgent({ scoped, session, intent, connection: settings, ...hooks }),
+      });
+      return { runner, error: null };
+    } catch (error) {
+      return { runner: null, error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [opened, intent]);
+}
+
+function Entry({ entry, runner }: { readonly entry: ChatEntry<SurfaceRuntime>; readonly runner: ChatRunner<SurfaceRuntime> }) {
+  switch (entry.kind) {
+    case "user":
+      return <li className="chat-user">{entry.text}</li>;
+    case "note":
+      return <li className="chat-note">{entry.text}</li>;
+    case "error":
+      return <li className="chat-error" role="alert">{entry.text}</li>;
+    case "assistant":
+      return (
+        <li className="chat-assistant">
+          {entry.surface && (
+            <div className="chat-surface" data-surface={entry.surface.id}>
+              <UIAgentSurface runtime={entry.surface.view} />
+            </div>
+          )}
+          {entry.text && <p>{entry.text}</p>}
+        </li>
+      );
+  }
+}
+
+function SignIn({ connection }: { readonly connection: ModelConnection }) {
+  const busy = connection.phase === "authorizing" || connection.phase === "exchanging";
+  const error = authErrorMessage(connection.error);
+  return (
+    <div className="chat-signin">
+      <p>Sign in to talk to this map. The map itself needs no sign-in; the conversation needs a model.</p>
+      <button type="button" className="primary-button" disabled={busy || !connection.portal} onClick={connection.login}>
+        {busy ? "Waiting for sign-in…" : "Sign in to ArcGIS"}
+      </button>
+      {busy && <button type="button" className="text-button" onClick={connection.cancel}>Cancel</button>}
+      {error && <p className="dialogue-error" role="alert">{error}</p>}
+    </div>
   );
 }
 
-/**
- * The authorization, from whichever of the two places this document has one.
- *
- * Standalone, it signs in for itself. As the builder's preview frame it asks
- * the parent, because making someone sign in twice to look at their own app is
- * not a security boundary, just an obstacle.
- */
-function useConnection() {
-  const preview = useRef(isPreview()).current;
-  const own = useModelConnection(() => {});
-  const [lent, setLent] = useState<ConnectionSettings | null>(null);
-  const lentRef = useRef(lent);
-  lentRef.current = lent;
-
-  useEffect(() => requestConnection(setLent), []);
-
-  const read = useCallback(
-    () => (preview ? lentRef.current : own.read()),
-    [preview, own],
-  );
-  return { preview, own, read, ready: preview ? lent !== null : own.ready };
-}
-
-function RunningApp({ providers, scope, title, readConnection, connectionReady }: {
-  readonly providers: ProviderSet;
-  readonly scope: AppScope;
-  readonly title: string;
-  readonly readConnection: () => ConnectionSettings | null;
-  readonly connectionReady: boolean;
-}) {
-  const runner = useAppRunner({
-    scope,
-    surfaceId: `app-${scope.id}`,
-    createApp: useCallback(() => providers.open(scope.methods), [providers, scope]),
-    readConnection,
-    connectionReady,
-  });
+function Chat({ runner, connection }: { readonly runner: ChatRunner<SurfaceRuntime>; readonly connection: ModelConnection }) {
+  const state = useSyncExternalStore(runner.subscribe, runner.getState);
+  const [draft, setDraft] = useState("");
+  const end = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    void end.current?.scrollIntoView({ block: "end" });
+  }, [state.entries.length, state.busy]);
 
   return (
-    <AppRunnerView
-      runner={runner}
-      title={title}
-      onRestart={runner.restart}
-      surfaceTestId="app-surface"
-      logTestId="app-log"
-    />
-  );
-}
-
-function AppIndex({ apps }: { readonly apps: readonly SavedApp[] }) {
-  return (
-    <section className="spike">
-      <header className="spike-head"><h2>Apps</h2></header>
-      {apps.length === 0
+    <>
+      <ol className="chat-log" data-testid="chat-log">
+        {state.entries.length === 0 && <li className="chat-note">Ask about this map's data.</li>}
+        {state.entries.map((entry, index) => <Entry key={index} entry={entry} runner={runner} />)}
+        {state.busy && <li className="chat-note chat-pending">Working…</li>}
+        <li ref={end} aria-hidden="true" />
+      </ol>
+      {connection.ready
         ? (
-          <p className="surface-empty" data-testid="app-index-empty">
-            No apps yet. Nothing here is hand-written — every app on this page came out of a builder
-            conversation, so the builder is where the first one comes from.
-          </p>
+          <form
+            className="chat-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const text = draft.trim();
+              if (!text || state.busy) return;
+              setDraft("");
+              void runner.ask(text);
+            }}
+          >
+            <input
+              type="text"
+              aria-label="Ask about this map"
+              placeholder="Ask about this map…"
+              value={draft}
+              disabled={state.busy}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button type="submit" disabled={state.busy || !draft.trim()}>Send</button>
+          </form>
         )
-        : (
-          <ul className="app-index" data-testid="app-index">
-            {apps.map((app) => (
-              <li key={app.id}>
-                <a href={`#/${encodeURIComponent(app.id)}`}>{app.title}</a>
-                <span className="subtle">{app.id} · saved {app.updatedAt.slice(0, 16).replace("T", " ")}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-    </section>
+        : <SignIn connection={connection} />}
+    </>
   );
 }
 
-export interface AppPageProps {
-  /** What this build can run. The same set the builder designs against. */
-  readonly providers: ProviderSet;
-  /** Where saved apps are read from, checked against `providers`. */
-  readonly store: AppStore;
+function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap; readonly intent: string; readonly connection: ModelConnection }) {
+  const chat = useChat(opened, intent, connection);
+  if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
+  return <Chat runner={chat.runner} connection={connection} />;
 }
 
-export function AppPage({ providers, store }: AppPageProps) {
-  const id = useAppId();
-  const connection = useConnection();
-  const apps = useSyncExternalStore(store.subscribe, store.list);
-  const entry = id ? apps.find((app) => app.id === id) : undefined;
-  // Re-read only when the stored app actually changes. The scope's identity is
-  // what the runner's catalog, agent and host all hang off, so re-parsing on
-  // every render would quietly rebuild the app under a running conversation.
-  const loaded = useMemo(() => (id ? store.read(id) : undefined), [store, id, entry?.updatedAt]);
-
-  /**
-   * The index needs no model; running an app does.
-   *
-   * So the sign-in screen stands in front of an app and not in front of the
-   * list of them — looking at what you have is not work a model does. A
-   * preview frame never shows it: its authorization comes from the builder,
-   * and it is still arriving on the first render.
-   */
-  const needsSignIn = Boolean(id) && !connection.ready && !connection.preview;
+export function AppPage({ definition }: { readonly definition: MapAppDefinition }) {
+  const connection = useModelConnection(() => {});
+  const { container, state } = useWebMap(definition.map);
+  const title = definition.title ?? (state.phase === "ready" ? state.opened.title : definition.map.itemId);
 
   return (
-    <main className={connection.preview ? "app-shell is-preview" : "app-shell"}>
-      {!connection.preview && (
-        <header className="masthead">
-          <a className="wordmark" href="#"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
-          <span className="stage-label">{id ? loaded?.saved.title ?? id : "apps"}</span>
-          {id && <a className="masthead-link" href="#">All apps</a>}
-          {connection.ready && <ConnectionBadge connection={connection.own} />}
-        </header>
-      )}
+    <main className="map-app">
+      <header className="map-app-head">
+        <a className="wordmark" href="#"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
+        <span className="stage-label">{title}</span>
+        {connection.ready && <ConnectionBadge connection={connection} />}
+      </header>
+      <div className="map-app-body">
+        <div className="map-app-map">
+          <div ref={container} className="map-app-view" data-testid="map" />
+          {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
+          {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
+        </div>
+        <aside className="map-app-chat">
+          {state.phase === "ready"
+            ? <ChatPanel opened={state.opened} intent={definition.intent} connection={connection} />
+            : <p className="chat-note">The conversation starts once the map has loaded.</p>}
+        </aside>
+      </div>
+    </main>
+  );
+}
 
-      {needsSignIn && (
-        <LoginPage
-          connection={connection.own}
-          eyebrow={loaded?.ok ? `An app over ${loaded.scope.methods.length} capabilities` : "An app"}
-          headline={loaded?.saved.title ?? "Sign in to open this app"}
-          blurb={
-            <p>
-              This app has no interface until one is generated, so it needs a model before it can answer
-              anything. Its scope — what it may do — is already fixed and signing in does not widen it.
-            </p>
-          }
-        />
-      )}
-
-      {!id && <AppIndex apps={apps} />}
-
-      {id && !needsSignIn && !loaded && (
-        <section className="spike">
-          <p className="dialogue-error" role="alert" data-testid="app-missing">
-            No app with the id <code>{id}</code> is saved in this browser.
-          </p>
-        </section>
-      )}
-
-      {loaded && !loaded.ok && !needsSignIn && (
-        <section className="spike">
-          <p className="dialogue-error" role="alert" data-testid="app-refused">
-            “{loaded.saved.title}” cannot be opened by this build: {loaded.error}
-          </p>
-          <p className="connection-hint">
-            A scope names capabilities but pins no version of the registry that provides them, so an app
-            saved against a different build can stop loading. It is refused rather than trimmed — a
-            smaller app is not the app that was saved.
-          </p>
-        </section>
-      )}
-
-      {loaded?.ok && !needsSignIn && (
-        <RunningApp
-          key={loaded.saved.updatedAt}
-          providers={providers}
-          scope={loaded.scope}
-          title={loaded.saved.title}
-          readConnection={connection.read}
-          connectionReady={connection.ready}
-        />
-      )}
+/** No binding in the address: say what one looks like. */
+export function NoMapPage() {
+  return (
+    <main className="map-app">
+      <section className="map-app-empty">
+        <h1>No map bound</h1>
+        <p>An app is a web map and what it is for. Open this page with <code>?webmap=&lt;item id&gt;</code>, and optionally <code>&amp;intent=…</code> and <code>&amp;portal=…</code>.</p>
+      </section>
     </main>
   );
 }

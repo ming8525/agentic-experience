@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The browser half both programs share: sign-in, the preview's connection bridge, the app store, the provider set, the page chrome.",
+  "description": "The browser half both programs share: sign-in, the preview's connection bridge, the page chrome.",
   "exports": {
     "./model/ModelConnection.js": "./src/model/ModelConnection.tsx",
     "./styles.css": "./src/styles.css",
