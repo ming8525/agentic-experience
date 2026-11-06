@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTH_LIMITS, authErrorMessage, createPKCESession, type AuthEnvironment, type AuthPopup } from "../src/auth/pkce-session.js";
-import { OAUTH_MESSAGE } from "../src/auth/oauth-message.js";
-import { pkceChallenge } from "../src/auth/portal.js";
-import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "../src/connection-config.js";
-import { createDefinitionDialogue } from "../src/agent/definition-dialogue.js";
-import { createRecordDialogue } from "../src/agent/record-dialogue.js";
-import { createDemoSession } from "../src/ui-bridge.js";
-import { specimenDefinition } from "./fixtures/definition-fixtures.js";
+import { AUTH_LIMITS, authErrorMessage, createPKCESession, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
+import { OAUTH_MESSAGE } from "@agentic-workspace/web/auth/oauth-message.js";
+import { pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
+import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
 
 const origin = "http://127.0.0.1:4174";
 const TOKEN = "SYNTHETIC-access-token-NOT-REAL";
@@ -241,7 +237,7 @@ test("exchange timeout aborts fetch; disposal or cancellation cancels an active 
 
 test("token response parsing is strict, bounded and discards remote errors/refresh tokens", async (t) => {
   const bad = [null, [], {}, { access_token: "x" }, { access_token: " x", expires_in: 60 }, { access_token: "x\n", expires_in: 60 },
-    { access_token: "界", expires_in: 60 }, { access_token: "x".repeat(AUTH_LIMITS.tokenCharacters + 1), expires_in: 60 },
+    { access_token: "€", expires_in: 60 }, { access_token: "x".repeat(AUTH_LIMITS.tokenCharacters + 1), expires_in: 60 },
     ...[0, -1, 1.5, "60", null, AUTH_LIMITS.lifetimeSeconds + 1].map((expires_in) => ({ access_token: TOKEN, expires_in })),
     { access_token: TOKEN, expires_in: 60, token_type: "mac" }, { access_token: TOKEN, expires_in: 60, error: { code: 498, message: TOKEN } },
     { error: { message: TOKEN, details: [REFRESH] } },
@@ -311,50 +307,6 @@ test("expiry uses timer and send-time check; replacement, ABA and old rejection 
   assert.equal(h.auth.getSnapshot().error, "credential_rejected");
   assert.equal(h.auth.readConnection(), null);
   assert.equal(h.timers.size, 0);
-});
-
-test("post-confirm expiry read invalidates both dialogues during activation without changing the original Host or draft", async (t) => {
-  const session = createDemoSession(specimenDefinition());
-  const definition = createDefinitionDialogue(async (_config, input) => ({ text: "Synthetic proposal", candidate: specimenDefinition(input.identity), modelCalls: 2, proposalAttempts: 1 }));
-  const record = createRecordDialogue(session, async () => ({ text: "Synthetic draft", candidate: { specimenCode: "SYNTHETIC-proposal", custodian: "", storageMode: "chilled" }, modelCalls: 2, proposalAttempts: 1 }));
-  t.after(() => { definition.dispose(); record.dispose(); session.dispose(); });
-  let revision = 0;
-  const h = harness(t, {}, (notice) => { revision++; definition.reset(notice); record.reset(notice); });
-  await h.connect(TOKEN, 60);
-  assert.equal(session.handleAction({ name: "record.create", surfaceId: "specimen-form", sourceComponentId: "save", context: {
-    submissionId: session.host.getSnapshot().submissionId,
-    field_specimenCode: "SYNTHETIC-saved", field_custodian: "", field_storageMode: "ambient",
-  } }).ok, true);
-  const model = session.runtime.getState().surfaces.find((surface) => surface.id === "specimen-form")!.dataModel;
-  model.set("/draft/specimenCode", "SYNTHETIC-manual-draft");
-  const host = session.host.getSnapshot(), draft = structuredClone(model.get("/draft"));
-  assert.equal(await definition.send("definition", h.auth.readConnection()), true);
-  assert.equal(await record.send("record", h.auth.readConnection()), true);
-  assert.ok(record.getSnapshot().pending);
-  const candidate = definition.getSnapshot().pending!, before = revision;
-  assert.equal(definition.activate(candidate.candidateId, (input) => {
-    const prepared = createDemoSession(input);
-    try {
-      h.jump(60_000); // Native confirm held the event loop: wall time advances, timers cannot run.
-      assert.equal(h.auth.getSnapshot().phase, "connected");
-      if (!h.auth.readConnection() || revision !== before || definition.getSnapshot().pending !== candidate) return false;
-      assert.fail("expired authorization must never reach the session swap");
-    } finally { prepared.dispose(); }
-  }), false);
-  assert.equal(h.auth.getSnapshot().phase, "expired");
-  assert.equal(h.timers.size, 0);
-  for (const dialogue of [definition, record]) {
-    assert.equal(dialogue.getSnapshot().phase, "idle");
-    assert.equal(dialogue.getSnapshot().pending, null);
-    assert.equal(dialogue.getSnapshot().messages.length, 0);
-    assert.equal(dialogue.getSnapshot().error, null);
-    assert.match(dialogue.getSnapshot().notice, /凭据已过期/);
-  }
-  assert.deepEqual(session.host.getSnapshot(), host);
-  assert.deepEqual(model.get("/draft"), draft);
-  assert.equal(definition.activate(candidate.candidateId, () => { throw new Error("stale activation"); }), false);
-  h.advance(1);
-  assert.match(definition.getSnapshot().notice, /凭据已过期/);
 });
 
 test("late exchange after Portal A-B-A cannot publish or replace a fresh authorization", async (t) => {

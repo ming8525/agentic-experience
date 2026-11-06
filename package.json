@@ -1,5 +1,5 @@
 {
-  "name": "agentic-workspace-consumer-proof",
+  "name": "agentic-workspace",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -7,31 +7,20 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
+  "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
-    "test": "node --import tsx --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort"
-  },
-  "dependencies": {
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.8",
-    "@agentic-ui-experience/ui-react": "0.0.1-beta.8",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.8",
-    "@langchain/core": "1.2.17",
-    "ajv": "8.20.0",
-    "deepagents": "1.14.2",
-    "langchain": "1.5.16",
-    "path-browserify": "1.0.1",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "zod": "3.25.76"
+    "dev": "pnpm --filter @agentic-workspace/builder-app dev",
+    "dev:app": "pnpm --filter @agentic-workspace/app dev",
+    "build": "pnpm --filter './apps/*' build",
+    "preview": "pnpm --filter @agentic-workspace/builder-app preview",
+    "preview:app": "pnpm --filter @agentic-workspace/app preview",
+    "test": "pnpm --filter @agentic-workspace/tests test",
+    "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.4"
   }

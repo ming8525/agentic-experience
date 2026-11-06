@@ -1,299 +1,518 @@
 # Agentic Workspace
 
-An experiment in agent-driven task workspaces: understand tasks, fill in context, execute operations, and dynamically organize the interface around user goals, data, and available capabilities in one environment.
+An experiment in **scoped service apps with generated UI**:
 
-Building rules and using them have separate pages, but share the same in-memory workspace. Users can work with the current definition directly, without first building or publishing an application.
+```
+builder  → conversation → a scoped service contract  =  an app
+end-user → conversation with that app → the app answers with generated UI
+```
 
-## Core concepts
+An app is a scope, not an interface. The concrete interface is generated per turn at
+runtime, constrained by the scope the builder produced. See [`AGENTS.md`](AGENTS.md) for the
+architecture decisions and the hard rules that follow from this.
 
-| Concept | Responsibility |
+## Current status: two programs, and no hand-written app between them
+
+The previous slice froze a component tree at build time and let the end-user side only fill
+values into it. It has been removed; the full prior implementation remains on the `develop`
+branch (`git show develop:src/ui-bridge.ts`, etc.).
+
+What exists now is **two programs with no code between them**, each deployed on its own:
+
+```
+apps/builder   index.html      the builder     a conversation whose product is a scope
+               app.html#/<id>  its preview     the runtime's page, served beside the builder
+apps/app       index.html#/<id>  an app        that scope, running
+```
+
+They do not import each other — `tests/boundaries.test.ts` fails if they ever do. Four
+layers, and one rule:
+
+```
+builder ─┐
+         ├─→ web ─→ core
+runtime ─┘    ↑
+          providers
+```
+
+```
+apps/builder  → builder + runtime (its preview page) + providers     :5174
+apps/app      → runtime + providers                                   :5175
+```
+
+Each layer is a pnpm workspace package under `packages/`; `apps/builder` and `apps/app`
+are the two deployables, each with its own sign-in. Everything the two agree on is in
+`core` (no DOM) and `web` (the browser half); the sample business capabilities are in
+`providers`, which neither program imports — each deployable builds the same provider set
+and hands it in; and the only thing that crosses between the halves is a **saved scope** in
+`localStorage`, read back through `parseAppScope` against whatever registry this build has.
+The builder's **Preview** is an iframe over `app.html`: the runtime's own `AppPage`, served
+beside the builder because the frame borrows the builder's sign-in by `postMessage` and only
+a same-origin parent can answer. It is the same package and the same load path the
+standalone app takes, so "it previewed fine" is a statement about the load path rather than
+about an object that happened to be in memory.
+
+`localStorage` is per origin, so until scopes are stored somewhere real the standalone app
+at `:5175` cannot see what the builder at `:5174` saved — open a saved app through the
+builder's own `app.html` meanwhile.
+
+**There are no example apps any more**, and that is the point. The build ships
+capabilities; every scope over them comes out of a conversation. The two hand-written
+scopes and the hand-written turns that used to stand in for a model now live in
+`tests/support/` as fixtures, which is what they always were — a known-good agent output,
+not a mode of the product. The cost is named under [Verification](#verification): the
+no-login *browser* walkthrough went with them.
+
+The **place-finder** provider is there to show that a capability provider need not be
+remote: it is a small stateful map in the browser. The map is not a component and is never
+generated — it renders from the provider's own state and answers through capabilities,
+because thousands of features cannot reach a model's context. Since there is no app
+hand-written around it, the provider hands the runner a `ProviderPanel`: the runner draws
+the panels its scope's providers gave it and has never heard of a map. It also settles two
+things the food provider could not: a capability whose product is a side effect
+(`focusPlace` moves the camera, and `/result/view` is the declared summary of the move),
+and who owns a selection the user makes outside the generated surface (the map does — a pin
+click is not an A2UI action, and nothing in the registry can set it, so the agent may move
+the camera but cannot choose for the user).
+
+| Area | State |
 | --- | --- |
-| Task context | The current goal, user requirements, business rules, and constraints, clarified through interaction |
-| Available capabilities | Business tools and UI components actually provided by the platform, selected and composed as needed |
-| Business state | Authoritative data, operation progress, and confirmed results, maintained by the Host |
-| Interaction view | Lists, forms, summaries, and other interfaces needed for the current task, adapted as interaction progresses |
+| Food-ordering provider — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
+| Place-finder provider — a stateful client-side map, four capabilities | In the browser, tested |
+| The capability gate — scope narrowing, confirmation, nonce replay, preconditions | One shared copy, tested |
+| Capability declarations — what a provider really implements | JSON beside the code, validated on load |
+| Scope artifact — chosen capabilities, component subset, function subset, intent | Generated by the builder, resolved against the registry |
+| Persistence — the handoff between the two halves | `localStorage`, re-validated on read, tested |
+| Layer boundaries — builder and app cannot see each other | A failing test, not a convention |
+| Provider panels — a provider's own rendering, for what is not a capability | Wired, tested |
+| The preview — the builder's iframe over `app.html` | Same `AppPage` and load path the standalone app runs |
+| Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
+| Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
+| Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
+| Turn conventions — Host regions, WYSIWYS, no agent data writes | Checked before ingest |
+| Builder — the conversation that produces a scope | Run live once (2026-11-06): one food scope, first try |
+| Can-it-be-drawn check — the component subset against the declared shapes | Enforced at load and on submission |
+| Composite Host — one app over several providers, routed by action name | Enforced, tested |
+| Provider-shipped guidance as a skill — name and description in the prompt, body on demand | Wired, tested |
 
-The basic interaction loop:
+**The thesis holds.** From a scope of nine components, six catalog functions, three method
+declarations and one sentence of intent, the model produced all three turns: a `List`
+template over the Host's array, per-row actions carrying that row's id, checkboxes bound
+into the Host-seeded draft, `formatCurrency(divide(priceCents, 100))` for money, and an
+order confirmation read back from what the Host wrote. Its layout differed from the
+hand-written reference — which is the point.
 
-```text
-Describe a task → Understand the context → Present a useful view
-                            ↑                       ↓
-                  Update task and view ← User actions and business execution
-```
+The screen showed prices that were never in the model's context, so they can only have
+come from bindings.
 
-Task clarification and configuration are part of this loop, not a mandatory application-building phase. Reusable ways of working may eventually be saved as workspaces or templates; publishing a standalone application is not a prerequisite.
+**What the live runs found.** Both failures were in this repository, not in the model:
 
-## Project boundaries
+- **Identity paths cannot be hand-maintained.** The first generated surface was rejected
+  for submitting `/result/restaurants/*/id` — correct output, failed by a list that only
+  covered one turn. Identity is now declared per field and derived with `identityPathsOf`.
+- **An action name must come from the contract.** The app routed on a hard-coded
+  `viewMenu`; the model picked its own name and the click silently did nothing. An action
+  name is now the method name, routing is a lookup, and `onAction` holds no business
+  branches.
 
-This is an independent experimental repository, not an application workspace in the `agentic-ui-experience` monorepo.
+**Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
 
-- Integrate the UI layer through the public APIs of `@agentic-ui-experience/ui-core`, `ui-runtime`, and `ui-react`.
-- Consume published packages or packaged artifacts, not source-path aliases, deep internal imports, or cross-repository source references.
-- Do not depend on the other repository's `apps/*` implementations, scenario registry, chat state, or authentication flow.
-- Maintain model access in this repository. Generic parts of `openai-agent` may be copied when needed, after checking licenses, recording provenance, and removing workspace coupling; none have been copied so far.
-- The UI packages own UI contracts, state handling, and rendering. They do not replace this project's business data, permissions, or tool execution logic.
-- Do not redefine the UI protocol or generate executable component code for an individual task.
+- **A live node does track a later data write.** Each turn still ingests the Host's writes
+  before the agent's components, in the one place that ordering lives (`createTurnRunner`, under `useAppRunner`), but
+  for presentation rather than correctness. This needs a single `@preact/signals-core`, so
+  `@a2ui/web_core` is declared at the version `ui-runtime` pins.
+- **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
+  `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
+- **`formatString` interpolates**, despite a Zod signature that reads like a plain
+  coercion. It takes JSON Pointer paths and nested calls.
+- **Function names are not validated by the catalog.** `FunctionCallSchema.call` is a
+  plain string, so an invented function passes validation and renders blank;
+  `createScopedCatalog` checks names itself.
+- **The normalizer's refusals are now written for the model** (`0.0.1-beta.11`): an
+  unknown component is answered with the list of available ones, and a wrong function
+  argument with the accepted properties and their types. The repair loop used to add a
+  line of its own because beta.10 answered the first with "Register it in the catalog
+  descriptor"; it no longer needs to.
+- **`createDeepAgent({ tools: [] })` is not tool-free.** It registers ls, read_file,
+  write_file, edit_file, delete, glob, grep and task. The narrowest the harness allows is
+  `read_file` plus `task`, over an empty in-memory backend.
 
-The application currently consumes the three ui-* packages from the npm registry, all pinned to `0.0.1-beta.8`; the old `vendor/` tarballs are no longer used. This repository is for demos and staged validation only, not for maintaining artifact-provenance or vulnerability-remediation assessment documents.
+## The builder
 
-## Operating principles
+Say what an app is for, and what comes back is a scope over the seven capabilities this
+build provides. It can ask before it builds — the tool is deliberately **not** forced,
+because "what should the app help you do?" is often the right turn — and a "Build it now"
+button is the user's own escape hatch, forcing submission for that one call without making
+a bad app acceptable. Signing in comes before the compose box rather than in a drawer under
+it: the builder is a conversation, and a page that lets you type and then refuses is worse
+than one that says what it needs.
 
-- Supporting multiple scenarios requires explicit component and business-capability boundaries; it does not mean arbitrary operations are allowed.
-- Reuse existing data contracts. Introduce fields or rules only when the business task requires them, rather than generating a complete application schema for every response.
-- Presentation changes, business-rule changes, and data writes are separate actions, each requiring appropriate validation and confirmation.
-- The Host is the authoritative source of business state and operation results. Generating a button or receiving a UI Action does not prove that a business operation succeeded.
-- Missing data, unavailable capabilities, and execution failures must be explicit. Do not present simulated feedback as a real result.
-- Credentials must not enter frontend build artifacts, generated configuration, or version control.
+An accepted scope is **saved immediately** — the scope *is* the app, so there is nothing to
+gain by waiting for a Save click and a whole conversation to lose. Then **Preview this
+app**, which is an iframe over `app.html#/<id>`: no build step, no code generation, nothing
+hand-written in between, and nothing in the builder that knows how to run anything. The
+builder lends the frame its sign-in by `postMessage` rather than writing a token to
+storage — making someone sign in twice to look at their own app is not a security boundary,
+but moving a credential out of a closure and into something an injected script can read
+is a change to the threat model.
 
-## Current status
+An app has no reference turns, so a generation failure is shown as an error rather than
+quietly replaced.
 
-### Current stage-two slice: Build Schema / Use Schema
+A saved scope pins no registry version, so an app saved against a build that had a provider
+this one does not is **refused by name** on load rather than trimmed: a smaller app is not
+the app that was saved. That refusal is also the only place the mismatch can surface.
 
-The user has reported successful local validation of definition generation, record dialogue, the Schema panel, Portal login, and built-in model connections. This slice separates the two existing interactions into two routes rather than adding another agent or save path. The root demo continues to use the real `deepagents/browser` SDK and ArcGIS Responses adapter; it does not select templates by scenario name.
+What the builder can get wrong is small by construction, and each refusal names the fix:
 
-| Page | Route | Actions |
-| --- | --- | --- |
-| Build Schema | `/builder` | Describe requirements, review and confirm a candidate definition, inspect current/candidate schemas, load manual examples, and edit JSON |
-| Use Schema | `/app` | Prepare records through dialogue under the current rules, confirm insertion into the original form, edit manually, and use the original save button and Host records/receipts |
+- a capability nothing provides, answered with the list that exists;
+- a component or function the catalog does not have;
+- a capability whose precondition no chosen capability establishes (`focusPlace` without
+  `findPlaces`), which would otherwise ship a button that could only ever be refused;
+- a component subset that cannot draw the chosen shapes (`assertScopeCanRender`).
 
-The root path `/` and unknown application paths are replaced with `/builder`. The use page can work directly with the default example without generating a definition first. Enabling a new definition leaves the user on the builder page; use the Use Schema navigation link to open the use page.
+Two fields are not the model's to choose: the app stamps `version` and derives `catalogId`
+from the app id, because inviting a model to invent a catalog URL makes "a surface claiming
+the wrong catalog" a thing that can happen at design time.
 
-**Use the top navigation to switch pages within the application.** Both pages share the current tab's authorization, definition, dialogues, and business state. Navigation preserves unsent text, pending candidates, JSON edits, Schema disclosure state, manual drafts, and records. In-flight generation may finish on the other page, but never automatically enables a definition, fills a form, or saves a record. Existing operations such as connection changes, definition replacement, and manual editing invalidate candidates according to their respective rules.
+The place provider also ships its own **guidance** as a skill — that `focusPlace` is a
+camera move and so a poor last turn, that the screen should not restate the map. Only its
+name and description are in the prompt; the body is read on demand. Which is the same line
+already drawn for declarations, extended to advice: whoever implements a capability is who
+knows how to use it, and the builder's prompt should know nothing about maps.
 
-**Refreshing or opening a new tab is different from in-app navigation:** each creates a fresh in-memory workspace with the default example and no login. Custom definitions, candidates, and records are not restored. A route URL is not a share link for a published definition; this slice adds no storage, publishing, or cross-tab synchronization.
+## An app is a conversation, not a console
 
-Each outcome has its own confirmation boundary:
+The step that reads a sentence and picks a capability is in. It is **not** a dispatcher:
+there is no second model call and no hand-written routing. The scope's read capabilities
+are simply tools on the surface agent, so one agent loop calls what the sentence needs —
+possibly several times, a later call using what an earlier one returned — and then draws
+the result. The entry bar is gone with it; a form per capability with a text field per
+parameter was a console, and it was only ever honest while nothing turned a sentence into
+a call.
 
-| Outcome | Evidence | What it does not mean |
-| --- | --- | --- |
-| Valid definition candidate | Full local validation passes; fields, rules, components, and read-only JSON are displayed | The definition is not enabled, and no record has been written |
-| Definition enabled | The user confirms enabling it, then confirms clearing existing records and drafts | No business data is saved automatically |
-| Valid record candidate | Field values satisfy the current rules and map completely to data the original form can submit | The form has not been filled; model text is not user confirmation |
-| Form filled | The user confirms insertion into the form, atomically replacing the entire unsubmitted draft | **Not yet saved**; no merge with the manual draft, and no change to records or the submission nonce |
-| Record saved | The user clicks the original save button; the Host validates, actually appends the record, and returns a receipt | A model's success statement cannot substitute for this result |
+Three things make that safe without weakening anything. The Host is still the one gate: a
+tool call enters `invoke` exactly where a click does, so narrowing, preconditions and
+argument validation all still apply, and a refusal comes back as text the model repairs
+from inside the same turn. Writes are deliberately **not** tools yet — not because a user
+may not order dinner by typing, but because the Host-rendered confirmation card does not
+exist, and a tool whose every call is refused teaches a lesson that stops being true next
+slice. And `agentSummary` is gone: a capability now returns what it wrote and where, which
+is what a model choosing its next call actually needs, with size handled generically by the
+harness rather than by a projection every provider had to hand-write.
 
-**How dynamic schemas work:**
+**Next.** The measurement this slice was built to take has been taken (2026-11-06, under
+Verification): multi-step turns converge on a transport that replays no reasoning, so
+composition stays. Then human-in-the-loop — `prepare` /
+`approve`, a Host-rendered card, and writes as tools — and data-model region ownership
+enforced rather than conventional. The map last, because that is where a snapshot stops
+fitting in a context. Subagents stay unbuilt until a live run shows which of them would
+have caught something.
 
-```text
-Requirements dialogue → Generate/revise a complete definition → Local validation → Pending candidate
-                                                                                       ↓ Confirm enabling
-                                                                        Current definition → Form and validation rules
-                                                                                       ↓
-Record dialogue → Candidate field values → Confirm insertion into the original form → Original save button → Host record/receipt
-```
+## Run
 
-- **The data rules in `dataSchema` can change**: for example, add a handoff note, adjust required fields, or change the storage-condition enum, within the supported field types and constraints. `required` requires a property to exist; a non-empty string also needs `minLength`.
-- **The component subset in `componentRefs` and UI declarations in `uiMessages` can change**: the model selects existing components and declares instances, layout, and data bindings. It does **not generate or modify the component-type schemas** for TextField, ChoicePicker, or other underlying components, and does not generate executable component code.
-- Requirements dialogue uses the most recent fully validated generated definition as a reference. A manually loaded current definition does not automatically become model input; starting a new requirement clears the reference. Initial fixtures are examples, not fixed templates selected by scenario name.
-- **Record dialogue, form filling, and saving do not change the schema.** Passing candidate validation does not activate a definition; explicit confirmation is required to replace the current rules and form.
-
-The **live Schema inspector** below the requirements dialogue on the builder page can be expanded or collapsed. Its left column shows the enabled definition; its right column shows the candidate that has not yet been enabled. Both expose data-rule JSON, the component subset, and a collapsible UI component structure. Generating a new candidate leaves the left column unchanged; only confirming the candidate switches it. Stopping, failing, or resetting removes an invalidated candidate.
-
-“Live” means the panel follows valid local state, not unvalidated generation fragments. Expanding or collapsing it does not call the model. The panel is read-only and excludes initial drafts and live business values. JSON in the editor below takes effect only after validation and confirmed loading; unloaded edits are not the current schema.
-
-**Run the root demo** (Node `^20.19.0 || >=22.12.0`):
+Node `^20.19.0 || >=22.12.0`.
 
 ```sh
-npm ci
-npm run dev
-# http://127.0.0.1:5174/builder — Build Schema
-# http://127.0.0.1:5174/app     — Use Schema
-
-npm test
-npm run typecheck
-npm run build
-npm run preview
-# Production build: http://127.0.0.1:4174/builder or /app
+pnpm install
+pnpm dev           # http://127.0.0.1:5174/           the builder
+                   # http://127.0.0.1:5174/app.html   the apps the builder saved
+pnpm dev:app       # http://127.0.0.1:5175/           the app, deployed on its own
+pnpm test
+pnpm typecheck
+pnpm build         # both deployables
+pnpm preview       # http://127.0.0.1:4174            the builder's build
+pnpm preview:app   # http://127.0.0.1:4175            the app's build
 ```
 
-The server binds only to `127.0.0.1` and fails if the port is occupied rather than choosing another port. Stop it with Ctrl+C. No `.env` is required. Loading the page, navigating routes, switching models, inspecting schemas, loading manual definitions, confirming form insertion, and saving records do not call the model. Only explicitly sending requirements or a record description loads and invokes the corresponding agent. Login starts only when the login button is clicked.
+pnpm only (`packageManager` in `package.json`). `tests/lockfile.test.ts` fails on a second
+lockfile, or when the lockfile resolves `@preact/signals-core`, `@langchain/core` or
+`deepagents` more than one way — two instances of any of them cannot see each other's state
+(for signals, rule 3 of `AGENTS.md`).
 
-Vite's development and preview servers support direct navigation and refresh on both routes. A future static host must fall back to `index.html` for application paths while serving static assets and the independent `/oauth-callback.html` normally. The OAuth callback must not be replaced with the main application.
+Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
+No `.env` is required.
 
-**Model connection:**
+**Signing in is its own screen**, shown instead of the page rather than in a drawer beneath
+it, because neither half does anything without a model: the builder is a conversation, an
+app's interface is generated. It is one component in `web` with two callers, not two
+placements of a panel. The app index is the single thing that opens without a model —
+looking at what you have is not work a model does. Everything else needs one; the
+hand-written turns that used to stand in for one are test fixtures now.
 
-1. In the shared model-connection panel, select **GPT-6 Astra** (default) or **GPT-6 Sol**. There are no baseURL, model ID, or token fields to fill in.
-2. Confirm the **Portal URL**, which defaults to `https://devext.arcgis.com`. Enter an HTTPS Portal root URL or its `/sharing/rest` URL. Changing the Portal does not automatically change the model-service address, nor guarantee that the Portal supports the current public client ID or model permissions.
-3. Click the **ArcGIS login** button and complete application authorization in the popup. The main page does not navigate away, and current drafts and records are preserved. An existing ArcGIS Online website login does not mean this devext application is authorized. Do not send passwords, verification codes, or tokens to chat.
-4. Both dialogues require a valid login. Switching models clears both dialogues and candidates, but preserves valid authorization for the same Portal, the current definition, manual drafts, and records. Changing the Portal, disconnecting, or credential expiry clears this application's authorization and dialogue candidates. Refreshing does not restore login.
+It is a screen and not its own HTML document on purpose: the access token lives only in
+memory, so a real `login.html` would have to carry it across a full navigation — either
+into storage, where an injected script can read it, or through an opener handshake that
+breaks whenever someone opens the builder directly.
 
-**Live-environment prerequisites:** the public OAuth client ID is `HpuiPucqx1hl0T0P`. The target Portal must already have the actual callback URL registered: `http://127.0.0.1:5174/oauth-callback.html` for development or `http://127.0.0.1:4174/oauth-callback.html` for preview. This repository does not automatically create or modify registrations. The Portal must also support PKCE S256 and browser token exchange/CORS. Missing registrations, blocked popups, or incompatible services fail explicitly, without falling back to manual token entry, a proxy, or persistent login.
+## Model connection
 
-Built-in profiles live in `src/connection-config.ts`: `gpt-6-astra` / `gpt-6-sol`, with direct endpoints `https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1` / `https://aimodelsdev.arcgis.com/gpt-6-sol/openai/v1`. **The user reported successful validation of the current connection changes; the development session did not independently revalidate the live service, and this does not establish compatibility for both models, other Portals, or other Origins.** The reference application's `localhost:4141` service was not ported. After changing environments, verify the actual deployment, permissions, and OAuth registration; do not probe guessed addresses with a real token.
+Select **GPT-6 Astra** (default) or **GPT-6 Sol**, confirm the Portal URL (defaults to
+`https://devext.arcgis.com`), then log in through the popup. Profiles live in
+[`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
-**Business acceptance steps after connecting:**
+The target Portal must already have the exact callback registered
+for each deployable it serves — `http://127.0.0.1:5174/oauth-callback.html` (builder dev),
+`:4174` (builder preview), `:5175` (app dev), `:4175` (app preview) — and must support
+PKCE S256 plus browser token exchange and CORS. This repository does not create or modify
+registrations, and there is no fallback to manual token entry, a proxy, or persistent login.
 
-1. On **Build Schema**, use the confirmed sample-handoff definition. If refreshing has discarded it, load previously saved definition JSON or describe it again in the requirements dialogue: “Record sample handoffs. Sample ID and recipient must be present and non-empty. Storage conditions are room temperature, refrigerated, or frozen. Handoff notes may be empty.” Expand the Schema panel to review the definition, then confirm enabling it. **Enabling clears previous records and drafts; it does not migrate them.**
-2. Use the top **Use Schema** navigation link and confirm the current definition is active. In the record dialogue, send: “Sample S-042, recipient Lin, handoff notes empty.” Answer follow-up questions about missing fields, such as “Storage condition is refrigerated.” Review each candidate field and its read-only JSON. The original form and saved records must remain unchanged when the candidate appears.
-3. In the same record dialogue, send “Change refrigerated to room temperature” and review the updated complete candidate. Confirm insertion into the form: the original controls display those values, the record count remains unchanged, and the feedback states that the record is **not yet saved**.
-4. Review or edit the original form, then click its original save button. Only now should the record count increase, with the Host reading back actual string values and displaying a real receipt. The record dialogue and old candidate eligibility are cleared.
-5. Generate another candidate, manually change a value in the original form, and confirm the candidate is invalidated. Changing the value back must not revive it. Also try stopping and immediately retrying, switching models, or disconnecting. The latter two clear both kinds of candidates but preserve manual drafts and saved records. Starting a new record clears only the record dialogue/candidate, not the form or records.
+The access token lives only in private runtime memory. It never enters chat, source, env
+files, logs, or browser storage; refresh tokens are not kept and tokens are not renewed.
+Disconnecting does not end the Portal SSO session.
 
-**Data sent and connection behavior:**
+Requests are fixed to `POST {baseURL}/responses` with `x-Esri-Authorization: Bearer <token>`,
+native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and **no `include`**
+— encrypted reasoning is neither requested nor replayed. No Chat Completions, proxy, or
+automatic retry.
 
-- Definition dialogue sends requirements, completed definition dialogue, and the most recent validated definition.
-- Record dialogue sends only the current data rules, field labels and actual control types, option label/value pairs, component subset, definition id/version, and the record text/completed record dialogue/latest fully validated candidate values. A reference candidate is validated data, not user approval. Labels and options are also sent; do not put content in them that should not be uploaded.
-- The two contexts and tool permissions are separate. Current manual form values, initial drafts, static Text, saved records, receipts, the Host/runtime, and local identity/submission-control information are not uploaded automatically.
-- The access token exists only in private runtime memory and per-turn closures. It does not enter chat, source code, env files, logs, or browser persistent storage. Refresh tokens are not saved, and tokens are not renewed automatically. Disconnecting does not sign the user out of the entire Portal SSO session. Stopping discards the unfinished turn but cannot guarantee that the remote service has not executed or charged for it.
+**Why reasoning is not replayed.** A turn makes at least two model calls — the model submits
+the surface through the send tool, then writes its sentence on a second call. Against the
+live endpoint that second call failed intermittently with
+`invalid_encrypted_content: the encrypted content for item rs_… could not be verified`.
+Captured response headers show why: `aimodelsdev.arcgis.com` load-balances across at least
+two backends with no session affinity — successes carry `server: Microsoft-IIS/10.0` and no
+region header, failures carry `server: istio-envoy` and `x-ms-region: South Central US`. A
+ZDR encrypted-reasoning blob is bound to the instance that minted it, so replaying it is a
+coin flip. That is a service-side defect, raised separately.
 
-Model requests are fixed to `POST {baseURL}/responses` with `x-Esri-Authorization: Bearer <token>`, native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and encrypted reasoning replay. There is no Chat Completions, proxy, or automatic HTTP retry. The service must allow the root page's actual Origin (`http://127.0.0.1:5174` for development, `http://127.0.0.1:4174` for preview), POST/OPTIONS, Content-Type, and x-Esri-Authorization. Invalid credentials and insufficient permissions are handled separately: explicit credential rejection such as 401/498/499 requires login again, while 403 does not automatically log the user out. The user reported successful local validation of the current Portal/model connection; route development used only synthetic HTTP regression tests and did not call a live model.
+The deliberate trade: stop requesting `reasoning.encrypted_content` **and** strip reasoning
+items out of the replayed history. Dropping the request alone is not enough —
+`@langchain/openai`'s converter replays an assistant message's `response_metadata.output`
+array verbatim and never reaches its reasoning-aware branch, so a reasoning item would still
+go back out carrying a server-assigned `id` under `store: false`, which is a different
+failure rather than a fix. `stripReasoningFromReplay` in
+[`packages/core/src/model/arcgis-responses-model.ts`](packages/core/src/model/arcgis-responses-model.ts) does this where
+the next request's history is shaped, not in the hardened fetch, which stays a faithful
+report of what the service returned. The model therefore loses its chain of thought between
+tool rounds; the tool result text carries what the next round needs, and the tool loop works.
+`include` is now forbidden by `assertConformingRequest`, so an SDK change that starts sending
+it again fails closed.
 
-**Retained manual entry points:** equipment checks (ChoicePicker) and interview notes (Divider) share the original Host, subset Catalog, and public renderer. JSON can also be edited, validated, and loaded. Manual saving requires no model configuration. Invalid definitions or a canceled switch preserve the current instance. Every manual load attempt, including invalid JSON, ends both generation flows and revokes candidate eligibility.
+## Verification
 
-Minimal contracts and boundaries:
+`pnpm test` — **317/317 passing**: the provider conformance suite over three providers and
+over both at once, each provider's own tests and the shared capability gate, the capability
+registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
+built to break each rule, the builder's submission tool, the builder conversation with a
+scripted model, progressive disclosure of a skill, the layer boundaries, the lockfile, the saved-app
+store, the turn conventions, both fixture scopes' turns rendered headlessly, the scoped
+catalog and the prompt it produces, one whole turn with a scripted model in place of a
+live one — capability calls through the real Host included — the between-turns workspace
+snapshot, the renderer constraints the design depends on, plus the Responses
+protocol, the ArcGIS model adapter, PKCE session lifecycle and Portal normalisation.
+Typecheck and build pass.
 
-- A definition remains `id / version / dataSchema / componentRefs / uiMessages`; see [`fixtures/scenarios.ts`](fixtures/scenarios.ts) for manual examples. Data is limited to 1–12 flat string fields, string enums, minLength, required, and additionalProperties:false. No executable code is generated.
-- Available components are Column, Row, Text, TextField, ChoicePicker, Button, and Divider. Each instance creates a true subset and strict runtime, with no UI functions and at most 48 components. Generated static Text is restricted to explicit h1–h5/caption plain-text variants. Dialogue and record candidates are displayed as plain text, without executing HTML/Markdown. Package rich-text policies are unchanged.
-- `/draft` is the unsubmitted draft; `/view` is the Host projection. Inputs cannot bind to `/view`. This is consumer-side validation, not a package-provided path ACL. The sole business operation remains `record.create`, using the original renderer → onAction → Host save path, with no second submission path. Idempotency, real receipts, and separate view rebuilding after projection failure are preserved.
-- Record candidates accept only `propose_record_draft({ values: { ... } })`. Every text control requires an explicit string, even for optional properties. Values are not automatically filled with empty strings, trimmed, coerced, or merged with manual data. Omitting an optional single-choice field is different from selecting an explicit empty-string option. Partial candidates are not retained before full validation. Each value is limited to 8,000 code units, and each record to 32 KiB.
-- Before insertion, the current instance, submission nonce, and draft revision/baseline are checked again. Real manual edits, including changing a value and changing it back, saving, rebuilding the view, switching definitions, or disposal invalidate old turns/candidates. Late-result checks supplement cancellation. An explicitly rejected transaction may preserve a still-valid candidate; an exception after adoption must not be presented as a rollback or trigger duplicate insertion.
-- Agents can propose, but cannot confirm, fill forms, or write records. Model binding and tool dispatch in each real SDK graph allow only `propose_definition` or `propose_record_draft`, respectively; default file/task/execute/todo capabilities are unavailable. Offload is disabled, and the pinned version replaces SummarizationMiddleware by name. SDK upgrades require rerunning isolation tests; `tools:[]` must not be treated as disabling every default capability.
-- Each turn has its own graph/AbortController and SDK in-memory backend, without persistence. Each dialogue allows at most 6 turns and 24 KiB of text history; each turn allows at most 4 model calls, 3 proposals, and 1 successful candidate. Canceled, failed, unauthorized, over-limit, or incomplete turns publish no candidate. There is no automatic truncation/summarization, and raw Responses replay is not retained across user turns.
-- If the current token appears in request content or response text, metadata, or parsed tool arguments, the entire turn is rejected rather than redacted and then accepted. Tokens with leading or trailing whitespace are rejected before sending. This does not claim to detect arbitrarily encoded or fragmented secrets.
+**The layer rule is a test.** `tests/boundaries.test.ts` reads every import in every package and
+fails if `runtime` and `builder` reference each other, if `core` or `web` reaches upward, if either program imports a provider, if a
+relative path walks into another package, or if an import is missing from its package's
+manifest — the part pnpm's own isolation does not cover. A diagram keeps itself honest for
+about a week; this one fails in the commit that breaks it.
 
-**Actual dual-route validation on 2026-10-19:**
+**The harness's eviction is pinned, not assumed.** Letting a capability return its whole
+result rests on `deepagents` writing an oversized tool result to a file and leaving the
+path behind, so `tests/capability-tools.test.ts` drives a 400-row result through the real
+middleware and asserts the path, the `read_file` instruction and a preview that *admits*
+it is truncated — then asserts an ordinary result is not evicted, so the first test cannot
+pass vacuously. Two things it found rather than assumed: the default limit is 20000 tokens
+(~80 KB), far above anything here, so the mechanism would have been dead code; and
+`createContentPreview` keeps five lines from each end, which for single-line
+`JSON.stringify` output means a silent cut at 1000 characters with no truncation notice at
+all. Tool results are pretty-printed with a summary line at each end because of it.
+Reported upstream.
 
-The following automated results were produced in the route-development session. User acceptance of the live service is listed separately; synthetic HTTP tests do not substitute for live-model revalidation.
+**The store is a checkpoint, not a serialiser.** `tests/app-store.test.ts` covers the case
+that looks like a bug and is not: an app saved when a provider existed, opened by a build
+where it does not, refused by name. It also pins two things found by running the page — that
+a resolved `AppScope` must be written back as the seven *choices* (serialising the resolved
+method table produces a scope that declares, and would not load), and that equal storage
+must hand back the identical array, since `list` is a `useSyncExternalStore` snapshot and a
+fresh array per call is an infinite render loop.
 
-| Check | Result |
-| --- | --- |
-| Root `npm test` | **555/555 passed**; 15 route tests added, retaining Portal normalization, PKCE lifecycle, connection invalidation, and expiry-during-confirmation regressions |
-| Root typecheck / build | **Passed**; includes the independent OAuth callback build entry, with existing build warnings retained |
-| Public runtime browser gate | **6 groups passed**; real-control ABA edits, atomic insertion, subscriptions after transaction replacement, preservation on rejection, original saving, and invalidation |
-| Production-browser manual-workflow regression | **14 groups passed**; cross-page Schema review, form editing, and saving, with no model/business fetches, external requests, or console errors/warnings |
-| Production-browser definition dialogue + HTTP fixtures | **19 groups passed, 36 intercepted model requests**; native confirmation held open until authorization expired, with both accept and cancel paths revoking candidates and preserving business state; manual loading still works while logged out |
-| Production-browser record dialogue + HTTP fixtures | **11 groups passed, 42 intercepted model requests**; real fetch → adapter → SDK → candidate → explicit form insertion → original save → Host readback; cross-page Schema inspection does not revoke a valid candidate |
-| Portal / model-connection browser regression | **8 groups passed, 31 intercepted model requests**; 12 synthetic authorization attempts, 8 token exchanges, and 9 real local callback navigations; covers model switching, cancellation, timeout, expiry, late authorization/401, the latest record controller, no logout on 403, narrow-screen keyboard use, and invalidation on refresh |
-| Dual-route browser regression | **8 groups passed, 36 intercepted model requests**; deep links and path normalization, History back/forward, real DOM separation, preservation of input/disclosures/authorization/candidates/drafts/receipts, off-page completion, cancellation/retry and old-instance isolation, form insertion and single saving after renderer remount, cross-page OAuth, refresh, and native new-tab behavior |
-| Development-server route entry points | **Direct navigation and refresh passed for both routes**; production-preview deep links and refresh are also covered by the route suite |
-| Live Schema inspector | **Covered by manual-workflow, definition, record, and route regressions**: complete candidates remain separate from the current definition, switching occurs only after confirmation, invalidated candidates are removed, record operations do not change schemas, keyboard disclosure and cross-page expansion state work, and refresh does not persist state; initial/live business values are excluded |
-| Previous root-page slice with real ArcGIS / an actual LLM | **User reported local acceptance passed**; the development session did not independently revalidate the live service |
-| Live record dialogue and Schema panel | **User reported local acceptance passed** |
-| Portal login and built-in model connection | **User reported successful local validation**; the development session did not independently revalidate the live service, and the result does not extend to all models, Portals, or Origins |
+**The conformance suite is where the abstraction is checked.**
+`tests/support/capability-conformance.ts` states what is true of any provider — without
+naming a restaurant, a pin or a badge — and `tests/capability-conformance.test.ts` runs it
+over three: an in-memory backend, a stateful client-side map, and a device fixture that is
+unavailable until the user connects it. A fourth case runs the same rules over **both
+providers at once** through the composite Host, since nothing else proves they survive
+composition — in particular that one provider's preconditions are not consulted for the
+other's calls. Two of its rules are not the shared gate and so are aimed at a deliberately
+wrong provider as well: a provider writes only where its declaration said it would, and what
+reaches the model is smaller than what reached the screen.
 
-The six browser suites passed **66 groups** in total. Record-browser checks use an unfamiliar definition and non-fixed surface/submitter, covering clarification, continued revision of candidates not yet inserted, correction of invalid proposals, exact replay/call_id handling, concurrent manual editing/saving, cancellation with immediate retry, connection/manual-switch isolation, exclusion of private drafts and records from uploads, and plain-text resource boundaries. Route regressions unmount/remount pages through real navigation. Inputs remain read-only during generation; background completion produces only a candidate, and completion from an old turn after stopping or replacing an instance cannot clear new text. Desktop and 390px screenshots of both pages were inspected, along with keyboard behavior, heading focus, and reduced-motion support. There were no pageerrors or unexpected external requests. The definition and record HTTP suites each produced **1 expected HTTP console error** from a 401 negative case; the connection suite produced **2 expected HTTP console errors** from 401/403 negative cases. These are not counted as unexpected errors.
+The turn tests render through `NodeResolver` with no DOM, which is the same resolution the
+React renderer draws. The generation tests replace the model with a scripted one, so they
+cover envelope splitting, catalog validation and the turn conventions, but say nothing
+about whether a real model writes a good surface.
 
-Browser scripts are **not included in `npm test`**:
+The browser path was checked by hand on 2026-10-26, in both modes: all three turns, a
+checkbox edit, a note and a submit, with no console errors. The generated run was repeated
+after the fixtures were translated to English.
 
-- After starting production preview, run the dual-route suite with Playwright MCP `browser_run_code_unsafe({ filename: "tests/routes-browser-check.mjs" })`, followed by [`tests/browser-check.mjs`](tests/browser-check.mjs), [`tests/stage2-browser-check.mjs`](tests/stage2-browser-check.mjs), [`tests/record-browser-check.mjs`](tests/record-browser-check.mjs), and [`tests/connection-browser-check.mjs`](tests/connection-browser-check.mjs). `filename` also accepts an absolute script path. Screenshots are written to `.playwright-mcp/`.
-- Run [`tests/runtime-browser-check.mjs`](tests/runtime-browser-check.mjs) for the public runtime gate; it requires the development server at `127.0.0.1:5174`. `tests/runtime-gate.html` is an independent test entry, not imported by the production App.
-- Model, connection, and route scripts use isolated browser contexts, synthetic OAuth codes/tokens, the real local callback HTML, and precisely intercepted authorize, token-exchange, and Responses requests. They do not reuse user SSO, read storageState, call real models, or add a production mock mode. Browser CI is not configured yet.
+It was re-run on 2026-10-28, once the scope became data, driven through Playwright against
+the live service with a user-supplied login. Both modes, all three turns each: the
+hand-written mode priced a two-dish order at CN¥50.00, and the generated mode produced
+three surfaces from six requests, all 200, with no console errors and no repair attempt
+spent — CN¥76.00 for the two dishes ticked, recomputed by the Host. The generated turn 1
+showed each restaurant's cuisine and ETA, neither of which was in the model's context.
 
-Remaining warnings: the main application and shared agent-graph chunks exceed 500 kB; the SDK's node:crypto, node:fs/promises, node:path, and util imports are externalized. Compatibility handling is limited to replacing the process.platform constant and aliasing bare path; no additional Node shims were added. The SDK installation audit reported 3 low, 1 moderate, and **4 high** findings. Route development did not rerun the audit or apply forced fixes, and disabling the corresponding tools is not claimed as a vulnerability fix.
+The place finder was checked the same day, hand-written mode only: a category switch, a pin
+click, a centre, two ticks, a name and a save — `rt-1`, 20 minutes on foot, recomputed by
+the provider, no console errors. Its generated mode has not been run against a live model
+yet.
 
-**This is not the complete second stage.** Record candidates constrained by the current definition and user-confirmed form insertion are implemented. Agents cannot autonomously modify the current UI/schema, directly write records, or call business tools. New composite Component Schemas, a business backend, persistence, update/delete operations, and migration are not implemented. The independent SDK spike was left unchanged and was not rerun during route development.
+Both walkthroughs were re-run by hand on 2026-10-29, after the two spikes were collapsed
+into one shared runner, hand-written mode only, driven through Playwright with no console
+errors or warnings: the three food turns through to `o-1` at CN¥76.00, and the place
+finder's pin click, a centre, two ticks, a name and a save — `rt-1`, 21 minutes on foot,
+recomputed by the provider. The builder page renders and refuses to be used without a
+login; **its live run has not happened**, so nothing here says a real model writes a good
+scope.
 
-### Completed independent SDK spike
+That check found one defect, since fixed: `describeSelection` drew its neighbours from every
+place the provider knows, so `/result/selection` carried ids that matched no pin, and the
+Centre button beside them called `focusPlace` with one — a surface offering an action that
+could only be refused. Neighbours are now the nearest among the pins, and every id a
+projection carries is a pin.
 
-`spikes/deepagents-browser/` is an independent Vite + plain TypeScript SDK validation supporting **mock** and **ArcGIS Responses API** modes. Model access is implemented. On 2026-10-13, the user successfully ran a complete tool round locally with the current ArcGIS service configuration and **`gpt-6-astra`**. This result applies only to that configuration, not to other services, models, or Origins.
+**2026-11-02, after the split into two pages**, driven through Playwright with no console
+errors or warnings. What can be checked without a model, and what cannot, both changed
+here — so this is stated as what was actually run:
 
-This is not a complete task workspace or MVP. It has no business backend, model proxy, OAuth login, business implementation, or ui-* integration. Its Host is only an in-browser layer for controlled tool execution and result validation.
+- `app.html` with nothing saved: the index, and the honest empty state.
+- a scope seeded directly into `localStorage` — which is the same write the builder makes —
+  opened at `app.html#/place-finder`: parsed, the entry bar derived from the scope (the
+  three read capabilities, `saveRoute` correctly absent), and the map drawn by the
+  provider's own panel with the runner knowing nothing about it. The entry bar in that run
+  no longer exists; what replaced it is below.
+- `findPlaces cafe` → the Host's summary in the log and three pins on the panel, which is
+  the panel re-reading provider state on `tick`.
+- a pin click → `selectPlace` → `describeSelection` with two neighbours, through the
+  panel's one verb and the same gate a button goes through. No app-specific code is
+  involved anywhere in that chain, which is what the refactor had to show.
+- the connection bridge, driven directly since the UI path to it needs a login: an
+  `app.html` frame asks its parent, accepts the offer, enables generation, and renders no
+  sign-in form or masthead of its own.
 
-### Install and run
+The surface stays empty in all of that, because without a model there are no components —
+the hand-written turns are fixtures now. **The no-login browser walkthrough is gone**, and
+that is the deliberate cost of deleting the example apps: the headless turn tests keep the
+assertions, but checking a UI change in a browser now needs a live model.
 
-Run from the repository root (validated environment: Node 22.23.2, npm 10.9.8; Vite requires Node `^20.19.0 || >=22.12.0`):
+**2026-11-06, the convergence measurement, live — Playwright driving the real UI.** The
+user signed in to the builder in the Playwright browser; everything after that was driven
+by Playwright and read off the page and the network, so this is a single observed run, not
+a reproduction. The model was GPT-6 Astra on the ArcGIS endpoint, `@langchain/core` 1.3.4.
 
-```sh
-npm --prefix spikes/deepagents-browser ci
-npm --prefix spikes/deepagents-browser run dev
-# http://127.0.0.1:5173/; loopback only; stop with Ctrl+C
+- **The builder**, asked for "an app for ordering food delivery … food only, no maps",
+  produced and saved a scope on its first turn: `searchRestaurants`, `getMenu`,
+  `createOrder`; `Text Column List TextField CheckBox Button`; `divide formatCurrency`.
+- **The preview** opened with a generated introduction and four cuisine buttons, and a
+  click on one ran `searchRestaurants({"query":"Chinese"})` before the model was asked
+  anything, then drew the result.
+- **The ten requests**, with the bar fixed before the run (≥ 9 of 10 answered, no
+  capability called twice with the same arguments):
 
-npm --prefix spikes/deepagents-browser test
-npm --prefix spikes/deepagents-browser run typecheck
-npm --prefix spikes/deepagents-browser run build
-npm --prefix spikes/deepagents-browser run preview
-# http://127.0.0.1:4173/; actual build output; stop with Ctrl+C
-```
+| # | Request | Capability calls | Outcome |
+| --- | --- | --- | --- |
+| 1 | I want Sichuan food | `searchRestaurants(Sichuan)` | drew three restaurants |
+| 2 | show me the menu at Shu Flavor House | `getMenu(r-shuwei)` — id taken from the snapshot | drew the menu |
+| 3 | find somewhere Sichuan and show me its menu | `searchRestaurants(Sichuan)` → `getMenu(r-shuwei)` | drew the menu |
+| 4 | what Cantonese places are there? | `searchRestaurants(Cantonese)` | drew one restaurant |
+| 5 | pick the one that arrives soonest and show me what it has | `getMenu(r-yuexiang)` | drew the menu |
+| 6 | is there anything under 30 minutes away? | `searchRestaurants("")` | drew the one under 30 min |
+| 7 | compare the menus at Shu Flavor House and Chuanyu Diner | `getMenu(r-chuanyu)` → `getMenu(r-shuwei)` | compared in words, drew the last — the known one-path limit, as the prompt asks |
+| 8 | what am I looking at right now? | — | answered from the snapshot |
+| 9 | add two Mapo Tofu | — | answered: the draft has no quantity, tick it once |
+| 10 | thanks | — | answered |
 
-Ports use `--strictPort`: an occupied port produces an error instead of silently selecting another. No `.env` is required. Do not put credentials in `VITE_*` build variables.
+  **10 of 10 answered, no repeated call, no turn failed. The bar is met and composition
+  stays.** Turns took 3–24 s.
+- **What it found.** Six of the seven drawing turns needed a second `send_ui_to_client`:
+  the first surface used `Row`, which the builder had not put in the scope, and was refused
+  with "Unknown A2UI component "Row" … Available components: …"; the model replaced it and
+  the second submission was accepted every time. So the repair loop works, and it is also
+  costing a model round on almost every drawing turn. Nothing in this repository's prompts
+  names `Row`; the model reaches for it unprompted.
 
-### Using the page
+**Re-run after the builder was told to include both `Row` and `Column`** (same day, same
+request to the builder, a fresh sign-in). The builder's scope now had `Text Row Column List
+TextField CheckBox Button`. Over the opening and five drawing requests, one first
+submission was refused instead of six of seven, and not for `Row`: the model wrote
+`formatString` with `{ template, values }` instead of `{ value: "…${path}…" }` — the
+signature `AGENTS.md` already warns about — and the refusal's own wording repaired it on
+the next call. One answer was wrong, which the bar does not measure and is worth stating:
+asked "is there anything under 30 minutes away?" right after a Cantonese search, the model
+searched Cantonese again and answered no; Shu Flavor House is 28 minutes. In the first run
+the same request was answered correctly.
 
-- **Mock (default):** no configuration or model network requests. After Run is clicked, a deterministic model requests real file-tool writes and readback, then returns text. A simulated model-error toggle remains available.
-- **ArcGIS · Responses API:** enter the model API **baseURL**, the actual **model ID** available in the organization, and a **short-lived ArcGIS token** on the local page, then click Run. The baseURL is not a Portal/OAuth URL and does not include `/responses`. Enter the raw token without a `Bearer ` prefix. There is no guessed default service address or model ID.
-- Page loading only imports the SDK. Each click creates an independent model, agent, file state, and AbortController. Configuration is locked while running. After cancellation, retry can start immediately; the old round cannot overwrite results or unlock the new round. Cancellation cannot guarantee the server has not executed or charged for the request.
-- Any configuration change clears old results. Changing the baseURL clears the token, as does switching back to mock mode. Each round uses an in-memory snapshot of configuration and token; mid-round token replacement, automatic renewal, and checkpoint resumption are not supported.
+`tests/support/convergence-run.ts`, the headless script written for this measurement, was
+deleted unrun: the browser run covers the same ten requests through the real UI.
 
-Enter only a model-service address you trust and are authorized to use: the token is sent to that address, and URL validation is not a trusted-domain allowlist. Normal services require HTTPS; loopback HTTP is for local testing only. URL usernames/passwords, queries, fragments, and accidentally entered full inference endpoints are rejected.
+**2026-11-05, user-reported from a live run — the first turn a real model has drawn, and
+it failed.** Kept separate from the automated results above because it is a report, not a
+reproduction. The opening screen drew and a suggestion click reached the Host
+(`searchRestaurants ← {"query":"川菜"}`), and then the surface for the result was refused
+three times and the turn failed loudly, which is the post-loop check working as designed.
+The reported refusal names the cause: the model wrote `Button { label: "查看菜单" }`. Two
+defects came out of that one log line, both reproduced in tests before being fixed:
 
-Credentials do not enter model messages, tool schemas, serializable model configuration, logs, env bundles, or localStorage/sessionStorage. A password field only masks the display; it is not a secrecy boundary against local users or browser extensions. The page does not display raw error bodies, graph state, or internal reasoning data, and redacts exact echoes of the current token in successful responses. Do not send real tokens to chat or commit them to the repository.
+1. the refusal flattens `child`'s type to `string`, dropping the schema's own sentence
+   saying it is a component *id* — so the most likely repair from reading it is
+   `child: "查看菜单"`;
+2. **nothing validated that a component id resolves.** That repair passes the catalog, the
+   normalizer and every check here, and renders a button with nothing in it. Silent, like
+   the invented function name before it.
 
-### Fixed Responses contract
+So the second is now refused (`assertReferencedComponentsExist`, over the reference
+properties read off the tool schema) and the first has the dropped sentence added back.
+Whether the model then converges was measured on 2026-11-06, above.
 
-[`arcgis-responses-model.ts`](spikes/deepagents-browser/src/arcgis-responses-model.ts) uses the public `BaseChatModel` and browser-native `fetch`; [`responses-protocol.ts`](spikes/deepagents-browser/src/responses-protocol.ts) handles the JSON protocol. There is no second agent runner or vendor SDK.
+**2026-11-05, the opening turn and a click, driven against a stub model.** The live
+endpoint still has not been used, but the whole in-browser path can be exercised without
+it by pointing the connection at a local server that answers the Responses API: the app
+opens, asks for its own opening screen unprompted, draws two suggestion buttons from its
+scope, and a click on one arrives at the Host as `searchRestaurants ← {"query":"川菜"}` —
+a literal action context, which is what makes a suggestion a real call rather than a hint.
+No console errors. That run found a bug no test had: a click invokes the capability before
+the model is asked anything, so the model's own call list is empty and the
+"data moved ⇒ redraw" check passed — a button that fetched fresh results and drew nothing
+left a stale screen and logged "answered without running anything". Both the check and the
+log now count the click.
 
-```text
-POST {baseURL}/responses
-Content-Type: application/json
-x-Esri-Authorization: Bearer <short-lived runtime token>
-```
+**2026-11-03, after the capabilities became tools**, Playwright, no console errors. Only
+the shell is checkable without a model, and this says exactly that much: the food scope
+seeded into `localStorage` and opened at `app.html#/food-ordering` renders the runner with
+one composer and nothing else — no entry bar, no generation toggle — and the empty state
+says what the app is for. **No turn had been run against a live model yet**, so nothing
+here was evidence that a sentence reaches a capability; the 2026-11-06 run above is. What *is* checked
+headlessly is the whole path from a scripted tool call through the Host to an ingested
+surface, including a second call that uses the first one's result, and the harness
+eviction that lets a capability return everything (`tests/capability-tools.test.ts`).
 
-- Requests use fixed `stream: false`, `store: false`, `parallel_tool_calls: false`, and `include: ["reasoning.encrypted_content"]`. There is no `previous_response_id`, conversation, item_reference, or Chat Completions fallback.
-- Requests use `input` and flat Responses function-tool definitions with explicit `strict: false`. Public schema **input** conversion preserves optional `read_file` offset/limit fields. Immutable tool binding does not mutate original tools or shared model configuration.
-- IDs map as `function_call.call_id → AIMessage.tool_calls[].id → ToolMessage.tool_call_id → function_call_output.call_id`; neither the output item's `id` nor the response's `id` is substituted.
-- Text is extracted from assistant-message `output_text` blocks inside `output`, not from the SDK convenience property `response.output_text`. Complete, ordered output is stored in that round's message as `response_metadata.responsesReplay` and replayed once, field for field, on the next model call. Reasoning is neither decrypted nor displayed, and no model-instance-level accumulated history is used.
-- Only text and custom function tools are supported. Invalid arguments, missing/duplicate call_id values, orphaned tool results, missing required encrypted reasoning, multiple parallel calls, unsupported types, model refusal, failed responses, and incomplete responses fail explicitly rather than being presented as completion.
-- Each request reads the current round's token closure. It sends neither a standard Authorization header nor cookies, follows no redirects, and retries nothing automatically. Authentication errors such as 401/403/498/499 use safe summaries. When DeepAgents wraps errors in multiple layers, only this project's safe error types are recognized along a bounded cause chain.
+Browser CI is not configured, so none of these results is reproduced automatically, and a
+live run depends on a model and Portal this repository does not control.
 
-The service must allow the page's actual Origin, such as `http://127.0.0.1:4173`, POST/OPTIONS, Content-Type, and x-Esri-Authorization. See the user's local live-test result below for the current configuration. After changing the organization, service, model, or Origin, separately verify compatibility with these Responses fields, stateless reasoning, and the token audience/permissions. A proxy backend or API fallback will not be used to hide incompatibility.
+Transport and auth coverage is unchanged. The user previously reported successful local
+validation of Portal login and both model profiles against the live service; that result was
+never independently revalidated in a development session, and does not extend to other
+models, Portals, or Origins.
 
-### Real graph and success criteria
+## Dependencies
 
-- `createDeepAgent`, `createFilesystemMiddleware`, and `StateBackend` are imported from **`deepagents/browser`**, with execution through `agent.invoke` and a recursion limit of 20. The mock only emits `AIMessage.tool_calls` in a fixed sequence; it never executes tools or changes files directly.
-- `StateBackend` is the SDK's **in-memory virtual filesystem**, not an HTTP backend, and does not access the user's disk. There is no store/checkpointer or persistence; each run instance is invoked only once.
-- The model sees only `read_file` and `write_file`. Dispatch checks tool names and the fixed path `/browser-proof.txt` again. No `execute`, `task`, shell, eval, or arbitrary JS is exposed. Browser restrictions do not replace external-service permissions.
-- Tool requests are correlated with actual `ToolMessage` results by call ID. Success requires a completed write of the correct content, matching readback after the write, an exact match in the final file content, and non-empty final AI text with no pending tool calls. A dispatch attempt, a model's success claim, writing without reading, or incorrect content does not pass.
-- Mock mode requires exactly 3 model calls, 2 tool calls, and 6 messages. ArcGIS mode does not fix the call count, but remains bounded by the graph limit. Evidence includes only verified tool results, final text, and the verification file, not a dump of internal state.
+`deepagents/browser` is the agent harness for both halves of the app. The browser entry
+needs the `process.platform` define and the bare-`path` alias in
+[`vite-preset.ts`](packages/web/src/vite-preset.ts); both were already there from an earlier SDK spike.
 
-The current verification content is `Hello from the real DeepAgents browser graph.` This fixed text is specific to the SDK spike, not a future architecture hardcoded around business scenarios.
+The bundle is ~3.05 MB (~858 kB gzipped) and the build reports `node:path` and `util` as
+externalised through `langsmith` and `fill-range`. That cost is accepted for now on the
+grounds that the builder needs the harness and the two halves should not diverge; code
+splitting is the obvious later fix, since the builder is a separate page.
 
-### Actual dependencies and public APIs
+Skill text is bundled through Vite's `?raw`, so a provider's guidance stays an editable
+`.md` file beside its declarations. Node cannot import that, so the tests read the same
+files from disk — what the bundler-only path proves is that the imports resolve, which is
+`pnpm build`'s job.
 
-- Direct dependencies are pinned to `deepagents@1.14.2`, `@langchain/core@1.2.17`, `langchain@1.5.16`, and `path-browserify@1.0.1`; development dependencies are `vite@8.3.4`, `typescript@7.0.2`, and `tsx@4.23.15`.
-- The lockfile pins SDK peer runtimes: `@langchain/langgraph@1.5.0`, `@langchain/langgraph-checkpoint@1.2.0`, `@langchain/langgraph-sdk@1.12.4`, and `langsmith@0.9.0`. Installing these packages does not mean network services or tracing are enabled.
-- `tsx` is used only with Node's built-in test runner. Protocol tests use real LangChain messages; graph tests use real DeepAgents and file tools. No business-runtime dependencies or additional shims were added.
-
-### Verified and unverified behavior
-
-Validation on 2026-10-13 was separated into the following layers; none substitutes for another:
-
-| Layer | Result |
-| --- | --- |
-| Node protocol, model-adapter, and graph regressions | **67/67 passed**; includes call_id, schemas, complete replay, four-call model rounds, state isolation, out-of-scope tools, errors, and cancellation |
-| TypeScript / production build | **Passed**; build warnings listed below remain |
-| Real Chromium production page | **19 check groups passed**; synthetic tokens and intercepted HTTP fixtures |
-| Direct browser connection to real ArcGIS / an actual LLM / the current Origin | **User's local live test passed**; `gpt-6-astra` completed the tool round; not independently revalidated by the development session |
-
-Local execution evidence provided by the user on 2026-10-13 showed 3 model calls and 6 messages: `write_file` succeeded before `read_file` ran; two distinct call IDs correctly correlated tool results; readback and final `files["/browser-proof.txt"].content` both exactly matched the verification text. The model ended with non-empty text. This record contains no service address, token, or raw network response, and does not establish compatibility with other models, Origins, streaming, or unexposed capabilities.
-
-Browser checks used Playwright MCP and Chromium **155.0.8059.40**, covering:
-
-1. SDK loading without model requests; repeated mock success, expected errors, and recovery, with zero model HTTP requests or console errors/warnings during mock rounds.
-2. Real `fetch → Responses adapter → DeepAgents graph → file tools`, distinct call_id and item id values, reasoning/output replayed field for field in order without duplication, and no stale history between runs.
-3. Configuration validation; rejection of 401 responses, authentication errors inside HTTP 200, invalid JSON/arguments, incomplete responses, missing reasoning, unauthorized tools, and false success claims. Error responses containing synthetic tokens did not leak them.
-4. Result clearing on configuration changes and token clearing on address changes; immediate retry after cancellation, with old successes/errors unable to overwrite or unlock a new in-flight round; token echoes in successful responses were masked.
-5. **31 intercepted fixture requests**, no live-service requests or unexpected external requests, and zero pageerrors or unexpected console errors/warnings. The 401 negative case produced **1 expected browser HTTP console error**, rather than being hidden behind an “all console counts are zero” claim.
-6. `process`, `Buffer`, and `require` were all `undefined` on the production page; localStorage/sessionStorage were empty. Desktop and 390px narrow-screen screenshots were inspected, with no horizontal overflow.
-
-Reusable browser-check logic lives in [`tests/browser-check.mjs`](spikes/deepagents-browser/tests/browser-check.mjs) and accepts an external Playwright `Browser`. For that validation, it was assembled with fixtures into a self-contained function for MCP execution, without adding a Playwright dependency to the application. `npm test` **does not include** these browser checks, and browser CI is not configured. HTTP fixtures are a testing mechanism, not a third product mode.
-
-### Remaining compatibility and dependency limitations
-
-**This is not a claim of unmodified native-browser compatibility or production readiness.**
-
-- Unmodified `deepagents/browser` accesses `process.platform` during import through `micromatch → picomatch`, immediately failing with `process is not defined`. `vite.config.ts` only replaces that constant with `"browser"` and maps bare `path` to the MIT-licensed `path-browserify`. It does not map `process.env` or inject machine environment variables or secrets. Vite's development page may create a platform object solely for define replacement; this is not a Node runtime.
-- Zero-argument `new StateBackend()` failed in browser `write_file` with `Cannot read properties of undefined (reading 'configurable')`. The spike uses the still-public but **deprecated** `(runtime) => new StateBackend(runtime)` form; SDK upgrades require revalidation.
-- Builds still warn about externalized `node:crypto`, `node:fs/promises`, `node:path`, and `util`, and about two chunks of approximately 838 kB / 569 kB exceeding 500 kB. Warnings have not been hidden and shims have not been expanded. Only the restricted text path is validated; unexposed capabilities are not guaranteed to work.
-- The post-install audit still reports **4 high** findings from the `braces@3.0.3` stack-exhaustion issue and its `micromatch` / `fast-glob` / `deepagents` dependency chain; see [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm). Not exposing glob/grep does not fix the vulnerability. The suggested `audit fix --force` downgrade to `deepagents@0.0.2` was not applied.
-- There is no OAuth, automatic renewal, streaming, multimodal support, Responses built-in tools, server-side sessions, business persistence, sandbox, ui-* integration, or generic workflow platform.
-
-To reproduce the failure without platform/path compatibility handling, first stop the normal development server; do not run both development modes at once:
-
-```sh
-npm --prefix spikes/deepagents-browser run dev -- --mode baseline --force
-# http://127.0.0.1:5173/: SDK loading fails and the Run button is disabled
-# Stop this server and run normal dev again to restore compatibility mode
-npm --prefix spikes/deepagents-browser audit
-```
-
-Sources and licensing: ArcGIS protocol and authentication were referenced from the sibling repository's `agentic-ui-experience/packages/openai-agent`. This project implements its own thin layer and **has not copied private wrappers or old apps code**. References reviewed include the [official npm package and browser entry](https://www.npmjs.com/package/deepagents), [official DeepAgents README](https://github.com/langchain-ai/deepagentsjs#runtime-entrypoints), [model configuration documentation](https://docs.langchain.com/oss/javascript/deepagents/customization#model), and [Esri authorization-header documentation](https://developers.arcgis.com/documentation/security-and-authentication/reference/http-authorization-headers/). DeepAgents, the LangChain runtime, and path-browserify are MIT-licensed. Other inspected dependencies include ISC, Apache-2.0, BSD-3-Clause, and build-time Lightning CSS under MPL-2.0. Vite generates `dist/.vite/license.md`; retain third-party licenses when distributing build artifacts.
+The dependency audit still reports findings from the `braces`/`micromatch` chain under
+`deepagents`; narrowing the filesystem toolset is not a fix for them.

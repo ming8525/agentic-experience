@@ -1,0 +1,24 @@
+{
+  "name": "@agentic-workspace/providers",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Sample providers: the business layer an adopter replaces.",
+  "exports": {
+    "./*.json": "./src/*.json",
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/web": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0"
+  }
+}
