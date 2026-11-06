@@ -13,7 +13,7 @@
   "dependencies": {
     "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
-    "@langchain/core": "1.2.17",
+    "@langchain/core": "1.3.4",
     "@langchain/openai": "1.6.2",
     "deepagents": "1.14.2"
   }
