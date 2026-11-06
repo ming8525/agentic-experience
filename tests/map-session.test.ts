@@ -13,6 +13,7 @@ import test from "node:test";
 import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
 import { createMapSession, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
+import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { CRIMES, JUNE_6_2015, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
 function setup() {
@@ -47,7 +48,7 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
   assert.deepEqual(result.columns.slice(0, 2), ["objectId", "Date"]);
 
   assert.deepEqual(map.calls.find((entry) => entry.method === "highlight")?.args, ["crimes", [7]]);
-  assert.deepEqual(map.calls.find((entry) => entry.method === "goTo")?.args, ["crimes", { where: "Year = 2015" }]);
+  assert.deepEqual(map.calls.find((entry) => entry.method === "goTo")?.args, ["crimes", { objectIds: [7] }], "zoomed to what is highlighted");
 
   assert.match(text, /^Result r1 — 2015 年的案件: 1 feature\./);
   assert.match(text, /Rows are at \/results\/r1\/rows, each with: objectId, Date/);
@@ -221,4 +222,159 @@ test("the inline schema omits the object id field, shows an alias only when it s
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
   assert.throws(() => createInlineSchemaIndex([CRIMES], 50), /over the 50 an inline index carries/);
+});
+
+// --- place, groups, and filters: found on the USA web map ------------------
+
+const STATES: LayerInfo = {
+  id: "states",
+  title: "USA - States",
+  geometryType: "polygon",
+  objectIdField: "objectid",
+  fields: [
+    { name: "objectid", type: "oid" },
+    { name: "state_name", type: "string" },
+    { name: "ss6.gdb.States.area", type: "double" },
+    { name: "st_area(shape)", type: "double" },
+  ],
+};
+
+const CITIES: LayerInfo = {
+  id: "cities",
+  title: "USA - Cities",
+  geometryType: "point",
+  objectIdField: "objectid",
+  fields: [
+    { name: "objectid", type: "oid" },
+    { name: "areaname", type: "string" },
+    { name: "st", type: "string" },
+    { name: "pop2000", type: "integer" },
+  ],
+};
+
+function usa() {
+  const map = createFakeMap([STATES, CITIES]);
+  const session = createMapSession(map);
+  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+  return { map, session, call };
+}
+
+test("a field is ordered by its name, whatever characters the name has", async () => {
+  const { map, call } = usa();
+  // Found live: "ss6.gdb.States.area DESC" was refused for not looking like an identifier.
+  await call("queryFeatures", { layer: "states", description: "x", orderBy: ["ss6.gdb.States.area DESC", "ST_AREA(SHAPE)"] });
+  assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape)"]);
+  const text = await call("queryFeatures", { layer: "states", description: "x", orderBy: ["area DESC"] });
+  assert.match(text, /has no field "area"\. Its fields: objectid, state_name, ss6\.gdb\.States\.area/);
+});
+
+test("a spatial source is a layer's features, counted first, and the reply says the relation", async () => {
+  const { map, call } = usa();
+  map.counts["state_name = 'Colorado'"] = 1;
+  map.counts["1=1"] = 48;
+  map.rows = [[{ objectid: 1, areaname: "Denver" }]];
+
+  const text = await call("queryFeatures", {
+    layer: "cities", description: "科罗拉多的城市",
+    spatial: { layer: "states", where: "state_name = 'Colorado'", relation: "inside" },
+  });
+
+  const condition = { source: { layerId: "states", where: "state_name = 'Colorado'" }, relation: "inside" };
+  assert.deepEqual(map.queries()[0]!.spatial, condition);
+  assert.deepEqual(map.calls.filter((entry) => entry.method === "count").map((entry) => entry.args), [
+    ["states", "state_name = 'Colorado'", undefined],
+    ["cities", "1=1", condition],
+  ]);
+  assert.match(text, /Only features inside 1 feature of "USA - States" where state_name = 'Colorado'\./);
+});
+
+test("a spatial source that matches nothing is refused before anything is queried", async () => {
+  const { map, call } = usa();
+  const text = await call("queryFeatures", { layer: "cities", description: "x", spatial: { layer: "states", where: "state_name = 'colorado'" } });
+  assert.match(text, /no feature of layer "states" matches spatial\.where state_name = 'colorado'\. Check the values with getFieldValues/);
+  assert.deepEqual(map.queries(), []);
+});
+
+test("a spatial source is one of layer, result or view, and a distance is a buffer around it", async () => {
+  const { map, call } = usa();
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { layer: "states", view: true } }), /needs exactly one source/);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true, distance: 20 } }), /needs "units", one of meters, kilometers, feet, miles/);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true, relation: "touches", distance: 20, units: "miles" } }), /use it with relation "intersects"/);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { result: "r9" } }), /"r9" is not a feature result\. Feature results so far: none/);
+
+  await call("queryFeatures", { layer: "cities", description: "in view", spatial: { view: true } });
+  assert.deepEqual(map.queries()[0]!.spatial, { source: { view: true }, relation: "intersects" });
+});
+
+test("an earlier result is a spatial source by the ids it kept", async () => {
+  const { map, call } = usa();
+  map.rows = [[{ objectid: 4, state_name: "Nevada" }], [{ objectid: 30 }]];
+  map.counts["state_name = 'Nevada'"] = 1;
+  await call("queryFeatures", { layer: "states", description: "内华达", where: "state_name = 'Nevada'" });
+  const text = await call("queryFeatures", {
+    layer: "states", description: "内华达的邻州",
+    spatial: { result: "r1", relation: "touches" },
+  });
+  assert.deepEqual(map.queries()[1]!.spatial, { source: { layerId: "states", objectIds: [4] }, relation: "touches" });
+  assert.match(text, /Only features sharing a boundary with the 1 feature of result r1 \(内华达\)\./);
+});
+
+test("the top of each group is one query per group, written by the session, not the model", async () => {
+  const { map, call } = usa();
+  map.rows = [
+    [{ st: "AK", count: 3 }, { st: "O'X", count: 1 }],
+    [{ objectid: 11, areaname: "Anchorage", st: "AK", pop2000: 260283 }],
+    [{ objectid: 12, areaname: "Somewhere", st: "O'X", pop2000: 5 }],
+  ];
+  const text = await call("queryFeatures", {
+    layer: "cities", description: "每州人口最多的城市", outFields: ["areaname", "pop2000"],
+    top: { groupBy: ["st"] }, orderBy: ["pop2000 DESC"],
+  });
+
+  const [groups, ...perGroup] = map.queries();
+  assert.deepEqual(groups!.groupBy, ["st"]);
+  assert.deepEqual(perGroup.map((query) => [query.where, query.num, query.orderBy]), [
+    ["(1=1) AND (st = 'AK')", 1, ["pop2000 DESC"]],
+    ["(1=1) AND (st = 'O''X')", 1, ["pop2000 DESC"]],
+  ]);
+  assert.deepEqual(perGroup[0]!.outFields, ["areaname", "pop2000", "st"], "the group's own field is in every row");
+  assert.match(text, /2 features\.\nThe top 1 by pop2000 DESC in each of 2 group\(s\) of st\./);
+  assert.deepEqual(map.calls.find((entry) => entry.method === "highlight")?.args, ["cities", [11, 12]]);
+
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", top: { groupBy: ["st"] } }), /"top" needs "orderBy"/);
+});
+
+test("a statistic per area is one query per area feature, labelled, and sorted by the session", async () => {
+  const { map, call } = usa();
+  map.counts["1=1"] = 2;
+  map.rows = [
+    [{ objectid: 1, state_name: "Colorado" }, { objectid: 2, state_name: "Utah" }],
+    [{ count: 3 }],
+    [{ count: 7 }],
+  ];
+  const text = await call("queryFeatures", {
+    layer: "cities", description: "每州的城市数",
+    statistics: [{ type: "count", as: "count" }],
+    groupByArea: { layer: "states", labelField: "state_name" },
+    orderBy: ["count DESC"],
+  });
+
+  const [, ...perArea] = map.queries();
+  assert.deepEqual(perArea.map((query) => query.spatial), [
+    { source: { layerId: "states", objectIds: [1] }, relation: "intersects" },
+    { source: { layerId: "states", objectIds: [2] }, relation: "intersects" },
+  ]);
+  assert.ok(perArea.every((query) => query.num === undefined), "an ungrouped statistic carries no record count");
+  assert.match(text, /One row per feature of "USA - States" where 1=1 \(2\), aggregating the features that intersect it\./);
+  assert.match(text, /\{"state_name":"Utah","count":7\}\n {2}\{"state_name":"Colorado","count":3\}/);
+});
+
+test("ignoreFilter answers outside the filter without changing what the map draws", async () => {
+  const { map, call } = usa();
+  map.filters.set("cities", "capital = 'Y'");
+  const text = await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CA'", ignoreFilter: true });
+  assert.equal(map.queries()[0]!.where, "st = 'CA'");
+  assert.equal(map.filterOf("cities"), "capital = 'Y'");
+  assert.match(text, /It ignored the layer's active filter \(capital = 'Y'\), which still decides what the map draws\./);
 });

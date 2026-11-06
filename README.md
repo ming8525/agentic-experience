@@ -30,7 +30,10 @@ binds one.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
 - **The chat** beside it talks to a model with five map tools — `queryFeatures`,
   `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo` — and every answer that
-  draws gets its own A2UI surface in the transcript.
+  draws gets its own A2UI surface in the transcript. A query can be restricted by place
+  (`spatial`: inside, through, near or bordering features of a layer, an earlier result, or
+  the view), ask for the top features of each group (`top`), count per area of another layer
+  (`groupByArea`), or look past a filter without clearing it (`ignoreFilter`).
 - **Buttons in an answer** zoom to a feature or set/clear a filter directly on the map, with
   no model call, or send a follow-up question (`ask`).
 - **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
@@ -96,14 +99,15 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 180/180 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 188/188 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
 queries, refusing bindings to another turn's result, ingesting data before components, the
 runtime never importing the builder, an ungrouped statistic carrying no record count, the
-builder's tools refusing with no map open, and refusing an app on another portal — and each
-mutation fails a test.
+builder's tools refusing with no map open, refusing an app on another portal, quoting a
+group's value in the where clause the session writes for `top`, and ordering by a field
+whose name is not an identifier — and each mutation fails a test.
 
 **Live** (2026-11-06, GPT-6 Astra, ChicagoCr, driven through the real UI with Playwright
 after a human sign-in; one run each, so observations rather than rates):
@@ -140,7 +144,31 @@ builder above was replaced):
 | Open app, "哪种犯罪最多？" | chat open with no toggle, through `ChatView`; ROBBERY 59 first |
 | `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals, with Sign out |
 
-Every surface was accepted on its first submission. Three things worth knowing:
+**A second web map:** USA_FeatureLayers (`59e29124…`, devext): states, highways, cities
+(3557, over the service's page of 1000), Atlanta parcels with a coded domain, mixing two
+MapServer layers and two hosted ones. Seventeen questions were run as a baseline with the
+tools above minus the four additions, then the failures again after them. Answers were
+checked against the services directly.
+
+| Request | Baseline | After |
+| --- | --- | --- |
+| 一共有多少个城市 / 人口最多的 10 个 / 各大区人口 / 显示所有州府 | right; 10–32 s | — |
+| 收费公路有多少条 / 有许可证的地块 / 2024 年以后的地块 / 当前视图里的城市 | right (111, 76 by the coded value, 1, 0); 11–43 s | — |
+| 只显示德州的城市 → 其中人口最多的 | 205, then Houston | — |
+| 哪些高速公路经过科罗拉多州 | declined: no spatial query | `spatial` intersects Colorado → I-25, I-70, I-76; 34 s |
+| 和内华达州接壤的州 | declined | `touches` → AZ, CA, ID, OR, UT; 33 s |
+| I-80 附近 20 英里内的城市 | declined | 20-mile buffer → 455, 200 kept, by population; 34 s |
+| 每个州有多少条高速 | declined | `groupByArea` over 51 states, one call; 56 s |
+| 每个州人口最多的城市 | right, but paged statistics five times and retyped 51 values into a where clause; 9 / 87 s | `top` → the same 51; 4 / 40 s |
+| 哪个州面积最大 | `ss6.gdb.States.area` refused as not an identifier; worked around; 4 / 27 s | ordered by it directly; 2 / 13 s |
+| 显示所有州府, then 加州人口超过 50 万的城市 | cleared the user's filter to answer | `ignoreFilter`; 4 cities, the filter kept |
+
+Every declined question said why and what the data could answer instead; none was answered
+from general knowledge. One service defect was found and worked around in the port: the
+MapServer answered a buffered query asking for 200 rows with 96 of 455, and returns them
+all without the record count, so spatial queries are cut locally.
+
+On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
 - **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
   "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`

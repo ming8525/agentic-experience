@@ -82,14 +82,16 @@ or SDK. The fake does not evaluate SQL; it records what the session asked for.
 
 The port's queries ignore the layer's filter (they go to the service through `rest/query`,
 not `FeatureLayer.queryFeatures`, which folds in `definitionExpression`). The session decides
-when a filter applies — always, for `queryFeatures` — and **says so in the reply**, so
-"how many are there" can be answered either way and the model knows which it got.
+when a filter applies — for `queryFeatures`, unless `ignoreFilter` — and **says so in the
+reply**, so "how many are there" can be answered either way and the model knows which it
+got. `ignoreFilter` exists because without it the model cleared a filter the user had set
+in order to answer a question about features it hid.
 
 ### Tools
 
 | Tool | Effect | Notes |
 | --- | --- | --- |
-| `queryFeatures` | read; a feature query also highlights and zooms | statistics with `groupBy`; `inView`; `showOnMap: false` to leave the map alone |
+| `queryFeatures` | read; a feature query also highlights and zooms to the features it kept | statistics with `groupBy`; `spatial`; `top`; `groupByArea`; `ignoreFilter`; `showOnMap: false` to leave the map alone |
 | `getFieldValues` | read | distinct values with counts, across the whole layer, ignoring filters |
 | `setLayerFilter` / `clearLayerFilter` | changes what the map draws | checks the clause with a count first; zooms to the result |
 | `zoomTo` | highlight + move the view | |
@@ -105,6 +107,21 @@ What the tools hold to, each because a model is the reader:
 - **Showing what was found is part of finding it** (Experience Builder's choice): a feature
   query highlights and zooms unless asked not to, so there is no separate step to forget.
 - **Dates leave as dates** (`2015-06-06`), not epoch milliseconds.
+- **Place is named, never drawn.** `spatial` takes a source — a layer's features chosen by
+  `where`, an earlier feature result by id, or the view — and a relation said from the
+  queried features' side (`inside` a state, `touches` it). The service says relations from
+  the other side (a state *contains* a city), and the port translates; a model given the
+  service's words gets them backwards. The source is counted first, so an empty or oversized
+  one is refused with what to do instead, and the port combines the source's shapes itself.
+- **What a model would do by hand, the session does.** "The largest city in each state" is
+  `top`: the session finds the groups and runs one query per group, writing the where
+  clause with quoted values. Before it, the model paged statistics ten rows at a time and
+  retyped 51 values. `groupByArea` is the same for "per state" when no field holds the
+  state: one query per area feature, at most `MAX_GROUPS`.
+- **Fields are matched by name, not by shape.** `ss6.gdb.States.area` and `st_area(shape)`
+  are field names; an identifier pattern refused the first.
+- **A spatial query asks the service for no record count**, and is cut in the port: a
+  MapServer asked for 200 rows within a buffer answered 96 of 455.
 - **A statistic over everything carries no record count or order.** A hosted service refuses
   an ungrouped `outStatistics` query with `resultRecordCount` ("Unable to perform query"), and
   the session sent one on every query; found live on "how many in total".

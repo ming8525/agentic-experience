@@ -19,7 +19,9 @@
  */
 
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
-import type { FieldInfo, LayerInfo, MapPort, PortQuery, Row, StatisticSpec, StatisticType } from "./port.js";
+import type {
+  DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
+} from "./port.js";
 import { MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ResultStore } from "./results.js";
 
 /** The actions a generated button may run without asking the model. */
@@ -31,6 +33,22 @@ export function isMapAction(name: string): name is MapActionName {
 }
 
 const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
+const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
+const DISTANCE_UNITS: readonly DistanceUnit[] = ["meters", "kilometers", "feet", "miles"];
+
+const RELATION_TEXT: Record<SpatialRelation, string> = {
+  intersects: "intersecting",
+  inside: "inside",
+  contains: "containing",
+  touches: "sharing a boundary with",
+};
+
+/** Source features a spatial condition may combine into one shape: one service page. */
+export const MAX_SPATIAL_SOURCE = 1000;
+/** Groups a top-per-group or per-area query runs one query each for. */
+export const MAX_GROUPS = 60;
+/** Queries a per-group run keeps in flight at once. */
+const PARALLEL = 6;
 
 /** A refusal the model can act on. Thrown inside a tool, returned as its text. */
 class Refusal extends Error {}
@@ -123,6 +141,43 @@ function sampleText(rows: readonly Row[]): string {
   return rows.slice(0, SAMPLE_ROWS).map((row) => `  ${JSON.stringify(row)}`).join("\n");
 }
 
+/** `FIELD [ASC|DESC]`, split. The name is whatever precedes the direction, so `st_area(shape) DESC` is a name. */
+function splitOrderTerm(term: string): { readonly name: string; readonly direction?: "ASC" | "DESC" } {
+  const match = /^\s*(.*?)(?:\s+(ASC|DESC))?\s*$/i.exec(term)!;
+  return { name: match[1]!, ...(match[2] ? { direction: match[2].toUpperCase() as "ASC" | "DESC" } : {}) };
+}
+
+/** Sorts rows the session assembled itself, which no service ordered. Missing values last. */
+function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined): Row[] {
+  if (!orderBy) return [...rows];
+  const terms = orderBy.map(splitOrderTerm);
+  return [...rows].sort((a, b) => {
+    for (const { name, direction } of terms) {
+      const x = a[name] as number | string | null | undefined;
+      const y = b[name] as number | string | null | undefined;
+      if (x === y) continue;
+      if (x === null || x === undefined) return 1;
+      if (y === null || y === undefined) return -1;
+      const order = x < y ? -1 : 1;
+      return direction === "DESC" ? -order : order;
+    }
+    return 0;
+  });
+}
+
+/** Runs one query per item, a few at a time, keeping the items' order. */
+async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      out[index] = await run(items[index]!);
+    }
+  }));
+  return out;
+}
+
 // --- the session -----------------------------------------------------------
 
 export function createMapSession(port: MapPort): MapSession {
@@ -149,12 +204,127 @@ export function createMapSession(port: MapPort): MapSession {
     return field;
   }
 
-  /** `FIELD [ASC|DESC]`, with the field checked against the layer or against the statistic outputs. */
+  /**
+   * `FIELD [ASC|DESC]`, with the field checked against the layer or against the
+   * statistic outputs — by name, not by shape: `ss6.gdb.States.area` is a
+   * field, and a pattern for identifiers refused it.
+   */
   function orderTerm(layer: LayerInfo, term: string, outputs: readonly string[]): string {
-    const match = /^\s*([A-Za-z_][\w]*)\s*(ASC|DESC)?\s*$/i.exec(term);
-    if (!match) throw new Refusal(`orderBy entry "${term}" must be a field name, optionally followed by ASC or DESC`);
-    const name = outputs.find((output) => output.toLowerCase() === match[1]!.toLowerCase()) ?? fieldNamed(layer, match[1]!).name;
-    return match[2] ? `${name} ${match[2].toUpperCase()}` : name;
+    const { name: asked, direction } = splitOrderTerm(term);
+    const name = outputs.find((output) => output.toLowerCase() === asked.toLowerCase()) ?? fieldNamed(layer, asked).name;
+    return direction ? `${name} ${direction}` : name;
+  }
+
+  /** A comparison that selects one group's features: `st = 'TX'`, `Year = 2015`, `Zone IS NULL`. */
+  function groupClause(layer: LayerInfo, group: Row, fields: readonly string[]): string {
+    return fields.map((name) => {
+      const value = group[name];
+      if (value === null || value === undefined) return `${name} IS NULL`;
+      if (typeof value === "number") return `${name} = ${value}`;
+      if (typeof value === "string") return `${name} = '${value.replace(/'/g, "''")}'`;
+      throw new Refusal(`a group of ${name} on layer "${layer.id}" has a value that cannot be written in a where clause`);
+    }).join(" AND ");
+  }
+
+  /**
+   * The shape a query is restricted by, named by the model as features — of a
+   * layer, of an earlier result, or the view — and counted before it is used,
+   * so an empty or oversized source is refused with what to do instead.
+   */
+  async function spatialOf(value: unknown): Promise<{ condition: SpatialCondition; text: string } | undefined> {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const given = ["layer", "result", "view"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    if (given.length !== 1) {
+      throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
+        + ' "result" (the id of an earlier feature result), or "view": true');
+    }
+    const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
+    if (!SPATIAL_RELATIONS.includes(relation)) throw new Refusal(`spatial.relation must be one of ${quoteList(SPATIAL_RELATIONS)}`);
+    let distance: SpatialCondition["distance"];
+    if (spec["distance"] !== undefined && spec["distance"] !== null) {
+      const amount = spec["distance"];
+      const units = spec["units"];
+      if (typeof amount !== "number" || !(amount > 0)) throw new Refusal("spatial.distance must be a positive number");
+      if (typeof units !== "string" || !DISTANCE_UNITS.includes(units as DistanceUnit)) {
+        throw new Refusal(`spatial.distance needs "units", one of ${quoteList(DISTANCE_UNITS)}`);
+      }
+      if (relation !== "intersects") throw new Refusal('spatial.distance means "within that distance of the source"; use it with relation "intersects"');
+      distance = { value: amount, units: units as DistanceUnit };
+    }
+
+    let source: GeometrySource;
+    let what: string;
+    if (given[0] === "layer") {
+      const sourceLayer = layerNamed(requiredString(spec, "layer"));
+      const where = optionalString(spec, "where")?.trim() || "1=1";
+      let matched: number;
+      try {
+        matched = await port.count(sourceLayer.id, where);
+      } catch (error) {
+        throw new Refusal(`spatial.where failed on layer "${sourceLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (matched === 0) {
+        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches spatial.where ${where}. Check the values with getFieldValues.`);
+      }
+      if (matched > MAX_SPATIAL_SOURCE) {
+        throw new Refusal(`spatial.where matches ${matched} features of layer "${sourceLayer.id}"; a source can combine at most ${MAX_SPATIAL_SOURCE}. Narrow it.`);
+      }
+      source = { layerId: sourceLayer.id, where };
+      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" where ${where}`;
+    } else if (given[0] === "result") {
+      const id = requiredString(spec, "result");
+      const result = results.get(id);
+      const featureResults = results.list().filter((entry) => entry.kind === "features").map((entry) => entry.id);
+      if (!result || result.kind !== "features") {
+        throw new Refusal(`"${id}" is not a feature result. Feature results so far: ${featureResults.length ? quoteList(featureResults) : "none"}`);
+      }
+      const ids = result.rows.map((row) => row["objectId"]).filter((objectId): objectId is number => typeof objectId === "number");
+      if (ids.length === 0) throw new Refusal(`result ${id} has no features to take a shape from`);
+      source = { layerId: result.layerId, objectIds: ids };
+      what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
+    } else {
+      source = { view: true };
+      what = "the current map view";
+    }
+    return {
+      condition: { source, relation, ...(distance ? { distance } : {}) },
+      text: distance ? `within ${distance.value} ${distance.units} of ${what}` : `${RELATION_TEXT[relation]} ${what}`,
+    };
+  }
+
+  /** "The top N of each group", which some services answer natively and others do not, so the session does it. */
+  function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number } | undefined {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const groupBy = optionalStrings(spec, "groupBy")?.map((name) => fieldNamed(layer, name));
+    if (!groupBy) throw new Refusal('"top" needs "groupBy": the fields whose values make the groups');
+    const date = groupBy.find((field) => field.type === "date");
+    if (date) throw new Refusal(`"top" cannot group by the date field ${date.name}; group by a field holding the year, or query each period`);
+    const count = spec["count"] ?? 1;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Refusal("top.count must be a positive integer");
+    return { groupBy: groupBy.map((field) => field.name), count };
+  }
+
+  /** "Per state": one row per feature of a layer, aggregating what intersects it. */
+  async function areasOf(value: unknown): Promise<{ layer: LayerInfo; where: string; labelField: string; rows: readonly Row[] } | undefined> {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const areaLayer = layerNamed(requiredString(spec, "layer"));
+    const labelField = fieldNamed(areaLayer, requiredString(spec, "labelField")).name;
+    const where = optionalString(spec, "where")?.trim() || "1=1";
+    let matched: number;
+    try {
+      matched = await port.count(areaLayer.id, where);
+    } catch (error) {
+      throw new Refusal(`groupByArea.where failed on layer "${areaLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (matched === 0) throw new Refusal(`no feature of layer "${areaLayer.id}" matches groupByArea.where ${where}`);
+    if (matched > MAX_GROUPS) {
+      throw new Refusal(`groupByArea would make ${matched} groups; at most ${MAX_GROUPS}. Narrow them with groupByArea.where.`);
+    }
+    const rows = await port.query(areaLayer.id, { where, outFields: [labelField], orderBy: [labelField], num: MAX_GROUPS });
+    return { layer: areaLayer, where, labelField, rows };
   }
 
   function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] | undefined {
@@ -200,22 +370,33 @@ export function createMapSession(port: MapPort): MapSession {
     const statistics = statisticsOf(layer, args["statistics"]);
     const groupBy = optionalStrings(args, "groupBy")?.map((name) => fieldNamed(layer, name).name);
     if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
-    const outputs = statistics?.map((stat) => stat.as) ?? [];
+    const top = topOf(layer, args["top"]);
+    if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
+    if (args["groupByArea"] && !statistics) throw new Refusal('"groupByArea" needs "statistics" — to count per area, use statistics: [{ type: "count", as: "count" }]');
+    if (args["groupByArea"] && args["spatial"]) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
+    const spatial = await spatialOf(args["spatial"]);
+    const areas = await areasOf(args["groupByArea"]);
+    const outputs = [...(areas ? [areas.labelField] : []), ...(statistics?.map((stat) => stat.as) ?? [])];
+    if (areas && statistics?.some((stat) => stat.as === areas.labelField)) {
+      throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
+    }
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, outputs));
-    const inView = optionalBoolean(args, "inView") ?? false;
+    if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["pop2000 DESC"]');
     const showOnMap = optionalBoolean(args, "showOnMap") ?? true;
+    const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
     const limitValue = args["limit"];
     if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
       throw new Refusal('"limit" must be a positive integer');
     }
     const limit = Math.min(typeof limitValue === "number" ? limitValue : MAX_RESULT_ROWS, MAX_RESULT_ROWS);
-    const where = within(layer.id, asked);
-    const filtered = where !== (asked?.trim() || "1=1");
+    const filter = port.filterOf(layer.id);
+    const where = ignoreFilter ? asked?.trim() || "1=1" : within(layer.id, asked);
+    const filtered = !ignoreFilter && filter !== null;
 
     const features = !statistics;
+    const askedFields = optionalStrings(args, "outFields")?.map((name) => fieldNamed(layer, name).name);
     const outFields = features
-      ? (optionalStrings(args, "outFields")?.map((name) => fieldNamed(layer, name).name)
-        ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name))
+      ? [...new Set([...(askedFields ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
       : [...(groupBy ?? [])];
     const dateFields = new Set(layer.fields.filter((field) => field.type === "date").map((field) => field.name));
     const dateColumns = new Set([
@@ -227,21 +408,65 @@ export function createMapSession(port: MapPort): MapSession {
     // refuses it outright ("Unable to perform query") when it also carries a
     // record count — which is what "how many are there in total" looked like.
     const oneRow = statistics !== undefined && groupBy === undefined;
-    const portQuery: PortQuery = {
+    const statisticsQuery = (condition: SpatialCondition | undefined): PortQuery => ({
       where,
       outFields,
-      ...(orderBy && !oneRow ? { orderBy } : {}),
-      ...(groupBy ? { groupBy } : {}),
+      ...(groupBy ? { groupBy, num: limit } : {}),
       ...(statistics ? { statistics } : {}),
-      ...(inView ? { inView } : {}),
-      ...(oneRow ? {} : { num: limit }),
-    };
+      ...(condition ? { spatial: condition } : {}),
+    });
+
     let rows: readonly Row[];
     let total: number;
+    let shape = "";
     try {
-      rows = await port.query(layer.id, portQuery);
-      total = features ? await port.count(layer.id, where, inView) : rows.length;
+      if (areas) {
+        const areaLayer = areas.layer;
+        const perArea = await eachLimited(areas.rows, async (area) => {
+          const objectId = area[areaLayer.objectIdField];
+          if (typeof objectId !== "number") return [];
+          const condition: SpatialCondition = { source: { layerId: areaLayer.id, objectIds: [objectId] }, relation: "intersects" };
+          const found = await port.query(layer.id, statisticsQuery(condition));
+          return found.map((row) => ({ [areas.labelField]: area[areas.labelField], ...row }));
+        });
+        rows = sortRows(perArea.flat(), orderBy).slice(0, limit);
+        total = rows.length;
+        shape = `One row per feature of "${areaLayer.title}" where ${areas.where} (${areas.rows.length}), aggregating the features that intersect it.`;
+      } else if (top) {
+        const groups = await port.query(layer.id, {
+          where,
+          outFields: top.groupBy,
+          groupBy: top.groupBy,
+          statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+          orderBy: top.groupBy,
+          num: MAX_GROUPS + 1,
+          ...(spatial ? { spatial: spatial.condition } : {}),
+        });
+        if (groups.length > MAX_GROUPS) {
+          throw new Refusal(`"top" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupBy)}; narrow the where clause`);
+        }
+        if (groups.length * top.count > MAX_RESULT_ROWS) {
+          throw new Refusal(`${groups.length} groups of ${top.count} is more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
+        }
+        const perGroup = await eachLimited(groups, (group) => port.query(layer.id, {
+          where: `(${where}) AND (${groupClause(layer, group, top.groupBy)})`,
+          outFields,
+          orderBy: orderBy!,
+          num: top.count,
+          ...(spatial ? { spatial: spatial.condition } : {}),
+        }));
+        rows = perGroup.flat();
+        total = rows.length;
+        shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
+      } else {
+        const portQuery: PortQuery = features
+          ? { where, outFields, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
+          : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow ? { orderBy } : {}) };
+        rows = await port.query(layer.id, portQuery);
+        total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
+      }
     } catch (error) {
+      if (error instanceof Refusal) throw error;
       throw new Refusal(`the query failed: ${error instanceof Error ? error.message : String(error)}. Check the where clause and the field names against the schema, and call again.`);
     }
 
@@ -251,26 +476,31 @@ export function createMapSession(port: MapPort): MapSession {
       description,
       kind: features ? "features" : "statistics",
       where,
+      ...(spatial ? { spatial: spatial.text } : {}),
       total,
-      columns: features ? ["objectId", ...outFields] : [...(groupBy ?? []), ...outputs],
+      columns: features ? ["objectId", ...outFields] : [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...(statistics ?? []).map((stat) => stat.as)],
       rows: presented,
     });
     hooks.onResult?.(result);
 
     let mapNote = "";
     if (features && showOnMap) {
+      // What is highlighted is what is zoomed to: the features this result kept.
       const ids = presented.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
       await port.highlight(layer.id, ids);
       highlighted = { layerId: layer.id, count: ids.length, resultId: result.id };
-      if (total > 0) await port.goTo(layer.id, { where });
-      mapNote = total > 0 ? "They are highlighted on the map and the view moved to them." : "";
+      if (ids.length > 0) await port.goTo(layer.id, { objectIds: ids });
+      mapNote = ids.length > 0 ? "They are highlighted on the map and the view moved to them." : "";
     }
 
     const path = resultPath(result.id);
     return [
       `Result ${result.id} — ${description}: ${total} ${features ? "feature" : "group"}${total === 1 ? "" : "s"}`
       + (rows.length < total ? `, of which the first ${rows.length} are kept.` : "."),
+      ...(shape ? [shape] : []),
+      ...(spatial ? [`Only features ${spatial.text}.`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${where}`] : []),
+      ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filter}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
       `Rows are at ${path}/rows, each with: ${quoteList(result.columns)}.`
       + ` ${path}/total is the count and ${path}/description the description.`,
@@ -410,7 +640,49 @@ export function createMapSession(port: MapPort): MapSession {
               groupBy: { type: "array", items: { type: "string" }, description: "With statistics: one row per distinct combination of these fields." },
               orderBy: { type: "array", items: { type: "string" }, description: 'e.g. ["Date DESC"], or a statistic\'s output name: ["count DESC"].' },
               limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
-              inView: { type: "boolean", description: "Only what is inside the current map view." },
+              spatial: {
+                type: "object",
+                description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
+                  + " filter does not apply), an earlier feature result, or the current view. For questions of in, through,"
+                  + " near, bordering, or in view.",
+                properties: {
+                  layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
+                  where: { type: "string", description: "With layer: which of its features, e.g. \"state_name = 'Colorado'\". Omit for all." },
+                  result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
+                  view: { type: "boolean", description: "Source: the current map view." },
+                  relation: {
+                    type: "string",
+                    enum: [...SPATIAL_RELATIONS],
+                    description: "From the queried features' side: intersects (overlap or cross — the default; roads through a"
+                      + " state), inside (cities in a state), contains (the state a city is in), touches (share a boundary only — neighbours, excluding the source itself).",
+                  },
+                  distance: { type: "number", description: "With intersects: features within this distance of the source." },
+                  units: { type: "string", enum: [...DISTANCE_UNITS] },
+                },
+              },
+              top: {
+                type: "object",
+                description: "Feature queries: the first `count` features by orderBy within each group, e.g. the largest city of each"
+                  + " state. Needs orderBy. Do not page through statistics to do this yourself.",
+                properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
+                required: ["groupBy"],
+              },
+              groupByArea: {
+                type: "object",
+                description: `With statistics: one row per feature of another layer (at most ${MAX_GROUPS}), aggregating this layer's`
+                  + " features that intersect it — e.g. highways per state when highways have no state field. The row is labelled with labelField.",
+                properties: {
+                  layer: { type: "string" },
+                  labelField: { type: "string", description: "A field of that layer naming each area, e.g. state_name." },
+                  where: { type: "string", description: "Which of its features make the rows. Omit for all." },
+                },
+                required: ["layer", "labelField"],
+              },
+              ignoreFilter: {
+                type: "boolean",
+                description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
+                  + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
+              },
               showOnMap: { type: "boolean", description: "Feature queries highlight and zoom to their features unless this is false, e.g. when the user asked not to move the map." },
             },
             required: ["layer", "description"],
@@ -474,7 +746,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (earlier.length > 0) {
         lines.push("Results earlier in this conversation (their rows are not in this turn's data model — query again to show them):");
         for (const result of earlier.slice(-8)) {
-          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.where}`);
+          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.where}${result.spatial ? `, ${result.spatial}` : ""}`);
         }
       }
       return lines.join("\n");

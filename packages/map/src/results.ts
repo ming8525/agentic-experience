@@ -26,6 +26,8 @@ export interface MapResult {
   readonly kind: "features" | "statistics";
   /** The where clause that ran, including any filter the layer had. */
   readonly where: string;
+  /** The spatial condition, as the reply said it: "inside 1 feature of \"USA - States\" where …". */
+  readonly spatial?: string;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Column names, in order. A feature row also has `objectId`. */

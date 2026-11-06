@@ -14,6 +14,8 @@
 
 import esriConfig from "@arcgis/core/config.js";
 import type Extent from "@arcgis/core/geometry/Extent.js";
+import type Geometry from "@arcgis/core/geometry/Geometry.js";
+import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
@@ -23,7 +25,7 @@ import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
 
-import type { FieldInfo, FieldType, LayerInfo, MapPort, PortQuery, Row, WebMapBinding } from "../port.js";
+import type { FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, WebMapBinding } from "../port.js";
 
 export interface OpenedMap {
   readonly view: MapView;
@@ -38,6 +40,18 @@ export interface OpenedMap {
  * around it to say where it was.
  */
 const POINT_SCALE = 36_000;
+
+/**
+ * The service's word for each relation. The service reads a relation from the
+ * query geometry's side, so a feature *inside* the source is one the source
+ * *contains*.
+ */
+const SERVICE_RELATION: Record<SpatialRelation, Query["spatialRelationship"]> = {
+  intersects: "intersects",
+  inside: "contains",
+  contains: "within",
+  touches: "touches",
+};
 
 function fieldType(field: Field): FieldType {
   switch (field.type) {
@@ -111,14 +125,56 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return layer;
   }
 
-  function buildQuery(layer: FeatureLayer, spec: PortQuery): Query {
+  /** Source shapes, by source: a conversation asks about the same state or road more than once. */
+  const shapes = new Map<string, Promise<Geometry>>();
+
+  /** One geometry for a source, in the view's spatial reference: its features' shapes combined. */
+  function shapeOf(source: GeometrySource): Promise<Geometry> {
+    if ("view" in source) return Promise.resolve(view.extent.clone());
+    const key = JSON.stringify(source);
+    let shape = shapes.get(key);
+    if (!shape) {
+      shape = (async () => {
+        const layer = layerOf(source.layerId);
+        const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
+        if ("objectIds" in source) query.objectIds = [...source.objectIds];
+        else query.where = source.where;
+        const { features } = await executeQueryJSON(endpoint(layer), query);
+        const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
+        if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
+        const combined = geometries.length === 1 ? geometries[0] : unionOperator.executeMany(geometries);
+        if (!combined) throw new Error(`the shapes of "${layer.title}" could not be combined`);
+        return combined as Geometry;
+      })();
+      shape.catch(() => shapes.delete(key));
+      shapes.set(key, shape);
+    }
+    return shape;
+  }
+
+  async function applySpatial(query: Query, spatial: SpatialCondition | undefined): Promise<Query> {
+    if (!spatial) return query;
+    query.geometry = await shapeOf(spatial.source) as Query["geometry"];
+    query.spatialRelationship = SERVICE_RELATION[spatial.relation];
+    if (spatial.distance) {
+      query.distance = spatial.distance.value;
+      query.units = spatial.distance.units;
+    }
+    return query;
+  }
+
+  async function buildQuery(layer: FeatureLayer, spec: PortQuery): Promise<Query> {
     const query = new Query({
       where: spec.where,
       outFields: spec.statistics ? undefined : [layer.objectIdField, ...spec.outFields],
       returnGeometry: false,
     });
     if (spec.orderBy) query.orderByFields = [...spec.orderBy];
-    if (spec.num !== undefined) query.num = spec.num;
+    // A spatial query asks for no record count and is cut here instead. Found
+    // live: a MapServer asked for 200 cities within 20 miles of a road answered
+    // 96 of 455, flagged exceededTransferLimit; without the count it returned
+    // all 455, up to its page size, which is more than a result keeps.
+    if (spec.num !== undefined && !spec.spatial) query.num = spec.num;
     if (spec.statistics) {
       query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({
         statisticType: stat.type,
@@ -127,11 +183,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       }));
       if (spec.groupBy) query.groupByFieldsForStatistics = [...spec.groupBy];
     }
-    if (spec.inView) {
-      query.geometry = view.extent;
-      query.spatialRelationship = "intersects";
-    }
-    return query;
+    return applySpatial(query, spec.spatial);
   }
 
   async function extentOf(layer: FeatureLayer, query: Query): Promise<Extent | null> {
@@ -143,17 +195,13 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     layers: layers.map(layerInfo),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
-      const result = await executeQueryJSON(endpoint(layer), buildQuery(layer, spec));
-      return result.features.map((feature) => ({ ...feature.attributes }) as Row);
+      const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec));
+      const rows = result.features.map((feature) => ({ ...feature.attributes }) as Row);
+      return spec.num !== undefined ? rows.slice(0, spec.num) : rows;
     },
-    async count(layerId, where, inView) {
+    async count(layerId, where, spatial) {
       const layer = layerOf(layerId);
-      const query = new Query({ where });
-      if (inView) {
-        query.geometry = view.extent;
-        query.spatialRelationship = "intersects";
-      }
-      return executeForCount(endpoint(layer), query);
+      return executeForCount(endpoint(layer), await applySpatial(new Query({ where }), spatial));
     },
     async setFilter(layerId, where) {
       layerOf(layerId).definitionExpression = where ?? "";

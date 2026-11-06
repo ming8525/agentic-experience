@@ -26,7 +26,10 @@ const RULES: readonly string[] = [
   + " are case-sensitive and often codes ('FALSE', not false; 'ROBBERY', not robbery).",
   "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
   "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
-  + " asks to see a subset on the map, not to answer a question.",
+  + " asks to see a subset on the map, not to answer a question. To answer about features a filter hides, query with"
+  + " ignoreFilter rather than clearing a filter the user set.",
+  "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
+  + " spatial (or groupByArea for \"per state\"-style counts), unless a field already holds the answer.",
 ];
 
 const SURFACE_RULES: readonly string[] = [
@@ -44,7 +47,7 @@ const SURFACE_RULES: readonly string[] = [
   + " zoomTo needs context { layer, objectId } — inside a row template, objectId: { path: \"objectId\" }."
   + " setLayerFilter needs { layer, where }; clearLayerFilter needs { layer }. These run on the map at once, without you."
   + ` ${ASK_ACTION} needs { text } and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
-  "Keep the closing sentence short and do not restate what the surface shows.",
+  "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",
 ];
 
 export function buildMapSystemPrompt({ intent }: { readonly intent: string }): string {

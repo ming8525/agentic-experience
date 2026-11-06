@@ -43,6 +43,32 @@ export interface StatisticSpec {
   readonly as: string;
 }
 
+/**
+ * How a layer's features relate to a source geometry, said from the side of the
+ * features being queried: "inside" Colorado, "touches" Nevada. The service says
+ * it from the other side (a city inside a state is the state *containing* it),
+ * and a model given that vocabulary gets it backwards; the port translates.
+ */
+export type SpatialRelation = "intersects" | "inside" | "contains" | "touches";
+
+export type DistanceUnit = "meters" | "kilometers" | "feet" | "miles";
+
+/**
+ * Where a spatial condition's shape comes from. Never a geometry: the model
+ * names features, and the port fetches and combines their shapes.
+ */
+export type GeometrySource =
+  | { readonly layerId: string; readonly where: string }
+  | { readonly layerId: string; readonly objectIds: readonly number[] }
+  | { readonly view: true };
+
+export interface SpatialCondition {
+  readonly source: GeometrySource;
+  readonly relation: SpatialRelation;
+  /** Buffers the source first: features within this distance of it. */
+  readonly distance?: { readonly value: number; readonly units: DistanceUnit };
+}
+
 /** One query, already validated against the layer's fields. */
 export interface PortQuery {
   readonly where: string;
@@ -51,8 +77,7 @@ export interface PortQuery {
   readonly num?: number;
   readonly groupBy?: readonly string[];
   readonly statistics?: readonly StatisticSpec[];
-  /** Restrict to the view's current extent. */
-  readonly inView?: boolean;
+  readonly spatial?: SpatialCondition;
 }
 
 export type Row = Readonly<Record<string, unknown>>;
@@ -67,7 +92,7 @@ export interface MapPort {
   readonly layers: readonly LayerInfo[];
   /** Attribute rows; a feature row always carries the layer's object id field. */
   query(layerId: string, query: PortQuery): Promise<readonly Row[]>;
-  count(layerId: string, where: string, inView?: boolean): Promise<number>;
+  count(layerId: string, where: string, spatial?: SpatialCondition): Promise<number>;
   /** Sets or clears (null) what the layer draws. */
   setFilter(layerId: string, where: string | null): Promise<void>;
   filterOf(layerId: string): string | null;
