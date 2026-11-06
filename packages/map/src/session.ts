@@ -223,14 +223,18 @@ export function createMapSession(port: MapPort): MapSession {
       ...(statistics ?? []).filter((stat) => dateFields.has(stat.field) && (stat.type === "min" || stat.type === "max")).map((stat) => stat.as),
     ]);
 
+    // A statistic over the whole selection is one row, and a hosted service
+    // refuses it outright ("Unable to perform query") when it also carries a
+    // record count — which is what "how many are there in total" looked like.
+    const oneRow = statistics !== undefined && groupBy === undefined;
     const portQuery: PortQuery = {
       where,
       outFields,
-      ...(orderBy ? { orderBy } : {}),
+      ...(orderBy && !oneRow ? { orderBy } : {}),
       ...(groupBy ? { groupBy } : {}),
       ...(statistics ? { statistics } : {}),
       ...(inView ? { inView } : {}),
-      num: limit,
+      ...(oneRow ? {} : { num: limit }),
     };
     let rows: readonly Row[];
     let total: number;

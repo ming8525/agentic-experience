@@ -23,13 +23,7 @@ import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
 
-import type { FieldInfo, FieldType, LayerInfo, MapPort, PortQuery, Row } from "../port.js";
-
-export interface WebMapBinding {
-  /** e.g. https://devext.arcgis.com */
-  readonly portal: string;
-  readonly itemId: string;
-}
+import type { FieldInfo, FieldType, LayerInfo, MapPort, PortQuery, Row, WebMapBinding } from "../port.js";
 
 export interface OpenedMap {
   readonly view: MapView;

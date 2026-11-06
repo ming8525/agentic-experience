@@ -187,6 +187,9 @@ importers:
       '@a2ui/web_core':
         specifier: 0.11.0
         version: 0.11.0
+      '@agentic-workspace/builder':
+        specifier: workspace:*
+        version: link:../../packages/builder
       '@agentic-workspace/map':
         specifier: workspace:*
         version: link:../../packages/map
@@ -212,6 +215,28 @@ importers:
       vite:
         specifier: 8.3.4
         version: 8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/builder:
+    dependencies:
+      '@agentic-workspace/core':
+        specifier: workspace:*
+        version: link:../core
+      '@agentic-workspace/map':
+        specifier: workspace:*
+        version: link:../map
+      '@agentic-workspace/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@agentic-workspace/web':
+        specifier: workspace:*
+        version: link:../web
+      '@langchain/core':
+        specifier: 1.3.4
+        version: 1.3.4(openai@7.51.0(zod@4.6.7))
+    devDependencies:
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
 
   packages/core:
     dependencies:
@@ -295,6 +320,9 @@ importers:
       '@agentic-ui-experience/ui-runtime':
         specifier: 0.0.1-beta.11
         version: 0.0.1-beta.11
+      '@agentic-workspace/builder':
+        specifier: workspace:*
+        version: link:../packages/builder
       '@agentic-workspace/core':
         specifier: workspace:*
         version: link:../packages/core

@@ -110,6 +110,18 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   assert.match(text, /1 group\./);
 });
 
+test("a statistic over everything asks for no record count, which a hosted service refuses", async () => {
+  const { map, call } = setup();
+  map.rows = [[{ count: 134 }]];
+  // Found live: "how many in total" went out with resultRecordCount=200 and
+  // came back "Unable to perform query", twice, before the model grouped instead.
+  await call("queryFeatures", { layer: "crimes", description: "全部", statistics: [{ type: "count", as: "count" }], orderBy: ["count DESC"] });
+  const query = map.queries()[0]!;
+  assert.equal(query.num, undefined);
+  assert.equal(query.orderBy, undefined);
+  assert.equal(query.groupBy, undefined);
+});
+
 test("groupBy without statistics is refused with the shape that works", async () => {
   const { call } = setup();
   const text = await call("queryFeatures", { layer: "crimes", description: "x", groupBy: ["Year"] });

@@ -1,25 +1,29 @@
 /**
  * A map app: the app's web map, and a conversation about it beside it.
  *
+ * The sign-in is passed in rather than made here: the builder and the apps are
+ * one document sharing one sign-in, and the builder's preview is this same
+ * component.
+ *
  * An app is not this page. It is a binding — which web map, and what the app
  * is for — and everything about the map's contents is read from the map when
  * the page opens; see `app-definition.ts`.
  *
- * The map loads without signing in, because looking at a public map is not
- * work a model does; the conversation needs a model, so the sign-in stands in
- * front of the chat and not in front of the map.
+ * The page is shown signed in: the sign-in is its own screen, before any page
+ * (see `apps/app/src/main.tsx`).
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { UIAgentSurface, basicCatalog } from "@agentic-ui-experience/ui-react";
 import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
 import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
-import { openWebMap, type OpenedMap, type WebMapBinding } from "@agentic-workspace/map/arcgis/arcgis-port.js";
+import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
+import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { ConnectionBadge, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { authErrorMessage } from "@agentic-workspace/web/auth/pkce-session.js";
+import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatEntry, type ChatRunner } from "./agent/chat-runner.js";
 import type { MapAppDefinition } from "./app-definition.js";
@@ -118,21 +122,6 @@ function Entry({ entry, runner }: { readonly entry: ChatEntry<SurfaceRuntime>; r
   }
 }
 
-function SignIn({ connection }: { readonly connection: ModelConnection }) {
-  const busy = connection.phase === "authorizing" || connection.phase === "exchanging";
-  const error = authErrorMessage(connection.error);
-  return (
-    <div className="chat-signin">
-      <p>Sign in to talk to this map. The map itself needs no sign-in; the conversation needs a model.</p>
-      <button type="button" className="primary-button" disabled={busy || !connection.portal} onClick={connection.login}>
-        {busy ? "Waiting for sign-in…" : "Sign in to ArcGIS"}
-      </button>
-      {busy && <button type="button" className="text-button" onClick={connection.cancel}>Cancel</button>}
-      {error && <p className="dialogue-error" role="alert">{error}</p>}
-    </div>
-  );
-}
-
 function Chat({ runner, connection }: { readonly runner: ChatRunner<SurfaceRuntime>; readonly connection: ModelConnection }) {
   const state = useSyncExternalStore(runner.subscribe, runner.getState);
   const [draft, setDraft] = useState("");
@@ -172,7 +161,7 @@ function Chat({ runner, connection }: { readonly runner: ChatRunner<SurfaceRunti
             <button type="submit" disabled={state.busy || !draft.trim()}>Send</button>
           </form>
         )
-        : <SignIn connection={connection} />}
+        : <p className="chat-note">Not signed in.</p>}
     </>
   );
 }
@@ -183,41 +172,71 @@ function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap;
   return <Chat runner={chat.runner} connection={connection} />;
 }
 
-export function AppPage({ definition }: { readonly definition: MapAppDefinition }) {
-  const connection = useModelConnection(() => {});
+export interface MapAppProps {
+  readonly definition: MapAppDefinition;
+  readonly connection: ModelConnection;
+  /** Called with the loaded map, e.g. for the builder to read its layers. */
+  readonly onOpened?: (map: OpenedMap) => void;
+}
+
+/** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
+export function MapApp({ definition, connection, onOpened }: MapAppProps) {
   const { container, state } = useWebMap(definition.map);
-  const title = definition.title ?? (state.phase === "ready" ? state.opened.title : definition.map.itemId);
+  const opened = state.phase === "ready" ? state.opened : null;
+  const reportOpened = useRef(onOpened);
+  reportOpened.current = onOpened;
+  useEffect(() => {
+    if (opened) reportOpened.current?.(opened);
+  }, [opened]);
+
+  return (
+    <div className="map-app-body">
+      <div className="map-app-map">
+        <div ref={container} className="map-app-view" data-testid="map" />
+        {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
+        {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
+      </div>
+      <aside className="map-app-chat">
+        {opened
+          ? <ChatPanel opened={opened} intent={definition.intent} connection={connection} />
+          : <p className="chat-note">The conversation starts once the map has loaded.</p>}
+      </aside>
+    </div>
+  );
+}
+
+export interface AppPageProps {
+  readonly definition: MapAppDefinition;
+  readonly connection: ModelConnection;
+  /** Links in the masthead, e.g. back to the builder. */
+  readonly links?: ReactNode;
+}
+
+export function AppPage({ definition, connection, links }: AppPageProps) {
+  const [mapTitle, setMapTitle] = useState<string | null>(null);
+  const title = definition.title ?? mapTitle ?? definition.map.itemId;
 
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href="#"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
+        <a className="wordmark" href="/" onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
         <span className="stage-label">{title}</span>
+        {links}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
-      <div className="map-app-body">
-        <div className="map-app-map">
-          <div ref={container} className="map-app-view" data-testid="map" />
-          {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
-          {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
-        </div>
-        <aside className="map-app-chat">
-          {state.phase === "ready"
-            ? <ChatPanel opened={state.opened} intent={definition.intent} connection={connection} />
-            : <p className="chat-note">The conversation starts once the map has loaded.</p>}
-        </aside>
-      </div>
+      <MapApp definition={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} />
     </main>
   );
 }
 
-/** No binding in the address: say what one looks like. */
-export function NoMapPage() {
+/** A page that could not open an app, saying why. */
+export function NoAppPage({ heading, children }: { readonly heading: string; readonly children: ReactNode }) {
   return (
     <main className="map-app">
       <section className="map-app-empty">
-        <h1>No map bound</h1>
-        <p>An app is a web map and what it is for. Open this page with <code>?webmap=&lt;item id&gt;</code>, and optionally <code>&amp;intent=…</code> and <code>&amp;portal=…</code>.</p>
+        <h1>{heading}</h1>
+        {children}
+        <p><a href="/" onClick={followLink}>All apps</a></p>
       </section>
     </main>
   );

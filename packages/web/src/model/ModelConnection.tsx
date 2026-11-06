@@ -1,25 +1,17 @@
 /**
- * The sign-in, as one screen that both programs show and neither contains.
+ * The sign-in, made once per document.
  *
- * It used to be a `<details>` drawer pinned under the page, open by default,
- * repeating a page of disclosure text under a builder and under every app.
- * That was two mistakes at once: the same panel defined once but *placed*
- * twice, and a page that lets you start work and then refuses. Neither half
- * does anything without a model — the builder is a conversation, an app's
- * interface is generated — so signing in is not a setting, it is the
- * precondition, and it gets the screen to itself.
+ * The access token lives only in this module's memory. The builder and every
+ * app are one document, and the page that owns the document makes the
+ * connection and hands it to whichever of them is showing, so moving between
+ * them keeps it. A reload, or a new tab, signs in again.
  *
- * It is a screen rather than its own HTML document for a reason worth keeping
- * written down. The access token lives only in this module's memory; a real
- * `login.html` would have to hand it across a full navigation, which means
- * either writing it somewhere an injected script can read or an opener
- * handshake that breaks the moment someone opens the builder directly. One
- * screen, two entry points, one definition is the whole of what was wanted
- * from "a separate page" without paying for it in credentials.
+ * Signing in is its own screen, shown before anything else: every page here
+ * is for working with a model, so it is the precondition rather than a
+ * setting beside the work.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
 
@@ -33,22 +25,6 @@ export function useModelConnection(onChange: (notice: string) => void) {
 }
 
 export type ModelConnection = ReturnType<typeof useModelConnection>;
-
-export interface DialogueConnectionProps {
-  connectionReady: boolean;
-  readConnection: () => ConnectionSettings | null;
-  getContextRevision: () => number;
-}
-
-function statusOf(connection: ModelConnection): string {
-  switch (connection.phase) {
-    case "connected": return "Authorized";
-    case "authorizing": return "Waiting for the popup to authorize";
-    case "exchanging": return "Exchanging the authorization";
-    case "expired": return "Credential expired · sign in again";
-    default: return "Not connected";
-  }
-}
 
 /**
  * Who is signed in, in the masthead.
@@ -66,6 +42,15 @@ export function ConnectionBadge({ connection }: { readonly connection: ModelConn
   );
 }
 
+function statusOf(connection: ModelConnection): string {
+  switch (connection.phase) {
+    case "connected": return "Authorized";
+    case "authorizing": return "Waiting for the popup to authorize";
+    case "exchanging": return "Exchanging the authorization";
+    case "expired": return "Credential expired · sign in again";
+    default: return "Not connected";
+  }
+}
 export interface LoginPageProps {
   readonly connection: ModelConnection;
   readonly eyebrow: string;
@@ -138,9 +123,9 @@ export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPagePro
         <details className="login-detail">
           <summary>What signing in does, and does not do</summary>
           <p className="connection-hint" id="connection-hint">
-            The authorization lives only in this workspace's memory, is cleared on refresh, and is never
-            stored or refreshed. The builder lends it to a preview frame for the life of that frame;
-            an app opened on its own signs in for itself. Changing the Portal clears the authorization;
+            The authorization lives only in this page's memory, is cleared on refresh, and is never
+            stored or refreshed. The builder and every app share it while the page stays open; a new
+            tab signs in for itself. Changing the Portal clears the authorization;
             changing the model cancels an unfinished sign-in but keeps a valid authorization for the same
             Portal. Signing out ends this application's connection only; it does not sign you out of the
             Portal web session.

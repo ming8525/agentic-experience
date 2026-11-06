@@ -328,30 +328,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .app-composer button { padding: 9px 16px; color: var(--paper); background: var(--ink); border: none; border-radius: 8px; font-size: 13px; }
 .app-composer button:disabled, .app-composer input:disabled { opacity: .5; cursor: default; }
 
-/* --- The two programs. The builder is apps/builder; an app is AppPage at #/<id>. --- */
-
-.masthead-link { margin-left: auto; font-size: 12px; color: var(--muted); }
-.masthead-link:hover { color: var(--accent); }
-
-/* An app in the builder's preview frame draws no chrome of its own: the frame
-   is already inside a page that has a masthead and a sign-in. */
-/* Inside the builder's frame the page is already surrounded by chrome, so it
-   drops the masthead and the outer gutter — but not all of its breathing room. */
-.app-shell.is-preview { padding: 0 20px; }
-.app-shell.is-preview .spike { margin: 20px 0; }
-
-.app-index { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.app-index li { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
-.app-index a { font-size: 15px; font-weight: 500; }
-.app-index .subtle { font-size: 12px; color: var(--muted); }
-
-.preview-frame { width: 100%; height: 680px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.preview .spike-controls { gap: 12px; }
-.preview .spike-controls .subtle { font-size: 12px; color: var(--muted); }
-
-/* --- Signing in: one screen, shown instead of the page, never beside it. --- */
-
-.login-page { max-width: 680px; padding: 48px 0 24px; display: grid; gap: 28px; }
+/* Signing in: its own screen, before any page. */
+.login-page { width: min(680px, 100% - 40px); margin: 0 auto; padding: 48px 0 24px; display: grid; gap: 28px; }
 .login-intro h1 { margin: 10px 0 0; }
 .login-intro p { margin: 15px 0 0; font-size: 13px; color: var(--muted); }
 .login-form { display: grid; gap: 16px; padding: 24px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; }
@@ -384,5 +362,24 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-error { padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
 .chat-composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 .chat-composer input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
-.chat-signin { padding: 16px; border-top: 1px solid var(--line); font-size: 12px; display: grid; gap: 10px; justify-items: start; }
-.chat-signin p { margin: 0; color: var(--muted); }
+
+/* The apps list and the builder. */
+.apps-page { width: min(760px, 100% - 40px); margin: 32px auto; }
+.apps-list { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.apps-list li { display: grid; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.apps-list .subtle { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-actions { display: flex; gap: 12px; font-size: 12px; }
+.builder { display: flex; flex-direction: column; height: 100vh; }
+.builder-body { display: grid; grid-template-columns: 340px minmax(0, 1fr); flex: 1; min-height: 0; }
+.builder-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflow-y: auto; border-right: 1px solid var(--line); font-size: 13px; }
+.builder-form fieldset { display: grid; gap: 10px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.builder-form legend { padding: 0 4px; font-weight: 600; }
+.builder-form label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.builder-form input, .builder-form textarea { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; color: var(--ink); }
+.builder-form textarea { resize: vertical; line-height: 1.5; }
+.builder-form .subtle { margin: 0; color: var(--muted); font-size: 12px; }
+.builder-draft { display: flex; gap: 8px; }
+.builder-draft input { flex: 1; min-width: 0; }
+.builder-preview { display: flex; min-width: 0; min-height: 0; }
+.builder-preview > .map-app-body { flex: 1; }
+.builder-preview > .chat-note { margin: 24px; }

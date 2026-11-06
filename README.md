@@ -14,27 +14,37 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 
 ## Current status
 
-Steps 1–2 of the map direction are done; the builder is not back yet.
+Steps 1–3 of the map direction are done: a map app, its conversation, and a builder that
+binds one.
 
-- **The main map** loads a web map by item id (`@arcgis/core` 5.2.0). No sign-in is needed
-  to see a public map.
+- **Sign in first.** Everything is one page, and signing in is its own screen in front of
+  it (`/login`); the sign-in then holds while you move between the builder and apps.
+- **The builder** (`/build`) takes a web map's item id, opens the app itself as its preview,
+  drafts what the app is for from the map's layers and fields (one model call, an optional
+  note to steer it), and saves. **An app is saved as**
+  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent } }` —
+  nothing about the map's contents — in this browser's `localStorage`.
+- **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
 - **The chat** beside it talks to a model with five map tools — `queryFeatures`,
   `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo` — and every answer that
   draws gets its own A2UI surface in the transcript.
 - **Buttons in an answer** zoom to a feature or set/clear a filter directly on the map, with
   no model call, or send a follow-up question (`ask`).
-- **An app is bound by the address** for now: `?webmap=<item id>&intent=<what it is for>`.
-  Step 3 brings back a builder that binds the map and writes the intent.
+- **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
+  app, `/?webmap=<item id>&intent=…` a map tried without saving one.
 
 The previous capability/provider/scope design, its food and places samples, and the
 scope-designing builder were removed; they are on a remote backup branch.
 
 ```
 packages/core       the scoped A2UI catalog and its checks, the model transport. No DOM.
-packages/web        sign-in, the preview's connection bridge (for the builder), page chrome
+packages/web        sign-in, in-page navigation, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
-packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt
-apps/app            the deployable
+packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt,
+                    the app definition and its store
+packages/builder    binding an app to a map, drafting its intent, the apps list.
+                    The runtime never imports it.
+apps/app            the one deployable: routes, and the sign-in shared by every page
 tests               node:test, no browser; a fake map port and a scripted model
 ```
 
@@ -44,7 +54,7 @@ Node `^20.19.0 || >=22.12.0`, pnpm only.
 
 ```sh
 pnpm install
-pnpm dev          # http://127.0.0.1:5175/?webmap=6ff29945e7264bb8a07bf2f6668a0588
+pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
 pnpm test
 pnpm typecheck
 pnpm build
@@ -53,8 +63,12 @@ pnpm preview      # http://127.0.0.1:4175
 
 The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
 (2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
-string `Arrest` field (`'TRUE'`/`'FALSE'`). `&portal=` selects another Portal;
-`&intent=` says what the app is for.
+string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
+`6ff29945e7264bb8a07bf2f6668a0588`; give it to the builder, or open
+`/?webmap=6ff29945e7264bb8a07bf2f6668a0588` to try it unsaved.
+
+Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
+host needs the same rewrite). Navigation inside the page never reloads it.
 
 Servers bind to `127.0.0.1` and fail on an occupied port. No `.env` is required.
 `@vaadin/vaadin-usage-statistics` (a usage-telemetry postinstall under `@arcgis/core`) is
@@ -62,14 +76,15 @@ denied in `pnpm-workspace.yaml`.
 
 ## Model connection
 
-Sign in from the chat panel. The default is **GPT-6 Astra** on `devext.arcgis.com`;
+Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
 profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
 The Portal must have the exact callback registered — `http://127.0.0.1:5175/oauth-callback.html`
 (dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS.
 The access token lives only in page memory: never in storage, logs, source or env files,
 and it is not refreshed. Reloading the page signs you out — including a Vite full reload, which
-is why non-component exports are kept out of `AppPage.tsx`.
+is why non-component exports are kept out of `AppPage.tsx`. An expired or rejected token sends
+you to the sign-in screen and back, and the conversation on the page is lost.
 
 Requests are `POST {baseURL}/responses` with `store:false`, no streaming, no `include`, and
 reasoning items stripped from replayed history; [`AGENTS.md`](AGENTS.md) explains why the
@@ -77,11 +92,12 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 167/167 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 173/173 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
-a headless A2UI surface. Three rules were checked by mutation — folding the layer filter into
-queries, refusing bindings to another turn's result, ingesting data before components — and
-each mutation fails a test.
+a headless A2UI surface; the app store against an in-memory `Storage`. Five rules were checked
+by mutation — folding the layer filter into queries, refusing bindings to another turn's
+result, ingesting data before components, the runtime never importing the builder, and an
+ungrouped statistic carrying no record count — and each mutation fails a test.
 
 **Live** (2026-11-06, GPT-6 Astra, ChicagoCr, driven through the real UI with Playwright
 after a human sign-in; one run each, so observations rather than rates):
@@ -94,12 +110,27 @@ after a human sign-in; one run each, so observations rather than rates):
 | 只显示没有逮捕的 | `getFieldValues`, `setLayerFilter` | filter applied, a clear-filter button drawn; clicking it cleared the filter with no model call | 4 / 33 s |
 | 在所有案件里，只显示没有逮捕的 | `getFieldValues`, `setLayerFilter` | `Arrest = 'FALSE'`, 105 of 134 drawn | 4 / 24 s |
 
-Every surface was accepted on its first submission. Two things worth knowing:
+**Builder** (same day, same model, same sign-in held across every page):
+
+| Step | Result |
+| --- | --- |
+| `/build?app=…` while signed out | sent to `/login?next=…`, and back to the builder after signing in |
+| open ChicagoCr, save | stored as above; the list, Edit and Open all read it back; a missing id and a damaged record each say what is wrong |
+| Draft from the map, note "给社区民警用" | 6.4 s, one call; a Chinese intent about distribution, type, time and arrest, with no field names, ending with a caution that records are not risk |
+| open the saved app, "一共有多少起案件？哪种最多？" | no second sign-in; 134 in total, ROBBERY 59 first; 41 s, because two ungrouped count queries failed first (below) |
+| Sign out | back to `/login?next=/?app=…` |
+| same question, after the fix below, signed in again | an ungrouped total (134) then a grouped count, both first time; 29 s |
+
+Every surface was accepted on its first submission. Three things worth knowing:
 
 - **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
   "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`
   (3 features), not all unarrested crimes. Defensible, but not what was meant; saying "在所有案件里"
   gave the expected 105. Not addressed.
+- **"How many in total" failed twice before it worked.** An ungrouped count went out with
+  `resultRecordCount=200`, which the hosted service refuses ("Unable to perform query"); the
+  model recovered by grouping. Fixed — a statistic with no `groupBy` now carries no record
+  count or order — pinned by a test, and rerun live (both queries succeeded first time).
 - **A button click did nothing** until clicks were taken from the runtime's `onAction` rather
   than from `UIAgentSurface`'s prop. Fixed; the cause in the prop path is not understood.
 
@@ -109,7 +140,7 @@ Every surface was accepted on its first submission. Two things worth knowing:
 define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
 `@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The main chunk is ~2.95 MB (~838 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
+The main chunk is ~2.97 MB (~840 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
 Code splitting the agent harness is the obvious later fix.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,

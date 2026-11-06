@@ -77,3 +77,10 @@ export interface MapPort {
   goTo(layerId: string, target: { readonly objectIds: readonly number[] } | { readonly where: string }): Promise<void>;
   viewState(): ViewState;
 }
+
+/** Which web map: all an app stores about its map. */
+export interface WebMapBinding {
+  /** e.g. https://devext.arcgis.com */
+  readonly portal: string;
+  readonly itemId: string;
+}

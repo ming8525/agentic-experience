@@ -23,7 +23,7 @@ question to revisit once the map path works, not a premise.
 | Layer | What it is | Decided by | Lives in |
 | --- | --- | --- | --- |
 | **Capability** | What a conversation can do to *a* map: describe its layers, query and summarize, read a field's values, filter, highlight, zoom. Knows layers and fields, never ChicagoCr. | code | `packages/map` |
-| **Binding** | Which web map this app uses (`portal` + `itemId`), and what the app is for. | the builder (for now: the address, `?webmap=…&intent=…`) | the app definition |
+| **Binding** | Which web map this app uses (`portal` + `itemId`), and what the app is for. | the builder | the app definition |
 | **Derived knowledge** | The map's layers, fields, types, values. | read from the map at runtime | nowhere — never stored |
 
 An app stores **only the item id**. It does not record the layers or fields it depends on;
@@ -33,6 +33,34 @@ is an observed problem.
 
 View state — extent, filters, highlight — belongs to the session, not to the app. The app
 brings only the web map's own initial view.
+
+### The app definition, and the builder
+
+```ts
+StoredApp     { id, version: 1, savedAt, definition }
+MapAppDefinition { title?, map: { portal, itemId }, intent }
+```
+
+`packages/runtime/src/app-definition.ts`. Everything read back — from storage or from the
+address — goes through `parseDefinition`, which refuses rather than guesses: an item id is
+32 hex characters, a portal is https, an intent is non-empty and at most 2000 characters,
+because it goes into a system prompt. `version` lets a later format recognise an earlier
+record. The store (`app-store.ts`) is `localStorage`, one key per app, so one damaged record
+is reported on its own; sharing an app needs a store others can read (a portal item holding
+the same JSON), which is a different store, not a different format.
+
+The builder (`packages/builder`) previews **the app itself** — `MapApp`, the component an
+app's own page renders — so what the author talks to is what a user will. It drafts the
+intent in one tool-less model call from the map's title and schema, told not to list fields:
+the app's model sees the schema every turn, and an intent that repeated it would be the one
+place an app recorded what it depends on. What the builder reads from the map is used and
+dropped. **The runtime never imports the builder** (`tests/boundaries.test.ts`), so an app
+can be deployed without it.
+
+**One document, one sign-in.** The builder, the apps list and every app are one page with
+in-page navigation (`packages/web/src/navigation.ts`); the token lives in page memory, and a
+full navigation would drop it. Signing in is its own screen (`/login?next=…`) in front of
+every page; `next` accepts only a path on this page.
 
 ## The map package
 
@@ -67,6 +95,9 @@ What the tools hold to, each because a model is the reader:
 - **Showing what was found is part of finding it** (Experience Builder's choice): a feature
   query highlights and zooms unless asked not to, so there is no separate step to forget.
 - **Dates leave as dates** (`2015-06-06`), not epoch milliseconds.
+- **A statistic over everything carries no record count or order.** A hosted service refuses
+  an ungrouped `outStatistics` query with `resultRecordCount` ("Unable to perform query"), and
+  the session sent one on every query; found live on "how many in total".
 
 ### A result is a handle, not data
 
@@ -205,8 +236,8 @@ in `tests/a2ui-renderer-contract.test.ts`:
 
 ## Dependency boundaries
 
-- `deepagents/browser` is the agent harness, and the builder will use it too when it comes
-  back. The bundle cost is recorded in the README; code splitting is the intended fix.
+- `deepagents/browser` is the agent harness for the app's conversation. The builder's one
+  draft call uses the model directly; it has no tools to loop over. The bundle cost is recorded in the README; code splitting is the intended fix.
 - `createDeepAgent({ tools: [] })` is not a tool-free agent. Narrow the filesystem
   middleware explicitly and tell the model not to reach for what is left. The floor —
   `read_file` plus `task` over a `StateBackend` — turns out to be exactly what skills need:

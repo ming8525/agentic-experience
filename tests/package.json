@@ -12,12 +12,13 @@
     "@a2ui/web_core": "0.11.0",
     "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
+    "@agentic-workspace/builder": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/runtime": "workspace:*",
     "@agentic-workspace/web": "workspace:*",
     "@langchain/core": "1.3.4",
-    "deepagents": "1.14.2",
-    "@agentic-workspace/map": "workspace:*"
+    "deepagents": "1.14.2"
   },
   "devDependencies": {
     "tsx": "4.23.15"

@@ -2,8 +2,8 @@
  * The layers, and which way their imports may point.
  *
  * ```
- * runtime ─→ map ─→ core
- *    └──────→ web ──↑
+ * builder ─→ runtime ─→ map ─→ core
+ *                └──────→ web ──↑
  * ```
  *
  * `core` is what every program must agree on — the scoped catalog and its
@@ -11,7 +11,9 @@
  * a browser global there is a type error. `map` is what a conversation can do
  * to a map, knowing layers and fields and never a particular map; only its
  * `arcgis/` directory touches the SDK. `web` is the browser half: sign-in and
- * page chrome. `runtime` is the app.
+ * page chrome. `runtime` is the app. `builder` binds an app to a map and
+ * previews it with the runtime's own component; the runtime never imports the
+ * builder, so an app can be deployed without it.
  *
  * Each layer is a workspace package whose manifest states its dependencies.
  * pnpm enforces part of that and not the rest, which is what this file is for:
@@ -33,7 +35,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "web" | "map" | "runtime";
+type Layer = "core" | "web" | "map" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
@@ -41,6 +43,7 @@ const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   web: ["core"],
   map: ["core"],
   runtime: ["core", "web", "map"],
+  builder: ["core", "web", "map", "runtime"],
 };
 
 const LAYERS = Object.keys(MAY_IMPORT) as Layer[];
