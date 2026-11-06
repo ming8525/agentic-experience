@@ -77,13 +77,6 @@ function RunningApp({ providers, scope, title, readConnection, connectionReady }
     connectionReady,
   });
 
-  // Opens the surface. Nothing runs yet: a scope says what an app can do, not
-  // what it should do first, so the app waits for the user to say something.
-  useEffect(() => {
-    runner.restart();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return (
     <AppRunnerView
       runner={runner}

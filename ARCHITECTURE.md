@@ -117,9 +117,9 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
         │  ④ 前置条件是否成立?       ⑤ 参数是否合法?  ⑥ nonce 是否重放?
         │  通过后:实现**从自己的记录重算结果**,提交上来的名称与价格只当显示副本丢弃
         ▼
-┌─ Runner(三个页面共用一份 useAppRunner)──────────────────────────────────┐
+┌─ Runner(createTurnRunner,无 React;useAppRunner 只做订阅)───────────────┐
 │  run(name,args) → host.invoke → **先灌 Host 的 /result /draft,再灌组件**  │
-│  两种模式:手写 turn(参考答案) | surface-agent 生成(send_ui_to_client)    │
+│  一轮失败也灌已发生的写入;开场轮每次 restart 恰好一次                     │
 │  onAction:action.name 就是能力名,查表路由,处理函数里没有任何业务分支     │
 └──────────────────────────────────────────────────────────────────────────┘
         ▲                                        ▲

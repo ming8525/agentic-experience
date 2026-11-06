@@ -298,7 +298,8 @@ a preference that pretends to be a guarantee is worse than no rule.
 3. **Within a turn, ingest the Host's writes before the agent's components.** A live node
    *does* track a later `updateDataModel`, so this is not what makes a surface correct —
    keep the ordering so a surface is never briefly visible as an empty shape, and because
-   `useAppRunner` is the single place it lives. Reactivity depends on one
+   `createTurnRunner` (`packages/runtime/src/agent/turn-runner.ts`) is the single place it
+   lives, tested in `tests/turn-runner.test.ts` with no browser. Reactivity depends on one
    `@preact/signals-core` instance — two cannot see each other's writes — which is why
    `@a2ui/web_core` is a declared dependency pinned to the version `ui-runtime` pins.
 

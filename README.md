@@ -118,7 +118,7 @@ come from bindings.
 **Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
 
 - **A live node does track a later data write.** Each turn still ingests the Host's writes
-  before the agent's components, in the one place that ordering lives (`useAppRunner`), but
+  before the agent's components, in the one place that ordering lives (`createTurnRunner`, under `useAppRunner`), but
   for presentation rather than correctness. This needs a single `@preact/signals-core`, so
   `@a2ui/web_core` is declared at the version `ui-runtime` pins.
 - **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
@@ -292,7 +292,7 @@ it again fails closed.
 
 ## Verification
 
-`pnpm test` — **296/296 passing**: the provider conformance suite over three providers and
+`pnpm test` — **316/316 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
