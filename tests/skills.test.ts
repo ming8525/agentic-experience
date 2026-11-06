@@ -23,7 +23,7 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 
 import { createScopeBuilderAgent } from "@agentic-workspace/builder/scope-agent.js";
-import { ALL_CAPABILITIES } from "@agentic-workspace/providers/registry.js";
+import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
 import { readSkill, skillFiles } from "@agentic-workspace/core/skills/skill.js";
 
 const GUIDANCE_PATH = new URL("../packages/providers/src/places/place-guidance.md", import.meta.url);
@@ -92,7 +92,7 @@ test("the seeded path is the one the skills middleware scans", () => {
 test("the prompt carries a skill's name and description, and not its body", async () => {
   const model = new PromptProbe();
   const agent = createScopeBuilderAgent({
-    registry: ALL_CAPABILITIES,
+    registry: SAMPLE_PROVIDERS.capabilities,
     model,
     skills: [PLACE_GUIDANCE],
   });
@@ -122,7 +122,7 @@ test("the prompt carries a skill's name and description, and not its body", asyn
 
 test("with no skills there is no skills section at all", async () => {
   const model = new PromptProbe();
-  const agent = createScopeBuilderAgent({ registry: ALL_CAPABILITIES, model });
+  const agent = createScopeBuilderAgent({ registry: SAMPLE_PROVIDERS.capabilities, model });
   await agent.converse([{ role: "user", text: "An app for walks." }]);
   // A listing of nothing is worse than no listing: it tells the model to go
   // looking for reference material that does not exist.
@@ -134,7 +134,7 @@ test("provider guidance is not in the always-sent prompt", async () => {
   // sent; how to *use* a provider well is reference, is long, and belongs to
   // whoever implements it.
   const agent = createScopeBuilderAgent({
-    registry: ALL_CAPABILITIES,
+    registry: SAMPLE_PROVIDERS.capabilities,
     model: new PromptProbe(),
     skills: [PLACE_GUIDANCE],
   });

@@ -31,7 +31,7 @@ import type { DialogueMessage } from "./agent/surface-prompt.js";
 import { describeWorkspace, readWorkspace, workspacePathsOf } from "./agent/workspace.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { MethodSpec } from "@agentic-workspace/core/capability/contract.js";
-import type { ScopedApp } from "@agentic-workspace/providers/registry.js";
+import type { ScopedApp } from "@agentic-workspace/web/capability/provider-set.js";
 import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
 import { identityPathsOf } from "@agentic-workspace/core/scope/identity.js";
 

@@ -25,10 +25,10 @@
  * IndexedDB is a new implementation of `AppStore`, not a change to any caller.
  */
 
-import type { CapabilityRegistry } from "../capability/registry.js";
-import { assertScopeCanRender } from "../scope/can-render.js";
-import type { AppScope } from "../scope/contract.js";
-import { parseAppScope, serializeAppScope } from "../scope/load-scope.js";
+import type { CapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
+import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
+import { parseAppScope, serializeAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 
 export const STORAGE_KEY = "agentic-workspace/apps";
 

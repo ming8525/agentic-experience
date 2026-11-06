@@ -29,13 +29,15 @@ layers, and one rule:
 
 ```
 builder ─┐
-         ├─→ providers ─→ core
-runtime ─┘
+         ├─→ web ─→ core
+runtime ─┘    ↑
+          providers          apps/site builds one provider set and hands it to both
 ```
 
-Each layer is a pnpm workspace package under `packages/`, and `apps/web` is the one
-deployable that mounts them. Everything the two agree on is in `core`; the sample business
-capabilities are in `providers`; and the only thing that crosses between the halves is a **saved scope** in
+Each layer is a pnpm workspace package under `packages/`, and `apps/site` is the one
+deployable that mounts them. Everything the two agree on is in `core` (no DOM) and `web`
+(the browser half); the sample business capabilities are in `providers`, which neither
+program imports — `apps/site` hands both the same provider set; and the only thing that crosses between the halves is a **saved scope** in
 `localStorage`, read back through `parseAppScope` against whatever registry this build has.
 The builder's **Preview** is an iframe pointing at `app.html`, which is the same URL an
 end-user opens — so a preview cannot quietly take a different path than the real thing, and
@@ -219,7 +221,7 @@ No `.env` is required.
 
 **Signing in is its own screen**, shown instead of the page rather than in a drawer beneath
 it, because neither half does anything without a model: the builder is a conversation, an
-app's interface is generated. It is one component in `core` with two callers, not two
+app's interface is generated. It is one component in `web` with two callers, not two
 placements of a panel. The app index is the single thing that opens without a model —
 looking at what you have is not work a model does. Everything else needs one; the
 hand-written turns that used to stand in for one are test fixtures now.
@@ -233,7 +235,7 @@ breaks whenever someone opens the builder directly.
 
 Select **GPT-6 Astra** (default) or **GPT-6 Sol**, confirm the Portal URL (defaults to
 `https://devext.arcgis.com`), then log in through the popup. Profiles live in
-[`packages/core/src/model/connection-config.ts`](packages/core/src/model/connection-config.ts).
+[`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
 The target Portal must already have the exact callback registered
 (`http://127.0.0.1:5174/oauth-callback.html` for dev, `:4174` for preview) and must support
@@ -287,7 +289,7 @@ protocol, the ArcGIS model adapter, PKCE session lifecycle and Portal normalisat
 Typecheck and build pass.
 
 **The layer rule is a test.** `tests/boundaries.test.ts` reads every import in every package and
-fails if `runtime` and `builder` reference each other, if `core` reaches upward, if a
+fails if `runtime` and `builder` reference each other, if `core` or `web` reaches upward, if either program imports a provider, if a
 relative path walks into another package, or if an import is missing from its package's
 manifest — the part pnpm's own isolation does not cover. A diagram keeps itself honest for
 about a week; this one fails in the commit that breaks it.
@@ -436,7 +438,7 @@ models, Portals, or Origins.
 
 `deepagents/browser` is the agent harness for both halves of the app. The browser entry
 needs the `process.platform` define and the bare-`path` alias in
-[`vite.config.ts`](apps/web/vite.config.ts); both were already there from an earlier SDK spike.
+[`vite.config.ts`](apps/site/vite.config.ts); both were already there from an earlier SDK spike.
 
 The bundle is ~3.05 MB (~858 kB gzipped) and the build reports `node:path` and `util` as
 externalised through `langsmith` and `fill-range`. That cost is accepted for now on the

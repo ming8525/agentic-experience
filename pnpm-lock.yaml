@@ -182,7 +182,7 @@ importers:
         specifier: 8.3.4
         version: 8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
 
-  apps/web:
+  apps/site:
     dependencies:
       '@a2ui/web_core':
         specifier: 0.11.0
@@ -193,9 +193,15 @@ importers:
       '@agentic-workspace/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@agentic-workspace/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@agentic-workspace/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@agentic-workspace/web':
+        specifier: workspace:*
+        version: link:../../packages/web
       path-browserify:
         specifier: 1.0.1
         version: 1.0.1
@@ -218,9 +224,9 @@ importers:
       '@agentic-workspace/core':
         specifier: workspace:*
         version: link:../core
-      '@agentic-workspace/providers':
+      '@agentic-workspace/web':
         specifier: workspace:*
-        version: link:../providers
+        version: link:../web
       '@langchain/core':
         specifier: 1.2.17
         version: 1.2.17(openai@7.51.0(zod@4.6.7))
@@ -249,16 +255,15 @@ importers:
       deepagents:
         specifier: 1.14.2
         version: 1.14.2(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7)))(@langchain/langgraph-checkpoint@1.2.2(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7))))(@langchain/langgraph-sdk@1.13.0(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7)))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@langchain/langgraph@1.7.0(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7)))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(langchain@1.6.1(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7)))(openai@7.51.0(zod@4.6.7))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(langsmith@0.9.0(openai@7.51.0(zod@4.6.7)))
-    devDependencies:
-      react:
-        specifier: 19.3.0
-        version: 19.3.0
 
   packages/providers:
     dependencies:
       '@agentic-workspace/core':
         specifier: workspace:*
         version: link:../core
+      '@agentic-workspace/web':
+        specifier: workspace:*
+        version: link:../web
     devDependencies:
       react:
         specifier: 19.3.0
@@ -275,15 +280,25 @@ importers:
       '@agentic-workspace/core':
         specifier: workspace:*
         version: link:../core
-      '@agentic-workspace/providers':
+      '@agentic-workspace/web':
         specifier: workspace:*
-        version: link:../providers
+        version: link:../web
       '@langchain/core':
         specifier: 1.2.17
         version: 1.2.17(openai@7.51.0(zod@3.25.76))
       deepagents:
         specifier: 1.14.2
         version: 1.14.2(@langchain/core@1.2.17(openai@7.51.0(zod@3.25.76)))(@langchain/langgraph-checkpoint@1.2.2(@langchain/core@1.2.17(openai@7.51.0(zod@4.6.7))))(@langchain/langgraph-sdk@1.13.0(@langchain/core@1.2.17(openai@7.51.0(zod@3.25.76)))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@langchain/langgraph@1.7.0(@langchain/core@1.2.17(openai@7.51.0(zod@3.25.76)))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@3.25.76))(langchain@1.6.1(@langchain/core@1.2.17(openai@7.51.0(zod@3.25.76)))(openai@7.51.0(zod@3.25.76))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(langsmith@0.9.0(openai@7.51.0(zod@3.25.76)))
+    devDependencies:
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+
+  packages/web:
+    dependencies:
+      '@agentic-workspace/core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       react:
         specifier: 19.3.0
@@ -312,6 +327,9 @@ importers:
       '@agentic-workspace/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
+      '@agentic-workspace/web':
+        specifier: workspace:*
+        version: link:../packages/web
       '@langchain/core':
         specifier: 1.2.17
         version: 1.2.17(openai@7.51.0(zod@4.6.7))

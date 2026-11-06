@@ -9,9 +9,9 @@
   },
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "dev": "pnpm --filter @agentic-workspace/web dev",
-    "build": "pnpm --filter @agentic-workspace/web build",
-    "preview": "pnpm --filter @agentic-workspace/web preview",
+    "dev": "pnpm --filter @agentic-workspace/site dev",
+    "build": "pnpm --filter @agentic-workspace/site build",
+    "preview": "pnpm --filter @agentic-workspace/site preview",
     "test": "pnpm --filter @agentic-workspace/tests test",
     "typecheck": "pnpm -r typecheck"
   },

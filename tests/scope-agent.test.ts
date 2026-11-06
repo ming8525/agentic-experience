@@ -14,7 +14,7 @@ import test from "node:test";
 
 import { createScopeBuilderAgent, MAX_SCOPE_ATTEMPTS } from "@agentic-workspace/builder/scope-agent.js";
 import { BUILT_SCOPE_VERSION, SCOPE_TOOL_NAME } from "@agentic-workspace/builder/scope-tool.js";
-import { ALL_CAPABILITIES, createHostForScope } from "@agentic-workspace/providers/registry.js";
+import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
 import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
@@ -35,7 +35,7 @@ function submits(args: unknown): ScriptStep {
 
 function agentRunning(script: readonly ScriptStep[]) {
   const model = new ScriptedModel(script);
-  const agent = createScopeBuilderAgent({ registry: ALL_CAPABILITIES, model });
+  const agent = createScopeBuilderAgent({ registry: SAMPLE_PROVIDERS.capabilities, model });
   return { agent, model };
 }
 
@@ -66,7 +66,7 @@ test("an accepted submission is an app the runner can serve", async () => {
   assert.match(turn.text, /cannot order/);
   assert.doesNotThrow(() => assertScopeCanRender(scope));
   assert.deepEqual(
-    createHostForScope(scope).host.methods.map((method) => method.name),
+    SAMPLE_PROVIDERS.open(scope.methods).host.methods.map((method) => method.name),
     ["findPlaces", "saveRoute"],
   );
 });

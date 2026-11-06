@@ -20,17 +20,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ALL_CAPABILITIES } from "@agentic-workspace/providers/registry.js";
-import { ALL_SKILLS } from "@agentic-workspace/providers/guidance.js";
-import { createAppStore, type SavedApp } from "@agentic-workspace/core/apps/store.js";
-import { serveConnection } from "@agentic-workspace/core/model/connection-bridge.js";
+import type { CapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import type { AgentSkill } from "@agentic-workspace/core/skills/skill.js";
+import type { AppStore, SavedApp } from "@agentic-workspace/web/apps/store.js";
+import { serveConnection } from "@agentic-workspace/web/model/connection-bridge.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/core/model/ModelConnection.js";
+import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
 import { createScopeBuilderAgent, type BuilderMessage, type ScopeBuilderAgent } from "./scope-agent.js";
 import { scopeToJson } from "./scope-tool.js";
 
-const store = createAppStore(ALL_CAPABILITIES, localStorage);
 
 /** Where an app of this id lives. The one thing the builder knows about `app/`. */
 function appHref(id: string): string {
@@ -87,7 +86,16 @@ function AppPreview({ app, readConnection, connectionGeneration }: {
   );
 }
 
-export function BuilderPage() {
+export interface BuilderPageProps {
+  /** What this build provides. The same registry the app runs scopes over. */
+  readonly capabilities: CapabilityRegistry;
+  /** Provider guidance, offered to the builder by name and description. */
+  readonly skills: readonly AgentSkill[];
+  /** Where a submitted scope is saved, and where the app reads it back. */
+  readonly store: AppStore;
+}
+
+export function BuilderPage({ capabilities, skills, store }: BuilderPageProps) {
   const connection = useModelConnection(() => {});
   const [history, setHistory] = useState<readonly BuilderMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -104,12 +112,12 @@ export function BuilderPage() {
     // The builder can see every provider, so it is offered every provider's
     // own guidance — as a name and a description it may choose to read.
     agentRef.current ??= createScopeBuilderAgent({
-      registry: ALL_CAPABILITIES,
+      registry: capabilities,
       connection: settings,
-      skills: ALL_SKILLS,
+      skills,
     });
     return agentRef.current;
-  }, [agentRef]);
+  }, [agentRef, capabilities, skills]);
 
   /**
    * One turn. `force` is the user deciding to stop being interviewed — it
@@ -164,7 +172,7 @@ export function BuilderPage() {
             <>
               <p>
                 Say what the app is for. What comes back is a scope over the
-                {" "}{ALL_CAPABILITIES.names.length} capabilities this build provides — and that scope is
+                {" "}{capabilities.names.length} capabilities this build provides — and that scope is
                 the whole app: it is saved, opened by URL, and its interface is generated per turn.
               </p>
               <p>The builder is a conversation, so there is nothing to do here without a model.</p>
@@ -216,7 +224,7 @@ export function BuilderPage() {
                 <li className="builder-hint">
                   Say what the app is for — “an app that finds cafes nearby and lets me save a walk”. The
                   builder may ask before it builds, and it can only choose from the
-                  {" "}{ALL_CAPABILITIES.names.length} capabilities this build provides.
+                  {" "}{capabilities.names.length} capabilities this build provides.
                 </li>
               )}
               {history.map((entry, index) => (

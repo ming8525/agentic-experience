@@ -93,7 +93,7 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
 ┌─ 构建期声明(与实现成对,scope 改不动)──────────────────────────────────────┐
 │  food-capabilities.json      place-capabilities.json      (+ 未来的 provider) │
 │        ↓ readCapability(写必须 confirm;output⊆/result;seed⊆/draft;JSON Pointer)│
-│                     createCapabilityRegistry → ALL_CAPABILITIES               │
+│                     createProviderSet → .capabilities                        │
 └───────────────────────────────────────────────────────────────────────────────┘
         │ 作为「输入」进系统提示词(每轮都发)        │ 作为「可选项」被挑
         ▼                                          ▼
@@ -109,7 +109,7 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
                                                           │
         ┌─────────────────────────────────────────────────┼──────────────────┐
         ▼                                                 ▼                  ▼
-  createHostFor(scope.methods)                  createScopedCatalog   buildSurfaceSystemPrompt
+  providers.open(scope.methods)                 createScopedCatalog   buildSurfaceSystemPrompt
   按 provider 分组 → createCompositeHost(路由)    收窄渲染器+工具schema   只告知这些方法
         │
         │  唯一的闸门,六道检查,顺序固定:

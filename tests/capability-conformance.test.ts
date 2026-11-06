@@ -18,7 +18,7 @@ import { createPlaceMapHost } from "@agentic-workspace/providers/places/place-ma
 import type { Host } from "@agentic-workspace/core/capability/host.js";
 import { dataModelWrite } from "@agentic-workspace/core/capability/host.js";
 import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
-import { createHostFor } from "@agentic-workspace/providers/registry.js";
+import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
 import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 import {
   assertWritesOnlyWhereDeclared,
@@ -99,7 +99,7 @@ runProviderConformance({
  * Two providers at once, which is what an app the builder designs may be.
  *
  * Nothing above proves the rules survive composition: each case runs over one
- * provider, and the Host each app uses knows one. `createHostFor` routes by
+ * provider, and the Host each app uses knows one. `SAMPLE_PROVIDERS.open` routes by
  * action name across both, and the rules have to hold through the router —
  * particularly the preconditions, which belong to one provider and must not be
  * consulted for the other's calls.
@@ -107,7 +107,7 @@ runProviderConformance({
 runProviderConformance({
   name: "both providers",
   declarations: [rawFoodCapabilities, rawPlaceCapabilities],
-  createHost: (methods) => createHostFor(methods).host,
+  createHost: (methods) => SAMPLE_PROVIDERS.open(methods).host,
   read: { method: "searchRestaurants", args: { query: "Sichuan" } },
   write: {
     call: {

@@ -141,8 +141,9 @@ somewhere to land. The method set is what the builder is really designing.
 
 ```
 builder ─┐
-         ├─→ providers ─→ core
-runtime ─┘
+         ├─→ web ─→ core
+runtime ─┘    ↑
+          providers          apps/site builds one provider set and hands it to both
 ```
 
 **The builder and the app do not know about each other.** They are two programs with two
@@ -157,11 +158,16 @@ It lends the frame its sign-in by `postMessage` rather than writing a token to s
 moving a credential out of a closure and into something an injected script can read is a
 change to the threat model, not a plumbing decision.
 
-What goes where: `packages/core` is everything the two halves must agree on (the capability
-and scope contracts, the gate, the scoped catalog, the model transport, auth, the app store);
-`packages/providers` is the business layer an adopter replaces — two samples, food and
-places; `packages/runtime` and `packages/builder` are the two programs; `apps/web` is the
-one deployable that mounts them. Each is a pnpm workspace package whose manifest states its
+What goes where: `packages/core` is what the two halves — and, once scopes are stored
+somewhere real, a server checking them — must agree on: the capability and scope contracts,
+the gate, the scoped catalog, the model transport. It has no DOM library in its `tsconfig`,
+so a browser global there is a type error. `packages/web` is the browser half both programs
+share: sign-in, the preview's connection bridge, the app store, `createProviderSet`, the page
+chrome. `packages/providers` is the business layer an adopter replaces — two samples, food
+and places. `packages/runtime` and `packages/builder` are the two programs, and neither
+imports a provider: `apps/site`, the one deployable, builds one provider set and hands the
+same one to both, because a builder designing against a different registry than the app
+runs would save scopes the app then refuses. Each is a pnpm workspace package whose manifest states its
 dependencies, and `tests/boundaries.test.ts` checks what pnpm does not: no relative path
 into another package, no import the manifest does not declare, no edge pointing the wrong
 way.
@@ -172,7 +178,7 @@ comes out of a conversation. Two fixture scopes and the hand-written turns live 
 the product. Two consequences worth stating, because both were paid for knowingly:
 
 - a provider that has something on screen must contribute a `ProviderPanel`
-  (`packages/core/src/capability/panel.ts`) — there is no app around it to wire a map by hand, and
+  (`packages/web/src/capability/panel.ts`) — there is no app around it to wire a map by hand, and
   the runner must stay the one file that does not know what app it is running;
 - the no-login *browser* walkthrough is gone. The headless turn tests keep the assertions,
   but checking a UI change in a browser now costs a live model call on a transport that
@@ -180,7 +186,7 @@ the product. Two consequences worth stating, because both were paid for knowingl
 
 ## The builder, and where a rule lives
 
-The builder designs against the combined registry (`packages/providers/src/registry.ts`), submits
+The builder designs against the registry it is handed (`packages/providers/src/registry.ts` in this build), submits
 through one tool, and the app it produces runs in `app.html` — which is the only way "a
 scope is an app" stops being an argument.
 

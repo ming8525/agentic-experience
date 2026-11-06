@@ -14,7 +14,7 @@
  * way the surface or the model ever learns what the user picked.
  */
 
-import type { ProviderPanel } from "@agentic-workspace/core/capability/panel.js";
+import type { ProviderPanel } from "@agentic-workspace/web/capability/panel.js";
 import { PlaceMapView } from "./PlaceMapView.js";
 import type { PlaceMapHost } from "./place-map.js";
 

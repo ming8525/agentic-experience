@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTH_LIMITS, authErrorMessage, createPKCESession, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/core/auth/pkce-session.js";
-import { OAUTH_MESSAGE } from "@agentic-workspace/core/auth/oauth-message.js";
-import { pkceChallenge } from "@agentic-workspace/core/auth/portal.js";
-import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/core/model/connection-config.js";
+import { AUTH_LIMITS, authErrorMessage, createPKCESession, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
+import { OAUTH_MESSAGE } from "@agentic-workspace/web/auth/oauth-message.js";
+import { pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
+import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
 
 const origin = "http://127.0.0.1:4174";
 const TOKEN = "SYNTHETIC-access-token-NOT-REAL";

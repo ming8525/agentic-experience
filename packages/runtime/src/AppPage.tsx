@@ -19,15 +19,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ALL_CAPABILITIES, createHostForScope } from "@agentic-workspace/providers/registry.js";
-import { createAppStore, type SavedApp } from "@agentic-workspace/core/apps/store.js";
-import { isPreview, requestConnection } from "@agentic-workspace/core/model/connection-bridge.js";
+import type { AppStore, SavedApp } from "@agentic-workspace/web/apps/store.js";
+import type { ProviderSet } from "@agentic-workspace/web/capability/provider-set.js";
+import { isPreview, requestConnection } from "@agentic-workspace/web/model/connection-bridge.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/core/model/ModelConnection.js";
+import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
 import { AppRunnerView, useAppRunner } from "./AppRunner.js";
 
-const store = createAppStore(ALL_CAPABILITIES, localStorage);
 
 /** The id in `#<id>`, kept in sync with the address bar. */
 function useAppId(): string {
@@ -63,7 +62,8 @@ function useConnection() {
   return { preview, own, read, ready: preview ? lent !== null : own.ready };
 }
 
-function RunningApp({ scope, title, readConnection, connectionReady }: {
+function RunningApp({ providers, scope, title, readConnection, connectionReady }: {
+  readonly providers: ProviderSet;
   readonly scope: AppScope;
   readonly title: string;
   readonly readConnection: () => ConnectionSettings | null;
@@ -72,7 +72,7 @@ function RunningApp({ scope, title, readConnection, connectionReady }: {
   const runner = useAppRunner({
     scope,
     surfaceId: `app-${scope.id}`,
-    createApp: useCallback(() => createHostForScope(scope), [scope]),
+    createApp: useCallback(() => providers.open(scope.methods), [providers, scope]),
     readConnection,
     connectionReady,
   });
@@ -120,7 +120,14 @@ function AppIndex({ apps }: { readonly apps: readonly SavedApp[] }) {
   );
 }
 
-export function AppPage() {
+export interface AppPageProps {
+  /** What this build can run. The same set the builder designs against. */
+  readonly providers: ProviderSet;
+  /** Where saved apps are read from, checked against `providers`. */
+  readonly store: AppStore;
+}
+
+export function AppPage({ providers, store }: AppPageProps) {
   const id = useAppId();
   const connection = useConnection();
   const apps = useSyncExternalStore(store.subscribe, store.list);
@@ -128,7 +135,7 @@ export function AppPage() {
   // Re-read only when the stored app actually changes. The scope's identity is
   // what the runner's catalog, agent and host all hang off, so re-parsing on
   // every render would quietly rebuild the app under a running conversation.
-  const loaded = useMemo(() => (id ? store.read(id) : undefined), [id, entry?.updatedAt]);
+  const loaded = useMemo(() => (id ? store.read(id) : undefined), [store, id, entry?.updatedAt]);
 
   /**
    * The index needs no model; running an app does.
@@ -191,6 +198,7 @@ export function AppPage() {
       {loaded?.ok && !needsSignIn && (
         <RunningApp
           key={loaded.saved.updatedAt}
+          providers={providers}
           scope={loaded.scope}
           title={loaded.saved.title}
           readConnection={connection.read}

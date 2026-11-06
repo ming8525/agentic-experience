@@ -18,8 +18,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
-import { createAppStore, ENVELOPE_VERSION, STORAGE_KEY } from "@agentic-workspace/core/apps/store.js";
-import { ALL_CAPABILITIES } from "@agentic-workspace/providers/registry.js";
+import { createAppStore, ENVELOPE_VERSION, STORAGE_KEY } from "@agentic-workspace/web/apps/store.js";
+import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
 import rawFoodCapabilities from "@agentic-workspace/providers/food/food-capabilities.json";
 import { FOOD_SCOPE, PLACE_SCOPE } from "./support/example-scopes.js";
 
@@ -39,7 +39,7 @@ function memoryStorage(seed: Record<string, string> = {}): Storage {
 const clock = () => "2026-11-02T10:00:00.000Z";
 
 test("a saved scope reads back as the same scope", () => {
-  const store = createAppStore(ALL_CAPABILITIES, memoryStorage(), clock);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
   const entry = store.save(FOOD_SCOPE, "Lunch");
 
   assert.equal(entry.id, FOOD_SCOPE.id);
@@ -56,7 +56,7 @@ test("a saved scope reads back as the same scope", () => {
 test("one app per id — saving again replaces it and keeps its title", () => {
   const storage = memoryStorage();
   let at = "2026-11-02T10:00:00.000Z";
-  const store = createAppStore(ALL_CAPABILITIES, storage, () => at);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, () => at);
   store.save(FOOD_SCOPE, "Lunch");
   at = "2026-11-02T11:00:00.000Z";
   store.save(FOOD_SCOPE);
@@ -71,7 +71,7 @@ test("one app per id — saving again replaces it and keeps its title", () => {
 test("the list is most-recent first", () => {
   const storage = memoryStorage();
   let at = "2026-11-02T10:00:00.000Z";
-  const store = createAppStore(ALL_CAPABILITIES, storage, () => at);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, () => at);
   store.save(FOOD_SCOPE);
   at = "2026-11-02T12:00:00.000Z";
   store.save(PLACE_SCOPE);
@@ -81,7 +81,7 @@ test("the list is most-recent first", () => {
 test("a scope naming a capability this build no longer provides is refused, by name", () => {
   // Saved by a build with both providers; opened by one that only has food.
   const storage = memoryStorage();
-  createAppStore(ALL_CAPABILITIES, storage, clock).save(PLACE_SCOPE);
+  createAppStore(SAMPLE_PROVIDERS.capabilities, storage, clock).save(PLACE_SCOPE);
 
   const foodOnly = createAppStore(createCapabilityRegistry([rawFoodCapabilities]), storage, clock);
   const loaded = foodOnly.read(PLACE_SCOPE.id);
@@ -105,17 +105,17 @@ test("a stored scope that is not a scope at all is refused rather than thrown pa
       }],
     }),
   });
-  const loaded = createAppStore(ALL_CAPABILITIES, storage, clock).read("junk");
+  const loaded = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, clock).read("junk");
   assert.ok(loaded && !loaded.ok);
   assert.match(loaded.error, /scope\.methods/);
 });
 
 test("unreadable or older storage reads as empty rather than as a page that cannot open", () => {
-  const broken = createAppStore(ALL_CAPABILITIES, memoryStorage({ [STORAGE_KEY]: "{not json" }), clock);
+  const broken = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage({ [STORAGE_KEY]: "{not json" }), clock);
   assert.deepEqual(broken.list(), []);
 
   const older = createAppStore(
-    ALL_CAPABILITIES,
+    SAMPLE_PROVIDERS.capabilities,
     memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 0, apps: [{ id: "a" }] }) }),
     clock,
   );
@@ -124,7 +124,7 @@ test("unreadable or older storage reads as empty rather than as a page that cann
   // An entry missing the fields the envelope promises is dropped, not trusted
   // as far as `read`, because `list` is what the index renders.
   const partial = createAppStore(
-    ALL_CAPABILITIES,
+    SAMPLE_PROVIDERS.capabilities,
     memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: ENVELOPE_VERSION, apps: [{ id: "a" }, 7, null] }) }),
     clock,
   );
@@ -132,7 +132,7 @@ test("unreadable or older storage reads as empty rather than as a page that cann
 });
 
 test("rename and remove", () => {
-  const store = createAppStore(ALL_CAPABILITIES, memoryStorage(), clock);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
   store.save(FOOD_SCOPE);
   store.rename(FOOD_SCOPE.id, "Weekday lunch");
   assert.equal(store.find(FOOD_SCOPE.id)!.title, "Weekday lunch");
@@ -146,7 +146,7 @@ test("equal storage gives back the same array", () => {
   // `list` is a `useSyncExternalStore` snapshot and React compares snapshots
   // by identity, so a fresh array per call is an infinite render loop — which
   // is how this was found, as a blank app page and a depth-exceeded error.
-  const store = createAppStore(ALL_CAPABILITIES, memoryStorage(), clock);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
   assert.equal(store.list(), store.list());
   store.save(FOOD_SCOPE);
   const after = store.list();
@@ -155,7 +155,7 @@ test("equal storage gives back the same array", () => {
 });
 
 test("a write tells the subscribers", () => {
-  const store = createAppStore(ALL_CAPABILITIES, memoryStorage(), clock);
+  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
   let calls = 0;
   const stop = store.subscribe(() => { calls += 1; });
   store.save(FOOD_SCOPE);

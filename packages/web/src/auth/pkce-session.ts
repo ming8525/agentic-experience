@@ -1,5 +1,5 @@
 import { CALLBACK_PATH, DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID, type ModelId } from "../model/connection-config.js";
-import type { ConnectionSettings } from "../model/dialogue-safety.js";
+import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { authorizationURL, normalizePortal, pkceChallenge, randomPKCEValue, type PortalURLs } from "./portal.js";
 import { parseOAuthMessage, type CallbackError } from "./oauth-message.js";
 

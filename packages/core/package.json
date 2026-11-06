@@ -3,10 +3,8 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "What the builder and the app must agree on: the capability and scope contracts, the gate, the scoped catalog, the model transport, auth, the app store.",
+  "description": "What the builder, the app and any future server must agree on: the capability and scope contracts, the gate, the scoped catalog, the model transport. No DOM, no React.",
   "exports": {
-    "./model/ModelConnection.js": "./src/model/ModelConnection.tsx",
-    "./styles.css": "./src/styles.css",
     "./*.js": "./src/*.ts"
   },
   "scripts": {
@@ -18,11 +16,5 @@
     "@langchain/core": "1.2.17",
     "@langchain/openai": "1.6.2",
     "deepagents": "1.14.2"
-  },
-  "peerDependencies": {
-    "react": "19.3.0"
-  },
-  "devDependencies": {
-    "react": "19.3.0"
   }
 }

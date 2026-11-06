@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { authorizationURL, normalizePortal, pkceChallenge, randomPKCEValue } from "@agentic-workspace/core/auth/portal.js";
-import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/core/auth/oauth-message.js";
-import { CALLBACK_PATH, DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/core/model/connection-config.js";
+import { authorizationURL, normalizePortal, pkceChallenge, randomPKCEValue } from "@agentic-workspace/web/auth/portal.js";
+import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/web/auth/oauth-message.js";
+import { CALLBACK_PATH, DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
 
 test("proposed profiles are explicit HTTPS Responses targets, Astra default, no localhost discovery", () => {
   assert.deepEqual(MODEL_PROFILES.map(({ label, model, baseURL }) => [label, model, baseURL]), [

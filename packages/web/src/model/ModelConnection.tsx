@@ -19,7 +19,7 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { ConnectionSettings } from "./dialogue-safety.js";
+import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
 

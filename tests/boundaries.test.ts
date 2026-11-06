@@ -4,11 +4,14 @@
  *
  * ```
  * builder ─┐
- *          ├─→ providers ─→ core
- * runtime ─┘
+ *          ├─→ web ─→ core
+ * runtime ─┘    ↑
+ *          providers
  * ```
  *
- * They are two programs, and everything they agree on is in `core`. The only
+ * They are two programs, and everything they agree on is in `web` and `core`.
+ * Neither imports a provider: whoever deploys them builds one provider set and
+ * hands it to both. The only
  * thing that crosses between them is a saved scope — a serialised contract
  * read back through `parseAppScope`, not a function call. That is the whole
  * point: if the builder could hand the app an in-memory `AppScope`, the path a
@@ -24,6 +27,10 @@
  *     ancestor lookup, declared or not;
  *   - and a declared dependency can still point the wrong way.
  *
+ * What keeps `core` free of the browser is its own `tsconfig.json`, which has
+ * no DOM library: a `window` there is a type error, and a `react` import is an
+ * undeclared dependency below.
+ *
  * So the rule is a test, and it reads imports rather than intentions.
  */
 
@@ -37,14 +44,15 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "providers" | "runtime" | "builder";
+type Layer = "core" | "web" | "providers" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   core: [],
-  providers: ["core"],
-  runtime: ["core", "providers"],
-  builder: ["core", "providers"],
+  web: ["core"],
+  providers: ["core", "web"],
+  runtime: ["core", "web"],
+  builder: ["core", "web"],
 };
 
 const LAYERS = Object.keys(MAY_IMPORT) as Layer[];

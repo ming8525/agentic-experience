@@ -27,7 +27,7 @@
  * depends on the builder existing.
  */
 
-import type { ConnectionSettings } from "./dialogue-safety.js";
+import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 
 const REQUEST = "agentic-workspace/connection-request";
 const OFFER = "agentic-workspace/connection-offer";

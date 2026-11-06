@@ -13,10 +13,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-workspace/core": "workspace:*",
-    "@agentic-workspace/providers": "workspace:*",
     "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/web": "workspace:*",
     "@langchain/core": "1.2.17",
     "deepagents": "1.14.2"
   },

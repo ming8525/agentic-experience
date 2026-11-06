@@ -1,5 +1,5 @@
 {
-  "name": "@agentic-workspace/web",
+  "name": "@agentic-workspace/site",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -11,10 +11,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-workspace/core": "workspace:*",
-    "@agentic-workspace/runtime": "workspace:*",
-    "@agentic-workspace/builder": "workspace:*",
     "@a2ui/web_core": "0.11.0",
+    "@agentic-workspace/builder": "workspace:*",
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/providers": "workspace:*",
+    "@agentic-workspace/runtime": "workspace:*",
+    "@agentic-workspace/web": "workspace:*",
     "path-browserify": "1.0.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"

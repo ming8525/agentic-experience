@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-workspace/core": "workspace:*"
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/web": "workspace:*"
   },
   "peerDependencies": {
     "react": "19.3.0"
