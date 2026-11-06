@@ -4,7 +4,7 @@
  * Separate from `skill.ts` because this is the only file that needs a bundler:
  * `?raw` is Vite's, so importing this from a Node test would fail on the file
  * extension. Everything mechanical lives next door and is tested there against
- * the same files read from disk; what is proven only by `npm run build` is that
+ * the same files read from disk; what is proven only by `pnpm build` is that
  * these two imports resolve.
  *
  * `place-guidance.md` sits beside `place-capabilities.json` rather than in this

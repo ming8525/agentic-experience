@@ -10,7 +10,7 @@
  * it is measured before anything is built on top of it.
  *
  * Not a `*.test.ts`: it needs a live endpoint and a token, so it cannot be
- * part of `npm test` without making the suite depend on a service. Run it
+ * part of `pnpm test` without making the suite depend on a service. Run it
  * deliberately:
  *
  *   ARCGIS_TOKEN=… ARCGIS_BASE_URL=… ARCGIS_MODEL=… \

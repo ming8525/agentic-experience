@@ -283,14 +283,9 @@ a preference that pretends to be a guarantee is worse than no rule.
 3. **Within a turn, ingest the Host's writes before the agent's components.** A live node
    *does* track a later `updateDataModel`, so this is not what makes a surface correct —
    keep the ordering so a surface is never briefly visible as an empty shape, and because
-   `useAppRunner` is the single place it lives. **This rule was wrongly promoted to
-   "enforced" on 2026-10-29** on the strength of a test that measured the opposite; the
-   cause was a `node_modules` that both npm and pnpm had written, in which an undeclared
-   `@a2ui/web_core` resolved to npm's flat copy while `ui-runtime` resolved the pnpm store
-   copy, each loading its own `@preact/signals-core`. Two signals instances cannot see each
-   other's writes. `@a2ui/web_core` is now a declared dependency pinned to the version
-   `ui-runtime` itself pins, and the test fails with that diagnosis in the message. A
-   measurement taken against a tree two package managers both wrote is not a measurement.
+   `useAppRunner` is the single place it lives. Reactivity depends on one
+   `@preact/signals-core` instance — two cannot see each other's writes — which is why
+   `@a2ui/web_core` is a declared dependency pinned to the version `ui-runtime` pins.
 
 4. **Prefer binding to transcription — but only where A2UI itself calls for it.**
    The protocol's own guidance is explicit: *"If every value you render is static and

@@ -11,7 +11,7 @@
  * The skill text is read from the same `.md` files the browser bundles through
  * `?raw`. Node cannot import that, so the loader differs and the content does
  * not; what the bundle-only path is proving is that the import resolves, which
- * is `npm run build`'s job.
+ * is `pnpm build`'s job.
  */
 
 import assert from "node:assert/strict";

@@ -104,11 +104,8 @@ come from bindings.
 
 - **A live node does track a later data write.** Each turn still ingests the Host's writes
   before the agent's components, in the one place that ordering lives (`useAppRunner`), but
-  for presentation rather than correctness. On 2026-10-29 the same test measured the
-  opposite and `AGENTS.md` rule 3 was wrongly promoted to "enforced" on that basis; the
-  cause was a `node_modules` both npm and pnpm had written, loading two copies of
-  `@preact/signals-core` — see rule 3 for the full diagnosis. `@a2ui/web_core` was an
-  undeclared dependency and is now pinned to the version `ui-runtime` pins.
+  for presentation rather than correctness. This needs a single `@preact/signals-core`, so
+  `@a2ui/web_core` is declared at the version `ui-runtime` pins.
 - **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
   `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
 - **`formatString` interpolates**, despite a Zod signature that reads like a plain
@@ -203,46 +200,18 @@ have caught something.
 Node `^20.19.0 || >=22.12.0`.
 
 ```sh
-npm ci
-npm run dev        # http://127.0.0.1:5174/           the builder
+pnpm install
+pnpm dev           # http://127.0.0.1:5174/           the builder
                    # http://127.0.0.1:5174/app.html   the apps saved in this browser
-npm test
-npm run typecheck
-npm run build
-npm run preview    # http://127.0.0.1:4174
+pnpm test
+pnpm typecheck
+pnpm build
+pnpm preview       # http://127.0.0.1:4174
 ```
 
-npm, and only npm, and **`pnpm dev` is the thing that breaks it**. pnpm 12 runs an install
-before `pnpm run <script>` (`verifyDepsBeforeRun`), so a command nobody thinks of as an
-install writes `pnpm-lock.yaml` and a `node_modules/.pnpm` store on top of npm's tree. That
-is how this broke three times in a week; it was blamed on "a stray `pnpm install`", which
-is why nobody looked at `pnpm run` for ten days. The last occurrence was *during a live
-model run*, served out of a `.pnpm` store a later `npm ci` had already unlinked.
-
-One guard: `"packageManager": "npm@11.19.1"`. `pnpm` here is a Corepack shim, so Corepack
-reads that field and refuses **every** pnpm subcommand — `dev`, `add`, `install`, `update`
-— before pnpm executes anything. Verified by running them.
-
-There was briefly a second, a `preinstall` script refusing a non-npm `npm_config_user_agent`,
-and it is worth recording why it went. `preinstall` means *before the project's dependencies
-are installed*, not *before any dependency change*, so it never fires for `npm install <pkg>`
-or `pnpm add <pkg>` — **and npm behaves exactly the same way**, which is how we know this is
-the hook's defined scope and not a pnpm defect:
-
-```
-npm install          preinstall ran: YES      pnpm install   preinstall ran: YES
-npm install lodash   preinstall ran: NO       pnpm add lodash  preinstall ran: NO
-npm ci               preinstall ran: NO
-```
-
-It did not even cover `npm ci`, the command this file tells people to run. A second guard
-that covers less than the first while implying `add` and `ci` are handled is worse than no
-second guard, so there is one, and what it covers is written down.
-
-`tests/lockfile.test.ts` is then the detector of last resort: a second lockfile, a stale
-one, or a `node_modules` holding both `.package-lock.json` and `.pnpm`. Why it matters is
-rule 3 of `AGENTS.md` — a mixed tree loads two copies of `@preact/signals-core` and the
-symptom is a renderer that silently stops reacting to data writes.
+pnpm only (`packageManager` in `package.json`). `tests/lockfile.test.ts` fails on a second
+lockfile or a second copy of `@preact/signals-core` — a mixed tree loads two and the
+renderer silently stops reacting to data writes (rule 3 of `AGENTS.md`).
 
 Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
 No `.env` is required.
@@ -304,7 +273,7 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **295/295 passing**: the provider conformance suite over three providers and
+`pnpm test` — **294/294 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
@@ -475,7 +444,7 @@ splitting is the obvious later fix, since the builder is a separate page.
 Skill text is bundled through Vite's `?raw`, so a provider's guidance stays an editable
 `.md` file beside its declarations. Node cannot import that, so the tests read the same
 files from disk — what the bundler-only path proves is that the imports resolve, which is
-`npm run build`'s job.
+`pnpm build`'s job.
 
 The dependency audit still reports findings from the `braces`/`micromatch` chain under
 `deepagents`; narrowing the filesystem toolset is not a fix for them.

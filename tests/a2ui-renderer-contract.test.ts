@@ -162,25 +162,10 @@ test("a tree resolved after its data renders that data", () => {
 });
 
 test("a live node does pick up a later data write", () => {
-  // This test has recorded both answers, and the disagreement was never the
-  // renderer's. On 2026-10-29 it measured the opposite — a built node stayed
-  // blank forever — and that was then written into `AGENTS.md` rule 3 as a
-  // correctness requirement. It was an artifact of the installed tree:
-  //
-  //   - `@a2ui/web_core` was an *undeclared* dependency, so it only resolved
-  //     through npm's flat hoist at node_modules/@a2ui/web_core;
-  //   - `ui-runtime` resolved its own copy out of the pnpm store;
-  //   - each copy loaded its own `@preact/signals-core` (two distinct files on
-  //     disk, 103 npm-flat real directories beside 15 pnpm symlinks).
-  //
-  // So the data model's signals came from one signals instance and this
-  // resolver's effects from another, and no write could ever reach a node. The
-  // fix is in package.json: `@a2ui/web_core` is declared at the exact version
-  // `ui-runtime` pins, so it dedupes to one shared instance. Reactivity works,
-  // and rule 3 is back to being a preference.
-  //
-  // The lesson worth keeping is not about this renderer: a measurement taken
-  // against a tree two package managers both wrote is not a measurement.
+  // If this fails, look for two `@preact/signals-core` instances before
+  // blaming the renderer: the data model's signals and this resolver's effects
+  // must come from one copy. `@a2ui/web_core` is declared at the exact version
+  // `ui-runtime` pins so that it dedupes to one.
   const runtime = open();
   runtime.ingest([components(boundTree)]);
   const surface = runtime.getState().surfaces[0]!;

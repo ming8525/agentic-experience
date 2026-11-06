@@ -138,7 +138,7 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
 
 主要偏好:每轮整屏替换(A2UI 自身的模型);优先绑定而非转写(理由是成本,不是安全);两个数据区(`/result` 宿主写、只读;`/draft` 宿主播种、用户编辑);所见即所提交(id 豁免)。
 
-另有一条偏好:一轮之内先灌 Host 的写入、再灌组件。**这条曾被错误地提升为「正确性要求」**(2026-10-29),依据是一次测到「节点创建后永久看不到后续写入」的实测。2026-10-30 查明那是安装树的产物:`@a2ui/web_core` 是一个**未声明的依赖**,只能通过 npm 的扁平提升解析到 `node_modules/@a2ui/web_core`,而 `ui-runtime` 解析的是 pnpm store 里的另一份拷贝,两份各自加载了自己的 `@preact/signals-core`(磁盘上两个不同文件;顶层 103 个 npm 扁平真实目录与 15 个 pnpm 符号链接并存)。两个 signals 实例看不到彼此的写入。现在 `@a2ui/web_core` 已按 `ui-runtime` 所钉的版本声明为直接依赖,**反应式更新正常**,该条回落为偏好(避免空壳一闪)。
+另有一条偏好:一轮之内先灌 Host 的写入、再灌组件。节点能追踪后续写入,所以这只是偏好(避免空壳一闪)。反应式更新依赖唯一一份 `@preact/signals-core`——两个实例看不到彼此的写入——因此 `@a2ui/web_core` 按 `ui-runtime` 所钉的版本声明为直接依赖。
 
 教训与渲染器无关:**在两个包管理器都写过的树上做的实测,不算实测。**
 
@@ -192,17 +192,7 @@ skill 是三者中最弱的一级:`deepagents` 只把名称与描述注入提示
 - **`assertScopeCanRender` 的一条规则明知过宽**:`/draft` 里一个只用于展示的字符串,与一个要用户输入的字符串,在声明里无法区分,因此一律要求 `TextField`。诚实的替代方案是「干脆不设这条规则」,那会放过「播种了一份自己编辑不了的草稿」。
 - **`intent` 不可校验**,这是构造性的。提示词约束它能写什么,没有任何东西验证它。宁可直说,也不加一个证明不了任何事的检查。
 - **包体 ~3.05 MB(gzip ~858 kB)**。两半共用 `deepagents` harness 的代价;代码分割是预期的解法。
-- **只许 npm,而破坏它的命令是 `pnpm dev`。** pnpm 12 在 `pnpm run <script>` 之前会先装一遍
-  (`verifyDepsBeforeRun`),所以一条谁都不会当成安装的命令就足以写出 `pnpm-lock.yaml` 和
-  `node_modules/.pnpm`,盖在 npm 的树上。一周内坏了三次;前两次被记成「误跑了 `pnpm install`」,
-  这个错误的归因正是 `pnpm run` 十天没人去看的原因。最后一次发生在**一次真实模型运行当中**,
-  服务它的 `.pnpm` store 在随后的 `npm ci` 里已被解除链接。现在只有一道闸:`package.json` 里的
-  `packageManager`——此机 `pnpm` 是 corepack shim,corepack 会在 pnpm 执行任何动作之前拒掉
-  **所有**子命令(`dev` / `add` / `install` / `update` 均已实测)。`tests/lockfile.test.ts`
-  是最后一道探测。曾加过第二道 `preinstall` 闸,已撤:`preinstall` 的语义是「安装本项目依赖之前」,
-  因此 `pnpm add <pkg>` 根本不触发它——**`npm install <pkg>` 和 `npm ci` 同样不触发**,
-  可见这是钩子的既定范围,不是 pnpm 的缺陷。一道覆盖面更小、却让人误以为 `add` 和 `ci` 也被管住的
-  闸,比没有这道闸更糟。
+- **只用 pnpm**(`package.json` 的 `packageManager`)。`tests/lockfile.test.ts` 在出现第二个 lockfile 或第二份 `@preact/signals-core` 时失败——混装的树会加载两份 signals,渲染器静默失去响应。
 - 浏览器端没有 CI,所有浏览器结果都是手工 / Playwright 驱动的一次性记录。
 - ArcGIS 传输层**不回放推理内容**(服务端按请求在多后端间负载均衡且无会话亲和,ZDR 加密推理 blob 绑定在签发它的实例上,回放等于抛硬币)。代价是模型在工具轮之间丢失思维链;工具结果文本承载下一轮所需信息。
 
