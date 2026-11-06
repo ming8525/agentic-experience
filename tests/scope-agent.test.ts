@@ -12,10 +12,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createScopeBuilderAgent, MAX_SCOPE_ATTEMPTS } from "../src/builder/scope-agent.js";
-import { BUILT_SCOPE_VERSION, SCOPE_TOOL_NAME } from "../src/builder/scope-tool.js";
-import { ALL_CAPABILITIES, createHostForScope } from "../src/providers/registry.js";
-import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
+import { createScopeBuilderAgent, MAX_SCOPE_ATTEMPTS } from "@agentic-workspace/builder/scope-agent.js";
+import { BUILT_SCOPE_VERSION, SCOPE_TOOL_NAME } from "@agentic-workspace/builder/scope-tool.js";
+import { ALL_CAPABILITIES, createHostForScope } from "@agentic-workspace/providers/registry.js";
+import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 const CAFE_WALKS = {

@@ -4,46 +4,61 @@
  *
  * ```
  * builder ─┐
- *          ├─→ providers ─→ shared
- * app     ─┘
+ *          ├─→ providers ─→ core
+ * runtime ─┘
  * ```
  *
- * They are two programs with two entry points, and everything they agree on is
- * in `shared/`. The only thing that crosses between them is a saved scope — a
- * serialised contract read back through `parseAppScope`, not a function call.
- * That is the whole point: if the builder could hand the app an in-memory
- * `AppScope`, the path a real app takes on load would never be exercised.
+ * They are two programs, and everything they agree on is in `core`. The only
+ * thing that crosses between them is a saved scope — a serialised contract
+ * read back through `parseAppScope`, not a function call. That is the whole
+ * point: if the builder could hand the app an in-memory `AppScope`, the path a
+ * real app takes on load would never be exercised.
  *
- * A rule like that is a comment until something fails when it is broken, and
- * the failure has to come before the import graph is tangled again rather than
- * after. So it is a test, and it reads imports rather than intentions.
+ * Each layer is now a workspace package, and its `package.json` states what it
+ * depends on. pnpm enforces part of that and not the rest, which is what this
+ * file is for:
  *
- * It is also deliberately not a lint plugin or a workspace of four
- * `package.json` files. The directories are already the design; this is the
- * part of a workspace that was actually load-bearing, at about a hundredth of
- * the cost. Promoting it later is a change of paths, not of structure.
+ *   - a relative specifier can walk out of one package and into another's
+ *     `src/` without any manifest noticing;
+ *   - anything the workspace root installs is reachable from every package by
+ *     ancestor lookup, declared or not;
+ *   - and a declared dependency can still point the wrong way.
+ *
+ * So the rule is a test, and it reads imports rather than intentions.
  */
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const SRC = fileURLToPath(new URL("../src/", import.meta.url));
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const SCOPE = "@agentic-workspace/";
 
-type Layer = "shared" | "providers" | "app" | "builder";
+type Layer = "core" | "providers" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
-  shared: [],
-  providers: ["shared"],
-  app: ["shared", "providers"],
-  builder: ["shared", "providers"],
+  core: [],
+  providers: ["core"],
+  runtime: ["core", "providers"],
+  builder: ["core", "providers"],
 };
+
+const LAYERS = Object.keys(MAY_IMPORT) as Layer[];
+
+/** Every directory with its own manifest: the layers, the deployable, the tests. */
+const PACKAGE_DIRS = [
+  ...LAYERS.map((layer) => `packages/${layer}`),
+  ...readdirSync(path.join(ROOT, "apps")).map((name) => `apps/${name}`),
+  "tests",
+];
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
+    if (entry === "node_modules") continue;
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) sourceFiles(full, out);
     else if (/\.(ts|tsx)$/.test(entry)) out.push(full);
@@ -51,55 +66,93 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function layerOf(file: string): Layer | undefined {
-  const [first] = path.relative(SRC, file).split(path.sep);
-  return first === "shared" || first === "providers" || first === "app" || first === "builder"
-    ? first
-    : undefined;
-}
-
-/** Every relative specifier in a file, as a repo-relative path. */
-function importsOf(file: string): string[] {
+function specifiersOf(file: string): string[] {
   const text = readFileSync(file, "utf8");
-  const found: string[] = [];
-  for (const match of text.matchAll(/(?:from|import)\s+["'](\.[^"']*)["']/g)) {
-    const spec = match[1]!.split("?")[0]!;
-    found.push(path.resolve(path.dirname(file), spec));
-  }
-  return found;
+  // Statements only: prose in a JSX string ("from a separate page") is not an import.
+  const statements = /^\s*(?:import\s+["']([^"']+)["']|(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["'])/gm;
+  return [...text.matchAll(statements)].map((match) => (match[1] ?? match[2])!.split("?")[0]!);
 }
 
-test("every file sits in one of the four layers", () => {
-  const stray = sourceFiles(SRC).filter((file) => layerOf(file) === undefined);
-  assert.deepEqual(stray.map((file) => path.relative(SRC, file)), [], "a file outside the four layers");
+/** `@scope/name/sub/path.js` → `@scope/name`; `name/sub` → `name`. */
+function packageNameOf(specifier: string): string {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+}
+
+function manifestOf(dir: string): { name: string; deps: Set<string> } {
+  const manifest = JSON.parse(readFileSync(path.join(ROOT, dir, "package.json"), "utf8"));
+  const deps = new Set<string>();
+  for (const field of ["dependencies", "peerDependencies", "devDependencies"]) {
+    for (const name of Object.keys(manifest[field] ?? {})) deps.add(name);
+  }
+  return { name: manifest.name, deps };
+}
+
+test("every layer is a package, and nothing is left in the old src/", () => {
+  for (const layer of LAYERS) {
+    assert.equal(manifestOf(`packages/${layer}`).name, `${SCOPE}${layer}`);
+  }
+  assert.equal(existsSync(path.join(ROOT, "src")), false, "src/ came back");
 });
 
-test("no layer imports from a layer it may not see", () => {
+test("no relative import leaves its own package", () => {
   const violations: string[] = [];
-  for (const file of sourceFiles(SRC)) {
-    const from = layerOf(file)!;
-    for (const target of importsOf(file)) {
-      const to = layerOf(target);
-      if (to === undefined || to === from) continue;
-      if (!MAY_IMPORT[from].includes(to)) {
-        violations.push(`${path.relative(SRC, file)} → ${path.relative(SRC, target)} (${from} may not import ${to})`);
+  for (const dir of PACKAGE_DIRS) {
+    const home = path.join(ROOT, dir) + path.sep;
+    for (const file of sourceFiles(path.join(ROOT, dir))) {
+      for (const specifier of specifiersOf(file)) {
+        if (!specifier.startsWith(".")) continue;
+        const target = path.resolve(path.dirname(file), specifier);
+        if (!target.startsWith(home)) violations.push(`${path.relative(ROOT, file)} → ${specifier}`);
+      }
+    }
+  }
+  // A path into another package's `src/` skips its manifest and its exports,
+  // and is the shape a quiet coupling takes — the tests reaching into a
+  // provider's files included.
+  assert.deepEqual(violations, []);
+});
+
+test("every package import is declared in the importer's manifest", () => {
+  const violations: string[] = [];
+  for (const dir of PACKAGE_DIRS) {
+    const { name, deps } = manifestOf(dir);
+    for (const file of sourceFiles(path.join(ROOT, dir))) {
+      for (const specifier of specifiersOf(file)) {
+        if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.startsWith("node:")) continue;
+        const imported = packageNameOf(specifier);
+        if (imported === name || builtinModules.includes(imported)) continue;
+        if (!deps.has(imported)) violations.push(`${path.relative(ROOT, file)} → ${imported} (not in ${dir}/package.json)`);
       }
     }
   }
   assert.deepEqual(violations, []);
 });
 
-test("nothing in src imports from tests", () => {
+test("no layer imports from a layer it may not see", () => {
   const violations: string[] = [];
-  for (const file of sourceFiles(SRC)) {
-    for (const target of importsOf(file)) {
-      if (target.includes(`${path.sep}tests${path.sep}`)) {
-        violations.push(`${path.relative(SRC, file)} → ${target}`);
+  for (const from of LAYERS) {
+    for (const file of sourceFiles(path.join(ROOT, "packages", from))) {
+      for (const specifier of specifiersOf(file)) {
+        if (!specifier.startsWith(SCOPE)) continue;
+        const to = packageNameOf(specifier).slice(SCOPE.length) as Layer;
+        if (to !== from && !MAY_IMPORT[from].includes(to)) {
+          violations.push(`${path.relative(ROOT, file)} → ${specifier} (${from} may not import ${to})`);
+        }
       }
     }
   }
+  assert.deepEqual(violations, []);
+});
+
+test("no package imports from tests", () => {
+  const violations: string[] = [];
+  for (const layer of LAYERS) {
+    const declared = manifestOf(`packages/${layer}`).deps;
+    if (declared.has(`${SCOPE}tests`)) violations.push(`packages/${layer}`);
+  }
   // Fixtures moved into `tests/support/` when the two example apps were
-  // deleted; a src file reaching back for one would mean an app had quietly
+  // deleted; a package reaching back for one would mean an app had quietly
   // grown a hand-written scope again.
   assert.deepEqual(violations, []);
 });

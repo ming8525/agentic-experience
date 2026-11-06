@@ -22,11 +22,11 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 
-import { createScopeBuilderAgent } from "../src/builder/scope-agent.js";
-import { ALL_CAPABILITIES } from "../src/providers/registry.js";
-import { readSkill, skillFiles } from "../src/shared/skills/skill.js";
+import { createScopeBuilderAgent } from "@agentic-workspace/builder/scope-agent.js";
+import { ALL_CAPABILITIES } from "@agentic-workspace/providers/registry.js";
+import { readSkill, skillFiles } from "@agentic-workspace/core/skills/skill.js";
 
-const GUIDANCE_PATH = new URL("../src/providers/places/place-guidance.md", import.meta.url);
+const GUIDANCE_PATH = new URL("../packages/providers/src/places/place-guidance.md", import.meta.url);
 const PLACE_GUIDANCE = readSkill(readFileSync(GUIDANCE_PATH, "utf8"), "place-guidance.md");
 
 /** Records the system prompt as the model actually receives it. */

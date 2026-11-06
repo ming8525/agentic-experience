@@ -1,5 +1,5 @@
 {
-  "name": "agentic-workspace-consumer-proof",
+  "name": "agentic-workspace",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,29 +9,16 @@
   },
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
-    "test": "node --import tsx --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort"
-  },
-  "dependencies": {
-    "@a2ui/web_core": "0.11.0",
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
-    "@langchain/core": "1.2.17",
-    "@langchain/openai": "1.6.2",
-    "deepagents": "1.14.2",
-    "path-browserify": "1.0.1",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "dev": "pnpm --filter @agentic-workspace/web dev",
+    "build": "pnpm --filter @agentic-workspace/web build",
+    "preview": "pnpm --filter @agentic-workspace/web preview",
+    "test": "pnpm --filter @agentic-workspace/tests test",
+    "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.3.4"
   }

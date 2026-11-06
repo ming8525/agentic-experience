@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../src/shared/a2ui/regions.js";
-import { createFoodHost, type Order } from "../src/providers/food/food-service.js";
+import { assertHostAuthored } from "@agentic-workspace/core/a2ui/regions.js";
+import { createFoodHost, type Order } from "@agentic-workspace/providers/food/food-service.js";
 import { FOOD_SCOPE } from "./support/example-scopes.js";
 
 const SURFACE = "food";

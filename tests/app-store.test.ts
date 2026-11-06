@@ -17,10 +17,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
-import { createAppStore, ENVELOPE_VERSION, STORAGE_KEY } from "../src/shared/apps/store.js";
-import { ALL_CAPABILITIES } from "../src/providers/registry.js";
-import rawFoodCapabilities from "../src/providers/food/food-capabilities.json";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import { createAppStore, ENVELOPE_VERSION, STORAGE_KEY } from "@agentic-workspace/core/apps/store.js";
+import { ALL_CAPABILITIES } from "@agentic-workspace/providers/registry.js";
+import rawFoodCapabilities from "@agentic-workspace/providers/food/food-capabilities.json";
 import { FOOD_SCOPE, PLACE_SCOPE } from "./support/example-scopes.js";
 
 /** Enough `Storage` for the store, and nothing the store does not use. */

@@ -13,9 +13,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
-import { createSurfaceAgent, TOOL_RESULT_TOKEN_LIMIT } from "../src/app/agent/surface-agent.js";
-import { dataModelWrite, type InvokeResult } from "../src/shared/capability/host.js";
+import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { createSurfaceAgent, TOOL_RESULT_TOKEN_LIMIT } from "@agentic-workspace/runtime/agent/surface-agent.js";
+import { dataModelWrite, type InvokeResult } from "@agentic-workspace/core/capability/host.js";
 import { FOOD_SCOPE } from "./support/example-scopes.js";
 import { FOOD_SURFACE_ID } from "./support/food-turns.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";

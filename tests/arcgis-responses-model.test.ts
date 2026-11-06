@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { createFilesystemMiddleware, StateBackend } from 'deepagents/browser';
-import { ArcGISResponsesModel, ArcGISResponsesError, type ArcGISResponsesConfig, type ArcGISResponsesCallOptions } from '../src/shared/model/arcgis-responses-model.js';
-import { RESPONSES_LIMITS, type JSONObject, type ResponsesErrorCode } from '../src/shared/model/responses-protocol.js';
+import { ArcGISResponsesModel, ArcGISResponsesError, type ArcGISResponsesConfig, type ArcGISResponsesCallOptions } from '@agentic-workspace/core/model/arcgis-responses-model.js';
+import { RESPONSES_LIMITS, type JSONObject, type ResponsesErrorCode } from '@agentic-workspace/core/model/responses-protocol.js';
 
 // Local fetch stubs and real SDK message/tool types only; never real credentials or services.
 const TOKEN = 'synthetic-token-DO-NOT-USE-AS-A-CREDENTIAL';

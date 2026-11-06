@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ContractError } from "../src/shared/capability/read-contract.js";
-import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
-import rawFoodCapabilities from "../src/providers/food/food-capabilities.json";
+import { ContractError } from "@agentic-workspace/core/capability/read-contract.js";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import rawFoodCapabilities from "@agentic-workspace/providers/food/food-capabilities.json";
 
 /** One valid declaration, small enough that each test can break one thing. */
 const PROVIDER = {

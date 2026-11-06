@@ -15,7 +15,7 @@ import {
   readWorkspace,
   workspacePathsOf,
   WORKSPACE_INLINE_LIMIT,
-} from "../src/app/agent/workspace.js";
+} from "@agentic-workspace/runtime/agent/workspace.js";
 import { FOOD_SCOPE } from "./support/example-scopes.js";
 
 /** A data model as a plain map, which is all `readWorkspace` asks for. */

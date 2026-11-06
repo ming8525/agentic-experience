@@ -29,12 +29,13 @@ layers, and one rule:
 
 ```
 builder ─┐
-         ├─→ providers ─→ shared
-app     ─┘
+         ├─→ providers ─→ core
+runtime ─┘
 ```
 
-Everything the two agree on is in `shared/`; the example business capabilities are in
-`providers/`; and the only thing that crosses between the halves is a **saved scope** in
+Each layer is a pnpm workspace package under `packages/`, and `apps/web` is the one
+deployable that mounts them. Everything the two agree on is in `core`; the sample business
+capabilities are in `providers`; and the only thing that crosses between the halves is a **saved scope** in
 `localStorage`, read back through `parseAppScope` against whatever registry this build has.
 The builder's **Preview** is an iframe pointing at `app.html`, which is the same URL an
 end-user opens — so a preview cannot quietly take a different path than the real thing, and
@@ -218,7 +219,7 @@ No `.env` is required.
 
 **Signing in is its own screen**, shown instead of the page rather than in a drawer beneath
 it, because neither half does anything without a model: the builder is a conversation, an
-app's interface is generated. It is one component in `shared/` with two callers, not two
+app's interface is generated. It is one component in `core` with two callers, not two
 placements of a panel. The app index is the single thing that opens without a model —
 looking at what you have is not work a model does. Everything else needs one; the
 hand-written turns that used to stand in for one are test fixtures now.
@@ -232,7 +233,7 @@ breaks whenever someone opens the builder directly.
 
 Select **GPT-6 Astra** (default) or **GPT-6 Sol**, confirm the Portal URL (defaults to
 `https://devext.arcgis.com`), then log in through the popup. Profiles live in
-[`src/shared/model/connection-config.ts`](src/shared/model/connection-config.ts).
+[`packages/core/src/model/connection-config.ts`](packages/core/src/model/connection-config.ts).
 
 The target Portal must already have the exact callback registered
 (`http://127.0.0.1:5174/oauth-callback.html` for dev, `:4174` for preview) and must support
@@ -264,7 +265,7 @@ items out of the replayed history. Dropping the request alone is not enough —
 array verbatim and never reaches its reasoning-aware branch, so a reasoning item would still
 go back out carrying a server-assigned `id` under `store: false`, which is a different
 failure rather than a fix. `stripReasoningFromReplay` in
-[`src/shared/model/arcgis-responses-model.ts`](src/shared/model/arcgis-responses-model.ts) does this where
+[`packages/core/src/model/arcgis-responses-model.ts`](packages/core/src/model/arcgis-responses-model.ts) does this where
 the next request's history is shaped, not in the hardened fetch, which stays a faithful
 report of what the service returned. The model therefore loses its chain of thought between
 tool rounds; the tool result text carries what the next round needs, and the tool loop works.
@@ -273,7 +274,7 @@ it again fails closed.
 
 ## Verification
 
-`pnpm test` — **294/294 passing**: the provider conformance suite over three providers and
+`pnpm test` — **296/296 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
@@ -285,9 +286,10 @@ snapshot, the renderer constraints the design depends on, plus the Responses
 protocol, the ArcGIS model adapter, PKCE session lifecycle and Portal normalisation.
 Typecheck and build pass.
 
-**The layer rule is a test.** `tests/boundaries.test.ts` reads every import in `src/` and
-fails if `app/` and `builder/` reference each other, if `shared/` reaches upward, or if
-anything in `src/` imports a fixture out of `tests/`. A diagram keeps itself honest for
+**The layer rule is a test.** `tests/boundaries.test.ts` reads every import in every package and
+fails if `runtime` and `builder` reference each other, if `core` reaches upward, if a
+relative path walks into another package, or if an import is missing from its package's
+manifest — the part pnpm's own isolation does not cover. A diagram keeps itself honest for
 about a week; this one fails in the commit that breaks it.
 
 **The harness's eviction is pinned, not assumed.** Letting a capability return its whole
@@ -434,7 +436,7 @@ models, Portals, or Origins.
 
 `deepagents/browser` is the agent harness for both halves of the app. The browser entry
 needs the `process.platform` define and the bare-`path` alias in
-[`vite.config.ts`](vite.config.ts); both were already there from an earlier SDK spike.
+[`vite.config.ts`](apps/web/vite.config.ts); both were already there from an earlier SDK spike.
 
 The bundle is ~3.05 MB (~858 kB gzipped) and the build reports `node:path` and `util` as
 externalised through `langsmith` and `fill-range`. That cost is accepted for now on the

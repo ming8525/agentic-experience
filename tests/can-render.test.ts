@@ -10,13 +10,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ContractError } from "../src/shared/capability/read-contract.js";
-import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
-import type { AppScope } from "../src/shared/scope/contract.js";
+import { ContractError } from "@agentic-workspace/core/capability/read-contract.js";
+import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
+import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
 import { FOOD_CAPABILITIES, FOOD_SCOPE } from "./support/example-scopes.js";
-import { parseAppScope } from "../src/shared/scope/load-scope.js";
+import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 import { PLACE_CAPABILITIES, PLACE_SCOPE } from "./support/example-scopes.js";
-import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
 import { SCANNER_CAPABILITIES_RAW } from "./support/scanner-provider.js";
 
 const SCANNER = createCapabilityRegistry([SCANNER_CAPABILITIES_RAW]);

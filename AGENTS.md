@@ -17,7 +17,7 @@ This is the thesis the repository exists to validate. Everything below follows f
 Two artifacts, with a line between them that matters:
 
 ```jsonc
-// src/providers/food/food-capabilities.json — what exists. Declared with the implementation.
+// packages/providers/src/food/food-capabilities.json — what exists. Declared with the implementation.
 {
   "provider": "food-ordering-host",
   "capabilities": [ { "name": "...", "input": [...], "effect": "...", "confirm": true,
@@ -81,13 +81,13 @@ For a capability whose real product is a change to something stateful, `output` 
 capability with nothing to say in the data model would leave the generated surface unable
 to report its own effect.
 
-`createCapabilityRegistry` (`src/shared/capability/registry.ts`) reads provider declarations and
+`createCapabilityRegistry` (`packages/core/src/capability/registry.ts`) reads provider declarations and
 enforces the invariants nothing downstream re-checks: a write must declare `confirm`
 (the Host gates on `confirm`, not on `effect`), `output` lands in `/result`, `seed` in
 `/draft`, and two providers may not claim one name — a method name is also an action name,
 so resolving a collision would decide at load time what the user thinks they are clicking.
-`parseAppScope` (`src/shared/scope/load-scope.ts`) is then the only way a scope enters the
-program. The shared readers are in `src/shared/capability/read-contract.ts`; every refusal names
+`parseAppScope` (`packages/core/src/scope/load-scope.ts`) is then the only way a scope enters the
+program. The shared readers are in `packages/core/src/capability/read-contract.ts`; every refusal names
 the value at fault, because the reader of that message will eventually be a model
 repairing its own scope.
 
@@ -141,8 +141,8 @@ somewhere to land. The method set is what the builder is really designing.
 
 ```
 builder ─┐
-         ├─→ providers ─→ shared
-app     ─┘
+         ├─→ providers ─→ core
+runtime ─┘
 ```
 
 **The builder and the app do not know about each other.** They are two programs with two
@@ -157,11 +157,14 @@ It lends the frame its sign-in by `postMessage` rather than writing a token to s
 moving a credential out of a closure and into something an injected script can read is a
 change to the threat model, not a plumbing decision.
 
-What goes where: `shared/` is everything the two halves must agree on (the capability and
-scope contracts, the gate, the scoped catalog, the model transport, auth, the app store);
-`providers/` is the business layer an adopter replaces; `app/` and `builder/` are the two
-programs. Directories rather than workspace packages — the part of a workspace that was
-load-bearing here was "who may import whom", and that is the test.
+What goes where: `packages/core` is everything the two halves must agree on (the capability
+and scope contracts, the gate, the scoped catalog, the model transport, auth, the app store);
+`packages/providers` is the business layer an adopter replaces — two samples, food and
+places; `packages/runtime` and `packages/builder` are the two programs; `apps/web` is the
+one deployable that mounts them. Each is a pnpm workspace package whose manifest states its
+dependencies, and `tests/boundaries.test.ts` checks what pnpm does not: no relative path
+into another package, no import the manifest does not declare, no edge pointing the wrong
+way.
 
 **There are no hand-written apps.** The build ships capabilities; every scope over them
 comes out of a conversation. Two fixture scopes and the hand-written turns live in
@@ -169,7 +172,7 @@ comes out of a conversation. Two fixture scopes and the hand-written turns live 
 the product. Two consequences worth stating, because both were paid for knowingly:
 
 - a provider that has something on screen must contribute a `ProviderPanel`
-  (`src/shared/capability/panel.ts`) — there is no app around it to wire a map by hand, and
+  (`packages/core/src/capability/panel.ts`) — there is no app around it to wire a map by hand, and
   the runner must stay the one file that does not know what app it is running;
 - the no-login *browser* walkthrough is gone. The headless turn tests keep the assertions,
   but checking a UI change in a browser now costs a live model call on a transport that
@@ -177,7 +180,7 @@ the product. Two consequences worth stating, because both were paid for knowingl
 
 ## The builder, and where a rule lives
 
-The builder designs against the combined registry (`src/providers/registry.ts`), submits
+The builder designs against the combined registry (`packages/providers/src/registry.ts`), submits
 through one tool, and the app it produces runs in `app.html` — which is the only way "a
 scope is an app" stops being an argument.
 
@@ -199,13 +202,13 @@ prompt inlines, not a skill.
 
 Two checks the builder slice added, both derived rather than opinionated:
 
-- `assertScopeCanRender` (`src/shared/scope/can-render.ts`) — can the chosen component subset draw
+- `assertScopeCanRender` (`packages/core/src/scope/can-render.ts`) — can the chosen component subset draw
   the shapes the chosen capabilities declare? An array output with no repeater, a boolean
   draft field with no `CheckBox`, a write with no `Button`: each passes every other check
   and then cannot be drawn, which surfaces as the model failing to generate and reads as a
   prompt problem. It is a floor, not an opinion, and one rule knowingly over-reaches (a
   display-only string in a `/draft` is indistinguishable from one meant to be typed).
-- `createCompositeHost` (`src/shared/capability/host.ts`) — one Host over several providers,
+- `createCompositeHost` (`packages/core/src/capability/host.ts`) — one Host over several providers,
   routing by action name. A router rather than a merged table, because each provider owns
   state the others cannot see: its own `available`, its own replay map.
 
@@ -213,7 +216,7 @@ Two checks the builder slice added, both derived rather than opinionated:
 here: a scope says what an app can do, not how its conversation begins, so the prototype
 offered one button per read capability with a text field per parameter. That was a console,
 not an app, and it was honest only while nothing turned a sentence into a call. Something
-does now — the scope's read capabilities are the surface agent's tools (`src/app/agent/
+does now — the scope's read capabilities are the surface agent's tools (`packages/runtime/src/agent/
 capability-tools.ts`) — so the front door is a composer and which capability answers a
 sentence is the model's problem, as it is in every other conversation.
 
@@ -254,7 +257,7 @@ Three consequences, each paid for knowingly:
   nothing looking like a button that did nothing.
 - **The conversation remembers sentences, not results.** Resending tool results would grow
   without bound and would be *wrong* — the user has been editing since. Each turn carries a
-  snapshot of the data model instead (`src/app/agent/workspace.ts`), which is the only
+  snapshot of the data model instead (`packages/runtime/src/agent/workspace.ts`), which is the only
   thing that can report "the quantity is three now": no capability returns it, and calling
   one again would overwrite it rather than recover it.
 
@@ -350,7 +353,7 @@ in `tests/a2ui-renderer-contract.test.ts`:
   silent way. A `Button`'s `child`, a `Column`'s `children`, a template's `componentId`:
   each names another component in the same array, and an id that matches nothing renders a
   component with nothing inside it — a button with no label, no error anywhere.
-  `assertReferencedComponentsExist` (`src/shared/a2ui/regions.ts`) refuses it, over the
+  `assertReferencedComponentsExist` (`packages/core/src/a2ui/regions.ts`) refuses it, over the
   property names `createScopedCatalog` reads off the tool schema rather than a list kept
   here: the full catalog has five such properties (`child`, `children`, `content`, `tabs`,
   `trigger`) where a hand-written list would plausibly have had two.
@@ -361,7 +364,7 @@ in `tests/a2ui-renderer-contract.test.ts`:
   is *the ID of the child component*. The obvious repair from that message is
   `child: "查看菜单"` — refused by nothing, rendered as an empty button. A refusal that
   steers the model into an unvalidated mistake is worse than no refusal, so the dropped
-  sentence is added back by `referenceAdvice` in `src/app/agent/surface-agent.ts`, and only
+  sentence is added back by `referenceAdvice` in `packages/runtime/src/agent/surface-agent.ts`, and only
   for a refusal that names such a property.
 - The published catalog JSON declares all 25 functions as of 0.0.1-beta.9, so
   `buildUIInstructions` and the generated send-tool schema can both name `divide` and the

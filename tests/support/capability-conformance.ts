@@ -20,12 +20,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../../src/shared/a2ui/regions.js";
-import type { MethodSpec } from "../../src/shared/capability/contract.js";
-import type { Host, InvokeResult } from "../../src/shared/capability/host.js";
-import { createCapabilityRegistry, type CapabilityRegistry } from "../../src/shared/capability/registry.js";
-import { parseAppScope } from "../../src/shared/scope/load-scope.js";
-import type { AppScope } from "../../src/shared/scope/contract.js";
+import { assertHostAuthored } from "@agentic-workspace/core/a2ui/regions.js";
+import type { MethodSpec } from "@agentic-workspace/core/capability/contract.js";
+import type { Host, InvokeResult } from "@agentic-workspace/core/capability/host.js";
+import { createCapabilityRegistry, type CapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
+import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
 
 export interface Call {
   readonly method: string;

@@ -1,0 +1,25 @@
+{
+  "name": "@agentic-workspace/web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The one deployable: builder (index.html), app (app.html), and the OAuth callback.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/runtime": "workspace:*",
+    "@agentic-workspace/builder": "workspace:*",
+    "@a2ui/web_core": "0.11.0",
+    "path-browserify": "1.0.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "vite": "8.3.4"
+  }
+}

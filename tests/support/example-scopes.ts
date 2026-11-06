@@ -12,16 +12,16 @@
  * from here.
  */
 
-import { FOOD_CAPABILITIES } from "../../src/providers/food/food-service.js";
-import { PLACE_CAPABILITIES } from "../../src/providers/places/place-map.js";
-import { assertScopeCanRender } from "../../src/shared/scope/can-render.js";
-import type { AppScope } from "../../src/shared/scope/contract.js";
-import { parseAppScope } from "../../src/shared/scope/load-scope.js";
+import { FOOD_CAPABILITIES } from "@agentic-workspace/providers/food/food-service.js";
+import { PLACE_CAPABILITIES } from "@agentic-workspace/providers/places/place-map.js";
+import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
+import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
+import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 import rawFoodScope from "./food-ordering.scope.json";
 import rawPlaceScope from "./place-finder.scope.json";
 
 export { FOOD_CAPABILITIES, PLACE_CAPABILITIES };
-export { identityPathsOf } from "../../src/shared/scope/identity.js";
+export { identityPathsOf } from "@agentic-workspace/core/scope/identity.js";
 
 export const FOOD_SCOPE: AppScope = parseAppScope(rawFoodScope, FOOD_CAPABILITIES);
 export const PLACE_SCOPE: AppScope = parseAppScope(rawPlaceScope, PLACE_CAPABILITIES);

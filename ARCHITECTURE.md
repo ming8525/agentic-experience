@@ -25,7 +25,7 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
 
 ### capability(能力)—— 唯一的原子单元
 
-一个 capability = 这份构建**真的能做的一件事**,声明写在实现旁边(`src/*/\*-capabilities.json` 与同目录的实现成对)。
+一个 capability = 这份构建**真的能做的一件事**,声明写在实现旁边(`packages/providers/src/*/\*-capabilities.json` 与同目录的实现成对)。
 
 声明包含全部**可强制**的内容:
 
@@ -146,7 +146,7 @@ end-user → 跟这个 app 对话 → app 用「生成的界面」回答
 
 ## 5. 两个 agent,唯一的差别
 
-两者同构:`deepagents/browser`、单一工具、schema 即契约 / handler 即闸门、轮内 3 次修复预算、拒绝信息写给模型读(不是给开发者看的日志)。共享代码在 `src/agent/tool-loop.ts`。
+两者同构:`deepagents/browser`、单一工具、schema 即契约 / handler 即闸门、轮内 3 次修复预算、拒绝信息写给模型读(不是给开发者看的日志)。共享代码在 `packages/core/src/model/tool-loop.ts`。
 
 **唯一差别:surface agent 强制调用工具,builder 不强制。**
 

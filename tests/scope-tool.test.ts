@@ -20,11 +20,11 @@ import {
   readScopeSubmission,
   SCOPE_TOOL_NAME,
   scopeToJson,
-} from "../src/builder/scope-tool.js";
-import { ContractError } from "../src/shared/capability/read-contract.js";
-import { ALL_CAPABILITIES, createHostForScope } from "../src/providers/registry.js";
-import { assertScopeCanRender } from "../src/shared/scope/can-render.js";
-import { parseAppScope } from "../src/shared/scope/load-scope.js";
+} from "@agentic-workspace/builder/scope-tool.js";
+import { ContractError } from "@agentic-workspace/core/capability/read-contract.js";
+import { ALL_CAPABILITIES, createHostForScope } from "@agentic-workspace/providers/registry.js";
+import { assertScopeCanRender } from "@agentic-workspace/core/scope/can-render.js";
+import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 
 const spec = createScopeToolSpec(ALL_CAPABILITIES);
 

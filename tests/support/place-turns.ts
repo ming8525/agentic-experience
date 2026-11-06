@@ -14,7 +14,7 @@
 
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { A2UI_PROTOCOL_VERSION } from "@agentic-ui-experience/ui-core";
-import type { ComponentDefinition } from "../../src/shared/a2ui/regions.js";
+import type { ComponentDefinition } from "@agentic-workspace/core/a2ui/regions.js";
 import { PLACE_SCOPE } from "./example-scopes.js";
 
 export const PLACE_SURFACE_ID = "places";

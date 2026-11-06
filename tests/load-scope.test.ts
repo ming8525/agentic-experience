@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
-import { ContractError, parseAppScope } from "../src/shared/scope/load-scope.js";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import { ContractError, parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 import { FOOD_CAPABILITIES, FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
-import { createFoodHost } from "../src/providers/food/food-service.js";
-import { describeServiceContract } from "../src/app/agent/surface-prompt.js";
+import { createFoodHost } from "@agentic-workspace/providers/food/food-service.js";
+import { describeServiceContract } from "@agentic-workspace/runtime/agent/surface-prompt.js";
 import rawFoodScope from "./support/food-ordering.scope.json";
 
 /** A scope over the food capabilities, small enough to break one thing at a time. */

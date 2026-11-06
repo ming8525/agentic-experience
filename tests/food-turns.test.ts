@@ -6,10 +6,10 @@ import {
   assertNoAgentDataWrites,
   assertWhatYouSeeIsWhatYouSubmit,
   describeSurfaceBindings,
-} from "../src/shared/a2ui/regions.js";
+} from "@agentic-workspace/core/a2ui/regions.js";
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
-import { createFoodHost, type FoodHost } from "../src/providers/food/food-service.js";
+import { createFoodHost, type FoodHost } from "@agentic-workspace/providers/food/food-service.js";
 import {
   componentsOf,
   createFoodSurface,
@@ -18,7 +18,7 @@ import {
   turnOrderConfirmed,
   turnRestaurantList,
 } from "./support/food-turns.js";
-import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 

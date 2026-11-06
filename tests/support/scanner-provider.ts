@@ -18,15 +18,15 @@
  * mechanism is general without shipping a demo nobody asked for.
  */
 
-import type { MethodSpec } from "../../src/shared/capability/contract.js";
-import { createCapabilityRegistry } from "../../src/shared/capability/registry.js";
+import type { MethodSpec } from "@agentic-workspace/core/capability/contract.js";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
 import {
   createHost,
   dataModelWrite as write,
   type Host,
   type Implementation,
   type InvokeResult,
-} from "../../src/shared/capability/host.js";
+} from "@agentic-workspace/core/capability/host.js";
 
 export const SCANNER_CAPABILITIES_RAW = {
   provider: "badge-scanner",

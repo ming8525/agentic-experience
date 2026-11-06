@@ -4,10 +4,10 @@ import test from "node:test";
 import { A2UI_PROTOCOL_VERSION as V, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
-import { createScopedCatalog, type BasicComponentName } from "../src/shared/a2ui/scoped-catalog.js";
-import { assertReferencedComponentsExist, type ComponentDefinition } from "../src/shared/a2ui/regions.js";
+import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { assertReferencedComponentsExist, type ComponentDefinition } from "@agentic-workspace/core/a2ui/regions.js";
 import { FOOD_SCOPE } from "./support/example-scopes.js";
-import { buildSurfaceSystemPrompt, describeServiceContract } from "../src/app/agent/surface-prompt.js";
+import { buildSurfaceSystemPrompt, describeServiceContract } from "@agentic-workspace/runtime/agent/surface-prompt.js";
 
 const scoped = createScopedCatalog({
   id: FOOD_SCOPE.catalogId,

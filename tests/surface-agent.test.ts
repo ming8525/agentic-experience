@@ -16,9 +16,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
-import { createFoodHost } from "../src/providers/food/food-service.js";
-import { createSurfaceAgent, MAX_SURFACE_ATTEMPTS, SurfaceGenerationError } from "../src/app/agent/surface-agent.js";
+import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { createFoodHost } from "@agentic-workspace/providers/food/food-service.js";
+import { createSurfaceAgent, MAX_SURFACE_ATTEMPTS, SurfaceGenerationError } from "@agentic-workspace/runtime/agent/surface-agent.js";
 import { FOOD_SCOPE, identityPathsOf } from "./support/example-scopes.js";
 import { FOOD_SURFACE_ID } from "./support/food-turns.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";

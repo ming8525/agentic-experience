@@ -1,0 +1,28 @@
+{
+  "name": "@agentic-workspace/core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "What the builder and the app must agree on: the capability and scope contracts, the gate, the scoped catalog, the model transport, auth, the app store.",
+  "exports": {
+    "./model/ModelConnection.js": "./src/model/ModelConnection.tsx",
+    "./styles.css": "./src/styles.css",
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
+    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
+    "@langchain/core": "1.2.17",
+    "@langchain/openai": "1.6.2",
+    "deepagents": "1.14.2"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0"
+  }
+}

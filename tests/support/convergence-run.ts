@@ -31,12 +31,12 @@
  * and loses nothing about safety.
  */
 
-import { createScopedCatalog } from "../../src/shared/a2ui/scoped-catalog.js";
-import { createSurfaceAgent } from "../../src/app/agent/surface-agent.js";
-import { createFoodHost } from "../../src/providers/food/food-service.js";
-import { describeWorkspace, readWorkspace, workspacePathsOf } from "../../src/app/agent/workspace.js";
+import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { createSurfaceAgent } from "@agentic-workspace/runtime/agent/surface-agent.js";
+import { createFoodHost } from "@agentic-workspace/providers/food/food-service.js";
+import { describeWorkspace, readWorkspace, workspacePathsOf } from "@agentic-workspace/runtime/agent/workspace.js";
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
-import type { DialogueMessage } from "../../src/app/agent/surface-prompt.js";
+import type { DialogueMessage } from "@agentic-workspace/runtime/agent/surface-prompt.js";
 import { FOOD_SCOPE, identityPathsOf } from "./example-scopes.js";
 import { FOOD_SURFACE_ID } from "./food-turns.js";
 

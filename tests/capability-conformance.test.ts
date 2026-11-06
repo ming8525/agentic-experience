@@ -11,15 +11,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import rawFoodCapabilities from "../src/providers/food/food-capabilities.json";
-import rawPlaceCapabilities from "../src/providers/places/place-capabilities.json";
-import { createFoodHost } from "../src/providers/food/food-service.js";
-import { createPlaceMapHost } from "../src/providers/places/place-map.js";
-import type { Host } from "../src/shared/capability/host.js";
-import { dataModelWrite } from "../src/shared/capability/host.js";
-import { createCapabilityRegistry } from "../src/shared/capability/registry.js";
-import { createHostFor } from "../src/providers/registry.js";
-import { parseAppScope } from "../src/shared/scope/load-scope.js";
+import rawFoodCapabilities from "@agentic-workspace/providers/food/food-capabilities.json";
+import rawPlaceCapabilities from "@agentic-workspace/providers/places/place-capabilities.json";
+import { createFoodHost } from "@agentic-workspace/providers/food/food-service.js";
+import { createPlaceMapHost } from "@agentic-workspace/providers/places/place-map.js";
+import type { Host } from "@agentic-workspace/core/capability/host.js";
+import { dataModelWrite } from "@agentic-workspace/core/capability/host.js";
+import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
+import { createHostFor } from "@agentic-workspace/providers/registry.js";
+import { parseAppScope } from "@agentic-workspace/core/scope/load-scope.js";
 import {
   assertWritesOnlyWhereDeclared,
   runProviderConformance,

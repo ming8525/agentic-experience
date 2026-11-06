@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertHostAuthored } from "../src/shared/a2ui/regions.js";
-import { createPlaceMapHost, type PlaceMapHost } from "../src/providers/places/place-map.js";
-import { identityPathsOf } from "../src/shared/scope/identity.js";
+import { assertHostAuthored } from "@agentic-workspace/core/a2ui/regions.js";
+import { createPlaceMapHost, type PlaceMapHost } from "@agentic-workspace/providers/places/place-map.js";
+import { identityPathsOf } from "@agentic-workspace/core/scope/identity.js";
 import { PLACE_CAPABILITIES, PLACE_SCOPE } from "./support/example-scopes.js";
 
 const SURFACE = "places";

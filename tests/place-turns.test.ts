@@ -5,11 +5,11 @@ import {
   assertNoAgentDataWrites,
   assertWhatYouSeeIsWhatYouSubmit,
   describeSurfaceBindings,
-} from "../src/shared/a2ui/regions.js";
-import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+} from "@agentic-workspace/core/a2ui/regions.js";
+import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { componentsOf } from "./support/food-turns.js";
-import { createPlaceMapHost, type PlaceMapHost } from "../src/providers/places/place-map.js";
-import { identityPathsOf } from "../src/shared/scope/identity.js";
+import { createPlaceMapHost, type PlaceMapHost } from "@agentic-workspace/providers/places/place-map.js";
+import { identityPathsOf } from "@agentic-workspace/core/scope/identity.js";
 import { PLACE_SCOPE } from "./support/example-scopes.js";
 import {
   createPlaceSurface,
