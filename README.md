@@ -19,11 +19,14 @@ binds one.
 
 - **Sign in first.** Everything is one page, and signing in is its own screen in front of
   it (`/login`); the sign-in then holds while you move between the builder and apps.
-- **The builder** (`/build`) takes a web map's item id, opens the app itself as its preview,
-  drafts what the app is for from the map's layers and fields (one model call, an optional
-  note to steer it), and saves. **An app is saved as**
+- **The builder** (`/build`): the header holds the app's title, its map (a picker listing
+  your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
+  app. On the left, a conversation writes what the app is for (tools `setTitle`, `setIntent`),
+  with the current title and intent shown above it; on the right, the app itself as its
+  preview, its chat behind "Try the app". **An app is saved as**
   `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent } }` —
-  nothing about the map's contents — in this browser's `localStorage`.
+  nothing about the map's contents — in this browser's `localStorage`. An app whose portal
+  is not the signed-in one is refused with both named, not loaded.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
 - **The chat** beside it talks to a model with five map tools — `queryFeatures`,
   `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo` — and every answer that
@@ -38,11 +41,12 @@ scope-designing builder were removed; they are on a remote backup branch.
 
 ```
 packages/core       the scoped A2UI catalog and its checks, the model transport. No DOM.
-packages/web        sign-in, in-page navigation, page chrome
+packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
 packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt,
-                    the app definition and its store
-packages/builder    binding an app to a map, drafting its intent, the apps list.
+                    the app definition and its store, ChatView (shared with the builder)
+packages/builder    the builder page and its conversation (setTitle, setIntent), the map
+                    picker, the apps list.
                     The runtime never imports it.
 apps/app            the one deployable: routes, and the sign-in shared by every page
 tests               node:test, no browser; a fake map port and a scripted model
@@ -64,7 +68,7 @@ pnpm preview      # http://127.0.0.1:4175
 The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
 (2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
 string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
-`6ff29945e7264bb8a07bf2f6668a0588`; give it to the builder, or open
+`6ff29945e7264bb8a07bf2f6668a0588`; pick it in the builder (or paste the id), or open
 `/?webmap=6ff29945e7264bb8a07bf2f6668a0588` to try it unsaved.
 
 Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
@@ -92,12 +96,14 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 173/173 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 180/180 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
-a headless A2UI surface; the app store against an in-memory `Storage`. Five rules were checked
-by mutation — folding the layer filter into queries, refusing bindings to another turn's
-result, ingesting data before components, the runtime never importing the builder, and an
-ungrouped statistic carrying no record count — and each mutation fails a test.
+a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
+against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
+queries, refusing bindings to another turn's result, ingesting data before components, the
+runtime never importing the builder, an ungrouped statistic carrying no record count, the
+builder's tools refusing with no map open, and refusing an app on another portal — and each
+mutation fails a test.
 
 **Live** (2026-11-06, GPT-6 Astra, ChicagoCr, driven through the real UI with Playwright
 after a human sign-in; one run each, so observations rather than rates):
@@ -121,6 +127,19 @@ after a human sign-in; one run each, so observations rather than rates):
 | Sign out | back to `/login?next=/?app=…` |
 | same question, after the fix below, signed in again | an ungrouped total (134) then a grouped count, both first time; 29 s |
 
+**Builder, with a header, map picker and conversation** (same day, rerun after the earlier
+builder above was replaced):
+
+| Step | Result |
+| --- | --- |
+| "给社区民警用，写个草稿" with no map open | told to pick a map with the Map button; 6 s |
+| Map picker | listed the signed-in user's web maps on devext (the `X-Esri-Authorization` header was accepted cross-origin); non-public ones marked |
+| pick ChicagoCr, same request | `setIntent` (160 characters, Chinese, no field names) and `setTitle`; the summary card and header title followed; 13 s |
+| preview chat | collapsed behind "Try the app" (after a CSS fix: `hidden` lost to `display: flex`); expanded, "2015 年有多少起抢劫？" → 3, 23 s; hidden and reopened, the conversation was still there |
+| Save / edit the title | header went Not saved yet → Saved → Unsaved changes; Open app is inert until saved |
+| Open app, "哪种犯罪最多？" | chat open with no toggle, through `ChatView`; ROBBERY 59 first |
+| `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals, with Sign out |
+
 Every surface was accepted on its first submission. Three things worth knowing:
 
 - **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
@@ -140,7 +159,7 @@ Every surface was accepted on its first submission. Three things worth knowing:
 define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
 `@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The main chunk is ~2.97 MB (~840 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
+The main chunk is ~2.98 MB (~845 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
 Code splitting the agent harness is the obvious later fix.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,

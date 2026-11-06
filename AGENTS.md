@@ -50,12 +50,22 @@ is reported on its own; sharing an app needs a store others can read (a portal i
 the same JSON), which is a different store, not a different format.
 
 The builder (`packages/builder`) previews **the app itself** — `MapApp`, the component an
-app's own page renders — so what the author talks to is what a user will. It drafts the
-intent in one tool-less model call from the map's title and schema, told not to list fields:
-the app's model sees the schema every turn, and an intent that repeated it would be the one
+app's own page renders, with its chat behind "Try the app" — so what the author talks to is
+what a user will. The definition is written by a conversation (the same `ChatView` the app
+uses) whose tools are `setTitle` and `setIntent`. The tools hold the rules: their limits are
+`checkIntent`/`checkTitle`, the ones a saved definition is parsed with, so nothing written
+can fail at save; with no map open both refuse. The prompt says not to list fields: the
+app's model sees the schema every turn, and an intent that repeated it would be the one
 place an app recorded what it depends on. What the builder reads from the map is used and
 dropped. **The runtime never imports the builder** (`tests/boundaries.test.ts`), so an app
 can be deployed without it.
+
+Maps are bound on **the signed-in portal**; there is no portal field. The map picker lists
+the user's web maps through portal REST (`packages/web/src/portal/web-maps.ts`), with the
+token in the `X-Esri-Authorization` header and never in a URL — which is also why it shows
+no thumbnails. The main map still loads without the sign-in, so a non-public map is listed
+with a warning that it may not open. An app whose `map.portal` is not the signed-in portal is
+refused with both named (`portalMismatch`), rather than loaded under the wrong account.
 
 **One document, one sign-in.** The builder, the apps list and every app are one page with
 in-page navigation (`packages/web/src/navigation.ts`); the token lives in page memory, and a
@@ -236,8 +246,9 @@ in `tests/a2ui-renderer-contract.test.ts`:
 
 ## Dependency boundaries
 
-- `deepagents/browser` is the agent harness for the app's conversation. The builder's one
-  draft call uses the model directly; it has no tools to loop over. The bundle cost is recorded in the README; code splitting is the intended fix.
+- `deepagents/browser` is the agent harness for both conversations, the app's and the
+  builder's. Two tools would fit a hand-written loop, but the transport's handling is tested
+  once, there, and the builder is meant to grow. The bundle cost is recorded in the README; code splitting is the intended fix.
 - `createDeepAgent({ tools: [] })` is not a tool-free agent. Narrow the filesystem
   middleware explicitly and tell the model not to reach for what is left. The floor —
   `read_file` plus `task` over a `StateBackend` — turns out to be exactly what skills need:

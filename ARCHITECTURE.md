@@ -39,9 +39,13 @@ apps/app ─→ builder ─→ runtime ─┬─→ map ──→ core
 apps/app 一个部署、一个文档：/login、/（app 列表）、/build、/?app=id。
          登录只做一次，页面之间不刷新，token 只在内存里。
 
-builder  BuilderPage   绑定地图、写 intent、预览（预览就是 runtime 的 MapApp）、保存
-         intent-draft  一次不带工具的模型调用：地图标题 + schema → intent 草稿
+builder  BuilderPage   顶栏放标题、地图选择、保存状态、Save、Open app；
+                       左边是 builder 对话，右边是预览（runtime 的 MapApp，app 的 chat 默认收起）
+         agent/        builder 对话：工具只有 setTitle、setIntent，限制和保存时的校验同一份
+         MapPicker     列出当前登录 portal 上我的 Web Map（portal REST），或直接输入 itemId
          AppsPage      本浏览器里保存的 app
+
+runtime  ChatView      app 和 builder 共用的对话界面
 
 runtime  AppPage（主地图 + chat）
          app-definition / app-store  app 定义的校验和存储
@@ -104,6 +108,8 @@ map      port.ts       地图接口（MapPort）
 - **上下文带偏。** 有歧义的请求会沿用上一轮的条件。例如"只显示没有逮捕的"被理解为"2015 年的抢劫案里没有逮捕的"。
 - **`UIAgentSurface` 的 `onAction` 属性不触发点击。** 现在改为在 runtime 级别接收点击，但还没查清原因。
 - **app 只存在本浏览器**（`localStorage`），换浏览器或分享给别人都打不开。需要 Portal item 存储。
+- **主地图不带登录加载。** 地图选择器能列出私有 Web Map，但它们可能打不开。要让 SDK 带上 token，它会把 token 放进请求 URL，这和"token 不进 URL"的规则冲突，还没解决。
+- **builder 每次改 intent，预览里 app 的对话都会重置**，因为 app 的 agent 是按 intent 创建的。
 - **登录过期会跳回登录页**，当前页面的对话会丢。凭证不续期。
 - **schema 是全量内联的。** 遇到大 WebMap 时会直接拒绝，此时需要 embedding 检索。
 - **没有写操作和编辑功能。** 需要先有确认卡片。

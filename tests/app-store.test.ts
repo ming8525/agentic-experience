@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AppDefinitionError, definitionFromAddress, parseDefinition, type MapAppDefinition } from "@agentic-workspace/runtime/app-definition.js";
+import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/runtime/app-definition.js";
 import { createAppStore } from "@agentic-workspace/runtime/app-store.js";
 
 const CHICAGO: MapAppDefinition = {
@@ -109,4 +109,14 @@ test("an address binds a map to try without saving, through the same checks", ()
   const tried = definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&intent=%E6%A1%88%E4%BB%B6");
   assert.deepEqual(tried, { map: { portal: "https://devext.arcgis.com", itemId: CHICAGO.map.itemId }, intent: "案件" });
   assert.throws(() => definitionFromAddress("?webmap=abc"), /not a portal item id/);
+});
+
+test("an app opens only under a sign-in to the portal its map is on, and says both when not", () => {
+  assert.equal(portalMismatch("https://devext.arcgis.com", "https://devext.arcgis.com"), null);
+  assert.equal(portalMismatch("https://devext.arcgis.com", "https://DEVEXT.arcgis.com/"), null, "the same portal written differently");
+  assert.equal(
+    portalMismatch("https://devext.arcgis.com", "https://www.arcgis.com"),
+    "This app's map is on https://devext.arcgis.com, and you are signed in to https://www.arcgis.com. Sign out, and sign in to https://devext.arcgis.com to open it.",
+  );
+  assert.match(portalMismatch("https://devext.arcgis.com", null)!, /there is no sign-in/);
 });

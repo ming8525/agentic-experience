@@ -6,6 +6,7 @@
   "description": "The app: a main map and a conversation about it, answered with generated UI.",
   "exports": {
     "./AppPage.js": "./src/AppPage.tsx",
+    "./ChatView.js": "./src/ChatView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

@@ -69,20 +69,48 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   if (typeof itemId !== "string" || !ITEM_ID.test(itemId)) {
     throw new AppDefinitionError(`map.itemId ${JSON.stringify(itemId)} is not a portal item id (32 hexadecimal characters).`);
   }
-  const intent = value["intent"];
-  if (typeof intent !== "string" || !intent.trim()) throw new AppDefinitionError("intent is missing or empty.");
+  const intent = checkIntent(value["intent"]);
+  const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
+  return {
+    ...(title ? { title } : {}),
+    map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
+    intent,
+  };
+}
+
+/** An intent as it will be saved: trimmed, non-empty, within the limit. The builder's tools share it. */
+export function checkIntent(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new AppDefinitionError("intent is missing or empty.");
+  const intent = value.trim();
   if (intent.length > MAX_INTENT_CHARACTERS) {
     throw new AppDefinitionError(`intent is ${intent.length} characters; at most ${MAX_INTENT_CHARACTERS}.`);
   }
-  const title = value["title"];
-  if (title !== undefined && (typeof title !== "string" || title.length > MAX_TITLE_CHARACTERS)) {
+  return intent;
+}
+
+/** A title as it will be saved; empty means untitled. */
+export function checkTitle(value: unknown): string {
+  if (typeof value !== "string" || value.length > MAX_TITLE_CHARACTERS) {
     throw new AppDefinitionError(`title must be text of at most ${MAX_TITLE_CHARACTERS} characters.`);
   }
-  return {
-    ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
-    map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
-    intent: intent.trim(),
-  };
+  return value.trim();
+}
+
+/**
+ * Why an app cannot open under this sign-in, or null when it can. The sign-in
+ * belongs to one portal, and an app records the portal its map is on.
+ */
+export function portalMismatch(appPortal: string, signedIn: string | null): string | null {
+  if (signedIn === null) return `This app's map is on ${appPortal}, and there is no sign-in.`;
+  let same = false;
+  try {
+    same = parsePortal(appPortal).toLowerCase() === parsePortal(signedIn).toLowerCase();
+  } catch {
+    same = false;
+  }
+  return same
+    ? null
+    : `This app's map is on ${appPortal}, and you are signed in to ${signedIn}. Sign out, and sign in to ${appPortal} to open it.`;
 }
 
 export function parseStoredApp(value: unknown): StoredApp {

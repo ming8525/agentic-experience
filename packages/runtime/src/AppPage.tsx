@@ -13,7 +13,7 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UIAgentSurface, basicCatalog } from "@agentic-ui-experience/ui-react";
 import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
@@ -25,8 +25,9 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
-import { createChatRunner, type ChatEntry, type ChatRunner } from "./agent/chat-runner.js";
-import type { MapAppDefinition } from "./app-definition.js";
+import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
+import { portalMismatch, type MapAppDefinition } from "./app-definition.js";
+import { ChatView } from "./ChatView.js";
 
 /** The components and functions every answer may be drawn with. */
 const COMPONENTS: readonly BasicComponentName[] = ["Text", "Row", "Column", "List", "Card", "Divider", "Button"];
@@ -100,76 +101,20 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
   }, [opened, intent]);
 }
 
-function Entry({ entry, runner }: { readonly entry: ChatEntry<SurfaceRuntime>; readonly runner: ChatRunner<SurfaceRuntime> }) {
-  switch (entry.kind) {
-    case "user":
-      return <li className="chat-user">{entry.text}</li>;
-    case "note":
-      return <li className="chat-note">{entry.text}</li>;
-    case "error":
-      return <li className="chat-error" role="alert">{entry.text}</li>;
-    case "assistant":
-      return (
-        <li className="chat-assistant">
-          {entry.surface && (
-            <div className="chat-surface" data-surface={entry.surface.id}>
-              <UIAgentSurface runtime={entry.surface.view} />
-            </div>
-          )}
-          {entry.text && <p>{entry.text}</p>}
-        </li>
-      );
-  }
-}
-
-function Chat({ runner, connection }: { readonly runner: ChatRunner<SurfaceRuntime>; readonly connection: ModelConnection }) {
-  const state = useSyncExternalStore(runner.subscribe, runner.getState);
-  const [draft, setDraft] = useState("");
-  const end = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    void end.current?.scrollIntoView({ block: "end" });
-  }, [state.entries.length, state.busy]);
-
-  return (
-    <>
-      <ol className="chat-log" data-testid="chat-log">
-        {state.entries.length === 0 && <li className="chat-note">Ask about this map's data.</li>}
-        {state.entries.map((entry, index) => <Entry key={index} entry={entry} runner={runner} />)}
-        {state.busy && <li className="chat-note chat-pending">Working…</li>}
-        <li ref={end} aria-hidden="true" />
-      </ol>
-      {connection.ready
-        ? (
-          <form
-            className="chat-composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const text = draft.trim();
-              if (!text || state.busy) return;
-              setDraft("");
-              void runner.ask(text);
-            }}
-          >
-            <input
-              type="text"
-              aria-label="Ask about this map"
-              placeholder="Ask about this map…"
-              value={draft}
-              disabled={state.busy}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button type="submit" disabled={state.busy || !draft.trim()}>Send</button>
-          </form>
-        )
-        : <p className="chat-note">Not signed in.</p>}
-    </>
-  );
-}
+const renderSurface = (view: SurfaceRuntime) => <UIAgentSurface runtime={view} />;
 
 function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap; readonly intent: string; readonly connection: ModelConnection }) {
   const chat = useChat(opened, intent, connection);
   if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
-  return <Chat runner={chat.runner} connection={connection} />;
+  return (
+    <ChatView
+      source={chat.runner}
+      ready={connection.ready}
+      emptyText="Ask about this map's data."
+      composerLabel="Ask about this map"
+      renderSurface={renderSurface}
+    />
+  );
 }
 
 export interface MapAppProps {
@@ -177,10 +122,16 @@ export interface MapAppProps {
   readonly connection: ModelConnection;
   /** Called with the loaded map, e.g. for the builder to read its layers. */
   readonly onOpened?: (map: OpenedMap) => void;
+  /**
+   * "open" (an app's own page): the chat is always beside the map.
+   * "collapsible" (the builder's preview): the chat starts hidden behind a
+   * "Try the app" button, and keeps its conversation while hidden.
+   */
+  readonly chat?: "open" | "collapsible";
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ definition, connection, onOpened }: MapAppProps) {
+export function MapApp({ definition, connection, onOpened, chat = "open" }: MapAppProps) {
   const { container, state } = useWebMap(definition.map);
   const opened = state.phase === "ready" ? state.opened : null;
   const reportOpened = useRef(onOpened);
@@ -188,15 +139,23 @@ export function MapApp({ definition, connection, onOpened }: MapAppProps) {
   useEffect(() => {
     if (opened) reportOpened.current?.(opened);
   }, [opened]);
+  const [shown, setShown] = useState(chat === "open");
+  const collapsed = chat === "collapsible" && !shown;
 
   return (
-    <div className="map-app-body">
+    <div className={collapsed ? "map-app-body is-chat-collapsed" : "map-app-body"}>
       <div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />
         {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
         {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
+        {chat === "collapsible" && (
+          <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
+            {shown ? "Hide the app's chat" : "Try the app"}
+          </button>
+        )}
       </div>
-      <aside className="map-app-chat">
+      {/* Hidden rather than unmounted, so a conversation survives being put away. */}
+      <aside className="map-app-chat" hidden={collapsed}>
         {opened
           ? <ChatPanel opened={opened} intent={definition.intent} connection={connection} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>}
@@ -215,6 +174,8 @@ export interface AppPageProps {
 export function AppPage({ definition, connection, links }: AppPageProps) {
   const [mapTitle, setMapTitle] = useState<string | null>(null);
   const title = definition.title ?? mapTitle ?? definition.map.itemId;
+  const mismatch = portalMismatch(definition.map.portal, connection.portal);
+  if (mismatch) return <OtherPortalPage reason={mismatch} connection={connection} />;
 
   return (
     <main className="map-app">
@@ -239,5 +200,19 @@ export function NoAppPage({ heading, children }: { readonly heading: string; rea
         <p><a href="/" onClick={followLink}>All apps</a></p>
       </section>
     </main>
+  );
+}
+
+/**
+ * An app whose map is on another portal than the sign-in's. Shown instead of
+ * loading it, because the sign-in cannot reach that portal's private content
+ * and the conversation would be held under the wrong account.
+ */
+export function OtherPortalPage({ reason, connection }: { readonly reason: string; readonly connection: ModelConnection }) {
+  return (
+    <NoAppPage heading="This app is on another portal">
+      <p>{reason}</p>
+      <p><button type="button" className="secondary-button" onClick={connection.disconnect}>Sign out</button></p>
+    </NoAppPage>
   );
 }
