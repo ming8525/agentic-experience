@@ -164,3 +164,10 @@ test("no package imports from tests", () => {
   // grown a hand-written scope again.
   assert.deepEqual(violations, []);
 });
+
+test("the app's deployable does not ship the builder", () => {
+  // Each program is deployed on its own. The builder's deployable carries the
+  // runtime, for its preview frame; the reverse would put a builder in front
+  // of every end-user.
+  assert.equal(manifestOf("apps/app").deps.has(`${SCOPE}builder`), false);
+});

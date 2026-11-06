@@ -9,10 +9,13 @@
   },
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "dev": "pnpm --filter @agentic-workspace/site dev",
-    "build": "pnpm --filter @agentic-workspace/site build",
-    "preview": "pnpm --filter @agentic-workspace/site preview",
+    "dev": "pnpm --filter @agentic-workspace/builder-app dev",
+    "dev:app": "pnpm --filter @agentic-workspace/app dev",
+    "build": "pnpm --filter './apps/*' build",
+    "preview": "pnpm --filter @agentic-workspace/builder-app preview",
+    "preview:app": "pnpm --filter @agentic-workspace/app preview",
     "test": "pnpm --filter @agentic-workspace/tests test",
+    "converge": "pnpm --filter @agentic-workspace/tests converge",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

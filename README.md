@@ -17,11 +17,12 @@ The previous slice froze a component tree at build time and let the end-user sid
 values into it. It has been removed; the full prior implementation remains on the `develop`
 branch (`git show develop:src/ui-bridge.ts`, etc.).
 
-What exists now is **two pages with no code between them**:
+What exists now is **two programs with no code between them**, each deployed on its own:
 
 ```
-index.html      the builder     a conversation whose product is a scope
-app.html#/<id>  an app          that scope, running
+apps/builder   index.html      the builder     a conversation whose product is a scope
+               app.html#/<id>  its preview     the runtime's page, served beside the builder
+apps/app       index.html#/<id>  an app        that scope, running
 ```
 
 They do not import each other — `tests/boundaries.test.ts` fails if they ever do. Four
@@ -31,18 +32,29 @@ layers, and one rule:
 builder ─┐
          ├─→ web ─→ core
 runtime ─┘    ↑
-          providers          apps/site builds one provider set and hands it to both
+          providers
 ```
 
-Each layer is a pnpm workspace package under `packages/`, and `apps/site` is the one
-deployable that mounts them. Everything the two agree on is in `core` (no DOM) and `web`
-(the browser half); the sample business capabilities are in `providers`, which neither
-program imports — `apps/site` hands both the same provider set; and the only thing that crosses between the halves is a **saved scope** in
+```
+apps/builder  → builder + runtime (its preview page) + providers     :5174
+apps/app      → runtime + providers                                   :5175
+```
+
+Each layer is a pnpm workspace package under `packages/`; `apps/builder` and `apps/app`
+are the two deployables, each with its own sign-in. Everything the two agree on is in
+`core` (no DOM) and `web` (the browser half); the sample business capabilities are in
+`providers`, which neither program imports — each deployable builds the same provider set
+and hands it in; and the only thing that crosses between the halves is a **saved scope** in
 `localStorage`, read back through `parseAppScope` against whatever registry this build has.
-The builder's **Preview** is an iframe pointing at `app.html`, which is the same URL an
-end-user opens — so a preview cannot quietly take a different path than the real thing, and
-"it previewed fine" is a statement about the load path rather than about an object that
-happened to be in memory.
+The builder's **Preview** is an iframe over `app.html`: the runtime's own `AppPage`, served
+beside the builder because the frame borrows the builder's sign-in by `postMessage` and only
+a same-origin parent can answer. It is the same package and the same load path the
+standalone app takes, so "it previewed fine" is a statement about the load path rather than
+about an object that happened to be in memory.
+
+`localStorage` is per origin, so until scopes are stored somewhere real the standalone app
+at `:5175` cannot see what the builder at `:5174` saved — open a saved app through the
+builder's own `app.html` meanwhile.
 
 **There are no example apps any more**, and that is the point. The build ships
 capabilities; every scope over them comes out of a conversation. The two hand-written
@@ -73,7 +85,7 @@ the camera but cannot choose for the user).
 | Persistence — the handoff between the two halves | `localStorage`, re-validated on read, tested |
 | Layer boundaries — builder and app cannot see each other | A failing test, not a convention |
 | Provider panels — a provider's own rendering, for what is not a capability | Wired, tested |
-| The preview — the builder's iframe over `app.html` | Same URL an end-user opens |
+| The preview — the builder's iframe over `app.html` | Same `AppPage` and load path the standalone app runs |
 | Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
 | Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
 | Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
@@ -205,16 +217,19 @@ Node `^20.19.0 || >=22.12.0`.
 ```sh
 pnpm install
 pnpm dev           # http://127.0.0.1:5174/           the builder
-                   # http://127.0.0.1:5174/app.html   the apps saved in this browser
+                   # http://127.0.0.1:5174/app.html   the apps the builder saved
+pnpm dev:app       # http://127.0.0.1:5175/           the app, deployed on its own
 pnpm test
 pnpm typecheck
-pnpm build
-pnpm preview       # http://127.0.0.1:4174
+pnpm build         # both deployables
+pnpm preview       # http://127.0.0.1:4174            the builder's build
+pnpm preview:app   # http://127.0.0.1:4175            the app's build
 ```
 
 pnpm only (`packageManager` in `package.json`). `tests/lockfile.test.ts` fails on a second
-lockfile or a second copy of `@preact/signals-core` — a mixed tree loads two and the
-renderer silently stops reacting to data writes (rule 3 of `AGENTS.md`).
+lockfile, or when the lockfile resolves `@preact/signals-core`, `@langchain/core` or
+`deepagents` more than one way — two instances of any of them cannot see each other's state
+(for signals, rule 3 of `AGENTS.md`).
 
 Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
 No `.env` is required.
@@ -238,7 +253,8 @@ Select **GPT-6 Astra** (default) or **GPT-6 Sol**, confirm the Portal URL (defau
 [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
 The target Portal must already have the exact callback registered
-(`http://127.0.0.1:5174/oauth-callback.html` for dev, `:4174` for preview) and must support
+for each deployable it serves — `http://127.0.0.1:5174/oauth-callback.html` (builder dev),
+`:4174` (builder preview), `:5175` (app dev), `:4175` (app preview) — and must support
 PKCE S256 plus browser token exchange and CORS. This repository does not create or modify
 registrations, and there is no fallback to manual token entry, a proxy, or persistent login.
 
@@ -438,7 +454,7 @@ models, Portals, or Origins.
 
 `deepagents/browser` is the agent harness for both halves of the app. The browser entry
 needs the `process.platform` define and the bare-`path` alias in
-[`vite.config.ts`](apps/site/vite.config.ts); both were already there from an earlier SDK spike.
+[`vite-preset.ts`](packages/web/src/vite-preset.ts); both were already there from an earlier SDK spike.
 
 The bundle is ~3.05 MB (~858 kB gzipped) and the build reports `node:path` and `util` as
 externalised through `langsmith` and `fill-range`. That cost is accepted for now on the

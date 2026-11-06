@@ -1,8 +1,8 @@
 /**
  * Lending the builder's sign-in to the app it is previewing.
  *
- * The preview is an iframe — the same URL a user opens, so it cannot quietly
- * differ from the real thing — and an iframe is a separate document with a
+ * The preview is an iframe — the runtime's own page, served beside the builder,
+ * so it cannot quietly differ from the real thing — and an iframe is a separate document with a
  * separate React tree, which means a separate `useModelConnection`. Asking the
  * user to sign in twice to look at their own app is absurd, so the builder
  * hands the authorization down.
@@ -79,7 +79,7 @@ export function serveConnection(
 }
 
 /**
- * Child side: ask the parent, if there is one.
+ * Child side: ask the parent, if it is one that could answer.
  *
  * @returns A teardown. `onOffer` may be called more than once — the parent
  * pushes again when the user signs in or out while the preview is open.
@@ -87,7 +87,7 @@ export function serveConnection(
 export function requestConnection(
   onOffer: (connection: ConnectionSettings | null) => void,
 ): () => void {
-  if (window.parent === window) return () => {};
+  if (!isPreview()) return () => {};
 
   const onMessage = (event: MessageEvent) => {
     if (event.origin !== location.origin) return;
@@ -102,7 +102,20 @@ export function requestConnection(
   return () => window.removeEventListener("message", onMessage);
 }
 
-/** True when this document is the builder's preview frame. */
-export function isPreview(): boolean {
-  return window.parent !== window;
+/**
+ * True when this document is the builder's preview frame.
+ *
+ * Being in a frame is not enough. A page on another origin that embeds an app
+ * gets no answer from `serveConnection` — the origin check refuses it — so an
+ * app that took any frame for a preview would wait for a sign-in that never
+ * comes. Only a same-origin parent can be the builder that serves this one, and
+ * reading a cross-origin parent's `location` throws, which is the test.
+ */
+export function isPreview(frame: Pick<Window, "parent" | "location"> = window): boolean {
+  if (frame.parent === frame) return false;
+  try {
+    return frame.parent.location.origin === frame.location.origin;
+  } catch {
+    return false;
+  }
 }

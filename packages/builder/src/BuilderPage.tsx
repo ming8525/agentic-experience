@@ -4,10 +4,11 @@
  *   builder  → conversation → a scoped service contract  =  an app
  *   end-user → conversation with that app → generated UI
  *
- * This page only does the first line. It has no import from `app/` and no way
- * to run anything — when the user asks to see the app, it saves the scope and
- * opens `app.html` in a frame, which is the same URL an end-user opens. That
- * is a deliberately weaker coupling than mounting the runner here: it means
+ * This page only does the first line. It has no import from the runtime and no
+ * way to run anything — when the user asks to see the app, it saves the scope
+ * and opens `app.html` in a frame: the runtime's own page, served beside the
+ * builder so the frame can borrow its sign-in. That is a deliberately weaker
+ * coupling than mounting the runner here: it means
  * the preview goes through storage, through `parseAppScope` and through the
  * registry check, so "it previewed fine" is a statement about the real load
  * path rather than about an object that happened to be in memory.
@@ -31,7 +32,7 @@ import { createScopeBuilderAgent, type BuilderMessage, type ScopeBuilderAgent } 
 import { scopeToJson } from "./scope-tool.js";
 
 
-/** Where an app of this id lives. The one thing the builder knows about `app/`. */
+/** Where an app of this id lives: the one thing the builder knows about the runtime. */
 function appHref(id: string): string {
   return `app.html#/${encodeURIComponent(id)}`;
 }

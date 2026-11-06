@@ -143,20 +143,26 @@ somewhere to land. The method set is what the builder is really designing.
 builder ─┐
          ├─→ web ─→ core
 runtime ─┘    ↑
-          providers          apps/site builds one provider set and hands it to both
+          providers          each deployable builds one provider set and hands it to both
 ```
 
-**The builder and the app do not know about each other.** They are two programs with two
-entry points (`index.html`, `app.html`), and the only thing that crosses between them is a
+**The builder and the app do not know about each other.** They are two programs, deployed
+separately (`apps/builder`, `apps/app`) and each signing in for itself, and the only thing that crosses between them is a
 **saved scope** — a serialised contract read back through `parseAppScope`, not a function
 call. That weaker coupling is deliberate: if the builder could hand the app an in-memory
 `AppScope`, the preview would exercise a path no real app takes, and the load path would
 have no users at all. `tests/boundaries.test.ts` fails if the edge ever appears.
 
-So the builder's preview is an **iframe over `app.html`** — the same URL an end-user opens.
-It lends the frame its sign-in by `postMessage` rather than writing a token to storage:
-moving a credential out of a closure and into something an injected script can read is a
-change to the threat model, not a plumbing decision.
+So the builder's preview is an **iframe over `app.html`** — the runtime's own page, served
+by the builder's deployable. It lends the frame its sign-in by `postMessage` rather than
+writing a token to storage: moving a credential out of a closure and into something an
+injected script can read is a change to the threat model, not a plumbing decision. That is
+also why the frame is served beside the builder rather than pointed at the standalone app:
+the bridge answers only a same-origin parent, and opening it to another origin would be the
+same kind of change. What the preview shares with the standalone app is the package and the
+load path, not the URL — and `isPreview()` takes only a same-origin parent for the builder,
+so an app embedded anywhere else signs in for itself instead of waiting for an offer that
+cannot come.
 
 What goes where: `packages/core` is what the two halves — and, once scopes are stored
 somewhere real, a server checking them — must agree on: the capability and scope contracts,
@@ -165,8 +171,8 @@ so a browser global there is a type error. `packages/web` is the browser half bo
 share: sign-in, the preview's connection bridge, the app store, `createProviderSet`, the page
 chrome. `packages/providers` is the business layer an adopter replaces — two samples, food
 and places. `packages/runtime` and `packages/builder` are the two programs, and neither
-imports a provider: `apps/site`, the one deployable, builds one provider set and hands the
-same one to both, because a builder designing against a different registry than the app
+imports a provider: `apps/builder` and `apps/app`, the two deployables, each build the
+same provider set and hand it in, because a builder designing against a different registry than the app
 runs would save scopes the app then refuses. Each is a pnpm workspace package whose manifest states its
 dependencies, and `tests/boundaries.test.ts` checks what pnpm does not: no relative path
 into another package, no import the manifest does not declare, no edge pointing the wrong
@@ -187,7 +193,7 @@ the product. Two consequences worth stating, because both were paid for knowingl
 ## The builder, and where a rule lives
 
 The builder designs against the registry it is handed (`packages/providers/src/registry.ts` in this build), submits
-through one tool, and the app it produces runs in `app.html` — which is the only way "a
+through one tool, and the app it produces runs in the runtime's `AppPage` — which is the only way "a
 scope is an app" stops being an argument.
 
 Guidance for it will keep growing, so where each piece lives is settled by one question:

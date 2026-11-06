@@ -13,8 +13,7 @@
  * part of `pnpm test` without making the suite depend on a service. Run it
  * deliberately:
  *
- *   ARCGIS_TOKEN=… ARCGIS_BASE_URL=… ARCGIS_MODEL=… \
- *     node --import tsx tests/support/convergence-run.ts
+ *   ARCGIS_TOKEN=… ARCGIS_BASE_URL=… ARCGIS_MODEL=… pnpm converge
  *
  * What a pass looks like, decided before the numbers exist so the bar cannot
  * move to meet them:

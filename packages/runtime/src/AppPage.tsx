@@ -153,7 +153,7 @@ export function AppPage({ providers, store }: AppPageProps) {
         <header className="masthead">
           <a className="wordmark" href="#"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
           <span className="stage-label">{id ? loaded?.saved.title ?? id : "apps"}</span>
-          {id && <a className="masthead-link" href="app.html">All apps</a>}
+          {id && <a className="masthead-link" href="#">All apps</a>}
           {connection.ready && <ConnectionBadge connection={connection.own} />}
         </header>
       )}
