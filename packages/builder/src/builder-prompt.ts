@@ -109,6 +109,9 @@ function design(): PromptFragment {
       ...renderingComponentHints().map((hint) => `  - ${hint}`),
       "Beyond that floor, add only what the app's screens need; Card and Divider are presentation, and a scope"
       + " that includes every component has decided nothing.",
+      "Row and Column are not presentation: they are how any screen with more than one thing on it is laid out."
+      + " Include both. The model drawing the screens puts a label beside its value with a Row whether or not"
+      + " the scope has one, and every such screen is refused and redrawn when it does not.",
       "",
       "Choose functions the same way: formatCurrency and divide if a capability writes money in cents,"
       + " formatString if text has to be composed from bound values, and nothing speculative.",

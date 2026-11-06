@@ -191,3 +191,13 @@ test("the builder's tool joins the two the harness refuses to drop", async () =>
   await agent.converse([{ role: "user", text: "An app." }]);
   assert.deepEqual(model.boundTools.sort(), ["read_file", SCOPE_TOOL_NAME, "task"].sort());
 });
+
+test("the builder is told to include both layout containers, in the prompt it always reads", () => {
+  // Measured live on 2026-11-06: a scope without Row cost a refused surface on
+  // six of seven drawing turns, because the screen model reaches for Row to
+  // put a label beside its value. Nothing breaks without it — the repair loop
+  // recovers — so this is advice rather than a check; it belongs where every
+  // call sees it, not in a skill the model may never open.
+  const { agent } = agentRunning([]);
+  assert.match(agent.systemPrompt, /Row and Column are not presentation[^\n]*Include both\./);
+});

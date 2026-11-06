@@ -291,7 +291,7 @@ it again fails closed.
 
 ## Verification
 
-`pnpm test` — **316/316 passing**: the provider conformance suite over three providers and
+`pnpm test` — **317/317 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
@@ -434,6 +434,17 @@ a reproduction. The model was GPT-6 Astra on the ArcGIS endpoint, `@langchain/co
   the second submission was accepted every time. So the repair loop works, and it is also
   costing a model round on almost every drawing turn. Nothing in this repository's prompts
   names `Row`; the model reaches for it unprompted.
+
+**Re-run after the builder was told to include both `Row` and `Column`** (same day, same
+request to the builder, a fresh sign-in). The builder's scope now had `Text Row Column List
+TextField CheckBox Button`. Over the opening and five drawing requests, one first
+submission was refused instead of six of seven, and not for `Row`: the model wrote
+`formatString` with `{ template, values }` instead of `{ value: "…${path}…" }` — the
+signature `AGENTS.md` already warns about — and the refusal's own wording repaired it on
+the next call. One answer was wrong, which the bar does not measure and is worth stating:
+asked "is there anything under 30 minutes away?" right after a Cantonese search, the model
+searched Cantonese again and answered no; Shu Flavor House is 28 minutes. In the first run
+the same request was answered correctly.
 
 `tests/support/convergence-run.ts`, the headless script written for this measurement, was
 deleted unrun: the browser run covers the same ten requests through the real UI.
