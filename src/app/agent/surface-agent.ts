@@ -31,7 +31,12 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
 import type { ScopedCatalog } from "../../shared/a2ui/scoped-catalog.js";
-import { assertNoAgentDataWrites, assertWhatYouSeeIsWhatYouSubmit, type ComponentDefinition } from "../../shared/a2ui/regions.js";
+import {
+  assertNoAgentDataWrites,
+  assertReferencedComponentsExist,
+  assertWhatYouSeeIsWhatYouSubmit,
+  type ComponentDefinition,
+} from "../../shared/a2ui/regions.js";
 import type { AppScope } from "../../shared/scope/contract.js";
 import { ArcGISResponsesModel } from "../../shared/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "../../shared/model/dialogue-safety.js";
@@ -189,6 +194,34 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
     ].join("\n");
   }
 
+  /**
+   * The one thing the upstream refusal says that is not enough.
+   *
+   * `child` and `children` hold *another component's id*, and the schema says
+   * so plainly. The normalizer's accepted-property list does not: it flattens
+   * the type and offers `"child" (required): string`. A model that wrote
+   * `Button { label: "Menu" }` reads that and writes
+   * `Button { child: "Menu" }` — a repair that satisfies the schema it was
+   * just refused by and renders an empty button, because until
+   * `assertReferencedComponentsExist` nothing checked that the id resolved.
+   *
+   * So this is not a line that repeats what beta.11 already says well. It is
+   * the sentence the flattened type drops, and it is added only when the
+   * refusal is about one of those properties.
+   */
+  const REFERENCE_ADVICE = `${scoped.referenceProperties.join(" and ")} hold the id of another component in the`
+    + " same components array, never text. For a labelled button, define a Text component with its own id and"
+    + ' point the button at it: { id: "menuBtn", component: "Button", child: "menuBtnLabel", action: ... } beside'
+    + ' { id: "menuBtnLabel", component: "Text", text: "..." }.';
+
+  /** The advice above, but only for a refusal that is actually about one. */
+  function referenceAdvice(error: unknown): string | undefined {
+    const reason = error instanceof Error ? error.message : String(error);
+    const mentioned = scoped.referenceProperties.some((property) => reason.includes(`/${property}`)
+      || reason.includes(`"${property}"`));
+    return mentioned ? REFERENCE_ADVICE : undefined;
+  }
+
   function buildAgent(turn: TurnContext, submission: Submission) {
     const send = new ContractTool({
       name: scoped.sendTool.name,
@@ -199,12 +232,20 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         try {
           messages = scoped.parseToolArguments(args, turn.surfaceId);
         } catch (error) {
-          return refuse(submission, error);
+          return refuse(submission, error, referenceAdvice(error));
         }
 
         // The checks the hand-written turns are held to, and the ones
         // tool-mode cannot make: it has no idea which data-model regions
-        // belong to the Host, or which paths this app must display.
+        // belong to the Host, or which paths this app must display, or that a
+        // component id has to resolve.
+        const components = messages.flatMap((message) =>
+          "updateComponents" in message ? message.updateComponents.components : []) as ComponentDefinition[];
+        try {
+          assertReferencedComponentsExist(components, scoped.referenceProperties);
+        } catch (error) {
+          return refuse(submission, error, REFERENCE_ADVICE);
+        }
         try {
           assertNoAgentDataWrites(messages);
         } catch (error) {
@@ -212,8 +253,6 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
             "Remove that updateDataModel message. The Host has already written the data at the paths the turn message lists; bind to those paths instead of sending values of your own.");
         }
         try {
-          const components = messages.flatMap((message) =>
-            "updateComponents" in message ? message.updateComponents.components : []) as ComponentDefinition[];
           assertWhatYouSeeIsWhatYouSubmit(components, { identityPaths });
         } catch (error) {
           return refuse(submission, error,

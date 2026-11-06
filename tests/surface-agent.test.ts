@@ -296,6 +296,52 @@ test("a rejected surface is repaired inside the same generate call", async () =>
   assert.match(refusal, /2 attempts left/);
 });
 
+test("the refusal for a label-shaped Button says child holds an id", async () => {
+  // The live failure. `Button { label }` is refused upstream in a form the
+  // model can act on — except for the one sentence the flattened type drops,
+  // that `child` is *the id of another component*. Repairing from the upstream
+  // message alone gives `child: "View the menu"`, which the next test shows is
+  // accepted by everything and renders nothing. So this branch gets the one
+  // line back, and only when the refusal is about such a property.
+  const { agent, model } = agentRunning([
+    RUNS_GET_MENU,
+    { submits: surface([
+      { id: "root", component: "Column", children: ["menuBtn"] },
+      { id: "menuBtn", component: "Button", label: "View the menu", action: { event: { name: "getMenu", context: { restaurantId: "r-shuwei" } } } },
+    ]) },
+    { submits: GOOD_MENU },
+    { says: "Here is the menu." },
+  ]);
+  await agent.generate(TURN);
+
+  const refusal = model.seen.at(-1)!;
+  assert.match(refusal, /"child" \(required\): string/, "the upstream wording this advice exists to complete");
+  assert.match(refusal, /What to do: child and children hold the id of another component/);
+  assert.match(refusal, /component: "Text", text: "\.\.\."/, "the advice shows the Text-beside-Button shape");
+});
+
+test("a Button whose child is its label text is refused, not drawn blank", async () => {
+  // Nothing upstream checks that a component id resolves: this passes the
+  // catalog, passes the normalizer, and renders a button with nothing in it.
+  // Same class as the invented function name in `AGENTS.md`'s known limits,
+  // and silent in the same way — which is why it is refused here instead.
+  const { agent, model } = agentRunning([
+    RUNS_GET_MENU,
+    { submits: surface([
+      { id: "root", component: "Column", children: ["menuBtn"] },
+      { id: "menuBtn", component: "Button", child: "View the menu", action: { event: { name: "getMenu", context: { restaurantId: "r-shuwei" } } } },
+    ]) },
+    { submits: GOOD_MENU },
+    { says: "Here is the menu." },
+  ]);
+  const result = await agent.generate(TURN);
+
+  const refusal = model.seen.at(-1)!;
+  assert.match(refusal, /"menuBtn" \(Button\) names "View the menu" in its child/);
+  assert.match(refusal, /What to do: child and children hold the id of another component/);
+  assert.equal(result.messages.length, 2, "and the repair is what reaches the runtime");
+});
+
 test("a rejected surface is never what gets returned", async () => {
   const { agent } = agentRunning([
     RUNS_GET_MENU,

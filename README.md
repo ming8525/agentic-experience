@@ -212,7 +212,24 @@ npm run build
 npm run preview    # http://127.0.0.1:4174
 ```
 
-npm, and only npm — `tests/lockfile.test.ts` fails on a second lockfile or a stale one.
+npm, and only npm, and **`pnpm dev` is the thing that breaks it**. pnpm 12 runs an install
+before `pnpm run <script>` (`verifyDepsBeforeRun`), so a command nobody thinks of as an
+install writes `pnpm-lock.yaml` and a `node_modules/.pnpm` store on top of npm's tree. That
+is how this broke three times in a week; it was blamed on "a stray `pnpm install`", which
+is why nobody looked at `pnpm run` for ten days. The last occurrence was *during a live
+model run*, served out of a `.pnpm` store a later `npm ci` had already unlinked.
+
+Two guards, layered, both verified by trying them:
+
+- `"packageManager": "npm@11.19.1"` — `pnpm` here is a corepack shim, so corepack refuses
+  **every** pnpm subcommand, `pnpm dev` included, before pnpm does anything at all.
+- `"preinstall": "node scripts/only-npm.mjs"` — catches a pnpm that is not shimmed. The
+  install aborts with nothing written.
+
+`tests/lockfile.test.ts` is then the detector of last resort: a second lockfile, a stale
+one, or a `node_modules` holding both `.package-lock.json` and `.pnpm`. Why it matters is
+rule 3 of `AGENTS.md` — a mixed tree loads two copies of `@preact/signals-core` and the
+symptom is a renderer that silently stops reacting to data writes.
 
 Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
 No `.env` is required.
@@ -274,7 +291,7 @@ it again fails closed.
 
 ## Verification
 
-`npm test` — **290/290 passing**: the provider conformance suite over three providers and
+`npm test` — **295/295 passing**: the provider conformance suite over three providers and
 over both at once, each provider's own tests and the shared capability gate, the capability
 registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
 built to break each rule, the builder's submission tool, the builder conversation with a
@@ -380,6 +397,25 @@ The surface stays empty in all of that, because without a model there are no com
 the hand-written turns are fixtures now. **The no-login browser walkthrough is gone**, and
 that is the deliberate cost of deleting the example apps: the headless turn tests keep the
 assertions, but checking a UI change in a browser now needs a live model.
+
+**2026-11-05, user-reported from a live run — the first turn a real model has drawn, and
+it failed.** Kept separate from the automated results above because it is a report, not a
+reproduction. The opening screen drew and a suggestion click reached the Host
+(`searchRestaurants ← {"query":"川菜"}`), and then the surface for the result was refused
+three times and the turn failed loudly, which is the post-loop check working as designed.
+The reported refusal names the cause: the model wrote `Button { label: "查看菜单" }`. Two
+defects came out of that one log line, both reproduced in tests before being fixed:
+
+1. the refusal flattens `child`'s type to `string`, dropping the schema's own sentence
+   saying it is a component *id* — so the most likely repair from reading it is
+   `child: "查看菜单"`;
+2. **nothing validated that a component id resolves.** That repair passes the catalog, the
+   normalizer and every check here, and renders a button with nothing in it. Silent, like
+   the invented function name before it.
+
+So the second is now refused (`assertReferencedComponentsExist`, over the reference
+properties read off the tool schema) and the first has the dropped sentence added back.
+Whether the model then converges is the measurement that still has not been taken.
 
 **2026-11-05, the opening turn and a click, driven against a stub model.** The live
 endpoint still has not been used, but the whole in-browser path can be exercised without

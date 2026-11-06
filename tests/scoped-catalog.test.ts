@@ -4,7 +4,8 @@ import test from "node:test";
 import { A2UI_PROTOCOL_VERSION as V, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
-import { createScopedCatalog } from "../src/shared/a2ui/scoped-catalog.js";
+import { createScopedCatalog, type BasicComponentName } from "../src/shared/a2ui/scoped-catalog.js";
+import { assertReferencedComponentsExist, type ComponentDefinition } from "../src/shared/a2ui/regions.js";
 import { FOOD_SCOPE } from "./support/example-scopes.js";
 import { buildSurfaceSystemPrompt, describeServiceContract } from "../src/app/agent/surface-prompt.js";
 
@@ -60,6 +61,69 @@ test("an invented catalog function is rejected rather than rendering blank", () 
     () => sent([{ id: "root", component: "Text", text: { call: "sumOf", args: { a: 1 }, returnType: "string" } }]),
     /sumOf/,
   );
+});
+
+test("the reference properties are read off the installed schema, not listed by hand", () => {
+  // `child` and `children` are the two this scope's profile has, and the walk
+  // must find exactly those: not `id`, where a component declares its own
+  // identity, and not the `componentId` nested inside a children template.
+  assert.deepEqual(scoped.referenceProperties, ["child", "children"]);
+
+  // The whole catalog has three more. A hand-written list would have had them
+  // missing until something rendered blank, which is the argument for deriving
+  // it: a catalog that adds a fourth is covered the day it ships.
+  const whole = createScopedCatalog({
+    id: "https://example.test/whole",
+    componentNames: [...basicCatalog.components.keys()] as BasicComponentName[],
+  });
+  assert.deepEqual(whole.referenceProperties, ["child", "children", "content", "tabs", "trigger"]);
+});
+
+test("a component id that resolves to nothing is rejected rather than rendering blank", () => {
+  // The live failure this came from: the model wrote `Button { label }`, the
+  // normalizer refused it and described the property it wanted as
+  // `"child" (required): string` — dropping the schema's own sentence saying it
+  // is the *id* of a component. The obvious repair from that message puts the
+  // label text in `child`, which every upstream check accepts and which
+  // renders a button with nothing in it.
+  const dangling = sent([
+    { id: "root", component: "Column", children: ["menuBtn"] },
+    { id: "menuBtn", component: "Button", child: "View the menu", action: { event: { name: "getMenu", context: { restaurantId: "r-shuwei" } } } },
+  ]);
+  const components = (dangling[1] as { updateComponents: { components: ComponentDefinition[] } })
+    .updateComponents.components;
+  assert.throws(
+    () => assertReferencedComponentsExist(components, scoped.referenceProperties),
+    /"menuBtn" \(Button\) names "View the menu" in its child/,
+  );
+});
+
+test("a children array and a template are both held to resolving", () => {
+  const button = { event: { name: "getMenu", context: { restaurantId: "r-shuwei" } } };
+  const cases: [string, unknown[]][] = [
+    ["a static child that is not there", [
+      { id: "root", component: "Column", children: ["here", "gone"] },
+      { id: "here", component: "Text", text: "here" },
+    ]],
+    ["a template whose componentId is not there", [
+      { id: "root", component: "Column", children: { componentId: "rowTemplate", path: "/result/restaurants" } },
+    ]],
+  ];
+  for (const [label, components] of cases) {
+    assert.throws(
+      () => assertReferencedComponentsExist(components as ComponentDefinition[], scoped.referenceProperties),
+      /names "(gone|rowTemplate)"/,
+      label,
+    );
+  }
+
+  // And the correct forms pass, so the two above cannot be failing for some
+  // other reason.
+  assertReferencedComponentsExist([
+    { id: "root", component: "Column", children: { componentId: "row", path: "/result/restaurants" } },
+    { id: "row", component: "Button", child: "rowLabel", action: button },
+    { id: "rowLabel", component: "Text", text: { path: "name" } },
+  ] as unknown as ComponentDefinition[], scoped.referenceProperties);
 });
 
 test("a function the scope excludes is rejected even though the catalog declares it", () => {

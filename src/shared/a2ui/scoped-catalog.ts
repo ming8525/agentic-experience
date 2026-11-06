@@ -69,6 +69,16 @@ export interface ScopedCatalog<TComponent extends ComponentApi = ComponentApi> {
    * something it can act on.
    */
   parseToolArguments(args: unknown, surfaceId: string): SpecA2UIMessage[];
+  /**
+   * Component properties whose value is another component's id — `child`,
+   * `children`, and whatever else a future catalog adds.
+   *
+   * Derived from `sendTool`'s own schema, so this is the installed catalog's
+   * answer rather than a list maintained here. It exists because nothing
+   * upstream checks that such an id resolves; see
+   * `assertReferencedComponentsExist`.
+   */
+  readonly referenceProperties: readonly string[];
 }
 
 export interface ScopedCatalogOptions<TComponent extends ComponentApi = ComponentApi> {
@@ -112,6 +122,64 @@ function readSendArguments(args: unknown): { messages: unknown; surfaceId?: stri
   }
   const surfaceId = record["surfaceId"];
   return { messages, ...(typeof surfaceId === "string" ? { surfaceId } : {}) };
+}
+
+/**
+ * Finds the component properties that hold another component's id.
+ *
+ * Both reference shapes are named in the schema by `$ref` — `ComponentId` for
+ * a single child, `ChildList` for an array or a `{ componentId, path }`
+ * template — so the set is readable off the tool schema instead of being a
+ * list of property names kept in sync by hand. A catalog that adds a third
+ * id-valued property is then covered the day it ships.
+ *
+ * The walk is structural because the schema's shape is not part of any
+ * package's public API: each component is an `allOf` of shared fragments plus
+ * its own block, and a property may be a bare `$ref` or one nested under
+ * `items` or `oneOf`. Searching a serialised property for the two definition
+ * names is less precise than resolving the refs and considerably harder to
+ * break.
+ *
+ * What the walk must not do is collect a property that holds an id without
+ * *referring* to one, and there are two:
+ *
+ *   - `id`, where a component declares its own identity. Harmless to check by
+ *     luck — every component's id is in the set, so it always resolves — but
+ *     it would make the advice given to a model say that `id` names another
+ *     component, which is false.
+ *   - `componentId`, which is real but lives *inside* `children`, in the
+ *     `{ componentId, path }` template. `referencedIds` already reaches it
+ *     through `children`.
+ *
+ * Both are excluded by one structural rule rather than by name: a property
+ * counts only when it is declared on the same schema block that pins
+ * `component` to a `const`. That block is a component's own contribution;
+ * `id` comes from the shared `ComponentCommon` fragment and the template's
+ * `componentId` from a `$defs` entry, and neither pins a component name.
+ */
+const REFERENCE_DEFS = ["/ComponentId", "/ChildList"];
+
+export function componentReferenceProperties(schema: unknown): string[] {
+  const found = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    const properties = record["properties"] as Record<string, unknown> | undefined;
+    const declares = properties?.["component"] as { const?: unknown } | undefined;
+    if (properties && typeof declares?.const === "string") {
+      for (const [name, value] of Object.entries(properties)) {
+        const refs = JSON.stringify(value).match(/"\$ref":"[^"]+"/g) ?? [];
+        if (refs.some((ref) => REFERENCE_DEFS.some((def) => ref.includes(`${def}"`)))) found.add(name);
+      }
+    }
+    for (const value of Object.values(record)) visit(value);
+  };
+  visit(schema);
+  return [...found].sort();
 }
 
 /**
@@ -184,6 +252,7 @@ export function createScopedCatalog<TComponent extends ComponentApi = ComponentA
     functionNames: [...allowed],
     instructions,
     sendTool,
+    referenceProperties: componentReferenceProperties(sendTool.parameters),
     parse,
     // `createUISendNormalizer` validates against the descriptor above, so it
     // is the closed world: components outside the subset, functions outside

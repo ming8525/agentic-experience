@@ -351,6 +351,23 @@ in `tests/a2ui-renderer-contract.test.ts`:
   carries `baseFunctionNames`/`customFunctions`, and `createUISendNormalizer` rejects
   unknown and out-of-scope names against it. Validate tool calls through that path, not
   through `normalizeUIResponse` with a renderer catalog alone.
+- **A component id that resolves to nothing is not validated either**, and fails the same
+  silent way. A `Button`'s `child`, a `Column`'s `children`, a template's `componentId`:
+  each names another component in the same array, and an id that matches nothing renders a
+  component with nothing inside it — a button with no label, no error anywhere.
+  `assertReferencedComponentsExist` (`src/shared/a2ui/regions.ts`) refuses it, over the
+  property names `createScopedCatalog` reads off the tool schema rather than a list kept
+  here: the full catalog has five such properties (`child`, `children`, `content`, `tabs`,
+  `trigger`) where a hand-written list would plausibly have had two.
+  This is also the one place a beta.11 refusal still needs a line of ours, and the reason
+  is worth keeping. A live turn produced `Button { label: "查看菜单" }`. The refusal was
+  correct and actionable except for one detail: it flattens the type, so the property it
+  asks for reads `"child" (required): string`, dropping the schema's own sentence saying it
+  is *the ID of the child component*. The obvious repair from that message is
+  `child: "查看菜单"` — refused by nothing, rendered as an empty button. A refusal that
+  steers the model into an unvalidated mistake is worse than no refusal, so the dropped
+  sentence is added back by `referenceAdvice` in `src/app/agent/surface-agent.ts`, and only
+  for a refusal that names such a property.
 - The published catalog JSON declares all 25 functions as of 0.0.1-beta.9, so
   `buildUIInstructions` and the generated send-tool schema can both name `divide` and the
   arithmetic and comparison functions. Nothing needs describing to the model by hand.

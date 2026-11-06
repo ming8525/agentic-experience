@@ -247,6 +247,67 @@ export function assertWhatYouSeeIsWhatYouSubmit(
   }
 }
 
+/**
+ * Checks that every component id a component names is a component that exists.
+ *
+ * A2UI components refer to each other by id — a `Button` carries
+ * `child: "<id>"`, a `Column` carries `children: ["<id>", ...]` or a
+ * `{ componentId, path }` template — and **nothing upstream checks that the id
+ * resolves.** A dangling reference passes catalog validation, passes the
+ * normalizer, and renders as a component with nothing inside it: a button with
+ * no visible label, silently. This is the same class as the invented function
+ * name recorded in `AGENTS.md` under the renderer's known limits.
+ *
+ * It is not a hypothetical. A live turn had the model emit
+ * `Button { label: "查看菜单" }`, which the normalizer correctly refused — and
+ * then described the accepted property as `"child" (required): string`, having
+ * dropped the schema's own sentence saying it is *the ID of the child
+ * component*. The obvious repair from that message is `child: "查看菜单"`, which
+ * everything then accepts and nobody ever sees. A refusal that steers the model
+ * into an unvalidated mistake is worse than the refusal it replaced, so the
+ * mistake has to stop being unvalidated.
+ *
+ * `referenceProperties` comes from the tool schema rather than a list written
+ * here (see `createScopedCatalog`), so a catalog that adds another id-valued
+ * property is covered without this file knowing its name.
+ */
+export function assertReferencedComponentsExist(
+  components: readonly ComponentDefinition[],
+  referenceProperties: readonly string[],
+): void {
+  const ids = new Set(components.map((component) => component.id));
+  for (const component of components) {
+    const record = component as unknown as Record<string, unknown>;
+    for (const property of referenceProperties) {
+      for (const referenced of referencedIds(record[property])) {
+        if (ids.has(referenced)) continue;
+        throw new A2UIRuleError(
+          `component "${component.id}" (${String(record["component"])}) names "${referenced}" in its `
+          + `${property}, and no component on this surface has that id`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * The ids one reference-valued property names.
+ *
+ * Three shapes, all of them from the schema: a bare id, a static array of
+ * them, and a `{ componentId, path }` template. Anything else is left to the
+ * normalizer, which has already run — this function's job is to find ids, not
+ * to re-decide whether the property is well formed.
+ */
+function referencedIds(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (value && typeof value === "object") {
+    const templated = (value as { componentId?: unknown }).componentId;
+    if (typeof templated === "string") return [templated];
+  }
+  return [];
+}
+
 /** Exposed for tests and for inspecting a generated surface. */
 export function describeSurfaceBindings(
   components: readonly ComponentDefinition[],
