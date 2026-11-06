@@ -15,7 +15,6 @@
     "preview": "pnpm --filter @agentic-workspace/builder-app preview",
     "preview:app": "pnpm --filter @agentic-workspace/app preview",
     "test": "pnpm --filter @agentic-workspace/tests test",
-    "converge": "pnpm --filter @agentic-workspace/tests converge",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

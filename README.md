@@ -90,7 +90,7 @@ the camera but cannot choose for the user).
 | Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
 | Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
 | Turn conventions — Host regions, WYSIWYS, no agent data writes | Checked before ingest |
-| Builder — the conversation that produces a scope | Implemented; **never run against a live model** |
+| Builder — the conversation that produces a scope | Run live once (2026-11-06): one food scope, first try |
 | Can-it-be-drawn check — the component subset against the declared shapes | Enforced at load and on submission |
 | Composite Host — one app over several providers, routed by action name | Enforced, tested |
 | Provider-shipped guidance as a skill — name and description in the prompt, body on demand | Wired, tested |
@@ -201,10 +201,9 @@ slice. And `agentSummary` is gone: a capability now returns what it wrote and wh
 is what a model choosing its next call actually needs, with size handled generically by the
 harness rather than by a projection every provider had to hand-write.
 
-**Next.** The measurement, before anything is built on this: a turn is now an unbounded
-loop on a transport that replays no reasoning, so whether multi-step turns converge is the
-one unknown that could overturn the design. `tests/support/convergence-run.ts` holds the
-ten requests, the bar, and the retreat if it fails. Then human-in-the-loop — `prepare` /
+**Next.** The measurement this slice was built to take has been taken (2026-11-06, under
+Verification): multi-step turns converge on a transport that replays no reasoning, so
+composition stays. Then human-in-the-loop — `prepare` /
 `approve`, a Host-rendered card, and writes as tools — and data-model region ownership
 enforced rather than conventional. The map last, because that is where a snapshot stops
 fitting in a context. Subagents stay unbuilt until a live run shows which of them would
@@ -400,6 +399,45 @@ the hand-written turns are fixtures now. **The no-login browser walkthrough is g
 that is the deliberate cost of deleting the example apps: the headless turn tests keep the
 assertions, but checking a UI change in a browser now needs a live model.
 
+**2026-11-06, the convergence measurement, live — Playwright driving the real UI.** The
+user signed in to the builder in the Playwright browser; everything after that was driven
+by Playwright and read off the page and the network, so this is a single observed run, not
+a reproduction. The model was GPT-6 Astra on the ArcGIS endpoint, `@langchain/core` 1.3.4.
+
+- **The builder**, asked for "an app for ordering food delivery … food only, no maps",
+  produced and saved a scope on its first turn: `searchRestaurants`, `getMenu`,
+  `createOrder`; `Text Column List TextField CheckBox Button`; `divide formatCurrency`.
+- **The preview** opened with a generated introduction and four cuisine buttons, and a
+  click on one ran `searchRestaurants({"query":"Chinese"})` before the model was asked
+  anything, then drew the result.
+- **The ten requests**, with the bar fixed before the run (≥ 9 of 10 answered, no
+  capability called twice with the same arguments):
+
+| # | Request | Capability calls | Outcome |
+| --- | --- | --- | --- |
+| 1 | I want Sichuan food | `searchRestaurants(Sichuan)` | drew three restaurants |
+| 2 | show me the menu at Shu Flavor House | `getMenu(r-shuwei)` — id taken from the snapshot | drew the menu |
+| 3 | find somewhere Sichuan and show me its menu | `searchRestaurants(Sichuan)` → `getMenu(r-shuwei)` | drew the menu |
+| 4 | what Cantonese places are there? | `searchRestaurants(Cantonese)` | drew one restaurant |
+| 5 | pick the one that arrives soonest and show me what it has | `getMenu(r-yuexiang)` | drew the menu |
+| 6 | is there anything under 30 minutes away? | `searchRestaurants("")` | drew the one under 30 min |
+| 7 | compare the menus at Shu Flavor House and Chuanyu Diner | `getMenu(r-chuanyu)` → `getMenu(r-shuwei)` | compared in words, drew the last — the known one-path limit, as the prompt asks |
+| 8 | what am I looking at right now? | — | answered from the snapshot |
+| 9 | add two Mapo Tofu | — | answered: the draft has no quantity, tick it once |
+| 10 | thanks | — | answered |
+
+  **10 of 10 answered, no repeated call, no turn failed. The bar is met and composition
+  stays.** Turns took 3–24 s.
+- **What it found.** Six of the seven drawing turns needed a second `send_ui_to_client`:
+  the first surface used `Row`, which the builder had not put in the scope, and was refused
+  with "Unknown A2UI component "Row" … Available components: …"; the model replaced it and
+  the second submission was accepted every time. So the repair loop works, and it is also
+  costing a model round on almost every drawing turn. Nothing in this repository's prompts
+  names `Row`; the model reaches for it unprompted.
+
+`tests/support/convergence-run.ts`, the headless script written for this measurement, was
+deleted unrun: the browser run covers the same ten requests through the real UI.
+
 **2026-11-05, user-reported from a live run — the first turn a real model has drawn, and
 it failed.** Kept separate from the automated results above because it is a report, not a
 reproduction. The opening screen drew and a suggestion click reached the Host
@@ -417,7 +455,7 @@ defects came out of that one log line, both reproduced in tests before being fix
 
 So the second is now refused (`assertReferencedComponentsExist`, over the reference
 properties read off the tool schema) and the first has the dropped sentence added back.
-Whether the model then converges is the measurement that still has not been taken.
+Whether the model then converges was measured on 2026-11-06, above.
 
 **2026-11-05, the opening turn and a click, driven against a stub model.** The live
 endpoint still has not been used, but the whole in-browser path can be exercised without
@@ -435,9 +473,8 @@ log now count the click.
 the shell is checkable without a model, and this says exactly that much: the food scope
 seeded into `localStorage` and opened at `app.html#/food-ordering` renders the runner with
 one composer and nothing else — no entry bar, no generation toggle — and the empty state
-says what the app is for. **No turn has been run against a live model yet**, so nothing
-here is evidence that a sentence reaches a capability; that is what
-`tests/support/convergence-run.ts` is for and it has not been run. What *is* checked
+says what the app is for. **No turn had been run against a live model yet**, so nothing
+here was evidence that a sentence reaches a capability; the 2026-11-06 run above is. What *is* checked
 headlessly is the whole path from a scripted tool call through the Host to an ingested
 surface, including a second call that uses the first one's result, and the harness
 eviction that lets a capability return everything (`tests/capability-tools.test.ts`).
