@@ -218,15 +218,12 @@ export function createMapSession(port: MapPort): MapSession {
   /**
    * A field, by name in any case — a name a field has is a field, whatever its
    * characters (`st_area(shape)`) — or else an expression, which the service
-   * evaluates and the session cannot check, refused where the layer says its
-   * service does not.
+   * evaluates and the session cannot check. Every layer evaluates them: a map
+   * whose layers do not is stopped when it opens (`baseline.ts`).
    */
-  function fieldOrExpression(layer: LayerInfo, term: string, where: string): string {
+  function fieldOrExpression(layer: LayerInfo, term: string): string {
     const known = layer.fields.find((entry) => entry.name.toLowerCase() === term.toLowerCase());
     if (known || !isExpression(term)) return (known ?? fieldNamed(layer, term)).name;
-    if (layer.sqlExpressions === false) {
-      throw new Refusal(`layer "${layer.id}" does not evaluate SQL expressions, so ${where} takes a field: ${quoteList(layer.fields.map((entry) => entry.name))}`);
-    }
     return term.trim();
   }
 
@@ -270,7 +267,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (!column) throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic.`);
       name = column;
     } else {
-      name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked, "orderBy");
+      name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked);
     }
     return direction ? `${name} ${direction}` : name;
   }
@@ -396,7 +393,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (typeof type !== "string" || !STATISTIC_TYPES.includes(type as StatisticType)) {
         throw new Refusal(`statistics[${index}].type must be one of ${quoteList(STATISTIC_TYPES)}`);
       }
-      const field = typeof item["field"] === "string" ? fieldOrExpression(layer, item["field"], `statistics[${index}].field`) : layer.objectIdField;
+      const field = typeof item["field"] === "string" ? fieldOrExpression(layer, item["field"]) : layer.objectIdField;
       const named = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]);
       if (!named && isExpression(field)) throw new Refusal(`statistics[${index}] is over an expression; name its column with "as"`);
       const as = named ? item["as"] as string : `${type}_${field}`;

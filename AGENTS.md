@@ -54,6 +54,9 @@ We are validating a pattern, not finishing a case.
 - `packages/map/src/port.ts` is the map interface. **Only `packages/map/src/arcgis/` touches
   `@arcgis/core`** (`tests/boundaries.test.ts`). Everything that decides anything is in
   `session.ts`, tested against a fake port (`tests/support/fake-map.ts`).
+- A map opens only if every feature layer supports query, statistics, orderBy and SQL
+  expressions (`baseline.ts`); otherwise it stops, naming what is missing. Calculated
+  columns (`outFields` expressions) are refused per call, never worked around.
 - Port queries ignore the layer's filter; the session decides when a filter applies and
   says so in the reply.
 - Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`;

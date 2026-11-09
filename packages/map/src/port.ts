@@ -33,11 +33,6 @@ export interface LayerInfo {
   readonly objectIdField: string;
   readonly fields: readonly FieldInfo[];
   /**
-   * Whether the service evaluates SQL expressions over fields in statistics and
-   * orderBy (`supportsSqlExpression`). False only when the service says so.
-   */
-  readonly sqlExpressions?: boolean;
-  /**
    * Whether a feature query may return SQL expressions as columns
    * (`supportsOutFieldSQLExpression`). True only when the service says so.
    */

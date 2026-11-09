@@ -26,6 +26,7 @@ import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
 
+import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
 import type { FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, WebMapBinding } from "../port.js";
 import { zoomScale } from "../zoom.js";
@@ -102,7 +103,6 @@ function layerInfo(layer: FeatureLayer): LayerInfo {
     geometryType: layer.geometryType ?? "none",
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
-    ...(layer.capabilities?.query?.supportsSqlExpression === false ? { sqlExpressions: false } : {}),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
   };
 }
@@ -153,6 +153,19 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const layers = map.allLayers
     .filter((layer): layer is FeatureLayer => layer.type === "feature")
     .toArray();
+  const problem = baselineProblem(layers.map((layer) => ({
+    title: layer.title ?? layer.id,
+    supports: {
+      query: layer.capabilities?.operations?.supportsQuery === true,
+      statistics: layer.capabilities?.query?.supportsStatistics === true,
+      orderBy: layer.capabilities?.query?.supportsOrderBy === true,
+      sqlExpressions: layer.capabilities?.query?.supportsSqlExpression === true,
+    },
+  })));
+  if (problem) {
+    view.destroy();
+    throw new Error(problem);
+  }
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const highlights: { remove(): void }[] = [];
 

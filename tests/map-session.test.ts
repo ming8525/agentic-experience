@@ -204,7 +204,7 @@ test("the state a turn is told: view, filter with its counts, highlight, earlier
 test("the inline schema omits the object id field, shows an alias only when it says more, and refuses past its budget", async () => {
   const { createInlineSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
   const text = await createInlineSchemaIndex([CRIMES]).describe("anything");
-  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID; SQL expressions in statistics, orderBy\)/);
+  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID\)/);
   assert.match(text, / {4}Location_D "Location description": string/);
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
@@ -257,7 +257,7 @@ test("a field is matched by its name, in any case, whatever characters the name 
   assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape) ASC"]);
 });
 
-test("a value no field holds is an expression for the service — a statistic, an order or a column — refused where it says it cannot", async () => {
+test("a value no field holds is an expression for the service — a statistic, an order, or a column where the service returns one", async () => {
   // Found live: a share of two fields was refused in orderBy, and the model
   // guessed thresholds over six calls instead.
   const share = "CAST(pop2000 AS FLOAT) / ss6.gdb.States.area";
@@ -282,11 +282,6 @@ test("a value no field holds is an expression for the service — a statistic, a
   assert.deepEqual(hosted.queries()[0]!.calculated, [{ expression: share, as: "share" }]);
   assert.deepEqual(hosted.queries()[0]!.orderBy, ["share DESC"]);
   assert.match(String(await queryHosted.invoke({ layer: "states", description: "x", outFields: [share] })), /is an expression; name its column: "<expression> AS <name>"/);
-
-  const old = createMapSession(createFakeMap([{ ...STATES, sqlExpressions: false }]));
-  const tool = old.tools().find((entry) => entry.name === "queryFeatures")!;
-  assert.match(String(await tool.invoke({ layer: "states", description: "x", orderBy: [share] })),
-    /layer "states" does not evaluate SQL expressions, so orderBy takes a field: objectid, state_name/);
 });
 
 test("a spatial source is a layer's features, counted first, refused when empty, and the reply says the relation", async () => {
@@ -392,4 +387,13 @@ test("the id field asked for by name is the row's objectId, not a second column"
   assert.deepEqual(map.queries()[0]!.outFields, ["areaname"]);
   assert.deepEqual(produced[0]!.columns, ["objectId", "areaname"]);
   assert.deepEqual(produced[0]!.rows, [{ objectId: 2456, areaname: "New York" }]);
+});
+
+test("a map whose feature layers lack the baseline stops when it opens, naming what is missing", async () => {
+  const { baselineProblem } = await import("@agentic-workspace/map/baseline.js");
+  const full = { query: true, statistics: true, orderBy: true, sqlExpressions: true };
+  assert.equal(baselineProblem([{ title: "a", supports: full }]), null);
+  assert.match(baselineProblem([])!, /no feature layer/);
+  assert.match(baselineProblem([{ title: "a", supports: full }, { title: "b", supports: { ...full, statistics: false, sqlExpressions: false } }])!,
+    /cannot be used: "b" does not support statistics, sqlExpressions\. Every feature layer needs query, statistics, orderBy, sqlExpressions\./);
 });

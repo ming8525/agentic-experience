@@ -105,7 +105,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 70/70 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 71/71 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
