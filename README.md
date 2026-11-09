@@ -218,6 +218,16 @@ On ChicagoCr, every surface was accepted on its first submission. Three things w
   "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`
   (3 features), not all unarrested crimes. Defensible, but not what was meant; saying "在所有案件里"
   gave the expected 105. Not addressed.
+A feature query may now also carry such a value as a column (`"<expression> AS <name>"` in
+`outFields`) and order by it, where the layer's service advertises
+`supportsOutFieldSQLExpression`; the Census MapServer does not, and is refused. On
+USA_FeatureLayers' hosted parcels, "Which 5 parcels have the highest ratio of legal area to
+mapped shape area? Show the ratio." went out as `Legal_Area / Shape__Area AS area_ratio`,
+ordered by the expression (the service refuses ordering by the column's name). The first
+five held two parcels with no legal area, so the model asked again with
+`Legal_Area IS NOT NULL`: three parcels, ratios bound, highlighted, matching the service;
+2 queries, 4 / 26 s.
+
 - **"How many in total" failed twice before it worked.** An ungrouped count went out with
   `resultRecordCount=200`, which the hosted service refuses ("Unable to perform query"); the
   model recovered by grouping. Fixed — a statistic with no `groupBy` now carries no record

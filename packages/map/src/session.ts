@@ -24,6 +24,8 @@ import type {
 } from "./port.js";
 import { MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ResultStore } from "./results.js";
 
+type Calculated = NonNullable<PortQuery["calculated"]>[number];
+
 /** The actions a generated button may run without asking the model. */
 export const MAP_ACTIONS = ["zoomTo", "setLayerFilter", "clearLayerFilter"] as const;
 export type MapActionName = (typeof MAP_ACTIONS)[number];
@@ -229,10 +231,38 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   /**
-   * `FIELD [ASC|DESC]`. A statistics query's rows carry only its columns, so it
-   * orders by one of them; a feature query orders by a field or an expression.
+   * A feature query's `outFields`: fields, and `<expression> AS <name>` for a
+   * column the service calculates, where the layer says its service can.
    */
-  function orderTerm(layer: LayerInfo, term: string, columns: readonly string[] | undefined): string {
+  function outFieldsOf(layer: LayerInfo, names: readonly string[]): { fields: string[]; calculated: Calculated[] } {
+    const fields: string[] = [];
+    const calculated: Calculated[] = [];
+    for (const name of names) {
+      const known = layer.fields.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+      if (known || !isExpression(name)) {
+        fields.push((known ?? fieldNamed(layer, name)).name);
+        continue;
+      }
+      if (!layer.outFieldExpressions) {
+        throw new Refusal(`layer "${layer.id}" does not return calculated columns, so outFields takes fields: ${quoteList(layer.fields.map((entry) => entry.name))}`);
+      }
+      const match = /^(.*\S)\s+AS\s+([A-Za-z_]\w*)$/is.exec(name.trim());
+      if (!match) throw new Refusal(`outFields "${name}" is an expression; name its column: "<expression> AS <name>"`);
+      const as = match[2]!;
+      if (layer.fields.some((entry) => entry.name.toLowerCase() === as.toLowerCase()) || calculated.some((entry) => entry.as === as)) {
+        throw new Refusal(`a calculated column is named "${as}", which another column has; name it otherwise`);
+      }
+      calculated.push({ expression: match[1]!, as });
+    }
+    return { fields, calculated };
+  }
+
+  /**
+   * `FIELD [ASC|DESC]`. A statistics query's rows carry only its columns, so it
+   * orders by one of them; a feature query orders by a field, a calculated
+   * column or an expression.
+   */
+  function orderTerm(layer: LayerInfo, term: string, columns: readonly string[] | undefined, calculated: readonly Calculated[] = []): string {
     const { name: asked, direction } = splitOrderTerm(term);
     let name: string;
     if (columns) {
@@ -240,7 +270,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (!column) throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic.`);
       name = column;
     } else {
-      name = fieldOrExpression(layer, asked, "orderBy");
+      name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked, "orderBy");
     }
     return direction ? `${name} ${direction}` : name;
   }
@@ -412,7 +442,12 @@ export function createMapSession(port: MapPort): MapSession {
     if (areas && statistics?.some((stat) => stat.as === areas.labelField)) {
       throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
     }
-    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns));
+    const features = !statistics;
+    // The id travels as every row's `objectId`; asked for again it would be a
+    // second column holding the same value, and a duplicate field in a query.
+    const askedOut = features ? optionalStrings(args, "outFields") : undefined;
+    const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: [] };
+    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
     const showOnMap = optionalBoolean(args, "showOnMap") ?? true;
     const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
@@ -425,14 +460,10 @@ export function createMapSession(port: MapPort): MapSession {
     const where = ignoreFilter ? asked?.trim() || "1=1" : within(layer.id, asked);
     const filtered = !ignoreFilter && filter !== null;
 
-    const features = !statistics;
-    // The id travels as every row's `objectId`; asked for again it would be a
-    // second column holding the same value, and a duplicate field in a query.
-    const askedFields = optionalStrings(args, "outFields")?.map((name) => fieldNamed(layer, name).name)
-      .filter((name) => name !== layer.objectIdField);
     const outFields = features
-      ? [...new Set([...(askedFields ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
+      ? [...new Set([...(askedFields?.filter((name) => name !== layer.objectIdField) ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
       : [...(groupBy ?? [])];
+    const withCalculated = calculated.length > 0 ? { calculated } : {};
     const dateFields = new Set(layer.fields.filter((field) => field.type === "date").map((field) => field.name));
     const dateColumns = new Set([
       ...outFields.filter((name) => dateFields.has(name)),
@@ -486,6 +517,7 @@ export function createMapSession(port: MapPort): MapSession {
         const perGroup = await eachLimited(groups, (group) => port.query(layer.id, {
           where: `(${where}) AND (${groupClause(layer, group, top.groupBy)})`,
           outFields,
+          ...withCalculated,
           orderBy: orderBy!,
           num: top.count,
           ...(spatial ? { spatial: spatial.condition } : {}),
@@ -495,7 +527,7 @@ export function createMapSession(port: MapPort): MapSession {
         shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
       } else {
         const portQuery: PortQuery = features
-          ? { where, outFields, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
+          ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
           : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow ? { orderBy } : {}) };
         rows = await port.query(layer.id, portQuery);
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
@@ -513,7 +545,7 @@ export function createMapSession(port: MapPort): MapSession {
       where,
       ...(spatial ? { spatial: spatial.text } : {}),
       total,
-      columns: features ? ["objectId", ...outFields] : columns!,
+      columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : columns!,
       rows: presented,
     });
     hooks.onResult?.(result);
@@ -658,7 +690,13 @@ export function createMapSession(port: MapPort): MapSession {
               layer: LAYER,
               description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition and the field it was on, so it can be reused later without the query.' },
               where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are case-sensitive: check them with getFieldValues first." },
-              outFields: { type: "array", items: { type: "string" }, description: "Feature queries only: the fields each row carries. Defaults to every field." },
+              outFields: {
+                type: "array",
+                items: { type: "string" },
+                description: "Feature queries only: the fields each row carries. Defaults to every field. Where the layer allows"
+                  + ' SQL expressions in outFields, an entry may be "<expression> AS <name>" for a value per feature that no field'
+                  + " holds; orderBy may name it.",
+              },
               statistics: {
                 type: "array",
                 description: "Aggregate instead of listing features.",

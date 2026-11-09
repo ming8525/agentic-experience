@@ -37,6 +37,11 @@ export interface LayerInfo {
    * orderBy (`supportsSqlExpression`). False only when the service says so.
    */
   readonly sqlExpressions?: boolean;
+  /**
+   * Whether a feature query may return SQL expressions as columns
+   * (`supportsOutFieldSQLExpression`). True only when the service says so.
+   */
+  readonly outFieldExpressions?: boolean;
 }
 
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
@@ -79,6 +84,8 @@ export interface SpatialCondition {
 export interface PortQuery {
   readonly where: string;
   readonly outFields: readonly string[];
+  /** Feature queries: columns the service calculates per feature. An order may name one. */
+  readonly calculated?: readonly { readonly expression: string; readonly as: string }[];
   readonly orderBy?: readonly string[];
   readonly num?: number;
   readonly groupBy?: readonly string[];

@@ -204,7 +204,7 @@ test("the state a turn is told: view, filter with its counts, highlight, earlier
 test("the inline schema omits the object id field, shows an alias only when it says more, and refuses past its budget", async () => {
   const { createInlineSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
   const text = await createInlineSchemaIndex([CRIMES]).describe("anything");
-  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID\)/);
+  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID; SQL expressions in statistics, orderBy\)/);
   assert.match(text, / {4}Location_D "Location description": string/);
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
@@ -257,7 +257,7 @@ test("a field is matched by its name, in any case, whatever characters the name 
   assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape) ASC"]);
 });
 
-test("a value no field holds is an expression for the service, refused where it says it cannot, and a statistics result orders by its columns", async () => {
+test("a value no field holds is an expression for the service — a statistic, an order or a column — refused where it says it cannot", async () => {
   // Found live: a share of two fields was refused in orderBy, and the model
   // guessed thresholds over six calls instead.
   const share = "CAST(pop2000 AS FLOAT) / ss6.gdb.States.area";
@@ -271,6 +271,17 @@ test("a value no field holds is an expression for the service, refused where it 
   assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),
     /a statistics result orders by one of its columns: state_name, n\. To rank by a calculated value, make it a statistic/);
   assert.match(await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "max", field: share }] }), /statistics\[0\] is over an expression; name its column with "as"/);
+
+  // A column the service calculates exists only where the layer says so; an order names it.
+  assert.match(await call("queryFeatures", { layer: "states", description: "x", outFields: ["state_name", `${share} AS share`] }),
+    /layer "states" does not return calculated columns, so outFields takes fields: objectid, state_name/);
+  const hosted = createFakeMap([{ ...STATES, outFieldExpressions: true }]);
+  const queryHosted = createMapSession(hosted).tools().find((entry) => entry.name === "queryFeatures")!;
+  await queryHosted.invoke({ layer: "states", description: "x", outFields: ["state_name", `${share} AS share`], orderBy: ["share DESC"], limit: 5 });
+  assert.deepEqual(hosted.queries()[0]!.outFields, ["state_name"]);
+  assert.deepEqual(hosted.queries()[0]!.calculated, [{ expression: share, as: "share" }]);
+  assert.deepEqual(hosted.queries()[0]!.orderBy, ["share DESC"]);
+  assert.match(String(await queryHosted.invoke({ layer: "states", description: "x", outFields: [share] })), /is an expression; name its column: "<expression> AS <name>"/);
 
   const old = createMapSession(createFakeMap([{ ...STATES, sqlExpressions: false }]));
   const tool = old.tools().find((entry) => entry.name === "queryFeatures")!;

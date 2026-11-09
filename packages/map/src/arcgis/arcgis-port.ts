@@ -89,6 +89,12 @@ function fieldInfo(field: Field): FieldInfo {
   };
 }
 
+/** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
+function advertises(layer: FeatureLayer, name: string): boolean {
+  const capabilities = (layer.sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
+  return Object.entries(capabilities).some(([key, value]) => key.toLowerCase() === name.toLowerCase() && value === true);
+}
+
 function layerInfo(layer: FeatureLayer): LayerInfo {
   return {
     id: layer.id,
@@ -97,6 +103,7 @@ function layerInfo(layer: FeatureLayer): LayerInfo {
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
     ...(layer.capabilities?.query?.supportsSqlExpression === false ? { sqlExpressions: false } : {}),
+    ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
   };
 }
 
@@ -117,14 +124,17 @@ function uniqueFields(names: readonly string[]): string[] {
 
 /**
  * A service orders by a plain field's statistic by its output name, but refuses
- * that name when the statistic is over an expression; it takes the aggregate
- * itself: `MAX(<expression>) DESC`.
+ * the name of anything over an expression — a statistic or a calculated
+ * column; it takes the expression itself: `MAX(<expression>) DESC`.
  */
-function serviceOrderTerm(layer: FeatureLayer, term: string, statistics: PortQuery["statistics"]): string {
+function serviceOrderTerm(layer: FeatureLayer, term: string, spec: PortQuery): string {
   const match = /^(.*?)(\s+(?:ASC|DESC))?$/i.exec(term.trim())!;
-  const stat = statistics?.find((entry) => entry.as === match[1]);
+  const direction = match[2] ?? "";
+  const column = spec.calculated?.find((entry) => entry.as === match[1]);
+  if (column) return `${column.expression}${direction}`;
+  const stat = spec.statistics?.find((entry) => entry.as === match[1]);
   if (!stat || (layer.fields ?? []).some((field) => field.name.toLowerCase() === stat.field.toLowerCase())) return term;
-  return `${stat.type.toUpperCase()}(${stat.field})${match[2] ?? ""}`;
+  return `${stat.type.toUpperCase()}(${stat.field})${direction}`;
 }
 
 /** The layer's REST endpoint, which `rest/query` addresses directly. */
@@ -193,10 +203,13 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   async function buildQuery(layer: FeatureLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
     const query = new Query({
       where: spec.where,
-      outFields: spec.statistics ? undefined : uniqueFields([layer.objectIdField, ...spec.outFields]),
+      outFields: spec.statistics ? undefined : [
+        ...uniqueFields([layer.objectIdField, ...spec.outFields]),
+        ...(spec.calculated ?? []).map((column) => `${column.expression} AS ${column.as}`),
+      ],
       returnGeometry: false,
     });
-    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec.statistics));
+    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
     if (num !== undefined) query.num = num;
     if (spec.statistics) {
       query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({
