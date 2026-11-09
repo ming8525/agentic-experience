@@ -119,7 +119,8 @@ function objectIdsOf(args: Record<string, unknown>): number[] {
   const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
   const ids = list.map((value) => (typeof value === "string" && value.trim() !== "" ? Number(value) : value));
   if (ids.length === 0 || ids.some((id) => typeof id !== "number" || !Number.isInteger(id))) {
-    throw new Refusal('"objectIds" must be a non-empty array of integer object ids (or "objectId", one of them)');
+    throw new Refusal('"objectIds" must be a non-empty array of integer object ids (or "objectId", one of them);'
+      + ` it was given ${JSON.stringify(raw ?? null)}`);
   }
   return ids as number[];
 }
@@ -306,7 +307,7 @@ export function createMapSession(port: MapPort): MapSession {
     return { groupBy: groupBy.map((field) => field.name), count };
   }
 
-  /** "Per state": one row per feature of a layer, aggregating what intersects it. */
+  /** "Per area": one row per feature of a layer, aggregating what intersects it. */
   async function areasOf(value: unknown): Promise<{ layer: LayerInfo; where: string; labelField: string; rows: readonly Row[] } | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
@@ -381,7 +382,7 @@ export function createMapSession(port: MapPort): MapSession {
       throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
     }
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, outputs));
-    if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["pop2000 DESC"]');
+    if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
     const showOnMap = optionalBoolean(args, "showOnMap") ?? true;
     const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
     const limitValue = args["limit"];
@@ -394,7 +395,10 @@ export function createMapSession(port: MapPort): MapSession {
     const filtered = !ignoreFilter && filter !== null;
 
     const features = !statistics;
-    const askedFields = optionalStrings(args, "outFields")?.map((name) => fieldNamed(layer, name).name);
+    // The id travels as every row's `objectId`; asked for again it would be a
+    // second column holding the same value, and a duplicate field in a query.
+    const askedFields = optionalStrings(args, "outFields")?.map((name) => fieldNamed(layer, name).name)
+      .filter((name) => name !== layer.objectIdField);
     const outFields = features
       ? [...new Set([...(askedFields ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
       : [...(groupBy ?? [])];
@@ -621,7 +625,7 @@ export function createMapSession(port: MapPort): MapSession {
             type: "object",
             properties: {
               layer: LAYER,
-              description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition: "robberies in 2015", "crimes per year".' },
+              description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition and the field it was on, so it can be reused later without the query.' },
               where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are case-sensitive: check them with getFieldValues first." },
               outFields: { type: "array", items: { type: "string" }, description: "Feature queries only: the fields each row carries. Defaults to every field." },
               statistics: {
@@ -647,14 +651,14 @@ export function createMapSession(port: MapPort): MapSession {
                   + " near, bordering, or in view.",
                 properties: {
                   layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
-                  where: { type: "string", description: "With layer: which of its features, e.g. \"state_name = 'Colorado'\". Omit for all." },
+                  where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
                   result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
                   view: { type: "boolean", description: "Source: the current map view." },
                   relation: {
                     type: "string",
                     enum: [...SPATIAL_RELATIONS],
-                    description: "From the queried features' side: intersects (overlap or cross — the default; roads through a"
-                      + " state), inside (cities in a state), contains (the state a city is in), touches (share a boundary only — neighbours, excluding the source itself).",
+                    description: "From the queried features' side: intersects (overlap or cross — the default), inside (within"
+                      + " the source), contains (enclose the source), touches (share a boundary only — neighbours, excluding the source itself).",
                   },
                   distance: { type: "number", description: "With intersects: features within this distance of the source." },
                   units: { type: "string", enum: [...DISTANCE_UNITS] },
@@ -662,18 +666,18 @@ export function createMapSession(port: MapPort): MapSession {
               },
               top: {
                 type: "object",
-                description: "Feature queries: the first `count` features by orderBy within each group, e.g. the largest city of each"
-                  + " state. Needs orderBy. Do not page through statistics to do this yourself.",
+                description: "Feature queries: the first `count` features by orderBy within each group of groupBy values. Needs"
+                  + " orderBy. Do not page through statistics to do this yourself.",
                 properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
                 required: ["groupBy"],
               },
               groupByArea: {
                 type: "object",
                 description: `With statistics: one row per feature of another layer (at most ${MAX_GROUPS}), aggregating this layer's`
-                  + " features that intersect it — e.g. highways per state when highways have no state field. The row is labelled with labelField.",
+                  + " features that intersect it — for counts per area when no field of this layer names the area. The row is labelled with labelField.",
                 properties: {
                   layer: { type: "string" },
-                  labelField: { type: "string", description: "A field of that layer naming each area, e.g. state_name." },
+                  labelField: { type: "string", description: "A field of that layer naming each area." },
                   where: { type: "string", description: "Which of its features make the rows. Omit for all." },
                 },
                 required: ["layer", "labelField"],

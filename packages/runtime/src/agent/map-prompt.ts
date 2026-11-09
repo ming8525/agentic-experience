@@ -23,13 +23,13 @@ const RULES: readonly string[] = [
   "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
   "Reply in the language the user wrote in.",
   "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
-  + " are case-sensitive and often codes ('FALSE', not false; 'ROBBERY', not robbery).",
+  + " are case-sensitive and often codes: a stored 'Y' or 'FALSE' is not yes or false.",
   "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
   "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
   + " asks to see a subset on the map, not to answer a question. To answer about features a filter hides, query with"
   + " ignoreFilter rather than clearing a filter the user set.",
   "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
-  + " spatial (or groupByArea for \"per state\"-style counts), unless a field already holds the answer.",
+  + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
 ];
 
 const SURFACE_RULES: readonly string[] = [
@@ -43,6 +43,10 @@ const SURFACE_RULES: readonly string[] = [
   + " Inside the template, paths are relative to the row: { path: \"Year\" }, { path: \"objectId\" }.",
   "Never emit updateDataModel, and never type a value from a result into a component — bind it. Fixed wording (titles,"
   + " labels) is literal. To compose text from values, use formatString: { call: \"formatString\", args: { value: \"${/results/r1/total} cases\" }, returnType: \"string\" }.",
+  "For a map action on each row or beside a result, use IconButton { icon, label, action }: icon locate for zoomTo,"
+  + " filter / clearFilter for setLayerFilter / clearLayerFilter. Its label is the tooltip; in a row template bind it,"
+  + " e.g. { call: \"formatString\", args: { value: \"Zoom to ${<name field>}\" }, returnType: \"string\" }. Keep Button"
+  + " (with a Text child) for a follow-up worth words.",
   `A button's action.event.name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
   + " zoomTo needs context { layer, objectId } — inside a row template, objectId: { path: \"objectId\" }."
   + " setLayerFilter needs { layer, where }; clearLayerFilter needs { layer }. These run on the map at once, without you."

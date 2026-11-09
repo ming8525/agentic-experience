@@ -15,6 +15,7 @@
 import esriConfig from "@arcgis/core/config.js";
 import type Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
+import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
@@ -25,7 +26,9 @@ import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
 
+import { fetchUpTo } from "../paging.js";
 import type { FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, WebMapBinding } from "../port.js";
+import { zoomScale } from "../zoom.js";
 
 export interface OpenedMap {
   readonly view: MapView;
@@ -34,12 +37,8 @@ export interface OpenedMap {
   destroy(): void;
 }
 
-/**
- * Scale to show a single point at, where an extent has no size to fit.
- * Neighbourhood-sized: at 1:10,000 a point on a canvas basemap had nothing
- * around it to say where it was.
- */
-const POINT_SCALE = 36_000;
+/** Margin around features zoomed to, so the outermost are not on the view's edge. */
+const FIT_MARGIN = 1.3;
 
 /**
  * The service's word for each relation. The service reads a relation from the
@@ -98,6 +97,21 @@ function layerInfo(layer: FeatureLayer): LayerInfo {
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
   };
+}
+
+/**
+ * Each field once, whatever its case. Found live: a MapServer given
+ * `objectid,objectid` returns neither, and every locate button in the answer
+ * then carried no id.
+ */
+function uniqueFields(names: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return names.filter((name) => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** The layer's REST endpoint, which `rest/query` addresses directly. */
@@ -163,18 +177,14 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return query;
   }
 
-  async function buildQuery(layer: FeatureLayer, spec: PortQuery): Promise<Query> {
+  async function buildQuery(layer: FeatureLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
     const query = new Query({
       where: spec.where,
-      outFields: spec.statistics ? undefined : [layer.objectIdField, ...spec.outFields],
+      outFields: spec.statistics ? undefined : uniqueFields([layer.objectIdField, ...spec.outFields]),
       returnGeometry: false,
     });
     if (spec.orderBy) query.orderByFields = [...spec.orderBy];
-    // A spatial query asks for no record count and is cut here instead. Found
-    // live: a MapServer asked for 200 cities within 20 miles of a road answered
-    // 96 of 455, flagged exceededTransferLimit; without the count it returned
-    // all 455, up to its page size, which is more than a result keeps.
-    if (spec.num !== undefined && !spec.spatial) query.num = spec.num;
+    if (num !== undefined) query.num = num;
     if (spec.statistics) {
       query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({
         statisticType: stat.type,
@@ -186,18 +196,33 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return applySpatial(query, spec.spatial);
   }
 
+  /**
+   * The features' extent in the view's spatial reference. The service answers
+   * in the layer's own, which `goTo` would project but a measurement against
+   * the view's extent must not: a MapServer in degrees made five cities look a
+   * few metres wide, and the view zoomed all the way in.
+   */
   async function extentOf(layer: FeatureLayer, query: Query): Promise<Extent | null> {
+    query.outSpatialReference = view.spatialReference;
     const { extent } = await layer.queryExtent(query);
-    return extent ?? null;
+    if (!extent) return null;
+    if (extent.spatialReference.equals(view.spatialReference)) return extent;
+    if (!projectOperator.isLoaded()) await projectOperator.load();
+    return (projectOperator.execute(extent, view.spatialReference) as Extent | null) ?? null;
   }
 
   const port: MapPort = {
     layers: layers.map(layerInfo),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
-      const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec));
-      const rows = result.features.map((feature) => ({ ...feature.attributes }) as Row);
-      return spec.num !== undefined ? rows.slice(0, spec.num) : rows;
+      const rows = await fetchUpTo(spec.num, async (num) => {
+        const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec, num));
+        return {
+          rows: result.features.map((feature) => ({ ...feature.attributes }) as Row),
+          exceededTransferLimit: result.exceededTransferLimit === true,
+        };
+      });
+      return [...rows];
     },
     async count(layerId, where, spatial) {
       const layer = layerOf(layerId);
@@ -217,18 +242,17 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     async goTo(layerId, target) {
       const layer = layerOf(layerId);
-      // `queryExtent` on the layer, not the service: the extent comes back in
-      // the view's spatial reference, which is what `goTo` wants.
       const query = "objectIds" in target
         ? new Query({ objectIds: [...target.objectIds] })
         : new Query({ where: target.where });
       const extent = await extentOf(layer, query);
       if (!extent) return;
-      if (extent.width === 0 && extent.height === 0) {
-        await view.goTo({ center: extent.center, scale: POINT_SCALE });
-      } else {
-        await view.goTo(extent.expand(1.3));
-      }
+      // The scale that fits the features, measured against the view's own
+      // extent and scale; a point has none, and keeps the view's.
+      const fit = extent.width === 0 && extent.height === 0
+        ? null
+        : view.scale * FIT_MARGIN * Math.max(extent.width / view.extent.width, extent.height / view.extent.height);
+      await view.goTo({ center: extent.center, scale: zoomScale(fit, view.scale, layer) });
     },
     viewState() {
       const extent = view.extent;

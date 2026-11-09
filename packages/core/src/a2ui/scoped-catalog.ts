@@ -12,6 +12,7 @@
 import {
   A2UI_PROTOCOL_VERSION,
   buildUIInstructions,
+  defineCatalogPromptDescriptor,
   normalizeUIResponse,
   type CatalogPromptDescriptor,
   type SpecA2UIMessage,
@@ -37,6 +38,8 @@ export interface ScopedCatalog<TComponent extends ComponentApi = ComponentApi> {
   /** Narrowed catalog; its id differs from the basic one, so surfaces must opt in. */
   readonly catalog: Catalog<TComponent>;
   readonly componentNames: readonly BasicComponentName[];
+  /** Components this host adds to the basic ones, by name. */
+  readonly customComponentNames: readonly string[];
   readonly functionNames: readonly string[];
   /**
    * The prompt fragment describing exactly this subset.
@@ -89,6 +92,14 @@ export interface ScopedCatalogOptions<TComponent extends ComponentApi = Componen
    */
   readonly source?: Catalog<TComponent>;
   readonly componentNames: readonly BasicComponentName[];
+  /**
+   * Components the host adds, each with its props schema — the same objects
+   * the renderer registers, so what is described, validated and drawn cannot
+   * differ. Headless code passes the schema alone.
+   */
+  readonly customComponents?: readonly TComponent[];
+  /** What each custom component is for, said to the model. */
+  readonly customDescriptions?: Readonly<Record<string, string>>;
   /** Omit to allow every catalog function. */
   readonly functionNames?: readonly string[];
   readonly additionalInstructions?: readonly string[];
@@ -213,7 +224,10 @@ export function createScopedCatalog<TComponent extends ComponentApi = ComponentA
     throw new Error(`component profile names nothing in the basic catalog: ${unknown.join(", ")}`);
   }
 
-  const components = options.componentNames.map((name) => source.components.get(name)!);
+  const custom = options.customComponents ?? [];
+  const clash = custom.filter((component) => source.components.has(component.name)).map((component) => component.name);
+  if (clash.length > 0) throw new Error(`custom components shadow basic ones: ${clash.join(", ")}`);
+  const components = [...options.componentNames.map((name) => source.components.get(name)!), ...custom];
   const functions = [...source.functions.values()]
     .filter((fn) => !options.functionNames || options.functionNames.includes(fn.name));
   const catalog = new Catalog(options.id, components, functions, source.themeSchema);
@@ -225,11 +239,13 @@ export function createScopedCatalog<TComponent extends ComponentApi = ComponentA
   // prompt fragment and the tool schema cannot name different function sets.
   // Omitting it means every catalog function, which is what the runtime
   // catalog above also falls back to.
-  const descriptor: CatalogPromptDescriptor = {
+  const descriptor: CatalogPromptDescriptor = defineCatalogPromptDescriptor({
     id: options.id,
     baseComponentNames: options.componentNames,
+    components: custom as unknown as Parameters<typeof defineCatalogPromptDescriptor>[0]["components"] & object,
+    ...(options.customDescriptions ? { descriptions: options.customDescriptions } : {}),
     ...(options.functionNames ? { baseFunctionNames: options.functionNames } : {}),
-  };
+  });
 
   const instructions = buildUIInstructions({
     customCatalog: descriptor,
@@ -248,6 +264,7 @@ export function createScopedCatalog<TComponent extends ComponentApi = ComponentA
   return {
     catalog,
     componentNames: options.componentNames,
+    customComponentNames: custom.map((component) => component.name),
     functionNames: [...allowed],
     instructions,
     sendTool,

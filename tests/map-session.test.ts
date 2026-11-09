@@ -255,9 +255,10 @@ const CITIES: LayerInfo = {
 function usa() {
   const map = createFakeMap([STATES, CITIES]);
   const session = createMapSession(map);
-  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const produced: MapResult[] = [];
+  const tools = Object.fromEntries(session.tools({ onResult: (result) => produced.push(result) }).map((tool) => [tool.name, tool]));
   const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
-  return { map, session, call };
+  return { map, session, produced, call };
 }
 
 test("a field is ordered by its name, whatever characters the name has", async () => {
@@ -377,4 +378,15 @@ test("ignoreFilter answers outside the filter without changing what the map draw
   assert.equal(map.queries()[0]!.where, "st = 'CA'");
   assert.equal(map.filterOf("cities"), "capital = 'Y'");
   assert.match(text, /It ignored the layer's active filter \(capital = 'Y'\), which still decides what the map draws\./);
+});
+
+test("the id field asked for by name is the row's objectId, not a second column", async () => {
+  const { map, produced, call } = usa();
+  map.rows = [[{ objectid: 2456, areaname: "New York" }]];
+  // Found live: outFields ["objectid", …] beside the id the port adds made a
+  // query naming the field twice, which a MapServer answers with neither.
+  await call("queryFeatures", { layer: "cities", description: "x", outFields: ["objectid", "areaname"], limit: 1 });
+  assert.deepEqual(map.queries()[0]!.outFields, ["areaname"]);
+  assert.deepEqual(produced[0]!.columns, ["objectId", "areaname"]);
+  assert.deepEqual(produced[0]!.rows, [{ objectId: 2456, areaname: "New York" }]);
 });

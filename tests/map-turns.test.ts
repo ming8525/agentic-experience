@@ -19,6 +19,7 @@ import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js"
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
+import { IconButtonApi } from "@agentic-workspace/runtime/ui/icon-button.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -29,6 +30,7 @@ const scoped = createScopedCatalog({
   source: basicCatalog,
   id: CATALOG_ID,
   componentNames: ["Text", "Row", "Column", "List", "Card", "Divider", "Button"],
+  customComponents: [IconButtonApi],
   functionNames: ["formatString", "formatNumber"],
 });
 
@@ -204,4 +206,67 @@ test("a click nothing answers is reported, and without a connection nothing is g
   assert.equal(model.calls, 0);
   assert.deepEqual(entryKinds(runner), ["error", "user", "error"]);
   assert.match((runner.getState().entries[0] as { text: string }).text, /"showDetails" was clicked, but nothing in this app answers it/);
+});
+
+/** The same list, with an IconButton per row whose label is bound from the row. */
+function iconListSurface(surfaceId: string, icon = "locate", idPath = "objectId"): ScriptStep {
+  return {
+    calls: "send_ui_to_client",
+    args: {
+      surfaceId,
+      messages: [
+        { version: "v0.9.1", createSurface: { surfaceId, catalogId: CATALOG_ID } },
+        {
+          version: "v0.9.1",
+          updateComponents: {
+            surfaceId,
+            components: [
+              { id: "root", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
+              { id: "row", component: "Row", children: ["date", "zoom"] },
+              { id: "date", component: "Text", text: { path: "Date" } },
+              {
+                id: "zoom",
+                component: "IconButton",
+                icon,
+                label: { call: "formatString", args: { value: "定位 ${Date}" }, returnType: "string" },
+                action: { event: { name: "zoomTo", context: { layer: "crimes", objectId: { path: idPath } } } },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+}
+
+test("an IconButton per row is drawn with its row's label, and its click runs on the map", async () => {
+  const { runner, map, surfaces } = setup([ROBBERIES, iconListSurface("turn-1"), { says: "找到 2 起。" }]);
+  await runner.ask("2015 年的抢劫案在哪？");
+  const buttons = surfaces[0]!.nodes("turn-1").filter((node) => node.componentId === "zoom");
+  assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [
+    ["IconButton", "locate", "定位 2015-06-06"],
+    ["IconButton", "locate", "定位 2015-05-02"],
+  ]);
+
+  await surfaces[0]!.click("turn-1", "zoom", buttons[0]!["dataPath"] as string);
+  const action = surfaces[0]!.actions.at(-1)!;
+  await runner.click(action.name, action.context);
+  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [4] }] });
+});
+
+test("an icon outside the set is refused, and the repair lists the ones there are", async () => {
+  const { runner, model } = setup([ROBBERIES, iconListSurface("turn-1", "pin"), iconListSurface("turn-1"), { says: "好。" }]);
+  await runner.ask("2015 年的抢劫案在哪？");
+  assert.match(model.seen[2]!, /\(id "zoom", "IconButton"\) failed validation: \/icon: Expected one of "locate", "filter", "clearFilter", "ask"/);
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
+});
+
+test("a row binding that names no column is refused at submission, not discovered on click", async () => {
+  // Found live: a locate button bound to the layer's own id field name, which
+  // the rows carry as objectId; the surface was accepted and every click refused.
+  const { runner, model, surfaces } = setup([ROBBERIES, iconListSurface("turn-1", "locate", "FID"), iconListSurface("turn-1"), { says: "好。" }]);
+  await runner.ask("2015 年的抢劫案在哪？");
+  assert.match(model.seen[2]!, /component "zoom" in the template over \/results\/r1\/rows binds "FID", which its rows do not have \(each row has: objectId, /);
+  assert.match(model.seen[2]!, /the feature id is "objectId"/);
+  assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
 });

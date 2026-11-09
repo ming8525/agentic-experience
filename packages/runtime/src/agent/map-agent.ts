@@ -105,6 +105,63 @@ function actionNames(components: readonly ComponentDefinition[]): string[] {
   return names;
 }
 
+/** The names a row-relative binding reads: `{ path: "<column>" }`, and `${<column>}` inside a formatString. */
+function relativeNames(value: unknown, skip: ReadonlySet<string>, into: string[] = []): string[] {
+  if (typeof value === "string") {
+    for (const match of value.matchAll(/\$\{([A-Za-z_][^{}/()\s:]*)\}/g)) into.push(match[1]!.split("/")[0]!);
+    return into;
+  }
+  if (!value || typeof value !== "object") return into;
+  if (Array.isArray(value)) {
+    value.forEach((item) => relativeNames(item, skip, into));
+    return into;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record["path"] === "string" && !record["path"].startsWith("/") && !("componentId" in record)) {
+    into.push(record["path"].split("/")[0]!);
+  }
+  for (const [key, inner] of Object.entries(record)) if (!skip.has(key)) relativeNames(inner, skip, into);
+  return into;
+}
+
+/**
+ * Inside a template over a result's rows, every relative binding names a
+ * column of those rows. A name that is not one binds nothing, silently: a Text
+ * renders blank, and a button's context arrives without the value — found
+ * live as a locate button refused on click, after the surface was accepted.
+ */
+function unknownRowColumns(components: readonly ComponentDefinition[], results: readonly MapResult[], references: readonly string[]): string[] {
+  const byId = new Map(components.map((component) => [String(component["id"]), component as Record<string, unknown>]));
+  const skip = new Set(["id", "component", ...references]);
+  const problems: string[] = [];
+  for (const component of byId.values()) {
+    const template = component["children"] as { componentId?: unknown; path?: unknown } | undefined;
+    if (!template || Array.isArray(template) || typeof template.componentId !== "string" || typeof template.path !== "string") continue;
+    const resultId = /^\/results\/([^/]+)\/rows$/.exec(template.path)?.[1];
+    const result = results.find((entry) => entry.id === resultId);
+    if (!result) continue;
+    const seen = new Set<string>();
+    const visit = (id: string) => {
+      const node = byId.get(id);
+      if (!node || seen.has(id)) return;
+      seen.add(id);
+      const unknown = [...new Set(relativeNames(node, skip))].filter((name) => !result.columns.includes(name));
+      for (const name of unknown) {
+        problems.push(`component "${id}" in the template over ${template.path} binds "${name}", which its rows do not have`
+          + ` (each row has: ${result.columns.join(", ")})`);
+      }
+      for (const property of references) {
+        const target = node[property];
+        // A nested template starts its own scope; it is checked on its own.
+        if (typeof target === "string") visit(target);
+        else if (Array.isArray(target)) target.forEach((child) => typeof child === "string" && visit(child));
+      }
+    };
+    visit(template.componentId);
+  }
+  return problems;
+}
+
 export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { scoped, session, intent, connection } = options;
   const systemPrompt = buildMapSystemPrompt({ intent });
@@ -176,6 +233,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
             available.length > 0
               ? `This turn's data model holds only ${available.map((id) => `/results/${id}`).join(", ")}. Bind to those, or call queryFeatures again for what you need.`
               : "This turn has run no query, so its data model is empty. Call queryFeatures for the data first, or draw without bindings.");
+        }
+        const unknownColumns = unknownRowColumns(components, submission.results, scoped.referenceProperties);
+        if (unknownColumns.length > 0) {
+          return refuse(submission, new Error(unknownColumns.join("; ")),
+            "Inside a row template a path is relative to the row and must be one of its columns exactly, case included —"
+            + ' the feature id is "objectId", whatever the layer calls its id field.');
         }
         const unknownActions = actionNames(components).filter((name) => !CLICKABLE_ACTIONS.includes(name));
         if (unknownActions.length > 0) {

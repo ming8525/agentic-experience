@@ -6,6 +6,7 @@ import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
 
 import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { assertReferencedComponentsExist, type ComponentDefinition } from "@agentic-workspace/core/a2ui/regions.js";
+import { IconButtonApi } from "@agentic-workspace/runtime/ui/icon-button.js";
 
 const PROFILE = {
   catalogId: "test-catalog",
@@ -192,4 +193,32 @@ test("the send tool is the same subset as the catalog and the prompt", () => {
   // The catalog id is in the tool description, which is why the system prompt
   // no longer repeats it.
   assert.ok(scoped.sendTool.description.includes(PROFILE.catalogId));
+});
+
+test("a custom component is described, validated and registered from one schema, and cannot shadow a basic one", () => {
+  const custom = createScopedCatalog({
+    source: basicCatalog,
+    id: "with-custom",
+    componentNames: ["Text", "Row"],
+    customComponents: [IconButtonApi],
+    customDescriptions: { IconButton: "An icon button." },
+  });
+  assert.ok(custom.catalog.components.has("IconButton"));
+  assert.deepEqual(custom.customComponentNames, ["IconButton"]);
+  const schema = JSON.stringify(custom.sendTool.parameters);
+  assert.ok(schema.includes('"IconButton"') && schema.includes('"clearFilter"'), "the tool schema carries the custom props");
+
+  const surface = (icon: string): SpecA2UIMessage[] => [
+    { version: V, createSurface: { surfaceId: "s", catalogId: "with-custom" } },
+    { version: V, updateComponents: { surfaceId: "s", components: [
+      { id: "root", component: "IconButton", icon, label: "Zoom", action: { event: { name: "zoomTo", context: {} } } },
+    ] } },
+  ] as SpecA2UIMessage[];
+  assert.equal(custom.parseToolArguments({ messages: surface("locate") }, "s").length, 2);
+  assert.throws(() => custom.parseToolArguments({ messages: surface("pin") }, "s"), /icon/);
+
+  assert.throws(
+    () => createScopedCatalog({ source: basicCatalog, id: "x", componentNames: ["Text"], customComponents: [{ ...IconButtonApi, name: "Button" }] }),
+    /custom components shadow basic ones: Button/,
+  );
 });

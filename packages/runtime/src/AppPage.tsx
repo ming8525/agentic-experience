@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { UIAgentSurface, basicCatalog } from "@agentic-ui-experience/ui-react";
+import { UIAgentSurface, UIThemeProvider, basicCatalog } from "@agentic-ui-experience/ui-react";
 import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
 import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
@@ -28,6 +28,8 @@ import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { portalMismatch, type MapAppDefinition } from "./app-definition.js";
 import { ChatView } from "./ChatView.js";
+import { ICON_BUTTON_DESCRIPTION } from "./ui/icon-button.js";
+import { IconButton } from "./ui/IconButton.js";
 
 /** The components and functions every answer may be drawn with. */
 const COMPONENTS: readonly BasicComponentName[] = ["Text", "Row", "Column", "List", "Card", "Divider", "Button"];
@@ -71,7 +73,14 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
   readConnection.current = connection.read;
 
   return useMemo(() => {
-    const scoped = createScopedCatalog({ source: basicCatalog, id: CATALOG_ID, componentNames: COMPONENTS, functionNames: FUNCTIONS });
+    const scoped = createScopedCatalog({
+      source: basicCatalog,
+      id: CATALOG_ID,
+      componentNames: COMPONENTS,
+      customComponents: [IconButton],
+      customDescriptions: { IconButton: ICON_BUTTON_DESCRIPTION },
+      functionNames: FUNCTIONS,
+    });
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {
@@ -101,7 +110,13 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
   }, [opened, intent]);
 }
 
-const renderSurface = (view: SurfaceRuntime) => <UIAgentSurface runtime={view} />;
+// Light, whatever the system says: the app around the surfaces is light, and a
+// surface following a dark system drew pale text on a white chat.
+const renderSurface = (view: SurfaceRuntime) => (
+  <UIThemeProvider mode="light">
+    <UIAgentSurface runtime={view} />
+  </UIThemeProvider>
+);
 
 function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap; readonly intent: string; readonly connection: ModelConnection }) {
   const chat = useChat(opened, intent, connection);

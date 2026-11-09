@@ -99,7 +99,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 188/188 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 201/201 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
@@ -150,23 +150,39 @@ MapServer layers and two hosted ones. Seventeen questions were run as a baseline
 tools above minus the four additions, then the failures again after them. Answers were
 checked against the services directly.
 
-| Request | Baseline | After |
+| Request | Baseline | After (2026-11-09, generic descriptions) |
 | --- | --- | --- |
 | 一共有多少个城市 / 人口最多的 10 个 / 各大区人口 / 显示所有州府 | right; 10–32 s | — |
 | 收费公路有多少条 / 有许可证的地块 / 2024 年以后的地块 / 当前视图里的城市 | right (111, 76 by the coded value, 1, 0); 11–43 s | — |
 | 只显示德州的城市 → 其中人口最多的 | 205, then Houston | — |
-| 哪些高速公路经过科罗拉多州 | declined: no spatial query | `spatial` intersects Colorado → I-25, I-70, I-76; 34 s |
-| 和内华达州接壤的州 | declined | `touches` → AZ, CA, ID, OR, UT; 33 s |
-| I-80 附近 20 英里内的城市 | declined | 20-mile buffer → 455, 200 kept, by population; 34 s |
-| 每个州有多少条高速 | declined | `groupByArea` over 51 states, one call; 56 s |
-| 每个州人口最多的城市 | right, but paged statistics five times and retyped 51 values into a where clause; 9 / 87 s | `top` → the same 51; 4 / 40 s |
-| 哪个州面积最大 | `ss6.gdb.States.area` refused as not an identifier; worked around; 4 / 27 s | ordered by it directly; 2 / 13 s |
-| 显示所有州府, then 加州人口超过 50 万的城市 | cleared the user's filter to answer | `ignoreFilter`; 4 cities, the filter kept |
+| 哪些高速公路经过科罗拉多州 | declined: no spatial query | checked the state's value, then `spatial` intersects → I-25, I-70, I-76; 5 / 24 s |
+| 和内华达州接壤的州 | declined | `touches` → AZ, CA, ID, OR, UT; 4 / 17 s |
+| I-80 附近 20 英里内的城市 | declined | 20-mile buffer → 455, 200 kept; the service's short page (96, flagged) was refetched; 4 / 18 s |
+| 每个州有多少条高速 | declined | `groupByArea` over the states, one call; 3 / 17 s |
+| 每个州人口最多的城市 | right, but paged statistics five times and retyped 51 values into a where clause; 9 / 87 s | `top` → the same 51; 3 / 21 s |
+| 哪个州面积最大 | `ss6.gdb.States.area` refused as not an identifier; worked around; 4 / 27 s | ordered by it directly → Alaska; 2 / 11 s |
+| 只显示州府城市, then 加州人口超过 50 万的城市 | cleared the user's filter to answer | `ignoreFilter`; LA, San Diego, San Jose, San Francisco, the filter kept; 4 / 16 s |
 
-Every declined question said why and what the data could answer instead; none was answered
-from general knowledge. One service defect was found and worked around in the port: the
-MapServer answered a buffered query asking for 200 rows with 96 of 455, and returns them
-all without the record count, so spatial queries are cut locally.
+The first "After" run had tool descriptions with examples from this map
+(`state_name = 'Colorado'`, "the largest city of each state"); the column above is the rerun
+with those removed (`tests/no-map-names.test.ts`), and every question was answered on the
+first call. Every declined baseline question said why and what the data could answer
+instead; none was answered from general knowledge.
+
+Three defects were found against these services, each fixed for any service:
+
+- **A short page.** The MapServer answered a buffered query asking for 200 rows with 96 of
+  455, flagged `exceededTransferLimit`. A short, flagged page is now asked again without the
+  count; a service that answers properly is asked once.
+- **A doubled id.** `objectid` listed twice in `outFields` returned no id at all, so every
+  locate button zoomed to nothing. The id is asked once, and a list binding a column the rows
+  lack is refused at submission.
+- **Zoom measured in the wrong units.** With the fixed point scale replaced by a rule (fit
+  several features; pan to one at the current scale; stay inside the layer's scale range),
+  five Texas cities zoomed to the deepest level: the MapServer's extent was in degrees and
+  the view's in metres. The extent is now projected to the view before it is measured.
+  Rerun: the same five cities fit El Paso to Houston with a margin (level 7), and clicking
+  one city panned to it at level 7.
 
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 

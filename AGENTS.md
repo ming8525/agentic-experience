@@ -120,8 +120,19 @@ What the tools hold to, each because a model is the reader:
   state: one query per area feature, at most `MAX_GROUPS`.
 - **Fields are matched by name, not by shape.** `ss6.gdb.States.area` and `st_area(shape)`
   are field names; an identifier pattern refused the first.
-- **A spatial query asks the service for no record count**, and is cut in the port: a
-  MapServer asked for 200 rows within a buffer answered 96 of 455.
+- **A short page that says there were more is asked again.** A MapServer asked for 200
+  rows within a buffer answered 96 of 455, flagged `exceededTransferLimit`. A page shorter
+  than asked that carries the flag is the service cutting its answer, on any query: it is
+  fetched again without the count and cut in the port (`paging.ts`). A service that answers
+  properly is asked once.
+- **The view's scale comes from the map, not a constant.** Several features are fitted; a
+  single point keeps the user's scale and only pans; either is kept one level inside the
+  layer's visible scale range, so the view never arrives where the layer is not drawn
+  (`zoom.ts`). A fixed 1:36,000 tuned on ChicagoCr was the previous rule.
+- **Every row's id is `objectId`**, whatever the layer calls its id field, and the id is
+  asked of the service once: a MapServer given `objectid,objectid` returned neither, and
+  every locate button in the list zoomed to nothing. A list template binding a column the
+  rows lack is refused at submission, with the columns that exist.
 - **A statistic over everything carries no record count or order.** A hosted service refuses
   an ungrouped `outStatistics` query with `resultRecordCount` ("Unable to perform query"), and
   the session sent one on every query; found live on "how many in total".
@@ -279,8 +290,12 @@ in `tests/a2ui-renderer-contract.test.ts`:
 - Do not adopt the sibling `agentic-ui-experience` repo's `apps/*`, scenario registry, chat
   lifecycle, or auth flow as an implicit foundation.
 - Where the upstream UI library does not do what the goal needs, copy the useful code into
-  this repository and extend it here, rather than working around it. Not needed so far:
-  `defineReactCatalog` is the extension point if a Table or Chart component is added.
+  this repository and extend it here, rather than working around it. The first case is
+  `IconButton` (`packages/runtime/src/ui/`): the basic `Icon` needs a font that is not
+  loaded. It goes in through `createScopedCatalog({ customComponents })` — one schema
+  describes it to the model, validates it and renders it, and it may not shadow a basic
+  component. Surfaces are drawn light, because the app around them is; following the
+  system drew pale text on a white chat.
 - Experience Builder (`ExperienceBuilder/client/jimu-ai`) is a reference, not a
   foundation: its AI features are coupled to widgets, which are composite UI. Take the
   mechanisms (result handles, typed map actions, schema retrieval), not the structure.
@@ -330,4 +345,7 @@ Two things are easy to get wrong here and are pinned by tests:
 
 Prefer small, task-driven vertical slices over a generic workflow engine or app platform.
 Different maps should exercise shared mechanisms, not map-specific branches: nothing in
-`packages/map` or the prompt may name a particular layer or field. Keep documentation proportional to code — prefer a runnable demo over a dossier.
+`packages/map` or the prompt may name a particular layer or field. That includes examples:
+a tool description saying `state_name = 'Colorado'` passes a test on the map it came from
+and proves nothing about the next one. `tests/no-map-names.test.ts` holds every fixed text a
+model reads to that, against the names of each map tried; add a map's names when it is. Keep documentation proportional to code — prefer a runnable demo over a dossier.
