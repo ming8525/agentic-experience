@@ -257,6 +257,27 @@ test("a field is matched by its name, in any case, whatever characters the name 
   assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape) ASC"]);
 });
 
+test("a value no field holds is an expression for the service, refused where it says it cannot, and a statistics result orders by its columns", async () => {
+  // Found live: a share of two fields was refused in orderBy, and the model
+  // guessed thresholds over six calls instead.
+  const share = "CAST(pop2000 AS FLOAT) / ss6.gdb.States.area";
+  const { map, call } = usa();
+  await call("queryFeatures", { layer: "cities", description: "x", orderBy: [`${share} DESC`], limit: 5 });
+  await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "max", field: share, as: "share" }], orderBy: ["share DESC"] });
+  assert.deepEqual(map.queries()[0]!.orderBy, [`${share} DESC`]);
+  assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: share, as: "share" }]);
+  assert.deepEqual(map.queries()[1]!.orderBy, ["share DESC"]);
+
+  assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),
+    /a statistics result orders by one of its columns: state_name, n\. To rank by a calculated value, make it a statistic/);
+  assert.match(await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "max", field: share }] }), /statistics\[0\] is over an expression; name its column with "as"/);
+
+  const old = createMapSession(createFakeMap([{ ...STATES, sqlExpressions: false }]));
+  const tool = old.tools().find((entry) => entry.name === "queryFeatures")!;
+  assert.match(String(await tool.invoke({ layer: "states", description: "x", orderBy: [share] })),
+    /layer "states" does not evaluate SQL expressions, so orderBy takes a field: objectid, state_name/);
+});
+
 test("a spatial source is a layer's features, counted first, refused when empty, and the reply says the relation", async () => {
   const { map, call } = usa();
   map.counts["state_name = 'Colorado'"] = 1;

@@ -148,6 +148,14 @@ function splitOrderTerm(term: string): { readonly name: string; readonly directi
   return { name: match[1]!, ...(match[2] ? { direction: match[2].toUpperCase() as "ASC" | "DESC" } : {}) };
 }
 
+/**
+ * A term that is not one name — operators, parentheses, spaces — is a SQL
+ * expression for the service to evaluate. A name may have dots.
+ */
+function isExpression(term: string): boolean {
+  return !/^[\w.]+$/.test(term.trim());
+}
+
 /** Sorts rows the session assembled itself, which no service ordered. Missing values last. */
 function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined): Row[] {
   if (!orderBy) return [...rows];
@@ -206,13 +214,34 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   /**
-   * `FIELD [ASC|DESC]`, with the field checked against the layer or against the
-   * statistic outputs — by name, not by shape: `ss6.gdb.States.area` is a
-   * field, and a pattern for identifiers refused it.
+   * A field, by name in any case — a name a field has is a field, whatever its
+   * characters (`st_area(shape)`) — or else an expression, which the service
+   * evaluates and the session cannot check, refused where the layer says its
+   * service does not.
    */
-  function orderTerm(layer: LayerInfo, term: string, outputs: readonly string[]): string {
+  function fieldOrExpression(layer: LayerInfo, term: string, where: string): string {
+    const known = layer.fields.find((entry) => entry.name.toLowerCase() === term.toLowerCase());
+    if (known || !isExpression(term)) return (known ?? fieldNamed(layer, term)).name;
+    if (layer.sqlExpressions === false) {
+      throw new Refusal(`layer "${layer.id}" does not evaluate SQL expressions, so ${where} takes a field: ${quoteList(layer.fields.map((entry) => entry.name))}`);
+    }
+    return term.trim();
+  }
+
+  /**
+   * `FIELD [ASC|DESC]`. A statistics query's rows carry only its columns, so it
+   * orders by one of them; a feature query orders by a field or an expression.
+   */
+  function orderTerm(layer: LayerInfo, term: string, columns: readonly string[] | undefined): string {
     const { name: asked, direction } = splitOrderTerm(term);
-    const name = outputs.find((output) => output.toLowerCase() === asked.toLowerCase()) ?? fieldNamed(layer, asked).name;
+    let name: string;
+    if (columns) {
+      const column = columns.find((entry) => entry.toLowerCase() === asked.toLowerCase());
+      if (!column) throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic.`);
+      name = column;
+    } else {
+      name = fieldOrExpression(layer, asked, "orderBy");
+    }
     return direction ? `${name} ${direction}` : name;
   }
 
@@ -337,8 +366,10 @@ export function createMapSession(port: MapPort): MapSession {
       if (typeof type !== "string" || !STATISTIC_TYPES.includes(type as StatisticType)) {
         throw new Refusal(`statistics[${index}].type must be one of ${quoteList(STATISTIC_TYPES)}`);
       }
-      const field = typeof item["field"] === "string" ? fieldNamed(layer, item["field"]).name : layer.objectIdField;
-      const as = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]) ? item["as"] : `${type}_${field}`;
+      const field = typeof item["field"] === "string" ? fieldOrExpression(layer, item["field"], `statistics[${index}].field`) : layer.objectIdField;
+      const named = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]);
+      if (!named && isExpression(field)) throw new Refusal(`statistics[${index}] is over an expression; name its column with "as"`);
+      const as = named ? item["as"] as string : `${type}_${field}`;
       return { type: type as StatisticType, field, as };
     });
   }
@@ -377,11 +408,11 @@ export function createMapSession(port: MapPort): MapSession {
     if (args["groupByArea"] && args["spatial"]) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
     const spatial = await spatialOf(args["spatial"]);
     const areas = await areasOf(args["groupByArea"]);
-    const outputs = [...(areas ? [areas.labelField] : []), ...(statistics?.map((stat) => stat.as) ?? [])];
+    const columns = statistics && [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
     if (areas && statistics?.some((stat) => stat.as === areas.labelField)) {
       throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
     }
-    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, outputs));
+    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
     const showOnMap = optionalBoolean(args, "showOnMap") ?? true;
     const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
@@ -482,7 +513,7 @@ export function createMapSession(port: MapPort): MapSession {
       where,
       ...(spatial ? { spatial: spatial.text } : {}),
       total,
-      columns: features ? ["objectId", ...outFields] : [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...(statistics ?? []).map((stat) => stat.as)],
+      columns: features ? ["objectId", ...outFields] : columns!,
       rows: presented,
     });
     hooks.onResult?.(result);
@@ -635,14 +666,23 @@ export function createMapSession(port: MapPort): MapSession {
                   type: "object",
                   properties: {
                     type: { type: "string", enum: [...STATISTIC_TYPES] },
-                    field: { type: "string", description: "The field to aggregate. For count, omit it." },
+                    field: {
+                      type: "string",
+                      description: "The field to aggregate, or a SQL expression over fields for a value per feature that no field"
+                        + " holds, e.g. a share: CAST(<part> AS FLOAT) / <whole>. Integers divide as integers. For count, omit it.",
+                    },
                     as: { type: "string", description: "The output column name, e.g. count or avg_age." },
                   },
                   required: ["type", "as"],
                 },
               },
               groupBy: { type: "array", items: { type: "string" }, description: "With statistics: one row per distinct combination of these fields." },
-              orderBy: { type: "array", items: { type: "string" }, description: 'e.g. ["Date DESC"], or a statistic\'s output name: ["count DESC"].' },
+              orderBy: {
+                type: "array",
+                items: { type: "string" },
+                description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With statistics,'
+                  + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic and order by its name.',
+              },
               limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
               spatial: {
                 type: "object",

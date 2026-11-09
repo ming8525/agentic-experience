@@ -32,12 +32,18 @@ export interface LayerInfo {
   readonly geometryType: string;
   readonly objectIdField: string;
   readonly fields: readonly FieldInfo[];
+  /**
+   * Whether the service evaluates SQL expressions over fields in statistics and
+   * orderBy (`supportsSqlExpression`). False only when the service says so.
+   */
+  readonly sqlExpressions?: boolean;
 }
 
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
 
 export interface StatisticSpec {
   readonly type: StatisticType;
+  /** A field, or a SQL expression over fields when the layer evaluates them. */
   readonly field: string;
   /** The output column's name. */
   readonly as: string;

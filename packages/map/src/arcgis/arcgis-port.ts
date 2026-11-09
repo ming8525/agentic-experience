@@ -96,6 +96,7 @@ function layerInfo(layer: FeatureLayer): LayerInfo {
     geometryType: layer.geometryType ?? "none",
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
+    ...(layer.capabilities?.query?.supportsSqlExpression === false ? { sqlExpressions: false } : {}),
   };
 }
 
@@ -112,6 +113,18 @@ function uniqueFields(names: readonly string[]): string[] {
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * A service orders by a plain field's statistic by its output name, but refuses
+ * that name when the statistic is over an expression; it takes the aggregate
+ * itself: `MAX(<expression>) DESC`.
+ */
+function serviceOrderTerm(layer: FeatureLayer, term: string, statistics: PortQuery["statistics"]): string {
+  const match = /^(.*?)(\s+(?:ASC|DESC))?$/i.exec(term.trim())!;
+  const stat = statistics?.find((entry) => entry.as === match[1]);
+  if (!stat || (layer.fields ?? []).some((field) => field.name.toLowerCase() === stat.field.toLowerCase())) return term;
+  return `${stat.type.toUpperCase()}(${stat.field})${match[2] ?? ""}`;
 }
 
 /** The layer's REST endpoint, which `rest/query` addresses directly. */
@@ -183,7 +196,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       outFields: spec.statistics ? undefined : uniqueFields([layer.objectIdField, ...spec.outFields]),
       returnGeometry: false,
     });
-    if (spec.orderBy) query.orderByFields = [...spec.orderBy];
+    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec.statistics));
     if (num !== undefined) query.num = num;
     if (spec.statistics) {
       query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({

@@ -99,7 +99,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 68/68 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 69/69 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
@@ -201,8 +201,16 @@ fields, not ranking them. 2026-11-09, same model, checked against the service:
 Unexplained field names were not the problem here, though this is a well-known dataset a
 model has likely seen; a unit no field states was answered honestly as unknown. What did
 go wrong is a value derived from two fields — a share, a per-capita rate, a density not
-stored. Nothing lets a query rank by one, so the model guesses thresholds and does the
-arithmetic itself. Not addressed yet.
+stored. Nothing let a query rank by one, so the model guessed thresholds and did the
+arithmetic itself.
+
+Since then a statistic or an order may be a SQL expression, where the layer's service says
+it evaluates them. Asked again in English ("Which 5 states have the highest share of people
+aged 65 and over?"): one statistics query, `max` of `CAST(AGE_65_UP AS FLOAT) / POP2000 * 100`
+per `STATE_NAME`, ordered by it (sent as `MAX(…) DESC`), gave the same five states with the
+shares bound in the answer; 4 / 19 s. Two things remain: the shares were drawn unrounded
+(17.566829681396484%), and to highlight the states the model queried them again by
+retyping their names, because a statistics row has no feature to point at.
 
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
