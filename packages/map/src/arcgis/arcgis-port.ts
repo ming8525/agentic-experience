@@ -156,7 +156,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         const { features } = await executeQueryJSON(endpoint(layer), query);
         const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
         if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
-        const combined = geometries.length === 1 ? geometries[0] : unionOperator.executeMany(geometries);
+        const combined = geometries.length === 1 ? geometries[0] : unionOperator.unionExecuteMany(geometries);
         if (!combined) throw new Error(`the shapes of "${layer.title}" could not be combined`);
         return combined as Geometry;
       })();
@@ -207,8 +207,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     const { extent } = await layer.queryExtent(query);
     if (!extent) return null;
     if (extent.spatialReference.equals(view.spatialReference)) return extent;
-    if (!projectOperator.isLoaded()) await projectOperator.load();
-    return (projectOperator.execute(extent, view.spatialReference) as Extent | null) ?? null;
+    if (!projectOperator.projectIsLoaded()) await projectOperator.projectLoad();
+    return (projectOperator.projectExecute(extent, view.spatialReference) as Extent | null) ?? null;
   }
 
   const port: MapPort = {
