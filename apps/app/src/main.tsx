@@ -8,8 +8,9 @@
  *   /login?next=…     signing in; every other page is shown signed in
  *
  * The sign-in is made here, once, and handed to whichever page is showing, so
- * moving between the builder and an app keeps it. Signed out — never yet, by
- * signing out, or because the token expired — every page sends you to the
+ * moving between the builder and an app keeps it; a reload takes it back from
+ * the tab's session storage. Signed out — never yet, by signing out, or because
+ * the token expired and could not be refreshed — every page sends you to the
  * sign-in, which sends you back.
  */
 
@@ -67,7 +68,8 @@ function Shell() {
 
   useEffect(() => {
     if (onLogin && connection.ready) navigate(nextOf(params), { replace: true });
-    if (!onLogin && !connection.ready) {
+    // "exchanging" off the sign-in page is a reload refreshing its stored credential.
+    if (!onLogin && !connection.ready && connection.phase !== "exchanging") {
       navigate(`/login?next=${encodeURIComponent(address.pathname + address.search)}`, { replace: true });
     }
   }, [onLogin, connection.ready, address.href]);

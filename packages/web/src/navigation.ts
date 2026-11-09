@@ -1,9 +1,9 @@
 /**
  * Moving between the builder and an app without reloading the document.
  *
- * The sign-in lives only in page memory, so a full navigation signs the user
- * out. The builder and the apps are one document, and every link between them
- * goes through here: the address changes, the document does not.
+ * The builder and the apps are one document, and every link between them goes
+ * through here: the address changes, the document does not, so a conversation
+ * on the page survives and the sign-in is not re-read from storage.
  */
 
 import { useSyncExternalStore, type MouseEvent } from "react";

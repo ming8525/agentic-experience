@@ -88,10 +88,16 @@ profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src
 
 The Portal must have the exact callback registered — `http://127.0.0.1:5175/oauth-callback.html`
 (dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS.
-The access token lives only in page memory: never in storage, logs, source or env files,
-and it is not refreshed. Reloading the page signs you out — including a Vite full reload, which
-is why non-component exports are kept out of `AppPage.tsx`. An expired or rejected token sends
-you to the sign-in screen and back, and the conversation on the page is lost.
+The credential (access and refresh token, with their expiries) is kept under one key in the
+tab's `sessionStorage` — never in a URL, log, source or env file — so a reload, including a Vite
+full reload, stays signed in, though the conversation on the page is lost; closing the tab
+forgets it. The access token is refreshed a minute before it expires, and once when the model
+service refuses it, while the Portal's refresh token lasts. A failed refresh, signing out, or
+changing the Portal clears it and sends you to the sign-in screen and back. Checked live on devext,
+2026-11-09: a 30-minute access token and a 60-minute refresh token; a reload kept the
+sign-in; a reload with the access token marked expired refreshed it (`grant_type=refresh_token`,
+200) and the model accepted the new token. devext did not rotate the refresh token, so a
+session ends an hour after sign-in (`expiration` in `portal.ts`).
 
 Requests are `POST {baseURL}/responses` with `store:false`, no streaming, no `include`, and
 reasoning items stripped from replayed history; [`AGENTS.md`](AGENTS.md) explains why the
@@ -99,7 +105,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 69/69 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 70/70 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
@@ -212,12 +218,6 @@ shares bound in the answer; 4 / 19 s. Two things remain: the shares were drawn u
 (17.566829681396484%), and to highlight the states the model queried them again by
 retyping their names, because a statistics row has no feature to point at.
 
-On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
-
-- **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
-  "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`
-  (3 features), not all unarrested crimes. Defensible, but not what was meant; saying "在所有案件里"
-  gave the expected 105. Not addressed.
 A feature query may now also carry such a value as a column (`"<expression> AS <name>"` in
 `outFields`) and order by it, where the layer's service advertises
 `supportsOutFieldSQLExpression`; the Census MapServer does not, and is refused. On
@@ -228,6 +228,12 @@ five held two parcels with no legal area, so the model asked again with
 `Legal_Area IS NOT NULL`: three parcels, ratios bound, highlighted, matching the service;
 2 queries, 4 / 26 s.
 
+On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
+
+- **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
+  "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`
+  (3 features), not all unarrested crimes. Defensible, but not what was meant; saying "在所有案件里"
+  gave the expected 105. Not addressed.
 - **"How many in total" failed twice before it worked.** An ungrouped count went out with
   `resultRecordCount=200`, which the hosted service refuses ("Unable to perform query"); the
   model recovered by grouping. Fixed — a statistic with no `groupBy` now carries no record

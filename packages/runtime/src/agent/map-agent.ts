@@ -171,7 +171,8 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     return new ArcGISResponsesModel({
       baseURL: connection.baseURL,
       model: connection.model,
-      getArcGISToken: () => connection.token,
+      getArcGISToken: () => connection.getToken?.() ?? connection.token,
+      onAuthenticationRejected: connection.onCredentialRejected,
     });
   })();
 

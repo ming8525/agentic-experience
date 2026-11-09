@@ -44,9 +44,10 @@ We are validating a pattern, not finishing a case.
 - The builder (`packages/builder`) previews the app itself (`MapApp`) and writes the
   definition through a conversation whose tools share the save-time checks. **The runtime
   never imports the builder** (`tests/boundaries.test.ts`).
-- One document, one sign-in: every page is in-page navigation; the token lives in page
-  memory only, never in a URL, storage or log. Maps are bound on the signed-in portal; an
-  app on another portal is refused (`portalMismatch`).
+- One document, one sign-in: every page is in-page navigation; the credential is kept in
+  the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
+  refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on
+  the signed-in portal; an app on another portal is refused (`portalMismatch`).
 
 ## The map package
 

@@ -236,6 +236,19 @@ test('HTTP, network, JSON and embedded errors become controlled summaries, read 
     assert.equal(calls, 1);
     assert.equal(reads, 0);
   }
+  // With a session to ask, a refused token gets one refresh and one retry, and no more.
+  for (const refused of [[401], [498, 401]]) {
+    const queue: unknown[] = [...refused.map((status) => () => new Response(null, { status })), completed([textItem()])];
+    const { fetch, requests } = stubFetch(queue);
+    const rejected: string[] = [];
+    let reads = 0;
+    const model = createModel({ fetch, getArcGISToken: () => `${TOKEN}-${++reads}`, onAuthenticationRejected: async (token) => { rejected.push(token); return true; } });
+    if (refused.length === 1) await model.invoke([user()], { callbacks: [] });
+    else await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError('authentication'));
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests.map((r) => (r.init.headers as Record<string, string>)['x-Esri-Authorization']), [`Bearer ${TOKEN}-1`, `Bearer ${TOKEN}-2`]);
+    assert.deepEqual(rejected, refused.map((_, i) => `${TOKEN}-${i + 1}`));
+  }
   const offline = createModel({ fetch: async () => { throw new TypeError(`CORS/redirect ${TOKEN}`, { cause: TOKEN }); } });
   await assert.rejects(offline.invoke([user()], { callbacks: [] }), safeError('network'));
   await assert.rejects(createModel({ fetch: async () => new Response(`not JSON ${TOKEN}`) }).invoke([user()], { callbacks: [] }), safeError('invalid_json'));

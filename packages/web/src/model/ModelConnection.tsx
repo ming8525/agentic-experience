@@ -1,10 +1,11 @@
 /**
  * The sign-in, made once per document.
  *
- * The access token lives only in this module's memory. The builder and every
- * app are one document, and the page that owns the document makes the
- * connection and hands it to whichever of them is showing, so moving between
- * them keeps it. A reload, or a new tab, signs in again.
+ * The builder and every app are one document, and the page that owns the
+ * document makes the connection and hands it to whichever of them is showing,
+ * so moving between them keeps it. The credential is kept in this tab's
+ * session storage, so a reload stays signed in; a new tab signs in again.
+ * The access token is refreshed before it expires while the refresh token lasts.
  *
  * Signing in is its own screen, shown before anything else: every page here
  * is for working with a model, so it is the precondition rather than a
@@ -123,9 +124,9 @@ export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPagePro
         <details className="login-detail">
           <summary>What signing in does, and does not do</summary>
           <p className="connection-hint" id="connection-hint">
-            The authorization lives only in this page's memory, is cleared on refresh, and is never
-            stored or refreshed. The builder and every app share it while the page stays open; a new
-            tab signs in for itself. Changing the Portal clears the authorization;
+            The authorization is kept in this tab's session storage, so a reload stays signed in, and
+            it is refreshed before it expires while the Portal's refresh token lasts. The builder and
+            every app share it; a new tab signs in for itself, and closing the tab forgets it. Changing the Portal clears the authorization;
             changing the model cancels an unfinished sign-in but keeps a valid authorization for the same
             Portal. Signing out ends this application's connection only; it does not sign you out of the
             Portal web session.

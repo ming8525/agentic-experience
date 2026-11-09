@@ -62,7 +62,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const model = options.model ?? (() => {
     const { connection } = options;
     if (!connection) throw new Error("a builder agent needs a connection or an explicit model");
-    return new ArcGISResponsesModel({ baseURL: connection.baseURL, model: connection.model, getArcGISToken: () => connection.token });
+    return new ArcGISResponsesModel({ baseURL: connection.baseURL, model: connection.model, getArcGISToken: () => connection.getToken?.() ?? connection.token,
+      onAuthenticationRejected: connection.onCredentialRejected });
   })();
 
   function tool(name: string, description: string, property: string, limit: number, write: (value: unknown) => string, called: string[]) {

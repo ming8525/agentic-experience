@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTH_LIMITS, authErrorMessage, createPKCESession, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
+import { AUTH_LIMITS, authErrorMessage, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
 import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/web/auth/oauth-message.js";
 import { normalizePortal, pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
 import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
 
 const origin = "http://127.0.0.1:4174";
 const TOKEN = "SYNTHETIC-access-token-NOT-REAL";
-const REFRESH = "SYNTHETIC-refresh-token-NEVER-RETAIN";
+const REFRESH = "SYNTHETIC-refresh-token-NOT-REAL";
 const CODE = "SYNTHETIC-authorization-code";
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (error: unknown) => void;
@@ -21,17 +21,23 @@ async function until(check: () => boolean) {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 }
-const tokenResponse = (token = TOKEN, seconds = 3600) => new Response(JSON.stringify({ access_token: token, expires_in: seconds, token_type: "bearer", refresh_token: REFRESH }));
+const tokenResponse = (token = TOKEN, seconds = 3600, refresh: string | null = REFRESH, extra: object = {}) =>
+  new Response(JSON.stringify({ access_token: token, expires_in: seconds, token_type: "bearer", ...(refresh ? { refresh_token: refresh } : {}), ...extra }));
+/** sessionStorage across a reload: pass the same one to the next harness. */
+function memoryStorage() {
+  const items = new Map<string, string>();
+  return { items, getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, String(value)); }, removeItem: (key: string) => { items.delete(key); } };
+}
 type Message = Parameters<Parameters<AuthEnvironment["listen"]>[0]>[0];
-function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onChange?: (notice: string) => void) {
-  let now = 1000, serial = 0;
+function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onChange?: (notice: string) => void, startAt = 1000) {
+  let now = startAt, serial = 0;
   const timers = new Map<number, { when: number; callback: () => void }>();
   const listeners = new Set<(event: Message) => void>();
   const popups: (AuthPopup & { closed: boolean; url: string; closes: number })[] = [];
   const requests: { url: string; init: RequestInit; response: ReturnType<typeof deferred<Response>> }[] = [];
   const notices: string[] = [];
   const env: AuthEnvironment = {
-    origin, crypto: globalThis.crypto, now: () => now,
+    origin, crypto: globalThis.crypto, now: () => now, storage: memoryStorage(),
     setTimer(callback, delay) { const id = ++serial; timers.set(id, { when: now + delay, callback }); return id; },
     clearTimer(id) { timers.delete(id as number); },
     listen(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -51,9 +57,9 @@ function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onCha
     for (const listener of [...listeners]) listener(event);
   };
   const start = async () => { auth.login(); const popup = popups.at(-1)!; await until(() => !!popup.url); return popup; };
-  const connect = async (token = TOKEN, seconds = 3600) => {
+  const connect = async (token = TOKEN, seconds = 3600, refresh: string | null = REFRESH) => {
     const popup = await start(); emit(popup);
-    requests.at(-1)!.response.resolve(tokenResponse(token, seconds));
+    requests.at(-1)!.response.resolve(tokenResponse(token, seconds, refresh));
     await until(() => auth.getSnapshot().phase === "connected");
     return popup;
   };
@@ -66,7 +72,7 @@ function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onCha
     }
     now = end;
   }
-  return { auth, env, notices, popups, requests, timers, listeners, start, emit, connect, advance, jump(ms: number) { now += ms; } };
+  return { auth, env, storage: env.storage as ReturnType<typeof memoryStorage>, notices, popups, requests, timers, listeners, start, emit, connect, advance, jump(ms: number) { now += ms; } };
 }
 
 test("the authorize URL is exact S256 PKCE, the token request is browser-direct, and no secret or refresh token is kept in public state", async (t) => {
@@ -178,13 +184,13 @@ test("a token response is parsed strictly and bounded, its lifetime counted from
   assert.equal(late.auth.readConnection(), null);
 });
 
-test("a credential expires by its timer and at send time; disconnect and dispose clear it; an invalid portal opens nothing", async (t) => {
-  const h = harness(t); await h.connect(TOKEN, 60);
+test("a credential without a refresh token expires by its timer and at send time; disconnect and dispose clear it; an invalid portal opens nothing", async (t) => {
+  const h = harness(t); await h.connect(TOKEN, 60, null);
   h.advance(60_000);
   assert.equal(h.auth.getSnapshot().phase, "expired");
   assert.equal(h.auth.readConnection(), null);
   assert.equal(h.timers.size, 0);
-  await h.connect(TOKEN, 60);
+  await h.connect(TOKEN, 60, null);
   h.jump(60_000); // Background throttling: the timer has not run, but a send must not use expired auth.
   assert.equal(h.auth.readConnection(), null);
   assert.equal(h.auth.getSnapshot().phase, "expired");
@@ -192,8 +198,9 @@ test("a credential expires by its timer and at send time; disconnect and dispose
   await h.connect();
   h.auth.disconnect();
   assert.equal(h.auth.readConnection(), null);
-  assert.equal(h.timers.size, 0);
+  assert.equal(h.timers.size + h.storage.items.size, 0);
   await h.connect(); h.auth.dispose(); h.auth.login();
+  assert.equal(h.storage.items.size, 1, "disposing a page is not signing out");
   assert.equal(h.auth.readConnection(), null);
   assert.equal(h.timers.size + h.listeners.size, 0);
 
@@ -205,4 +212,72 @@ test("a credential expires by its timer and at send time; disconnect and dispose
   // HTTPS only, and nothing a URL could smuggle; an Enterprise prefix is kept.
   for (const input of ["http://portal.example", "https://user:secret@portal.example", "https://portal.example?a=b", "https://portal.example/../other"]) assert.equal(normalizePortal(input), null, input);
   assert.equal(normalizePortal("https://Portal.example:8443/enterprise/portal/sharing/rest/")?.root, "https://portal.example:8443/enterprise/portal");
+});
+
+test("a reload restores the stored credential; it is refreshed before expiry and once on a refusal, shared, and anything wrong is dropped", async (t) => {
+  const storage = memoryStorage();
+  const first = harness(t, { storage });
+  await first.connect();
+  assert.deepEqual([...storage.items.keys()], [CREDENTIAL_KEY]);
+  assert.deepEqual(Object.keys(JSON.parse(storage.items.get(CREDENTIAL_KEY)!)).sort(), ["accessToken", "expiresAt", "model", "portal", "refreshToken"]);
+
+  // The reload: connected before any request, so nothing sends the page to the sign-in.
+  const h = harness(t, { storage }, undefined, 2000);
+  assert.equal(h.auth.getSnapshot().phase, "connected");
+  assert.equal(h.requests.length, 0);
+  const settings = h.auth.readConnection()!;
+  assert.equal(settings.token, TOKEN);
+
+  // A minute before expiry, one refresh; a rotated refresh token replaces the stored one.
+  h.advance(3600_000 - 60_000 - 1000 - 1);
+  assert.equal(h.requests.length, 0);
+  h.advance(1);
+  assert.equal(h.requests.length, 1);
+  const body = new URLSearchParams(h.requests[0].init.body as URLSearchParams);
+  assert.equal(h.requests[0].url, `${DEFAULT_PORTAL}/sharing/rest/oauth2/token`);
+  assert.deepEqual(Object.fromEntries(body), { f: "json", grant_type: "refresh_token", client_id: PORTAL_CLIENT_ID, refresh_token: REFRESH });
+  h.requests[0].response.resolve(tokenResponse("TOKEN-2", 3600, "REFRESH-2", { refresh_token_expires_in: 7200 }));
+  await until(() => settings.token === "TOKEN-2");
+  assert.equal(JSON.parse(storage.items.get(CREDENTIAL_KEY)!).refreshToken, "REFRESH-2");
+  assert.equal(h.auth.getSnapshot().phase, "connected");
+
+  // Refused: concurrent callers share one refresh and retry; a refusal of the refreshed token is final.
+  const both = Promise.all([settings.onCredentialRejected!("TOKEN-2"), settings.onCredentialRejected!("TOKEN-2")]);
+  await until(() => h.requests.length === 2);
+  assert.equal(new URLSearchParams(h.requests[1].init.body as URLSearchParams).get("refresh_token"), "REFRESH-2");
+  h.requests[1].response.resolve(tokenResponse("TOKEN-3", 3600, null));
+  assert.deepEqual(await both, [true, true]);
+  assert.equal(await settings.getToken!(), "TOKEN-3");
+  assert.equal(await settings.onCredentialRejected!("TOKEN-2"), true, "an older token's refusal retries with the newer one");
+  assert.equal(await settings.onCredentialRejected!("TOKEN-3"), false);
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.auth.getSnapshot().error, "credential_rejected");
+  assert.equal(storage.items.size, 0);
+  assert.equal(JSON.stringify([h.auth.getSnapshot(), h.notices, first.notices]).match(/TOKEN-|REFRESH|SYNTHETIC/), null);
+
+  // Expired at reload, with a refresh token: restoring, then a failed refresh signs out and forgets it.
+  const now = 1000;
+  const record = { portal: DEFAULT_PORTAL, model: MODEL_PROFILES[0].model, accessToken: TOKEN, expiresAt: now - 1, refreshToken: REFRESH };
+  storage.setItem(CREDENTIAL_KEY, JSON.stringify(record));
+  const late = harness(t, { storage });
+  assert.equal(late.auth.getSnapshot().phase, "exchanging");
+  late.requests[0].response.resolve(new Response(JSON.stringify({ error: { code: 498 } })));
+  await until(() => late.auth.getSnapshot().phase === "expired");
+  assert.equal(storage.items.size, 0);
+
+  // Storage is untrusted: another shape, a non-canonical portal, an unknown model, a spent credential.
+  for (const bad of ["{", "[]", JSON.stringify({ ...record, expiresAt: now + 60_000, extra: 1 }),
+    JSON.stringify({ ...record, portal: `${DEFAULT_PORTAL}/sharing/rest` }), JSON.stringify({ ...record, portal: "http://portal.example" }),
+    JSON.stringify({ ...record, model: "other" }), JSON.stringify({ ...record, refreshToken: undefined }),
+    JSON.stringify({ ...record, refreshExpiresAt: now - 1 }), JSON.stringify({ ...record, accessToken: "x\n" })]) {
+    storage.setItem(CREDENTIAL_KEY, bad);
+    const r = harness(t, { storage });
+    assert.equal(r.auth.getSnapshot().phase, "signed_out", bad);
+    assert.equal(r.requests.length + storage.items.size, 0, bad);
+  }
+
+  // Changing the portal forgets it too.
+  const c = harness(t, { storage }); await c.connect();
+  c.auth.changePortal("https://other.example");
+  assert.equal(storage.items.size, 0);
 });
