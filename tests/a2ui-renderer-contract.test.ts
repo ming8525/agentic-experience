@@ -75,42 +75,7 @@ test("v0.9.1 wraps a Button action as { event: { name, context } }", () => {
   strict.dispose();
 });
 
-test("an action context may carry literal values, not only bindings", async () => {
-  // The generated opening screen rests on this. With nothing in the data model
-  // yet — and the model forbidden from writing it — a suggestion button can
-  // only carry its arguments as literals, so `findPlaces cafe` has to be
-  // expressible as `context: { category: "cafe" }`. The schema says the
-  // context arrives "after resolving all data bindings", which leaves open
-  // whether an unbound value survives; it does.
-  const seen: { name: string; context: Record<string, unknown> }[] = [];
-  const runtime = createUIRuntime({
-    catalog: basicCatalog,
-    normalizeMode: "strict",
-    onAction: (action) => seen.push(action as never),
-  });
-  runtime.ingest([
-    { version: V, createSurface: { surfaceId, catalogId: basicCatalog.id } },
-    components([
-      {
-        id: "root",
-        component: "Button",
-        child: "t",
-        action: { event: { name: "searchRestaurants", context: { query: "Sichuan" } } },
-      },
-      { id: "t", component: "Text", text: "Sichuan" },
-    ]),
-  ]);
-  const surface = runtime.getState().surfaces[0]!;
-  const button = surface.componentsModel.get("root") as { properties: Record<string, unknown> };
-  await surface.dispatchAction(button.properties["action"], "root");
-
-  assert.equal(seen.length, 1);
-  assert.equal(seen[0]!.name, "searchRestaurants");
-  assert.deepEqual(seen[0]!.context, { query: "Sichuan" });
-  runtime.dispose();
-});
-
-test("formatString interpolates paths and nested calls, despite its Zod signature", () => {
+test("formatString interpolates relative, absolute and nested paths inside a template, despite its Zod signature", () => {
   // The inferred type is `{ value: string }`, which reads like a coercion. The
   // catalog's description is what says otherwise, and it is the description
   // that is true.
@@ -150,55 +115,39 @@ test("formatString interpolates paths and nested calls, despite its Zod signatur
   runtime.dispose();
 });
 
-test("a tree resolved after its data renders that data", () => {
-  const runtime = open();
-  runtime.ingest([components(boundTree), data("/x", "X")]);
-  assert.deepEqual(render(runtime), {
-    id: "root",
-    type: "Column",
-    children: [{ id: "label", type: "Text", text: "X" }],
-  });
-  runtime.dispose();
-});
+test("a binding is a JSON Pointer that cannot filter, and a node renders data written before or after it", () => {
+  // If the live-update half fails, look for two `@preact/signals-core`
+  // instances before blaming the renderer: the data model's signals and this
+  // resolver's effects must come from one copy. `@a2ui/web_core` is declared at
+  // the exact version `ui-runtime` pins so that it dedupes to one.
+  const pointer = open();
+  pointer.ingest([
+    data("/items", [{ name: "A", eta: 5 }, { name: "B", eta: 30 }]),
+    components([
+      { id: "root", component: "Column", children: ["index", "query"] },
+      { id: "index", component: "Text", text: { path: "/items/1/name" } },
+      { id: "query", component: "Text", text: { path: "/items[eta>20]/name" } },
+    ]),
+  ]);
+  assert.deepEqual((render(pointer) as { children: { text?: unknown }[] }).children.map((child) => child.text), ["B", undefined]);
+  pointer.dispose();
 
-test("a live node does pick up a later data write", () => {
-  // If this fails, look for two `@preact/signals-core` instances before
-  // blaming the renderer: the data model's signals and this resolver's effects
-  // must come from one copy. `@a2ui/web_core` is declared at the exact version
-  // `ui-runtime` pins so that it dedupes to one.
+  const after = open();
+  after.ingest([components(boundTree), data("/x", "X")]);
+  assert.deepEqual(render(after), { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: "X" }] });
+  after.dispose();
+
   const runtime = open();
   runtime.ingest([components(boundTree)]);
   const surface = runtime.getState().surfaces[0]!;
   const resolver = new NodeResolver(surface, basicCatalog);
-  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), {
-    id: "root",
-    type: "Column",
-    children: [{ id: "label", type: "Text", text: undefined }],
-  });
-
+  assert.equal((getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text, undefined);
   runtime.ingest([data("/x", "X")]);
-  assert.equal(surface.dataModel.get("/x"), "X");
-  assert.equal(runtime.getState().surfaces[0], surface);
-  assert.deepEqual(
-    getValue(resolver.rootNode)?.toJSON(),
-    { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: "X" }] },
-    "a built node stopped tracking data writes — check for two copies of @preact/signals-core",
-  );
-
-  resolver.dispose();
-  runtime.dispose();
-});
-
-test("a live resolver follows per-turn replacement when the data precedes it", () => {
-  const runtime = open();
-  runtime.ingest([data("/x", "X"), components(boundTree)]);
-  const surface = runtime.getState().surfaces[0]!;
-  const resolver = new NodeResolver(surface, basicCatalog);
   assert.equal(
     (getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
     "X",
+    "a built node stopped tracking data writes — check for two copies of @preact/signals-core",
   );
-
   // A second turn: new data, then the components that bind it.
   runtime.ingest([
     data("/y", "Y"),

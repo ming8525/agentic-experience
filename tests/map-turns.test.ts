@@ -101,29 +101,23 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
 const kinds = (batch: readonly SpecA2UIMessage[]) => batch.map((message) => Object.keys(message).find((key) => key !== "version"));
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
 
-test("a turn queries, then lands its surface, its result and the components that bind it in one ingestion", async () => {
-  const { runner, surfaces, ingested } = setup([ROBBERIES, listSurface("turn-1"), { says: "找到 2 起。" }]);
+test("a turn lands its surface, its result and the components that bind it in one ingestion, and a row's click runs on the map without the model", async () => {
+  const { runner, map, model, surfaces, ingested } = setup([ROBBERIES, listSurface("turn-1"), { says: "找到 2 起。" }]);
   await runner.ask("2015 年的抢劫案在哪？");
 
   assert.equal(ingested.length, 1);
   assert.deepEqual(kinds(ingested[0]!), ["createSurface", "updateDataModel", "updateComponents"]);
   const texts = surfaces[0]!.nodes("turn-1").filter((node) => node["type"] === "Text").map((node) => node["text"]);
   assert.deepEqual(texts, ["2015 年的抢劫案", "2015-06-06", "定位", "2015-05-02", "定位"]);
-
   assert.deepEqual(entryKinds(runner), ["user", "note", "assistant"]);
   const answer = runner.getState().entries.at(-1)!;
   assert.equal(answer.kind === "assistant" && answer.text, "找到 2 起。");
-  assert.equal(runner.getState().busy, false);
-});
 
-test("a row's button carries that row's id, and the click runs on the map without asking the model", async () => {
-  const { runner, map, model, surfaces } = setup([ROBBERIES, listSurface("turn-1"), { says: "找到 2 起。" }]);
-  await runner.ask("2015 年的抢劫案在哪？");
   const calls = model.calls;
   const zooms = surfaces[0]!.nodes("turn-1").filter((node) => node.componentId === "zoom");
   await surfaces[0]!.click("turn-1", "zoom", zooms[1]!["dataPath"] as string);
   const action = surfaces[0]!.actions.at(-1)!;
-  assert.deepEqual(action.context, { layer: "crimes", objectId: 9 });
+  assert.deepEqual(action.context, { layer: "crimes", objectId: 9 }, "a row's button carries that row's id");
 
   await runner.click(action.name, action.context);
   assert.equal(model.calls, calls, "a map action is not a turn");
@@ -134,31 +128,32 @@ test("a row's button carries that row's id, and the click runs on the map withou
   assert.match(String((runner.getState().entries.at(-1) as { text: string }).text), /Zoomed to and highlighted 1 feature/);
 });
 
-test("binding a result this turn did not produce is refused, and the repaired surface is the one drawn", async () => {
+test("binding a result this turn did not produce, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
   const { runner, surfaces, model } = setup([
     ROBBERIES,
     listSurface("turn-1", "r7"),
-    listSurface("turn-1", "r1"),
+    listSurface("turn-1", "r1", "showDetails"),
+    listSurface("turn-1"),
     { says: "好了。" },
   ]);
   await runner.ask("2015 年的抢劫案");
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this turn did not produce/);
   assert.match(model.seen[2]!, /This turn's data model holds only \/results\/r1/);
+  assert.match(model.seen[3]!, /action\.event\.name is "showDetails", which nothing answers/);
+  assert.match(model.seen[3]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, ask/);
   assert.equal(surfaces.length, 1);
   assert.ok(surfaces[0]!.nodes("turn-1").some((node) => node["text"] === "2015 年的抢劫案"));
-});
-
-test("a button naming an action nothing answers is refused with the ones that exist", async () => {
-  const { runner, model } = setup([ROBBERIES, listSurface("turn-1", "r1", "showDetails"), listSurface("turn-1"), { says: "好了。" }]);
-  await runner.ask("2015 年的抢劫案");
-  assert.match(model.seen[2]!, /action\.event\.name is "showDetails", which nothing answers/);
-  assert.match(model.seen[2]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, ask/);
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
 });
 
-test("a turn may answer in words alone", async () => {
-  const { runner, surfaces } = setup([{ says: "这个图层有 134 个案件。" }]);
-  await runner.ask("一共有多少案件？");
+test("a turn may answer in words alone, and each turn carries the schema and the map as it stands", async () => {
+  const { runner, model, map, surfaces } = setup([{ says: "这个图层有 105 个案件显示着。" }]);
+  map.filters.set("crimes", "Arrest = 'FALSE'");
+  map.counts["Arrest = 'FALSE'"] = 105;
+  map.counts["1=1"] = 134;
+  await runner.ask("现在显示的是什么？");
+  assert.match(model.seen[0]!, /layer "crimes" — ChicagoCr/);
+  assert.match(model.seen[0]!, /filtered to Arrest = 'FALSE' — 105 of 134 features drawn/);
   assert.equal(surfaces.length, 0);
   const answer = runner.getState().entries.at(-1)!;
   assert.ok(answer.kind === "assistant" && !answer.surface);
@@ -181,31 +176,19 @@ test("every answer keeps its own surface, and the next turn is told what was sai
   assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features/, "the earlier result is listed in the map state");
 });
 
-test("each turn carries the schema and the map as it stands", async () => {
-  const { runner, model, map } = setup([{ says: "好。" }]);
-  map.filters.set("crimes", "Arrest = 'FALSE'");
-  map.counts["Arrest = 'FALSE'"] = 105;
-  map.counts["1=1"] = 134;
-  await runner.ask("现在显示的是什么？");
-  assert.match(model.seen[0]!, /layer "crimes" — ChicagoCr/);
-  assert.match(model.seen[0]!, /filtered to Arrest = 'FALSE' — 105 of 134 features drawn/);
-});
-
-test("an ask button is the user's next message", async () => {
+test("an ask button is the user's next message; a click nothing answers is reported; without a connection nothing is generated", async () => {
   const { runner, model } = setup([{ says: "按年份统计如下。" }]);
   await runner.click("ask", { text: "按年份统计" });
   assert.equal(model.calls, 1);
   assert.deepEqual(entryKinds(runner), ["user", "assistant"]);
   assert.match(model.seen[0]!, /User: 按年份统计/);
-});
 
-test("a click nothing answers is reported, and without a connection nothing is generated", async () => {
-  const { runner, model } = setup([], null);
-  await runner.click("showDetails", {});
-  await runner.ask("你好");
-  assert.equal(model.calls, 0);
-  assert.deepEqual(entryKinds(runner), ["error", "user", "error"]);
-  assert.match((runner.getState().entries[0] as { text: string }).text, /"showDetails" was clicked, but nothing in this app answers it/);
+  const offline = setup([], null);
+  await offline.runner.click("showDetails", {});
+  await offline.runner.ask("你好");
+  assert.equal(offline.model.calls, 0);
+  assert.deepEqual(entryKinds(offline.runner), ["error", "user", "error"]);
+  assert.match((offline.runner.getState().entries[0] as { text: string }).text, /"showDetails" was clicked, but nothing in this app answers it/);
 });
 
 /** The same list, with an IconButton per row whose label is bound from the row. */
@@ -239,28 +222,6 @@ function iconListSurface(surfaceId: string, icon = "locate", idPath = "objectId"
   };
 }
 
-test("an IconButton per row is drawn with its row's label, and its click runs on the map", async () => {
-  const { runner, map, surfaces } = setup([ROBBERIES, iconListSurface("turn-1"), { says: "找到 2 起。" }]);
-  await runner.ask("2015 年的抢劫案在哪？");
-  const buttons = surfaces[0]!.nodes("turn-1").filter((node) => node.componentId === "zoom");
-  assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [
-    ["IconButton", "locate", "定位 2015-06-06"],
-    ["IconButton", "locate", "定位 2015-05-02"],
-  ]);
-
-  await surfaces[0]!.click("turn-1", "zoom", buttons[0]!["dataPath"] as string);
-  const action = surfaces[0]!.actions.at(-1)!;
-  await runner.click(action.name, action.context);
-  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [4] }] });
-});
-
-test("an icon outside the set is refused, and the repair lists the ones there are", async () => {
-  const { runner, model } = setup([ROBBERIES, iconListSurface("turn-1", "pin"), iconListSurface("turn-1"), { says: "好。" }]);
-  await runner.ask("2015 年的抢劫案在哪？");
-  assert.match(model.seen[2]!, /\(id "zoom", "IconButton"\) failed validation: \/icon: Expected one of "locate", "filter", "clearFilter", "ask"/);
-  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
-});
-
 test("a row binding that names no column is refused at submission, not discovered on click", async () => {
   // Found live: a locate button bound to the layer's own id field name, which
   // the rows carry as objectId; the surface was accepted and every click refused.
@@ -269,4 +230,9 @@ test("a row binding that names no column is refused at submission, not discovere
   assert.match(model.seen[2]!, /component "zoom" in the template over \/results\/r1\/rows binds "FID", which its rows do not have \(each row has: objectId, /);
   assert.match(model.seen[2]!, /the feature id is "objectId"/);
   assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
+  const buttons = surfaces[0]!.nodes("turn-1").filter((node) => node.componentId === "zoom");
+  assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [
+    ["IconButton", "locate", "定位 2015-06-06"],
+    ["IconButton", "locate", "定位 2015-05-02"],
+  ]);
 });

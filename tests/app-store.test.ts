@@ -33,7 +33,7 @@ function clock(...times: string[]) {
   return () => new Date(times[Math.min(index++, times.length - 1)]!);
 }
 
-test("a saved app is the definition, an id, a format version and when it was saved — nothing about the map's contents", () => {
+test("a saved app is the definition, an id, a format version and when it was saved, replaced under its id, listed newest first", () => {
   const storage = memoryStorage();
   const store = createAppStore(storage, { now: clock("2026-11-06T10:20:00Z"), newId: () => "a7f3c2" });
   const app = store.save(CHICAGO);
@@ -46,27 +46,20 @@ test("a saved app is the definition, an id, a format version and when it was sav
   });
   assert.deepEqual(store.get("a7f3c2"), { id: "a7f3c2", app });
   assert.equal(store.get("missing"), null);
-});
 
-test("saving under an id replaces that app; the list is newest first", () => {
-  let next = 0;
-  const store = createAppStore(memoryStorage(), {
-    now: clock("2026-11-06T10:00:00Z", "2026-11-06T11:00:00Z", "2026-11-06T12:00:00Z"),
-    newId: () => `app${++next}`,
-  });
-  store.save(CHICAGO);
-  store.save({ ...CHICAGO, title: "第二个" });
-  store.save({ ...CHICAGO, title: "改过的" }, "app1");
-
-  assert.deepEqual(store.list().map((entry) => "app" in entry && [entry.id, entry.app.definition.title]), [
-    ["app1", "改过的"],
-    ["app2", "第二个"],
+  // Saving under an id replaces that app; the list is newest first.
+  const later = createAppStore(storage, { now: clock("2026-11-06T11:00:00Z", "2026-11-06T12:00:00Z"), newId: () => "b8e4d1" });
+  later.save({ ...CHICAGO, title: "第二个" });
+  later.save({ ...CHICAGO, title: "改过的" }, "a7f3c2");
+  assert.deepEqual(later.list().map((entry) => "app" in entry && [entry.id, entry.app.definition.title]), [
+    ["a7f3c2", "改过的"],
+    ["b8e4d1", "第二个"],
   ]);
-  store.remove("app1");
-  assert.deepEqual(store.list().map((entry) => entry.id), ["app2"]);
+  later.remove("a7f3c2");
+  assert.deepEqual(later.list().map((entry) => entry.id), ["b8e4d1"]);
 });
 
-test("a definition that would have to be guessed about is refused before it is saved", () => {
+test("a definition that would have to be guessed about is refused before it is saved, and what is saved is normalised", () => {
   const store = createAppStore(memoryStorage());
   const refused = (definition: unknown, reason: RegExp) =>
     assert.throws(() => store.save(definition as MapAppDefinition), (error: unknown) => error instanceof AppDefinitionError && reason.test(error.message));
@@ -76,9 +69,8 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, intent: "  " }, /intent is missing or empty/);
   refused({ ...CHICAGO, intent: "x".repeat(2001) }, /2001 characters; at most 2000/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
-});
 
-test("what is saved is normalised: a trailing slash, an upper-case id, surrounding space", () => {
+  // A trailing slash, an upper-case id, surrounding space.
   assert.deepEqual(parseDefinition({
     title: "  ",
     map: { portal: "https://devext.arcgis.com/", itemId: "6FF29945E7264BB8A07BF2F6668A0588" },

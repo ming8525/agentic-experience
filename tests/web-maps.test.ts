@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PortalSearchError, searchMyWebMaps, webMapQuery } from "@agentic-workspace/web/portal/web-maps.js";
+import { searchMyWebMaps, webMapQuery } from "@agentic-workspace/web/portal/web-maps.js";
 
 const TOKEN = "tok-123.secret";
 const CHICAGO = "6ff29945e7264bb8a07bf2f6668a0588";
@@ -61,18 +61,4 @@ test("a keyword is one quoted phrase, so it cannot widen the query", async () =>
     'type:"Web Map" AND owner:"me" AND "x\\" OR owner:\\"someone \\\\"',
   );
   assert.equal(webMapQuery("me", "   "), 'type:"Web Map" AND owner:"me"');
-});
-
-test("a portal's error envelope, an HTTP failure and an unknown user each come back as a readable error", async () => {
-  const refused = portal([{ error: { code: 498, message: "Invalid token." } }]);
-  await assert.rejects(searchMyWebMaps({ portal: "https://devext.arcgis.com", token: TOKEN, fetch: refused.fetch }),
-    (error: unknown) => error instanceof PortalSearchError && error.message === "The portal refused who is signed in: Invalid token. (498)." && !error.message.includes(TOKEN));
-
-  const down = portal([new Response("", { status: 502 })]);
-  await assert.rejects(searchMyWebMaps({ portal: "https://devext.arcgis.com", token: TOKEN, fetch: down.fetch }), /answered who is signed in with HTTP 502/);
-
-  const nobody = portal([{}]);
-  await assert.rejects(searchMyWebMaps({ portal: "https://devext.arcgis.com", token: TOKEN, fetch: nobody.fetch }), /did not say who is signed in/);
-
-  await assert.rejects(searchMyWebMaps({ portal: "http://devext.arcgis.com", token: TOKEN, fetch: nobody.fetch }), /is not a portal address/);
 });

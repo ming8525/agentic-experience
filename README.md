@@ -99,7 +99,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 201/201 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 68/68 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
@@ -183,6 +183,26 @@ Three defects were found against these services, each fixed for any service:
   the view's in metres. The extent is now projected to the view before it is measured.
   Rerun: the same five cities fit El Paso to Houston with a margin (level 7), and clicking
   one city panned to it at level 7.
+
+**A third web map, fields with no meaning attached:** USA Census states (`f950e17…`,
+devext), one MapServer layer of 52 fields, every alias equal to its name, most of them
+abbreviations. It fits the inline schema (about 2k of 16k characters), so it tests reading
+fields, not ranking them. 2026-11-09, same model, checked against the service:
+
+| Request | Result |
+| --- | --- |
+| 哪个州的单亲父亲家庭最多 | `MHH_CHILD` → California, 292,346; 2 / 21 s |
+| 美洲原住民人口最多的州 | `AMERI_ES` → California, 333,346; 2 / 16 s |
+| 平均农场面积最大的州，单位是什么 | `AVG_SIZE97` → Arizona, 4,379; said the data does not give the unit; 2 / 15 s |
+| 65 岁以上人口占比最高的 5 个州 | right (FL 17.57%, PA, WV, IA, ND), but: an expression in `orderBy` was refused as a field, so it narrowed with `AGE_65_UP > POP2000 * 0.145` thresholds, listed the rows by count, and wrote the percentages into its sentence by hand; 6 / 53 s |
+| 只显示人口密度超过每平方英里 500 的州 | `POP07_SQMI > 500`, the later of two years, said so → 6 of 51; 3 / 18 s |
+| 新英格兰地区各州的人口 | checked `SUB_REGION`'s values, `ignoreFilter` past the density filter, `POP2007` → six states; 4 / 23 s |
+
+Unexplained field names were not the problem here, though this is a well-known dataset a
+model has likely seen; a unit no field states was answered honestly as unknown. What did
+go wrong is a value derived from two fields — a share, a per-capita rate, a density not
+stored. Nothing lets a query rank by one, so the model guesses thresholds and does the
+arithmetic itself. Not addressed yet.
 
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
