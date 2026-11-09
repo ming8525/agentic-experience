@@ -1,0 +1,146 @@
+{
+ "currentVersion": 12,
+ "id": 0,
+ "name": "ChicagoCr",
+ "type": "Feature Layer",
+ "displayField": "",
+ "supportsStatistics": true,
+ "supportsAdvancedQueries": true,
+ "advancedQueryCapabilities": {
+  "supportsPagination": true,
+  "supportsQueryWithDistance": true,
+  "supportsReturningQueryExtent": true,
+  "supportsStatistics": true,
+  "supportsOrderBy": true,
+  "supportsDistinct": true,
+  "supportsSqlExpression": true,
+  "supportsOutFieldSQLExpression": true,
+  "supportsHavingClause": true,
+  "supportsTopFeaturesQuery": true
+ },
+ "geometryType": "esriGeometryPoint",
+ "minScale": 1155582,
+ "maxScale": 0,
+ "extent": {
+  "xmin": -9774926.259280406,
+  "ymin": 5109671.1379929595,
+  "xmax": -9746980.351008188,
+  "ymax": 5163471.188346348,
+  "spatialReference": {
+   "wkid": 102100,
+   "latestWkid": 3857
+  }
+ },
+ "spatialReference": {
+  "wkid": 102100,
+  "latestWkid": 3857
+ },
+ "drawingInfo": {
+  "renderer": {
+   "type": "simple",
+   "symbol": {
+    "type": "esriSMS",
+    "style": "esriSMSCircle",
+    "color": [
+     214,
+     40,
+     40,
+     255
+    ],
+    "size": 8,
+    "outline": {
+     "type": "esriSLS",
+     "style": "esriSLSSolid",
+     "color": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "width": 1
+    }
+   }
+  }
+ },
+ "hasM": false,
+ "hasZ": false,
+ "objectIdField": "FID",
+ "uniqueIdField": {
+  "name": "FID",
+  "isSystemMaintained": true
+ },
+ "fields": [
+  {
+   "name": "FID",
+   "type": "esriFieldTypeOID",
+   "actualType": "int",
+   "alias": "FID",
+   "nullable": false,
+   "editable": false
+  },
+  {
+   "name": "Case_Numbe",
+   "type": "esriFieldTypeString",
+   "actualType": "nvarchar",
+   "alias": "Case_Numbe",
+   "length": 254,
+   "nullable": true,
+   "editable": true
+  },
+  {
+   "name": "Date",
+   "type": "esriFieldTypeDate",
+   "actualType": "datetime2",
+   "alias": "Date",
+   "length": 8,
+   "nullable": true,
+   "editable": true,
+   "precision": 1
+  },
+  {
+   "name": "Primary_Ty",
+   "type": "esriFieldTypeString",
+   "actualType": "nvarchar",
+   "alias": "Primary_Ty",
+   "length": 254,
+   "nullable": true,
+   "editable": true
+  },
+  {
+   "name": "Arrest",
+   "type": "esriFieldTypeString",
+   "actualType": "nvarchar",
+   "alias": "Arrest",
+   "length": 254,
+   "nullable": true,
+   "editable": true
+  },
+  {
+   "name": "Year",
+   "type": "esriFieldTypeInteger",
+   "actualType": "int",
+   "alias": "Year",
+   "nullable": true,
+   "editable": true
+  }
+ ],
+ "supportedQueryFormats": "JSON",
+ "supportedSpatialRelationships": [
+  "esriSpatialRelIntersects",
+  "esriSpatialRelContains",
+  "esriSpatialRelCrosses",
+  "esriSpatialRelEnvelopeIntersects",
+  "esriSpatialRelIndexIntersects",
+  "esriSpatialRelOverlaps",
+  "esriSpatialRelTouches",
+  "esriSpatialRelWithin",
+  "esriSpatialRelDisjoint",
+  "esriSpatialRelRelation"
+ ],
+ "maxRecordCount": 2000,
+ "standardMaxRecordCount": 16000,
+ "tileMaxRecordCount": 8000,
+ "maxRecordCountFactor": 1,
+ "capabilities": "Query",
+ "useStandardizedQueries": true
+}

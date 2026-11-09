@@ -138,7 +138,8 @@ Limits, pinned in `tests/a2ui-renderer-contract.test.ts`:
 Few, and only for what must hold. Write a unit test for an enforced rule (a refusal, a
 validation, a boundary), for pure decision logic in the session, or for an upstream contract
 we depend on. Not one per incident, not per edge case of a case already covered, not for how
-something looks. Behaviour in the browser is checked with Playwright. Prefer extending an
+something looks. Behaviour in the browser is checked with Playwright (`e2e/`, `pnpm e2e`:
+sign-in, model and services stubbed; a journey per rule, not per case). Prefer extending an
 existing test to adding one.
 
 ## Safety and honesty

@@ -53,6 +53,7 @@ packages/builder    the builder page and its conversation (setTitle, setIntent),
                     The runtime never imports it.
 apps/app            the one deployable: routes, and the sign-in shared by every page
 tests               node:test, no browser; a fake map port and a scripted model
+e2e                 Playwright in Chromium: sign-in, model and map services stubbed
 ```
 
 ## Run
@@ -64,6 +65,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
 pnpm test
 pnpm typecheck
+pnpm e2e          # Playwright, stubbed; not part of pnpm test
 pnpm build
 pnpm preview      # http://127.0.0.1:4175
 ```
@@ -80,6 +82,32 @@ host needs the same rewrite). Navigation inside the page never reloads it.
 Servers bind to `127.0.0.1` and fail on an occupied port. No `.env` is required.
 `@vaadin/vaadin-usage-statistics` (a usage-telemetry postinstall under `@arcgis/core`) is
 denied in `pnpm-workspace.yaml`.
+
+## End-to-end
+
+`pnpm e2e` runs seven Playwright journeys in Chromium against a Vite server of its own on
+`:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
+Nothing leaves the machine and no credential is needed:
+
+- **Sign-in:** a made-up credential is seeded into `sessionStorage` before the page loads.
+- **Model:** `POST …/responses` is answered from a per-test script in the Responses wire format
+  (each response carries a reasoning item); the tests read what the app sent back — tool
+  outputs, no `include`, no replayed reasoning, the token header.
+- **Map:** the portal item and data, the layer's `?f=json` and its `/query` come from
+  `e2e/fixtures` (cut down from ChicagoCr); the SDK's CDN assets are served from the installed
+  `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
+  changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
+
+Covered: a stored sign-in survives a reload; no sign-in redirects to `/login?next=…`; a feature
+query drawn as bound rows, whose locate button zooms with no model call; a SQL-expression
+statistic sent as `MAX(<expression>) DESC`; a calculated column sent as `<expr> AS <name>`, and
+refused to the model where the layer does not advertise it; a layer lacking a baseline
+capability stops the map.
+
+**Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
+:5175 (the registered callback; started if not running). You sign in in the popup; it then
+asks the real model about ChicagoCr and expects 134. Traces, videos and screenshots are off,
+no storage state is saved, and `e2e/test-results/` is ignored by git.
 
 ## Model connection
 
@@ -105,7 +133,8 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 71/71 tests pass (`pnpm test`), `pnpm typecheck` is clean, `pnpm build`
+**Automated:** 71/71 tests pass (`pnpm test`), 7/7 stubbed browser journeys pass
+(`pnpm e2e`, ~8 s, unchanged over 5 repeats), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into

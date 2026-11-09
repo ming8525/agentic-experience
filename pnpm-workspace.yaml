@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - tests
+  - e2e
 allowBuilds:
   esbuild: true
   # A usage-statistics postinstall pulled in by @arcgis/core; nothing here needs it to run.

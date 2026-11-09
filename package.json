@@ -13,7 +13,8 @@
     "build": "pnpm --filter './apps/*' build",
     "preview": "pnpm --filter @agentic-workspace/app preview",
     "test": "pnpm --filter @agentic-workspace/tests test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "e2e": "pnpm --filter @agentic-workspace/e2e e2e"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
