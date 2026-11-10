@@ -148,7 +148,7 @@ test("binding a result this turn did not produce, or a button naming an action n
 
 test("a turn may answer in words alone, and each turn carries the schema and the map as it stands", async () => {
   const { runner, model, map, surfaces } = setup([{ says: "这个图层有 105 个案件显示着。" }]);
-  map.filters.set("crimes", "Arrest = 'FALSE'");
+  map.filters.set("crimes", { where: "Arrest = 'FALSE'" });
   map.counts["Arrest = 'FALSE'"] = 105;
   map.counts["1=1"] = 134;
   await runner.ask("现在显示的是什么？");

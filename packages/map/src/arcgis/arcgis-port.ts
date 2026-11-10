@@ -13,12 +13,13 @@
  */
 
 import esriConfig from "@arcgis/core/config.js";
-import type Extent from "@arcgis/core/geometry/Extent.js";
+import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
 import Query from "@arcgis/core/rest/support/Query.js";
 import StatisticDefinition from "@arcgis/core/rest/support/StatisticDefinition.js";
@@ -28,7 +29,7 @@ import WebMap from "@arcgis/core/WebMap.js";
 
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
-import type { FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, WebMapBinding } from "../port.js";
+import type { Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding } from "../port.js";
 import { zoomScale } from "../zoom.js";
 
 export interface OpenedMap {
@@ -168,6 +169,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   }
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const highlights: { remove(): void }[] = [];
+  /** The place part of each layer's filter; the where part is the layer's definitionExpression. */
+  const places = new Map<string, SpatialCondition>();
 
   function layerOf(id: string): FeatureLayer {
     const layer = byId.get(id);
@@ -180,7 +183,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
 
   /** One geometry for a source, in the view's spatial reference: its features' shapes combined. */
   function shapeOf(source: GeometrySource): Promise<Geometry> {
-    if ("view" in source) return Promise.resolve(view.extent.clone());
+    if ("extent" in source) return Promise.resolve(Extent.fromJSON(source.extent));
     const key = JSON.stringify(source);
     let shape = shapes.get(key);
     if (!shape) {
@@ -200,6 +203,19 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       shapes.set(key, shape);
     }
     return shape;
+  }
+
+  /**
+   * A filter's place is drawn by the layer view (a FeatureFilter, as the SDK's
+   * own feature effects do); its where clause stays the layer's
+   * definitionExpression, which the rest of the app already reads.
+   */
+  async function placeFilter(spatial: SpatialCondition): Promise<FeatureFilter> {
+    return new FeatureFilter({
+      geometry: await shapeOf(spatial.source) as FeatureFilter["geometry"],
+      spatialRelationship: SERVICE_RELATION[spatial.relation] as FeatureFilter["spatialRelationship"],
+      ...(spatial.distance ? { distance: spatial.distance.value, units: spatial.distance.units } : {}),
+    });
   }
 
   async function applySpatial(query: Query, spatial: SpatialCondition | undefined): Promise<Query> {
@@ -267,11 +283,19 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const layer = layerOf(layerId);
       return executeForCount(endpoint(layer), await applySpatial(new Query({ where }), spatial));
     },
-    async setFilter(layerId, where) {
-      layerOf(layerId).definitionExpression = where ?? "";
+    async setFilter(layerId, filter) {
+      const layer = layerOf(layerId);
+      const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;
+      layer.definitionExpression = filter && filter.where.trim() !== "1=1" ? filter.where : "";
+      if (filter?.spatial) places.set(layerId, filter.spatial);
+      else places.delete(layerId);
+      (await view.whenLayerView(layer)).filter = filterView;
     },
     filterOf(layerId) {
-      return layerOf(layerId).definitionExpression || null;
+      const where = layerOf(layerId).definitionExpression || null;
+      const spatial = places.get(layerId);
+      if (!where && !spatial) return null;
+      return { where: where ?? "1=1", ...(spatial ? { spatial } : {}) } satisfies Condition;
     },
     async highlight(layerId, objectIds) {
       for (const handle of highlights.splice(0)) handle.remove();
@@ -283,7 +307,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const layer = layerOf(layerId);
       const query = "objectIds" in target
         ? new Query({ objectIds: [...target.objectIds] })
-        : new Query({ where: target.where });
+        : await applySpatial(new Query({ where: target.where }), target.spatial);
       const extent = await extentOf(layer, query);
       if (!extent) return;
       // The scale that fits the features, measured against the view's own
@@ -302,6 +326,9 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         extent: [geographic.xmin, geographic.ymin, geographic.xmax, geographic.ymax],
         scale: view.scale,
       };
+    },
+    viewExtent() {
+      return view.extent.toJSON() as ViewExtent;
     },
   };
 

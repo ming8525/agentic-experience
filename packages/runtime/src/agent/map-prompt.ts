@@ -48,8 +48,10 @@ const SURFACE_RULES: readonly string[] = [
   + " e.g. { call: \"formatString\", args: { value: \"Zoom to ${<name field>}\" }, returnType: \"string\" }. Keep Button"
   + " (with a Text child) for a follow-up worth words.",
   `A button's action.event.name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
-  + " zoomTo needs context { layer, objectId } — inside a row template, objectId: { path: \"objectId\" }."
-  + " setLayerFilter needs { layer, where }; clearLayerFilter needs { layer }. These run on the map at once, without you."
+  + " zoomTo needs context { layer, objectId } for a feature row — inside a row template, objectId: { path: \"objectId\" } —"
+  + " or { ref } for a statistics row, ref: { path: \"ref\" }, which stands for the features the row counted; { result }"
+  + " stands for a whole result. setLayerFilter takes the same { ref } or { result }, or { layer, where };"
+  + " clearLayerFilter needs { layer }. These run on the map at once, without you."
   + ` ${ASK_ACTION} needs { text } and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
   "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",
 ];

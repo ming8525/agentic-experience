@@ -58,10 +58,12 @@ We are validating a pattern, not finishing a case.
   expressions (`baseline.ts`); otherwise it stops, naming what is missing. Calculated
   columns (`outFields` expressions) are refused per call, never worked around.
 - Port queries ignore the layer's filter; the session decides when a filter applies and
-  says so in the reply.
+  says so in the reply. A filter is a condition — a where clause and optionally a place
+  (`definitionExpression` plus the layer view's `FeatureFilter`); a query inside a filter
+  that keeps a place cannot add a second place, and is refused.
 - Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`;
   a feature query highlights and zooms unless `showOnMap: false`), `getFieldValues`,
-  `setLayerFilter` / `clearLayerFilter`, `zoomTo`.
+  `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too).
 
 What the tools hold to, because a model is the reader:
 
@@ -71,10 +73,12 @@ What the tools hold to, because a model is the reader:
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging,
   no retyping values.
 - Place is named, never drawn: `spatial` takes a source and a relation said from the queried
-  features' side; the port translates to the service's words.
+  features' side; the port translates to the service's words. The view is kept as it was
+  when named, so a stored condition does not move with the map.
 - **A result is a handle.** `queryFeatures` stores rows as `r1`, `r2`…, puts them in this
   turn's data model at `/results/<id>`, and tells the model a count, columns and a sample.
-  Every row's id is `objectId`.
+  A feature row's id is `objectId`; a statistics row's is `ref` (`r1/3`), standing for the
+  features it counted, so a click zooms to or filters by a group without retyping its values.
 - View and paging rules come from the map, not constants (`zoom.ts`, `paging.ts`).
 - `SchemaIndex.describe(question)` is the seam for schema retrieval. Today it is inline and
   refuses past its budget rather than truncating; ranking with embeddings waits for a map

@@ -59,20 +59,40 @@ export type SpatialRelation = "intersects" | "inside" | "contains" | "touches";
 
 export type DistanceUnit = "meters" | "kilometers" | "feet" | "miles";
 
+/** A view's extent as it was, in the port's own terms; the session only keeps it. */
+export interface ViewExtent {
+  readonly xmin: number;
+  readonly ymin: number;
+  readonly xmax: number;
+  readonly ymax: number;
+  readonly spatialReference: Readonly<Record<string, unknown>>;
+}
+
 /**
- * Where a spatial condition's shape comes from. Never a geometry: the model
- * names features, and the port fetches and combines their shapes.
+ * Where a spatial condition's shape comes from. Never a geometry the model
+ * drew: it names features, and the port fetches and combines their shapes. The
+ * view is taken when it is named, so a condition kept for later — a filter, a
+ * row to zoom to — means the place it meant then.
  */
 export type GeometrySource =
   | { readonly layerId: string; readonly where: string }
   | { readonly layerId: string; readonly objectIds: readonly number[] }
-  | { readonly view: true };
+  | { readonly extent: ViewExtent };
 
 export interface SpatialCondition {
   readonly source: GeometrySource;
   readonly relation: SpatialRelation;
   /** Buffers the source first: features within this distance of it. */
   readonly distance?: { readonly value: number; readonly units: DistanceUnit };
+}
+
+/**
+ * Which features: a where clause and, optionally, a place. What a filter
+ * keeps, what a result was asked for, what one row of it stands for.
+ */
+export interface Condition {
+  readonly where: string;
+  readonly spatial?: SpatialCondition;
 }
 
 /** One query, already validated against the layer's fields. */
@@ -101,14 +121,17 @@ export interface MapPort {
   /** Attribute rows; a feature row always carries the layer's object id field. */
   query(layerId: string, query: PortQuery): Promise<readonly Row[]>;
   count(layerId: string, where: string, spatial?: SpatialCondition): Promise<number>;
-  /** Sets or clears (null) what the layer draws. */
-  setFilter(layerId: string, where: string | null): Promise<void>;
-  filterOf(layerId: string): string | null;
+  /** Sets or clears (null) what the layer draws: its where clause and its place. */
+  setFilter(layerId: string, filter: Condition | null): Promise<void>;
+  /** The layer's filter, including one the web map came with. */
+  filterOf(layerId: string): Condition | null;
   /** Replaces whatever is highlighted with these features. An empty list clears it. */
   highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
-  /** Moves the view to these features, or to everything `where` matches. */
-  goTo(layerId: string, target: { readonly objectIds: readonly number[] } | { readonly where: string }): Promise<void>;
+  /** Moves the view to these features, or to everything a condition matches. */
+  goTo(layerId: string, target: { readonly objectIds: readonly number[] } | Condition): Promise<void>;
   viewState(): ViewState;
+  /** The view's extent now, to keep as a spatial source. */
+  viewExtent(): ViewExtent;
 }
 
 /** Which web map: all an app stores about its map. */

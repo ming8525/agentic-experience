@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Row } from "./port.js";
+import type { Condition, Row } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -18,16 +18,28 @@ export const MAX_RESULT_ROWS = 200;
 /** Rows a result's tool reply shows the model. */
 export const SAMPLE_ROWS = 10;
 
+export interface RowCondition {
+  readonly condition: Condition;
+  /** The place, as a reply says it, when the condition has one. */
+  readonly place?: string;
+}
+
 export interface MapResult {
   readonly id: string;
   readonly layerId: string;
   /** What the result is, as the model named it when it asked: "robberies in 2015". */
   readonly description: string;
   readonly kind: "features" | "statistics";
-  /** The where clause that ran, including any filter the layer had. */
-  readonly where: string;
-  /** The spatial condition, as the reply said it: "inside 1 feature of \"USA - States\" where …". */
+  /** What ran, including any filter the layer had. */
+  readonly condition: Condition;
+  /** Its place, as the reply said it: "inside 1 feature of \"USA - States\" where …". */
   readonly spatial?: string;
+  /**
+   * Statistics: the features each row stands for, by position. A row carries
+   * `ref` (`<id>/<n>`) naming its entry, so a click can zoom to or filter by a
+   * group without anyone retyping its values.
+   */
+  readonly rowConditions?: readonly RowCondition[];
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Column names, in order. A feature row also has `objectId`. */
@@ -51,6 +63,8 @@ export function resultDataModel(result: MapResult): Record<string, unknown> {
 }
 
 export interface ResultStore {
+  /** The id the next result will get, for rows that name it. */
+  nextId(): string;
   add(result: Omit<MapResult, "id">): MapResult;
   get(id: string): MapResult | undefined;
   list(): readonly MapResult[];
@@ -58,9 +72,11 @@ export interface ResultStore {
 
 export function createResultStore(): ResultStore {
   const results: MapResult[] = [];
+  const nextId = () => `r${results.length + 1}`;
   return {
+    nextId,
     add(result) {
-      const stored = { ...result, id: `r${results.length + 1}` };
+      const stored = { ...result, id: nextId() };
       results.push(stored);
       return stored;
     },

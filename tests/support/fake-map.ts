@@ -7,7 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
-import type { LayerInfo, MapPort, PortQuery, Row, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, LayerInfo, MapPort, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -25,6 +25,8 @@ export const CRIMES: LayerInfo = {
   ],
 };
 
+export const VIEW_EXTENT: ViewExtent = { xmin: -87.94, ymin: 41.64, xmax: -87.52, ymax: 42.02, spatialReference: { wkid: 4326 } };
+
 export const JUNE_6_2015 = Date.UTC(2015, 5, 6);
 
 export interface FakeMap extends MapPort {
@@ -35,7 +37,7 @@ export interface FakeMap extends MapPort {
   counts: Record<string, number>;
   /** Thrown by the next query, once. */
   failNext: Error | null;
-  filters: Map<string, string>;
+  filters: Map<string, Condition>;
   queries(): PortQuery[];
 }
 
@@ -63,9 +65,9 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES]): FakeMap 
       calls.push({ method: "count", args: [layerId, where, inView] });
       return fake.counts[where] ?? 0;
     },
-    async setFilter(layerId, where) {
-      calls.push({ method: "setFilter", args: [layerId, where] });
-      if (where) fake.filters.set(layerId, where);
+    async setFilter(layerId, filter) {
+      calls.push({ method: "setFilter", args: [layerId, filter] });
+      if (filter) fake.filters.set(layerId, filter);
       else fake.filters.delete(layerId);
     },
     filterOf: (layerId) => fake.filters.get(layerId) ?? null,
@@ -76,6 +78,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES]): FakeMap 
       calls.push({ method: "goTo", args: [layerId, target] });
     },
     viewState: () => view,
+    viewExtent: () => VIEW_EXTENT,
   };
   return fake;
 }

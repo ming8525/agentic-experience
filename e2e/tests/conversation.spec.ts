@@ -172,3 +172,60 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(0);
 });
+
+test("a statistics row's button zooms to the features it counted, by ref, and a filter may keep a place", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      {
+        call: "send_ui_to_client",
+        args: {
+          surfaceId: SURFACE_ID,
+          messages: [
+            { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "map-app" } },
+            {
+              version: "v0.9.1",
+              updateComponents: {
+                surfaceId: SURFACE_ID,
+                components: [
+                  { id: "root", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
+                  { id: "row", component: "Row", children: ["type", "locate"] },
+                  { id: "type", component: "Text", text: { path: "Primary_Ty" } },
+                  {
+                    id: "locate",
+                    component: "IconButton",
+                    icon: "locate",
+                    label: { call: "formatString", args: { value: "Locate ${Primary_Ty}" }, returnType: "string" },
+                    action: { event: { name: "zoomTo", context: { ref: { path: "ref" } } } },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      { say: "Cases per type." },
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
+      { say: "Filtered." },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  });
+  await ask(page, "How many cases of each type?");
+
+  const surface = page.locator(`[data-surface="${SURFACE_ID}"]`);
+  await expect(surface.getByText("BATTERY")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: ref, Primary_Ty, count.");
+
+  const before = stubs.queries.length;
+  await surface.getByRole("button", { name: "Locate BATTERY" }).click();
+  // The stub does not evaluate SQL: all six fixture features answer the group's condition.
+  await expect(page.getByText('Zoomed to and highlighted the 6 feature(s) of "ChicagoCr" in row 2 of result r1 (Cases per type).')).toBeVisible();
+  const clicked = stubs.queries.slice(before);
+  expect(clicked.some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
+  expect(stubs.modelRequests).toHaveLength(3);
+
+  await ask(page, "Only 2015, near case 2.");
+  await expect(page.getByText("Filtered.")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[4]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
+  expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+});

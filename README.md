@@ -133,7 +133,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 71/71 tests pass (`pnpm test`), 7/7 stubbed browser journeys pass
+**Automated:** 72/72 tests pass (`pnpm test`), 8/8 stubbed browser journeys pass
 (`pnpm e2e`, ~8 s, unchanged over 5 repeats), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
@@ -256,6 +256,17 @@ ordered by the expression (the service refuses ordering by the column's name). T
 five held two parcels with no legal area, so the model asked again with
 `Legal_Area IS NOT NULL`: three parcels, ratios bound, highlighted, matching the service;
 2 queries, 4 / 26 s.
+
+A statistics row now names its features: each row carries `ref` (`r1/2`), and `zoomTo` and
+`setLayerFilter` take it, or a whole result (its kept rows), so acting on a group needs no
+retyped value. Rerun 2026-11-10 on the Census map, in Chinese, "65岁以上人口占比最高的5个州，
+每行可以在地图上定位": a calculated column was tried first and refused (MapServer), then one
+statistics query; a locate button per row bound to `ref`; 4 / 49 s. Clicking Pennsylvania's:
+no model call; the session wrote `(POP2000 > 0) AND (STATE_NAME = 'Pennsylvania')` and sent a
+count, the ids and the extent; one state highlighted and zoomed to. Then "地图上只显示这5个州":
+`setLayerFilter { result: "r1" }`, the five rows' conditions joined with OR → 5 of 51 drawn,
+the five states on the map; 3 / 32 s. Still open: the shares unrounded, and the wasted first
+call on a service that cannot calculate columns.
 
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
