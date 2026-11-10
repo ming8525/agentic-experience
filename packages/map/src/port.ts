@@ -89,6 +89,8 @@ export interface PlaceCandidate {
   readonly score: number;
   readonly point: PlacePoint;
   readonly extent?: ViewExtent;
+  /** Roughly how far the extent spans, in kilometres: a canyon is not a station. */
+  readonly acrossKm?: number;
 }
 
 /**

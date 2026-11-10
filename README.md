@@ -169,6 +169,7 @@ Named places (2026-11-10), through the portal's geocoder:
 | 带我去 Union Station | `zoomTo { place }` | the view moved there, the SDK's search pin drawn |
 | Union Station 2 公里内的案件，在地图上显示出来 | `setLayerFilter` with the place | 4 of 134 drawn; the view fits them and the station |
 | The Loop 里有多少起案件 | no geocode: the layer has a community number but no names or boundaries, and the model asked for the number | — |
+| Grand Canyon 100 英里内有哪些城市 (USA_FeatureLayers) | `findPlace`: p1 the canyon (about 572 km across), p2 Grand Canyon, Arizona (the village, 1.7 km), p3 a namesake far east; the model kept p1 and said distances run from its centre | 15 cities, Las Vegas to St. George, a point and 100 miles (`esriSRUnit_StatuteMile`); 3 calls |
 
 The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 

@@ -54,6 +54,16 @@ function geocoderOf(map: WebMap): string | undefined {
   return (services.find((service) => service.name === "ArcGIS World Geocoding Service") ?? services[0])?.url;
 }
 
+/** Roughly how far an extent spans corner to corner, in kilometres (haversine over its geographic corners). */
+function acrossKm(extent: Extent): number | undefined {
+  const geographic = extent.spatialReference.isWebMercator ? webMercatorUtils.webMercatorToGeographic(extent) as Extent : extent;
+  if (!geographic.spatialReference.isGeographic) return undefined;
+  const radians = Math.PI / 180;
+  const [lat1, lat2] = [geographic.ymin * radians, geographic.ymax * radians];
+  const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(((geographic.xmax - geographic.xmin) * radians) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 /** Margin around features zoomed to, so the outermost are not on the view's edge. */
 const FIT_MARGIN = 1.3;
 
@@ -309,7 +319,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
             kind: String(attributes["Addr_type"] ?? "unknown"),
             score: candidate.score ?? 0,
             point: candidate.location.toJSON() as PlacePoint,
-            ...(candidate.extent ? { extent: candidate.extent.toJSON() as ViewExtent } : {}),
+            ...(candidate.extent ? { extent: candidate.extent.toJSON() as ViewExtent, acrossKm: acrossKm(candidate.extent) } : {}),
           }];
         });
       },

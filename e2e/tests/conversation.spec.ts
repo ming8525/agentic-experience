@@ -255,7 +255,7 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.geocodes).toHaveLength(1);
   const geocode = stubs.geocodes[0]!;
   expect([geocode.get("SingleLine"), geocode.get("forStorage"), geocode.get("maxLocations")]).toEqual(["Union Station", "false", "3"]);
-  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Place p1 — Union Station \(POI, score 100\)\./);
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Place p1 — Union Station \(POI, score 100, about [\d.]+ km across\)\./);
 
   const near = sent(stubs, (params) => params.get("geometryType") === "esriGeometryPoint");
   expect([near.get("distance"), near.get("units")]).toEqual(["2", "esriSRUnit_Kilometer"]);

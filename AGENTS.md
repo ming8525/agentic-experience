@@ -78,7 +78,8 @@ What the tools hold to, because a model is the reader:
   when named, so a stored condition does not move with the map.
 - A place no layer holds is found by the portal's geocoder: one name per request, unstored
   (`forStorage: false`), never a batch — the paid operations. It becomes `p1`… in memory
-  only; it is a point, so near it takes a distance and "in" it is refused. `zoomTo { place }`
+  only, each with how far it spans; it is a point, so near it takes a distance and "in" it is
+  refused. `zoomTo { place }`
   moves there and marks it; features found near a place are zoomed to with it.
 - **A result is a handle.** `queryFeatures` stores rows as `r1`, `r2`…, puts them in this
   turn's data model at `/results/<id>`, and tells the model a count, columns and a sample.

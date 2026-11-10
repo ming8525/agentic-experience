@@ -772,24 +772,27 @@ export function createMapSession(port: MapPort): MapSession {
       throw new Refusal(`the geocoder failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (candidates.length === 0) return { text: `The geocoder found nothing for "${text}". Ask the user for a fuller name or an address.` };
-    // A candidate inside the best one's extent is the same place again (another
-    // entrance of one station, found live), not an alternative to choose from.
+    // A candidate of the same name inside the best one's extent is the same
+    // place again (another entrance of one station, found live). One of another
+    // name is an alternative even inside it: a canyon's extent holds a village.
     const [first, ...rest] = candidates as [PlaceCandidate, ...PlaceCandidate[]];
     const box = first.extent;
-    const distinct = [first, ...rest.filter((candidate) => !box || candidate.point.x < box.xmin || candidate.point.x > box.xmax
-      || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
+    const distinct = [first, ...rest.filter((candidate) => candidate.name !== first.name || !box || candidate.point.x < box.xmin
+      || candidate.point.x > box.xmax || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
     const found = distinct.map((candidate) => {
       const place: FoundPlace = { id: `p${places.length + 1}`, asked: text, candidate };
       places.push(place);
       return place;
     });
-    const said = (place: FoundPlace) => `${place.id} — ${place.candidate.name} (${place.candidate.kind}, score ${Math.round(place.candidate.score)})`;
+    const said = (place: FoundPlace) => `${place.id} — ${place.candidate.name} (${place.candidate.kind}, score ${Math.round(place.candidate.score)}`
+      + `${place.candidate.acrossKm !== undefined ? `, about ${place.candidate.acrossKm < 10 ? place.candidate.acrossKm.toFixed(1) : Math.round(place.candidate.acrossKm)} km across` : ""})`;
     const [best, ...others] = found as [FoundPlace, ...FoundPlace[]];
     return {
       text: [
         `Place ${said(best)}.` + (best.candidate.score < WEAK_MATCH ? " A weak match: say which place you took, or ask the user." : ""),
         ...(others.length ? [`Other candidates: ${others.map(said).join("; ")}.`] : []),
-        "A place is a point, not a boundary. For features near it: queryFeatures or setLayerFilter with spatial"
+        "A place is a point, not a boundary; for one many kilometres across, a distance is measured from its centre, so say so"
+        + " or choose a smaller candidate. For features near it: queryFeatures or setLayerFilter with spatial"
         + ` { place: "${best.id}", distance, units }. To show it: zoomTo { place: "${best.id}" }.`,
       ].join("\n"),
     };

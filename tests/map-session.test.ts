@@ -444,16 +444,17 @@ test("a filter may keep a place; queries run inside it, and a second place is re
 
 test("a place the geocoder found is a point: near it takes a distance, in it is refused, and the tool needs a geocoder", async () => {
   assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "findPlace"), "no geocoder, no tool");
-  // The second is inside the first's extent — the same station again — and is not offered.
+  // The second is inside the first's extent under its name — the same station again — and is not
+  // offered; the third is inside it under another name, an alternative, and is.
   const entrance = { ...STATION, point: { ...STATION.point, x: -87.641 } };
-  const map = createFakeMap([CRIMES], [STATION, entrance, { ...STATION, name: "Union Station, Chicago Heights", score: 71, point: { ...STATION.point, y: 41.5 } }]);
+  const map = createFakeMap([CRIMES], [STATION, entrance, { ...STATION, name: "Union Station, Chicago Heights", score: 71, acrossKm: 25 }]);
   const session = createMapSession(map);
   const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
   const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
 
   const found = await call("findPlace", { text: "Union Station" });
   assert.deepEqual(map.calls.map((entry) => entry.method), ["geocode"], "finding a place does not move the map");
-  assert.match(found, /^Place p1 — Union Station, 225 S Canal St, Chicago, Illinois, 60606 \(POI, score 100\)\.\nOther candidates: p2 — Union Station, Chicago Heights \(POI, score 71\)\./);
+  assert.match(found, /^Place p1 — Union Station, 225 S Canal St, Chicago, Illinois, 60606 \(POI, score 100, about 1\.4 km across\)\.\nOther candidates: p2 — Union Station, Chicago Heights \(POI, score 71, about 25 km across\)\./);
 
   map.counts["1=1"] = 7;
   map.rows = [[{ FID: 5 }]];

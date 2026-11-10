@@ -48,6 +48,7 @@ export const STATION: PlaceCandidate = {
   score: 100,
   point: { x: -87.64, y: 41.879, spatialReference: { wkid: 4326 } },
   extent: { xmin: -87.645, ymin: 41.874, xmax: -87.635, ymax: 41.884, spatialReference: { wkid: 4326 } },
+  acrossKm: 1.4,
 };
 
 /** `geocoder`: what every geocode answers; without it the portal names no geocoder. */
