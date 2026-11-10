@@ -170,6 +170,10 @@ Named places (2026-11-10), through the portal's geocoder:
 | Union Station 2 公里内的案件，在地图上显示出来 | `setLayerFilter` with the place | 4 of 134 drawn; the view fits them and the station |
 | The Loop 里有多少起案件 | no geocode: the layer has a community number but no names or boundaries, and the model asked for the number | — |
 | Grand Canyon 100 英里内有哪些城市 (USA_FeatureLayers) | `findPlace`: p1 the canyon (about 572 km across), p2 Grand Canyon, Arizona (the village, 1.7 km), p3 a namesake far east; the model kept p1 and said distances run from its centre | 15 cities, Las Vegas to St. George, a point and 100 miles (`esriSRUnit_StatuteMile`); 3 calls |
+| Unoin Staton 附近 2 公里的案件 (misspelt) | `findPlace`: Union Station, score 86; the model said which place it took | 4, as spelt right |
+| Main Street 附近的案件 | `findPlace`: Main St in Maywood, Melrose Park, Evanston; the model asked which, one `ask` button each | no query until chosen |
+| Springfield 附近 50 英里的城市 (USA_FeatureLayers) | no geocode: the cities layer holds 9 Springfields; the model asked which state, then queried around the city chosen | IL: 5 cities, Decatur to Taylorville |
+| Blorvax Lake 附近 30 英里的城市 (USA_FeatureLayers) | `findPlace`: only Lake County, Indiana, score 75, flagged weak; the model did not use it and asked for the state or a nearby city | no query |
 
 The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 
