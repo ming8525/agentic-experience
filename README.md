@@ -268,6 +268,10 @@ count, the ids and the extent; one state highlighted and zoomed to. Then "地图
 the five states on the map; 3 / 32 s. Still open: the shares unrounded, and the wasted first
 call on a service that cannot calculate columns.
 
+In this run the browser could not reach the basemap host (connection reset; `curl` reached
+it), and the map refused to open: `loadAll` rejected for the basemap alone. Only the feature
+layers are loaded and checked now; a basemap that fails leaves the view without a background.
+
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
 - **Context carried into an ambiguous request.** Right after the 2015-robberies answer,

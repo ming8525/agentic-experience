@@ -149,11 +149,13 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const map = new WebMap({ portalItem: { id: binding.itemId } });
   const view = new MapView({ container, map });
   await view.when();
-  await map.loadAll();
-
+  // Only the feature layers decide whether the map can be used. A basemap that
+  // fails to load leaves the view without a background, not the conversation
+  // without a map (`loadAll` rejected on one, found live).
   const layers = map.allLayers
     .filter((layer): layer is FeatureLayer => layer.type === "feature")
     .toArray();
+  await Promise.all(layers.map((layer) => layer.load()));
   const problem = baselineProblem(layers.map((layer) => ({
     title: layer.title ?? layer.id,
     supports: {
