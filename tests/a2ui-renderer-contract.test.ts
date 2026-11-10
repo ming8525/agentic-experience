@@ -81,7 +81,7 @@ test("formatString interpolates relative, absolute and nested paths inside a tem
   // that is true.
   const runtime = open();
   runtime.ingest([
-    data("/items", [{ name: "Shu Flavor House", eta: 28, cents: 4200 }]),
+    data("/items", [{ name: "Shu Flavor House", eta: 28, cents: 4200, share: 17.566828916197576 }]),
     components([
       { id: "root", component: "Column", children: { componentId: "row", path: "/items" } },
       { id: "row", component: "Column", children: ["relative", "nested", "absolute"] },
@@ -95,7 +95,7 @@ test("formatString interpolates relative, absolute and nested paths inside a tem
         component: "Text",
         text: {
           call: "formatString",
-          args: { value: "${name} · ${formatCurrency(value:${cents}, currency:'CNY')}" },
+          args: { value: "${name} · ${formatCurrency(value:${cents}, currency:'CNY')} · ${formatNumber(value:${share}, decimals:1)}%" },
           returnType: "string",
         },
       },
@@ -109,7 +109,7 @@ test("formatString interpolates relative, absolute and nested paths inside a tem
   const row = (render(runtime) as { children: { children: { text?: unknown }[] }[] }).children[0]!;
   assert.deepEqual(row.children.map((child) => child.text), [
     "about 28 min",
-    "Shu Flavor House · CN¥4,200.00",
+    "Shu Flavor House · CN¥4,200.00 · 17.6%",
     "first up Shu Flavor House",
   ]);
   runtime.dispose();

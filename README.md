@@ -265,8 +265,14 @@ statistics query; a locate button per row bound to `ref`; 4 / 49 s. Clicking Pen
 no model call; the session wrote `(POP2000 > 0) AND (STATE_NAME = 'Pennsylvania')` and sent a
 count, the ids and the extent; one state highlighted and zoomed to. Then "地图上只显示这5个州":
 `setLayerFilter { result: "r1" }`, the five rows' conditions joined with OR → 5 of 51 drawn,
-the five states on the map; 3 / 32 s. Still open: the shares unrounded, and the wasted first
-call on a service that cannot calculate columns.
+the five states on the map; 3 / 32 s. Still open: the wasted first call on a service that
+cannot calculate columns.
+
+The shares were drawn raw (17.566828916197576%): the surface binds the service's double, and
+nothing said how to show a number. A surface rule now asks for `formatNumber` (pinned in
+`tests/a2ui-renderer-contract.test.ts`). Rerun the same day: the shares came out as 17.57%, and
+"人口最多的5个州，显示人口" as 37,483,448; 4 / 30 s and 3 / 23 s. A preference, not a rule: a
+model may still bind a raw number.
 
 In this run the browser could not reach the basemap host (connection reset; `curl` reached
 it), and the map refused to open: `loadAll` rejected for the basemap alone. Only the feature

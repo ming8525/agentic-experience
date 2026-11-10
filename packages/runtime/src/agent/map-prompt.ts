@@ -43,6 +43,10 @@ const SURFACE_RULES: readonly string[] = [
   + " Inside the template, paths are relative to the row: { path: \"Year\" }, { path: \"objectId\" }.",
   "Never emit updateDataModel, and never type a value from a result into a component — bind it. Fixed wording (titles,"
   + " labels) is literal. To compose text from values, use formatString: { call: \"formatString\", args: { value: \"${/results/r1/total} cases\" }, returnType: \"string\" }.",
+  "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
+  + " decimals, a large count grouped. Inside formatString: \"${formatNumber(value:${<column>}, decimals:1)}%\";"
+  + " alone: { call: \"formatNumber\", args: { value: { path: \"<column>\" }, decimals: 0, grouping: true }, returnType: \"string\" }."
+  + " Ids, codes and years stay as they are.",
   "For a map action on each row or beside a result, use IconButton { icon, label, action }: icon locate for zoomTo,"
   + " filter / clearFilter for setLayerFilter / clearLayerFilter. Its label is the tooltip; in a row template bind it,"
   + " e.g. { call: \"formatString\", args: { value: \"Zoom to ${<name field>}\" }, returnType: \"string\" }. Keep Button"
