@@ -1,9 +1,101 @@
+/**
+ * One document: the apps list, the builder, and every app.
+ *
+ *   /                 the apps saved in this browser
+ *   /build[?app=id]   the builder, new or editing
+ *   /?app=id          a saved app
+ *   /?webmap=…        a map tried without saving an app (`&intent=`, `&portal=`, `&title=`)
+ *   /login?next=…     signing in; every other page is shown signed in
+ *
+ * The sign-in is made here, once, and handed to whichever page is showing, so
+ * moving between the builder and an app keeps it; a reload takes it back from
+ * the tab's session storage. Signed out — never yet, by signing out, or because
+ * the token expired and could not be refreshed — every page sends you to the
+ * sign-in, which sends you back.
+ */
+
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
-import { AppPage } from "@agentic-workspace/runtime/AppPage.js";
-import { createAppStore } from "@agentic-workspace/web/apps/store.js";
+import "@arcgis/core/assets/esri/themes/light/main.css";
+import { AppsPage } from "@agentic-workspace/builder/AppsPage.js";
+import { BuilderPage } from "@agentic-workspace/builder/BuilderPage.js";
+import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
+import { definitionFromAddress } from "@agentic-workspace/runtime/app-definition.js";
+import { createAppStore } from "@agentic-workspace/runtime/app-store.js";
+import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
 
-const store = createAppStore(SAMPLE_PROVIDERS.capabilities, localStorage);
+const store = createAppStore(localStorage);
 
-createRoot(document.getElementById("root")!).render(<AppPage providers={SAMPLE_PROVIDERS} store={store} />);
+function SavedApp({ id, connection }: { readonly id: string; readonly connection: ModelConnection }) {
+  const read = store.get(id);
+  if (!read) return <NoAppPage heading="No such app"><p>There is no app "{id}" saved in this browser.</p></NoAppPage>;
+  if ("error" in read) return <NoAppPage heading="This app cannot be opened"><p>{read.error}</p></NoAppPage>;
+  return (
+    <AppPage
+      key={id}
+      definition={read.app.definition}
+      connection={connection}
+      links={<a className="text-button" href={`/build?app=${id}`} onClick={followLink}>Edit</a>}
+    />
+  );
+}
+
+function AddressApp({ search, connection }: { readonly search: string; readonly connection: ModelConnection }) {
+  try {
+    const definition = definitionFromAddress(search)!;
+    return <AppPage key={search} definition={definition} connection={connection} />;
+  } catch (error) {
+    return <NoAppPage heading="This address does not bind a map"><p>{error instanceof Error ? error.message : String(error)}</p></NoAppPage>;
+  }
+}
+
+/**
+ * Where to go after signing in: a path on this page, and nothing else — a
+ * `next` that could name another site would make the sign-in an open redirect.
+ */
+function nextOf(params: URLSearchParams): string {
+  const next = params.get("next") ?? "/";
+  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/";
+}
+
+function Shell() {
+  const connection = useModelConnection(() => {});
+  const address = useAddress();
+  const params = address.searchParams;
+  const onLogin = address.pathname === "/login";
+
+  useEffect(() => {
+    if (onLogin && connection.ready) navigate(nextOf(params), { replace: true });
+    // "exchanging" off the sign-in page is a reload refreshing its stored credential.
+    if (!onLogin && !connection.ready && connection.phase !== "exchanging") {
+      navigate(`/login?next=${encodeURIComponent(address.pathname + address.search)}`, { replace: true });
+    }
+  }, [onLogin, connection.ready, address.href]);
+
+  if (onLogin || !connection.ready) {
+    return (
+      <main className="map-app">
+        <header className="map-app-head">
+          <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</span>
+        </header>
+        <LoginPage
+          connection={connection}
+          eyebrow="Sign in"
+          headline="Talk to your maps"
+          blurb={<p>Build an app on a web map, and get map work done by asking. The answers come from a model on your ArcGIS portal, so everything here starts by signing in.</p>}
+        />
+      </main>
+    );
+  }
+
+  if (address.pathname === "/build") return <BuilderPage connection={connection} store={store} appId={params.get("app")} />;
+  if (address.pathname !== "/") return <NoAppPage heading="Not found"><p>Nothing is at {address.pathname}.</p></NoAppPage>;
+  const app = params.get("app");
+  if (app) return <SavedApp id={app} connection={connection} />;
+  if (params.has("webmap")) return <AddressApp search={address.search} connection={connection} />;
+  return <AppsPage store={store} connection={connection} />;
+}
+
+createRoot(document.getElementById("root")!).render(<Shell />);

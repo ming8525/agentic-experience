@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "What the builder, the app and any future server must agree on: the capability and scope contracts, the gate, the scoped catalog, the model transport. No DOM, no React.",
+  "description": "What every program here must agree on: the scoped catalog and its checks, and the model transport. No DOM, no React.",
   "exports": {
     "./*.js": "./src/*.ts"
   },

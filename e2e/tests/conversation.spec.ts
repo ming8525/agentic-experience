@@ -1,0 +1,264 @@
+/**
+ * Turns of a conversation about the map, with the model scripted and the
+ * map's services answered from fixtures. What is asserted is what crossed the
+ * wire — the queries the app sent the service, and what it sent the model
+ * back — and what the page drew.
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { ITEM_ID, LAYER_ID } from "../fixtures/map.js";
+import { seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
+
+async function openMap(page: Page, options: StubOptions): Promise<Stubs> {
+  const stubs = await stub(page, options);
+  await seedCredential(page);
+  await page.goto(`/?webmap=${ITEM_ID}`);
+  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  return stubs;
+}
+
+async function ask(page: Page, text: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Ask about this map" }).fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+/** The first query the app sent the service that `match` accepts. */
+function sent(stubs: Stubs, match: (params: URLSearchParams) => boolean): URLSearchParams {
+  const found = stubs.queries.find(match);
+  expect(found, `a query matching ${match} was sent; sent: ${stubs.queries.map(String).join("\n")}`).toBeTruthy();
+  return found!;
+}
+
+/** The transport's rules, held on every request it made. */
+function expectConformingRequests(stubs: Stubs): void {
+  for (const [index, request] of stubs.modelRequests.entries()) {
+    expect(request.headers["x-esri-authorization"]).toBe(`Bearer ${STUB_TOKEN}`);
+    expect(request.body).not.toHaveProperty("include");
+    expect(request.body["store"]).toBe(false);
+    expect(request.body["stream"]).toBe(false);
+    expect(request.body.input.filter((item) => item["type"] === "reasoning"), `request ${index + 1} replays no reasoning`).toEqual([]);
+  }
+}
+
+const SURFACE_ID = "turn-1";
+/** A list of a result's rows, each with a locate button, as the model would send it. */
+const LIST: Step = {
+  call: "send_ui_to_client",
+  args: {
+    surfaceId: SURFACE_ID,
+    messages: [
+      { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "map-app" } },
+      {
+        version: "v0.9.1",
+        updateComponents: {
+          surfaceId: SURFACE_ID,
+          components: [
+            { id: "root", component: "Column", children: ["title", "list"] },
+            { id: "title", component: "Text", text: { path: "/results/r1/description" } },
+            { id: "list", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
+            { id: "row", component: "Row", children: ["case", "locate"] },
+            { id: "case", component: "Text", text: { path: "Case_Numbe" } },
+            {
+              id: "locate",
+              component: "IconButton",
+              icon: "locate",
+              label: { call: "formatString", args: { value: "Locate ${Case_Numbe}" }, returnType: "string" },
+              action: { event: { name: "zoomTo", context: { layer: LAYER_ID, objectId: { path: "objectId" } } } },
+            },
+          ],
+        },
+      },
+    ],
+  },
+};
+
+test("a feature query is sent to the service, its rows are drawn bound, and a row's locate runs on the map without the model", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"] } },
+      LIST,
+      { say: "Here are the robberies of 2015." },
+    ],
+  });
+  await ask(page, "Where were the robberies in 2015?");
+
+  await expect(page.getByText("Here are the robberies of 2015.")).toBeVisible();
+  const query = sent(stubs, (params) => params.get("where") === "Year = 2015 AND Primary_Ty = 'ROBBERY'" && params.get("returnGeometry") === "false" && !params.has("returnCountOnly"));
+  expect(query.get("outFields")).toBe("FID,Case_Numbe");
+
+  const surface = page.locator(`[data-surface="${SURFACE_ID}"]`);
+  await expect(surface.getByText("Robberies in 2015")).toBeVisible();
+  // Every fixture feature comes back (the stub does not evaluate SQL); each row is bound, not transcribed.
+  for (const caseNumber of ["HY290547", "HY288269", "HY229982"]) await expect(surface.getByText(caseNumber)).toBeVisible();
+
+  expect(stubs.modelRequests).toHaveLength(3);
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Result r1 — Robberies in 2015: 6 features\./);
+  expect(toolOutputs(stubs.modelRequests[2]!)[1]).toMatch(/^Surface accepted/);
+  expectConformingRequests(stubs);
+
+  const before = stubs.queries.length;
+  await surface.getByRole("button", { name: "Locate HY288269" }).click();
+  await expect(page.getByText('Zoomed to and highlighted 1 feature(s) on "ChicagoCr".')).toBeVisible();
+  expect(stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
+  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+});
+
+test("a statistic over a SQL expression goes to the service as the expression, and its order as MAX(<expression>) DESC", async ({ page }) => {
+  const expression = "CAST(Year AS FLOAT) / 2";
+  const stubs = await openMap(page, {
+    model: [
+      {
+        call: "queryFeatures",
+        args: {
+          layer: LAYER_ID, description: "Half the latest year per type",
+          statistics: [{ type: "max", field: expression, as: "half" }], groupBy: ["Primary_Ty"], orderBy: ["half DESC"], limit: 5,
+        },
+      },
+      { say: "Every type peaks in 2015." },
+    ],
+    statistics: (params) => params.get("outStatistics")?.includes('"half"')
+      ? [{ Primary_Ty: "ROBBERY", half: 1007.5 }, { Primary_Ty: "BATTERY", half: 1007.5 }, { Primary_Ty: "ASSAULT", half: 1007.5 }]
+      : [],
+  });
+  await ask(page, "What is half the latest year of each type?");
+
+  await expect(page.getByText("Every type peaks in 2015.")).toBeVisible();
+  const query = sent(stubs, (params) => params.get("outStatistics")?.includes('"half"') === true);
+  expect(JSON.parse(query.get("outStatistics")!)).toEqual([{ statisticType: "max", onStatisticField: expression, outStatisticFieldName: "half" }]);
+  expect(query.get("groupByFieldsForStatistics")).toBe("Primary_Ty");
+  expect(query.get("orderByFields")).toBe(`MAX(${expression}) DESC`);
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Result r1 — Half the latest year per type: 3 groups\./);
+  expectConformingRequests(stubs);
+});
+
+const CALCULATED: Step = {
+  call: "queryFeatures",
+  args: { layer: LAYER_ID, description: "Ids scaled", outFields: ["Case_Numbe", "FID / 10 AS scaled"], orderBy: ["scaled DESC"], limit: 3 },
+};
+
+test("a calculated column goes out as <expression> AS <name>, ordered by the expression, where the layer advertises it", async ({ page }) => {
+  const stubs = await openMap(page, { model: [CALCULATED, { say: "Done." }] });
+  await ask(page, "Scale the ids.");
+
+  await expect(page.getByText("Done.")).toBeVisible();
+  const query = sent(stubs, (params) => params.get("outFields")?.includes(" AS scaled") === true);
+  expect(query.get("outFields")).toBe("FID,Case_Numbe,FID / 10 AS scaled");
+  expect(query.get("orderByFields")).toBe("FID / 10 DESC");
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: objectId, Case_Numbe, scaled.");
+});
+
+test("a calculated column on a layer that does not advertise it is refused to the model, and nothing is sent", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [CALCULATED, { say: "That layer cannot calculate columns." }],
+    layer: (layer) => ({ ...layer, advancedQueryCapabilities: { ...layer.advancedQueryCapabilities, supportsOutFieldSQLExpression: false } }),
+  });
+  await ask(page, "Scale the ids.");
+
+  await expect(page.getByText("That layer cannot calculate columns.")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(new RegExp(`^queryFeatures was refused: layer "${LAYER_ID}" does not return calculated columns`));
+  expect(stubs.queries.filter((params) => params.get("outFields")?.includes(" AS ") === true)).toEqual([]);
+});
+
+test("a layer that lacks a capability every tool needs stops the map, saying what is missing", async ({ page }) => {
+  const stubs = await stub(page, {
+    layer: (layer) => ({ ...layer, supportsStatistics: false, advancedQueryCapabilities: { ...layer.advancedQueryCapabilities, supportsStatistics: false } }),
+  });
+  await seedCredential(page);
+  await page.goto(`/?webmap=${ITEM_ID}`);
+
+  await expect(page.getByRole("alert")).toHaveText(/The map did not load: this map cannot be used: "ChicagoCr" does not support statistics\./);
+  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(0);
+});
+
+test("a statistics row's button zooms to the features it counted, by ref; \"of these\" queries within it; a filter may keep a place", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      {
+        call: "send_ui_to_client",
+        args: {
+          surfaceId: SURFACE_ID,
+          messages: [
+            { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "map-app" } },
+            {
+              version: "v0.9.1",
+              updateComponents: {
+                surfaceId: SURFACE_ID,
+                components: [
+                  { id: "root", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
+                  { id: "row", component: "Row", children: ["type", "locate"] },
+                  { id: "type", component: "Text", text: { path: "Primary_Ty" } },
+                  {
+                    id: "locate",
+                    component: "IconButton",
+                    icon: "locate",
+                    label: { call: "formatString", args: { value: "Locate ${Primary_Ty}" }, returnType: "string" },
+                    action: { event: { name: "zoomTo", context: { ref: { path: "ref" } } } },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      { say: "Cases per type." },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", highlight: false, zoom: false } },
+      { say: "Found them." },
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
+      { say: "Filtered." },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  });
+  await ask(page, "How many cases of each type?");
+
+  const surface = page.locator(`[data-surface="${SURFACE_ID}"]`);
+  await expect(surface.getByText("BATTERY")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: ref, Primary_Ty, count.");
+
+  const before = stubs.queries.length;
+  await surface.getByRole("button", { name: "Locate BATTERY" }).click();
+  // The stub does not evaluate SQL: all six fixture features answer the group's condition.
+  await expect(page.getByText('Zoomed to and highlighted the 6 feature(s) of "ChicagoCr" in row 2 of result r1 (Cases per type).')).toBeVisible();
+  const clicked = stubs.queries.slice(before);
+  expect(clicked.some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
+  expect(stubs.modelRequests).toHaveLength(3);
+
+  // The click left the row as the focus; the next turn is told so, and a query
+  // with base sends the row's condition and the new one, not a retyped where.
+  await ask(page, "Of these, which are from 2015?");
+  await expect(page.getByText("Found them.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
+  expect(stubs.queries.some((params) => params.get("where") === "((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)")).toBe(true);
+
+  await ask(page, "Only 2015, near case 2.");
+  await expect(page.getByText("Filtered.")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[6]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
+  expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+});
+
+test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "findPlace", args: { text: "Union Station" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, highlight: false, zoom: false } },
+      { call: "zoomTo", args: { place: "p1" } },
+      { say: "Shown." },
+    ],
+  });
+  await ask(page, "Cases within 2 km of Union Station?");
+  await expect(page.getByText("Shown.")).toBeVisible();
+
+  expect(stubs.modelRequests[0]!.body.tools?.some((tool) => tool.name === "findPlace")).toBe(true);
+  expect(stubs.geocodes).toHaveLength(1);
+  const geocode = stubs.geocodes[0]!;
+  expect([geocode.get("SingleLine"), geocode.get("forStorage"), geocode.get("maxLocations")]).toEqual(["Union Station", "false", "3"]);
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Place p1 — Union Station \(POI, score 100, about [\d.]+ km across\)\./);
+
+  const near = sent(stubs, (params) => params.get("geometryType") === "esriGeometryPoint");
+  expect([near.get("distance"), near.get("units")]).toEqual(["2", "esriSRUnit_Kilometer"]);
+  expect(toolOutputs(stubs.modelRequests[3]!).at(-1)).toBe("Moved the view to Union Station (place p1) and marked it.");
+  expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
+});

@@ -3,17 +3,19 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The builder: designs a scope in conversation and saves it.",
+  "description": "Binds an app to a web map and says what it is for; previews the app itself and saves it.",
   "exports": {
     "./BuilderPage.js": "./src/BuilderPage.tsx",
+    "./AppsPage.js": "./src/AppsPage.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/map": "workspace:*",
+    "@agentic-workspace/runtime": "workspace:*",
     "@agentic-workspace/web": "workspace:*",
     "@langchain/core": "1.3.4",
     "deepagents": "1.14.2"

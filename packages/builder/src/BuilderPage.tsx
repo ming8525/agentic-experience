@@ -1,289 +1,212 @@
 /**
- * The builder: a conversation whose product is an app.
+ * The builder: choose a web map, describe the app in a conversation, try it,
+ * save it.
  *
- *   builder  → conversation → a scoped service contract  =  an app
- *   end-user → conversation with that app → generated UI
+ * The header holds what belongs to the app as a whole — its title, its map,
+ * whether it is saved. The body is the builder's conversation, which writes
+ * the definition, beside the preview, which is the app itself — `MapApp`, the
+ * component an app's own page renders — with its chat put away until the
+ * author wants to try it.
  *
- * This page only does the first line. It has no import from the runtime and no
- * way to run anything — when the user asks to see the app, it saves the scope
- * and opens `app.html` in a frame: the runtime's own page, served beside the
- * builder so the frame can borrow its sign-in. That is a deliberately weaker
- * coupling than mounting the runner here: it means
- * the preview goes through storage, through `parseAppScope` and through the
- * registry check, so "it previewed fine" is a statement about the real load
- * path rather than about an object that happened to be in memory.
- *
- * Signing in comes first, before the compose box rather than in a drawer under
- * it. The builder is a conversation and there is nothing to do here without a
- * model; a page that lets you type and then refuses is worse than a page that
- * says what it needs.
+ * Maps are bound on the portal the author signed in to; the saved definition
+ * still records that portal, so the app JSON is unchanged. What the builder
+ * reads from the map (its title and layers) feeds the conversation and is then
+ * let go: an app stores the item id, and the map is read again whenever the
+ * app opens.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { CapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
-import type { AgentSkill } from "@agentic-workspace/core/skills/skill.js";
-import type { AppStore, SavedApp } from "@agentic-workspace/web/apps/store.js";
-import { serveConnection } from "@agentic-workspace/web/model/connection-bridge.js";
-import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ConnectionBadge, LoginPage, useModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import type { AppScope } from "@agentic-workspace/core/scope/contract.js";
-import { createScopeBuilderAgent, type BuilderMessage, type ScopeBuilderAgent } from "./scope-agent.js";
-import { scopeToJson } from "./scope-tool.js";
+import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
+import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
+import { ChatView } from "@agentic-workspace/runtime/ChatView.js";
+import {
+  AppDefinitionError,
+  DEFAULT_INTENT,
+  MAX_TITLE_CHARACTERS,
+  parseDefinition,
+  portalMismatch,
+  type MapAppDefinition,
+} from "@agentic-workspace/runtime/app-definition.js";
+import type { AppStore } from "@agentic-workspace/runtime/app-store.js";
+import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
+import { createBuilderAgent } from "./agent/builder-agent.js";
+import { createBuilderRunner } from "./agent/builder-runner.js";
+import { MapPicker } from "./MapPicker.js";
 
-
-/** Where an app of this id lives: the one thing the builder knows about the runtime. */
-function appHref(id: string): string {
-  return `app.html#/${encodeURIComponent(id)}`;
+interface OpenedMapInfo {
+  readonly itemId: string;
+  readonly title: string;
+  readonly layers: readonly LayerInfo[];
 }
 
-/**
- * The app, in a frame, with the builder's sign-in lent to it.
- *
- * Reloaded by key whenever the saved app changes, because a replacement scope
- * is a different app: no surface and no provider state should survive one.
- */
-function AppPreview({ app, readConnection, connectionGeneration }: {
-  readonly app: SavedApp;
-  readonly readConnection: () => ConnectionSettings | null;
-  readonly connectionGeneration: unknown;
-}) {
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const readRef = useRef(readConnection);
-  readRef.current = readConnection;
-  const serverRef = useRef<ReturnType<typeof serveConnection>>(undefined);
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    const server = serveConnection(frame, () => readRef.current());
-    serverRef.current = server;
-    return () => {
-      server.stop();
-      serverRef.current = undefined;
-    };
-  }, []);
-
-  // Signing in or out while the preview is open pushes the change down.
-  useEffect(() => { serverRef.current?.push(); }, [connectionGeneration]);
-
-  return (
-    <section className="spike preview">
-      <header className="spike-head">
-        <h2>Preview</h2>
-        <div className="spike-controls">
-          <span className="subtle">This is <code>{appHref(app.id)}</code> — the page an end-user opens.</span>
-          <a className="secondary-button" href={appHref(app.id)} target="_blank" rel="noreferrer">Open on its own</a>
-        </div>
-      </header>
-      <iframe
-        ref={frameRef}
-        className="preview-frame"
-        data-testid="preview-frame"
-        title={`Preview of ${app.title}`}
-        src={appHref(app.id)}
-      />
-    </section>
-  );
+/** What decides "saved": the definition as it would be written, compared as text. */
+function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly title?: string }): string {
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), title: definition.title?.trim() ?? "" });
 }
 
 export interface BuilderPageProps {
-  /** What this build provides. The same registry the app runs scopes over. */
-  readonly capabilities: CapabilityRegistry;
-  /** Provider guidance, offered to the builder by name and description. */
-  readonly skills: readonly AgentSkill[];
-  /** Where a submitted scope is saved, and where the app reads it back. */
+  readonly connection: ModelConnection;
   readonly store: AppStore;
+  /** The app being edited; none for a new one. */
+  readonly appId: string | null;
 }
 
-export function BuilderPage({ capabilities, skills, store }: BuilderPageProps) {
-  const connection = useModelConnection(() => {});
-  const [history, setHistory] = useState<readonly BuilderMessage[]>([]);
-  const [draft, setDraft] = useState("");
-  const [scope, setScope] = useState<AppScope>();
-  const [rejections, setRejections] = useState<readonly string[]>([]);
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
-  const apps = useSyncExternalStore(store.subscribe, store.list);
-  const saved = scope ? apps.find((app) => app.id === scope.id) : undefined;
+export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
+  const loaded = appId ? store.get(appId) : null;
+  const existing = loaded && "app" in loaded ? loaded.app.definition : null;
 
-  const agentRef = useMemo(() => ({ current: undefined as ScopeBuilderAgent | undefined }), []);
-  const agentFor = useCallback((settings: ConnectionSettings) => {
-    // The builder can see every provider, so it is offered every provider's
-    // own guidance — as a name and a description it may choose to read.
-    agentRef.current ??= createScopeBuilderAgent({
-      registry: capabilities,
+  const [binding, setBinding] = useState<WebMapBinding | null>(existing?.map ?? null);
+  const [title, setTitleState] = useState(existing?.title ?? "");
+  const [intent, setIntentState] = useState(existing?.intent ?? "");
+  const [map, setMap] = useState<OpenedMapInfo | null>(null);
+  const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
+  const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // The builder's tools read and write the definition between renders.
+  const current = useRef({ map, title, intent });
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent };
+  const readConnection = useRef(connection.read);
+  readConnection.current = connection.read;
+
+  const conversation = useMemo(() => createBuilderRunner({
+    readConnection: () => readConnection.current(),
+    createAgent: (settings, hooks) => createBuilderAgent({
       connection: settings,
-      skills,
-    });
-    return agentRef.current;
-  }, [agentRef, capabilities, skills]);
+      ...hooks,
+      draft: {
+        map: () => current.current.map,
+        title: () => current.current.title,
+        intent: () => current.current.intent,
+        setTitle: (next) => {
+          current.current = { ...current.current, title: next };
+          setTitleState(next);
+        },
+        setIntent: (next) => {
+          current.current = { ...current.current, intent: next };
+          setIntentState(next);
+        },
+      },
+    }),
+  }), []);
 
-  /**
-   * One turn. `force` is the user deciding to stop being interviewed — it
-   * makes the submission happen, and cannot make a bad app acceptable.
-   */
-  const converse = useCallback(async (text: string, force = false) => {
-    const settings = connection.read();
-    if (!settings) {
-      setError("The authorization has expired. Sign in again below.");
-      return;
-    }
-    const next: readonly BuilderMessage[] = text
-      ? [...history, { role: "user" as const, text }]
-      : history;
-    setHistory(next);
-    setDraft("");
-    setError(undefined);
-    setBusy(true);
-    try {
-      const turn = await agentFor(settings).converse(next, { force });
-      setHistory([...next, { role: "assistant", text: turn.text }]);
-      setRejections(turn.rejections);
-      if (turn.scope) {
-        setScope(turn.scope);
-        // Saved the moment it is accepted. The scope *is* the app, so there is
-        // nothing to lose by writing it and a whole conversation to lose by
-        // waiting for a Save click.
-        store.save(turn.scope);
-        // A replacement app is a different app; whatever was in the frame is
-        // not it, and the key below reloads the frame.
-        setPreviewing(false);
-      }
-    } catch (failure) {
-      setError(`The builder turn failed: ${(failure as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  }, [agentFor, connection, history]);
+  useEffect(() => setProblem(null), [binding, title, intent]);
 
-  if (!connection.ready) {
+  if (appId && !existing) {
     return (
-      <main className="app-shell">
-        <header className="masthead">
-          <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</span>
-          <span className="stage-label">builder</span>
-        </header>
-        <LoginPage
-          connection={connection}
-          eyebrow="The other half: a conversation whose product is an app"
-          headline="An app is a scope, not an interface."
-          blurb={
-            <>
-              <p>
-                Say what the app is for. What comes back is a scope over the
-                {" "}{capabilities.names.length} capabilities this build provides — and that scope is
-                the whole app: it is saved, opened by URL, and its interface is generated per turn.
-              </p>
-              <p>The builder is a conversation, so there is nothing to do here without a model.</p>
-            </>
-          }
-        />
+      <main className="builder">
+        <section className="map-app-empty">
+          <h1>This app cannot be edited</h1>
+          <p>{loaded && "error" in loaded ? loaded.error : `There is no saved app "${appId}" in this browser.`}</p>
+          <p><a href="/build" onClick={followLink}>Start a new app</a> · <a href="/" onClick={followLink}>All apps</a></p>
+        </section>
       </main>
     );
   }
+  const mismatch = existing ? portalMismatch(existing.map.portal, connection.portal) : null;
+  if (mismatch) return <OtherPortalPage reason={mismatch} connection={connection} />;
+
+  const openedMap = current.current.map;
+  const effectiveTitle = title.trim() || openedMap?.title || "";
+  const candidate = binding ? { map: binding, intent, title: effectiveTitle } : null;
+  const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
+  const canSave = candidate !== null && intent.trim().length > 0 && dirty;
+
+  const preview: MapAppDefinition | null = binding
+    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}) }
+    : null;
+
+  function chooseMap(itemId: string) {
+    setPicking(false);
+    if (!connection.portal) return;
+    if (binding?.itemId === itemId) return;
+    setMap(null);
+    setBinding({ portal: connection.portal, itemId });
+  }
+
+  function save() {
+    if (!candidate) return;
+    try {
+      const definition = parseDefinition({ map: candidate.map, intent: candidate.intent, ...(candidate.title ? { title: candidate.title } : {}) });
+      const app = store.save(definition, appId ?? undefined);
+      setSaved(savedForm(definition));
+      if (!appId) navigate(`/build?app=${app.id}`, { replace: true });
+    } catch (error) {
+      setProblem(error instanceof AppDefinitionError ? `Not saved: ${error.message}` : error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const saveState = !binding
+    ? "No map yet"
+    : saved === null ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
 
   return (
-    <main className="app-shell">
-      <header className="masthead">
-        <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</span>
-        <span className="stage-label">builder</span>
-        <a className="masthead-link" href="app.html">All apps</a>
+    <main className="builder">
+      <header className="map-app-head builder-head">
+        <a className="wordmark" href="/" onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
+        <input
+          className="builder-title"
+          type="text"
+          aria-label="App title"
+          value={title}
+          maxLength={MAX_TITLE_CHARACTERS}
+          placeholder={openedMap?.title ?? "Untitled app"}
+          onChange={(event) => setTitleState(event.target.value)}
+        />
+        <div className="builder-map">
+          <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+            Map: {openedMap?.title ?? (binding ? "Loading…" : "Choose a map")} ▾
+          </button>
+          {picking && <MapPicker connection={connection} current={binding?.itemId ?? null} onChoose={chooseMap} onClose={() => setPicking(false)} />}
+        </div>
+        <span className={dirty && saved !== null ? "builder-state is-dirty" : "builder-state"} role="status">{saveState}</span>
+        <button
+          type="button"
+          className="primary-button"
+          disabled={!canSave}
+          title={binding && !intent.trim() ? "Describe the app in the conversation first; it writes the intent." : undefined}
+          onClick={save}
+        >
+          Save
+        </button>
+        {appId && !dirty
+          ? <a className="text-button" href={`/?app=${appId}`} onClick={followLink}>Open app</a>
+          : <span className="text-button is-disabled" aria-disabled="true" title="Save first; the app opens as it was saved.">Open app</span>}
         <ConnectionBadge connection={connection} />
       </header>
-
-      <section className="spike">
-        <header className="spike-head">
-          <h2>Builder</h2>
-          <div className="spike-controls">
-            <button
-              type="button"
-              onClick={() => void converse("", true)}
-              disabled={busy || history.length === 0}
-            >
-              Build it now
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setHistory([]);
-                setScope(undefined);
-                setRejections([]);
-                setPreviewing(false);
-              }}
-              disabled={busy}
-            >
-              Start over
-            </button>
+      {problem && <p className="dialogue-error builder-problem" role="alert">{problem}</p>}
+      <div className="builder-body">
+        <section className="builder-conversation" aria-label="Build the app">
+          <div className="builder-summary">
+            <p className="builder-summary-title">{effectiveTitle || "Untitled app"}</p>
+            <p className={intent.trim() ? "builder-summary-intent" : "builder-summary-intent subtle"}>
+              {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
+            </p>
           </div>
-        </header>
-        <div className="spike-body spike-body-builder">
-          <div className="builder-chat">
-            <ol className="builder-transcript" data-testid="builder-transcript">
-              {history.length === 0 && (
-                <li className="builder-hint">
-                  Say what the app is for — “an app that finds cafes nearby and lets me save a walk”. The
-                  builder may ask before it builds, and it can only choose from the
-                  {" "}{capabilities.names.length} capabilities this build provides.
-                </li>
-              )}
-              {history.map((entry, index) => (
-                <li key={index} className={`builder-${entry.role}`}>{entry.text}</li>
-              ))}
-              {busy && <li className="builder-assistant builder-pending">…</li>}
-            </ol>
-            <form
-              className="builder-compose"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (draft.trim()) void converse(draft.trim());
-              }}
-            >
-              <input
-                type="text"
-                aria-label="Message the builder"
-                placeholder="What is the app for?"
-                value={draft}
-                disabled={busy}
-                onChange={(event) => setDraft(event.target.value)}
+          <ChatView
+            source={conversation}
+            ready={connection.ready}
+            emptyText={binding
+              ? "Who is this app for, and what will they want to find out from the map? Ask for a draft, or describe it."
+              : "Choose a web map with the Map button above, then tell me who the app is for."}
+            composerLabel="Describe the app"
+          />
+        </section>
+        <section className="builder-preview" aria-label="Preview">
+          {preview
+            ? (
+              <MapApp
+                definition={preview}
+                connection={connection}
+                chat="collapsible"
+                onOpened={(opened) => setMap({ itemId: preview.map.itemId, title: opened.title, layers: opened.port.layers })}
               />
-              <button type="submit" disabled={busy || !draft.trim()}>Send</button>
-            </form>
-            {error && <p className="builder-error" data-testid="builder-error">{error}</p>}
-            {rejections.length > 0 && (
-              <ol className="builder-rejections" data-testid="builder-rejections">
-                {rejections.map((rejection, index) => (
-                  <li key={index}>Refused: {rejection}</li>
-                ))}
-              </ol>
-            )}
-          </div>
-          <div className="builder-scope">
-            <h3>The app</h3>
-            {scope && saved
-              ? (
-                <>
-                  <pre data-testid="builder-scope">{scopeToJson(scope)}</pre>
-                  <p className="subtle">Saved as <code>{saved.id}</code>, in this browser.</p>
-                  <button type="button" onClick={() => setPreviewing(true)} disabled={previewing}>
-                    {previewing ? "Previewing below" : "Preview this app"}
-                  </button>
-                </>
-              )
-              : <p>No app yet. The scope appears here the moment one is accepted — it is the whole app.</p>}
-          </div>
-        </div>
-      </section>
-
-      {previewing && saved && (
-        <AppPreview
-          key={saved.updatedAt}
-          app={saved}
-          readConnection={connection.read}
-          connectionGeneration={connection.phase}
-        />
-      )}
+            )
+            : <p className="chat-note">Choose a web map to preview the app.</p>}
+        </section>
+      </div>
     </main>
   );
 }

@@ -1,37 +1,28 @@
 /**
- * The one rule that keeps this repository readable: **app and builder do not
- * know about each other.**
+ * The layers, and which way their imports may point.
  *
  * ```
- * builder ─┐
- *          ├─→ web ─→ core
- * runtime ─┘    ↑
- *          providers
+ * builder ─→ runtime ─→ map ─→ core
+ *                └──────→ web ──↑
  * ```
  *
- * They are two programs, and everything they agree on is in `web` and `core`.
- * Neither imports a provider: whoever deploys them builds one provider set and
- * hands it to both. The only
- * thing that crosses between them is a saved scope — a serialised contract
- * read back through `parseAppScope`, not a function call. That is the whole
- * point: if the builder could hand the app an in-memory `AppScope`, the path a
- * real app takes on load would never be exercised.
+ * `core` is what every program must agree on — the scoped catalog and its
+ * checks, the model transport — and has no DOM library in its `tsconfig`, so
+ * a browser global there is a type error. `map` is what a conversation can do
+ * to a map, knowing layers and fields and never a particular map; only its
+ * `arcgis/` directory touches the SDK. `web` is the browser half: sign-in and
+ * page chrome. `runtime` is the app. `builder` binds an app to a map and
+ * previews it with the runtime's own component; the runtime never imports the
+ * builder, so an app can be deployed without it.
  *
- * Each layer is now a workspace package, and its `package.json` states what it
- * depends on. pnpm enforces part of that and not the rest, which is what this
- * file is for:
+ * Each layer is a workspace package whose manifest states its dependencies.
+ * pnpm enforces part of that and not the rest, which is what this file is for:
  *
  *   - a relative specifier can walk out of one package and into another's
  *     `src/` without any manifest noticing;
  *   - anything the workspace root installs is reachable from every package by
  *     ancestor lookup, declared or not;
  *   - and a declared dependency can still point the wrong way.
- *
- * What keeps `core` free of the browser is its own `tsconfig.json`, which has
- * no DOM library: a `window` there is a type error, and a `react` import is an
- * undeclared dependency below.
- *
- * So the rule is a test, and it reads imports rather than intentions.
  */
 
 import assert from "node:assert/strict";
@@ -44,15 +35,15 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "web" | "providers" | "runtime" | "builder";
+type Layer = "core" | "web" | "map" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   core: [],
   web: ["core"],
-  providers: ["core", "web"],
-  runtime: ["core", "web"],
-  builder: ["core", "web"],
+  map: ["core"],
+  runtime: ["core", "web", "map"],
+  builder: ["core", "web", "map", "runtime"],
 };
 
 const LAYERS = Object.keys(MAY_IMPORT) as Layer[];
@@ -159,15 +150,19 @@ test("no package imports from tests", () => {
     const declared = manifestOf(`packages/${layer}`).deps;
     if (declared.has(`${SCOPE}tests`)) violations.push(`packages/${layer}`);
   }
-  // Fixtures moved into `tests/support/` when the two example apps were
-  // deleted; a package reaching back for one would mean an app had quietly
-  // grown a hand-written scope again.
   assert.deepEqual(violations, []);
 });
 
-test("the app's deployable does not ship the builder", () => {
-  // Each program is deployed on its own. The builder's deployable carries the
-  // runtime, for its preview frame; the reverse would put a builder in front
-  // of every end-user.
-  assert.equal(manifestOf("apps/app").deps.has(`${SCOPE}builder`), false);
+test("only the map's arcgis/ directory touches the SDK", () => {
+  // Everything that decides what a query is lives outside it, against the
+  // port, so it can be tested without a browser.
+  const violations: string[] = [];
+  for (const layer of LAYERS) {
+    for (const file of sourceFiles(path.join(ROOT, "packages", layer))) {
+      const inside = path.relative(path.join(ROOT, "packages/map/src/arcgis"), file);
+      if (!inside.startsWith("..")) continue;
+      if (specifiersOf(file).some((specifier) => specifier.startsWith("@arcgis/"))) violations.push(path.relative(ROOT, file));
+    }
+  }
+  assert.deepEqual(violations, []);
 });

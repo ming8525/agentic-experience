@@ -3,10 +3,10 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The app: runs a saved scope as a conversation that answers with generated UI.",
+  "description": "The app: a main map and a conversation about it, answered with generated UI.",
   "exports": {
     "./AppPage.js": "./src/AppPage.tsx",
-    "./AppRunner.js": "./src/AppRunner.tsx",
+    "./ChatView.js": "./src/ChatView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {
@@ -15,7 +15,9 @@
   "dependencies": {
     "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
+    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
     "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/web": "workspace:*",
     "@langchain/core": "1.3.4",
     "deepagents": "1.14.2"

@@ -1,0 +1,1187 @@
+/**
+ * One conversation's hold on one map: the tools a model calls, the actions a
+ * click runs, and the state a turn is told about.
+ *
+ * The tools are where a model's call becomes a query, and they carry the rules
+ * nothing else would: names are checked against the layer's real fields, and
+ * a refusal lists the ones that exist, because the reader of that refusal is a
+ * model about to try again; a query runs inside whatever filter the layer
+ * already has, and says so; dates leave as dates, not as epoch milliseconds;
+ * a feature query shows its features on the map unless asked not to. That
+ * last one is Experience Builder's choice and a good one — highlighting and
+ * zooming to what was just found is what the user meant, and making it a
+ * separate step only adds a call that can be forgotten.
+ *
+ * Three of the operations are also click actions: a button in a generated
+ * surface may zoom to a feature or set or clear a filter, and runs here
+ * directly, with no model in between. Anything else a button names is a
+ * request for the model, and is the caller's business.
+ */
+
+import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
+import type {
+  Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
+} from "./port.js";
+import {
+  MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ResultStore, type RowCondition,
+} from "./results.js";
+
+type Calculated = NonNullable<PortQuery["calculated"]>[number];
+
+/** A spatial condition, and how a reply says it. */
+interface Place {
+  readonly condition: SpatialCondition;
+  readonly text: string;
+}
+
+/** Features an action is aimed at, named by a result or a row of one rather than by retyped values. */
+interface Target {
+  readonly layer: LayerInfo;
+  readonly condition: Condition;
+  readonly place?: string;
+  /** Which result or row it came from, for the reply. */
+  readonly from?: string;
+  /** That result's id or row's ref. */
+  readonly id?: string;
+}
+
+/** A place the geocoder found, under an id a spatial source or zoomTo names. */
+interface FoundPlace {
+  readonly id: string;
+  /** What was asked for. */
+  readonly asked: string;
+  readonly candidate: PlaceCandidate;
+}
+
+/** Below this score a geocoder's best candidate is a guess, and the reply says so. */
+const WEAK_MATCH = 80;
+
+/**
+ * What "these" refers to next: the result or row the last query produced or
+ * the last action by ref or result aimed at. A query's `base` names it.
+ */
+interface Focus {
+  /** A result id or a row's ref. */
+  readonly id: string;
+  readonly text: string;
+  readonly layerId: string;
+  /** Set by a filter on this layer, so clearing that filter clears it too. */
+  readonly byFilter?: boolean;
+}
+
+/**
+ * What an operation did, said explicitly rather than written into the
+ * session's state from inside it: the text its caller reads, and the focus it
+ * leaves — `null` clears it, absent leaves it as it was.
+ */
+interface Outcome {
+  readonly text: string;
+  readonly focus?: Focus | null;
+}
+
+/** The actions a generated button may run without asking the model. */
+export const MAP_ACTIONS = ["zoomTo", "setLayerFilter", "clearLayerFilter"] as const;
+export type MapActionName = (typeof MAP_ACTIONS)[number];
+
+export function isMapAction(name: string): name is MapActionName {
+  return (MAP_ACTIONS as readonly string[]).includes(name);
+}
+
+const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
+const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
+const DISTANCE_UNITS: readonly DistanceUnit[] = ["meters", "kilometers", "feet", "miles"];
+
+const RELATION_TEXT: Record<SpatialRelation, string> = {
+  intersects: "intersecting",
+  inside: "inside",
+  contains: "containing",
+  touches: "sharing a boundary with",
+};
+
+/** Source features a spatial condition may combine into one shape: one service page. */
+export const MAX_SPATIAL_SOURCE = 1000;
+/** Groups a top-per-group or per-area query runs one query each for. */
+export const MAX_GROUPS = 60;
+/** Features an action highlights at most — one service page; past it, the view still moves to them. */
+export const MAX_HIGHLIGHT = 1000;
+/** Queries a per-group run keeps in flight at once. */
+const PARALLEL = 6;
+
+/** A refusal the model can act on. Thrown inside a tool, returned as its text. */
+class Refusal extends Error {}
+
+export interface ActionOutcome {
+  readonly ok: boolean;
+  /** One line for whoever reads the log, and for the model if it is told. */
+  readonly text: string;
+}
+
+export interface MapSessionHooks {
+  /** A query produced a result; the turn's surface needs it in its data model. */
+  onResult?(result: MapResult): void;
+  /** Any tool ran, in order. The text is what the model was told. */
+  onCalled?(name: string, text: string): void;
+}
+
+export interface MapSession {
+  readonly port: MapPort;
+  readonly results: ResultStore;
+  /** The model's tools. Built per turn, so a turn's hooks never outlive it. */
+  tools(hooks?: MapSessionHooks): ContractTool[];
+  /** Runs a click. */
+  act(name: MapActionName, args: Record<string, unknown>): Promise<ActionOutcome>;
+  /** The map as a turn should know it: the view, the filters, what is highlighted, the results so far. */
+  describeState(): Promise<string>;
+}
+
+// --- reading a model's arguments ------------------------------------------
+
+function record(args: unknown): Record<string, unknown> {
+  return args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
+}
+
+function optionalString(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") throw new Refusal(`"${key}" must be a string`);
+  return value;
+}
+
+function requiredString(args: Record<string, unknown>, key: string): string {
+  const value = optionalString(args, key);
+  if (value === undefined) throw new Refusal(`"${key}" is required`);
+  return value;
+}
+
+function optionalStrings(args: Record<string, unknown>, key: string): string[] | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  const list = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) {
+    throw new Refusal(`"${key}" must be an array of strings`);
+  }
+  return list.length > 0 ? list as string[] : undefined;
+}
+
+function optionalBoolean(args: Record<string, unknown>, key: string): boolean | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new Refusal(`"${key}" must be true or false`);
+  return value;
+}
+
+/** Object ids from a click arrive as whatever the data model held: numbers, or numeric strings. */
+function objectIdsOf(args: Record<string, unknown>): number[] {
+  const raw = args["objectIds"] ?? (args["objectId"] !== undefined ? [args["objectId"]] : undefined);
+  const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+  const ids = list.map((value) => (typeof value === "string" && value.trim() !== "" ? Number(value) : value));
+  if (ids.length === 0 || ids.some((id) => typeof id !== "number" || !Number.isInteger(id))) {
+    throw new Refusal('"objectIds" must be a non-empty array of integer object ids (or "objectId", one of them);'
+      + ` it was given ${JSON.stringify(raw ?? null)}`);
+  }
+  return ids as number[];
+}
+
+// --- formatting ------------------------------------------------------------
+
+/** A date as a person reads it: the day, and the time only when there is one. */
+export function formatDate(value: unknown): unknown {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value;
+  const iso = new Date(value).toISOString();
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
+function quoteList(names: readonly string[]): string {
+  return names.join(", ");
+}
+
+function sampleText(rows: readonly Row[]): string {
+  return rows.slice(0, SAMPLE_ROWS).map((row) => `  ${JSON.stringify(row)}`).join("\n");
+}
+
+/** `FIELD [ASC|DESC]`, split. The name is whatever precedes the direction, so `st_area(shape) DESC` is a name. */
+function splitOrderTerm(term: string): { readonly name: string; readonly direction?: "ASC" | "DESC" } {
+  const match = /^\s*(.*?)(?:\s+(ASC|DESC))?\s*$/i.exec(term)!;
+  return { name: match[1]!, ...(match[2] ? { direction: match[2].toUpperCase() as "ASC" | "DESC" } : {}) };
+}
+
+/**
+ * A term that is not one name — operators, parentheses, spaces — is a SQL
+ * expression for the service to evaluate. A name may have dots.
+ */
+function isExpression(term: string): boolean {
+  return !/^[\w.]+$/.test(term.trim());
+}
+
+/** Sorts rows the session assembled itself, which no service ordered. Missing values last. */
+function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined): Row[] {
+  if (!orderBy) return [...rows];
+  const terms = orderBy.map(splitOrderTerm);
+  return [...rows].sort((a, b) => {
+    for (const { name, direction } of terms) {
+      const x = a[name] as number | string | null | undefined;
+      const y = b[name] as number | string | null | undefined;
+      if (x === y) continue;
+      if (x === null || x === undefined) return 1;
+      if (y === null || y === undefined) return -1;
+      const order = x < y ? -1 : 1;
+      return direction === "DESC" ? -order : order;
+    }
+    return 0;
+  });
+}
+
+/** Runs one query per item, a few at a time, keeping the items' order. */
+async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      out[index] = await run(items[index]!);
+    }
+  }));
+  return out;
+}
+
+// --- the session -----------------------------------------------------------
+
+export function createMapSession(port: MapPort): MapSession {
+  const results = createResultStore();
+  /** What is highlighted now, so a turn can be told. */
+  let highlighted: { readonly layerId: string; readonly count: number; readonly from?: string } | null = null;
+  /** How the session said each filter's place when it set it; the port keeps only the condition. */
+  const filterPlaces = new Map<string, string>();
+  let focus: Focus | null = null;
+  /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
+  const places: FoundPlace[] = [];
+
+  function placeNamed(id: string): FoundPlace {
+    const found = places.find((entry) => entry.id === id.trim());
+    if (!found) {
+      throw new Refusal(`there is no place "${id}". ${places.length ? `Places found so far: ${quoteList(places.map((entry) => entry.id))}` : "Find one with findPlace first."}`);
+    }
+    return found;
+  }
+
+  function placeText(place: FoundPlace): string {
+    return `${place.candidate.name} (place ${place.id})`;
+  }
+
+  function layerNamed(id: string): LayerInfo {
+    const layer = port.layers.find((entry) => entry.id === id);
+    if (!layer) {
+      throw new Refusal(`there is no layer "${id}". Layers: ${port.layers.map((entry) => `"${entry.id}" (${entry.title})`).join(", ")}`);
+    }
+    return layer;
+  }
+
+  function fieldNamed(layer: LayerInfo, name: string): FieldInfo {
+    const field = layer.fields.find((entry) => entry.name === name)
+      // Field names are case-insensitive in the services this reads, and a
+      // model that wrote `primary_ty` meant `Primary_Ty`.
+      ?? layer.fields.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+    if (!field) {
+      throw new Refusal(`layer "${layer.id}" has no field "${name}". Its fields: ${quoteList(layer.fields.map((entry) => entry.name))}`);
+    }
+    return field;
+  }
+
+  /**
+   * A field, by name in any case — a name a field has is a field, whatever its
+   * characters (`st_area(shape)`) — or else an expression, which the service
+   * evaluates and the session cannot check. Every layer evaluates them: a map
+   * whose layers do not is stopped when it opens (`baseline.ts`).
+   */
+  function fieldOrExpression(layer: LayerInfo, term: string): string {
+    const known = layer.fields.find((entry) => entry.name.toLowerCase() === term.toLowerCase());
+    if (known || !isExpression(term)) return (known ?? fieldNamed(layer, term)).name;
+    return term.trim();
+  }
+
+  /**
+   * A feature query's `outFields`: fields, and `<expression> AS <name>` for a
+   * column the service calculates, where the layer says its service can.
+   */
+  function outFieldsOf(layer: LayerInfo, names: readonly string[]): { fields: string[]; calculated: Calculated[] } {
+    const fields: string[] = [];
+    const calculated: Calculated[] = [];
+    for (const name of names) {
+      const known = layer.fields.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+      if (known || !isExpression(name)) {
+        fields.push((known ?? fieldNamed(layer, name)).name);
+        continue;
+      }
+      if (!layer.outFieldExpressions) {
+        throw new Refusal(`layer "${layer.id}" does not return calculated columns, so outFields takes fields: ${quoteList(layer.fields.map((entry) => entry.name))}.`
+          + ` For a value per feature, make it a statistic over the expression, grouped by ${layer.objectIdField} and the fields to show.`);
+      }
+      const match = /^(.*\S)\s+AS\s+([A-Za-z_]\w*)$/is.exec(name.trim());
+      if (!match) throw new Refusal(`outFields "${name}" is an expression; name its column: "<expression> AS <name>"`);
+      const as = match[2]!;
+      if (layer.fields.some((entry) => entry.name.toLowerCase() === as.toLowerCase()) || calculated.some((entry) => entry.as === as)) {
+        throw new Refusal(`a calculated column is named "${as}", which another column has; name it otherwise`);
+      }
+      calculated.push({ expression: match[1]!, as });
+    }
+    return { fields, calculated };
+  }
+
+  /**
+   * `FIELD [ASC|DESC]`. A statistics query's rows carry only its columns, so it
+   * orders by one of them; a feature query orders by a field, a calculated
+   * column or an expression.
+   */
+  function orderTerm(layer: LayerInfo, term: string, columns: readonly string[] | undefined, calculated: readonly Calculated[] = []): string {
+    const { name: asked, direction } = splitOrderTerm(term);
+    let name: string;
+    if (columns) {
+      const column = columns.find((entry) => entry.toLowerCase() === asked.toLowerCase());
+      if (!column) throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic.`);
+      name = column;
+    } else {
+      name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked);
+    }
+    return direction ? `${name} ${direction}` : name;
+  }
+
+  /** A comparison that selects one group's features: `st = 'TX'`, `Year = 2015`, `Zone IS NULL`. */
+  function groupClause(layer: LayerInfo, group: Row, fields: readonly string[]): string {
+    return fields.map((name) => {
+      const value = group[name];
+      if (value === null || value === undefined) return `${name} IS NULL`;
+      if (typeof value === "number" && layer.fields.some((field) => field.name === name && field.type === "date")) {
+        return `${name} = TIMESTAMP '${new Date(value).toISOString().slice(0, 19).replace("T", " ")}'`;
+      }
+      if (typeof value === "number") return `${name} = ${value}`;
+      if (typeof value === "string") return `${name} = '${value.replace(/'/g, "''")}'`;
+      throw new Refusal(`a group of ${name} on layer "${layer.id}" has a value that cannot be written in a where clause`);
+    }).join(" AND ");
+  }
+
+  /**
+   * The shape a query is restricted by, named by the model as features — of a
+   * layer, of an earlier result, or the view — and counted before it is used,
+   * so an empty or oversized source is refused with what to do instead.
+   */
+  async function spatialOf(value: unknown): Promise<Place | undefined> {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const given = ["layer", "result", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    if (given.length !== 1) {
+      throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
+        + ' "result" (the id of an earlier feature result), "place" (a place findPlace found, with a distance), or "view": true');
+    }
+    const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
+    if (!SPATIAL_RELATIONS.includes(relation)) throw new Refusal(`spatial.relation must be one of ${quoteList(SPATIAL_RELATIONS)}`);
+    let distance: SpatialCondition["distance"];
+    if (spec["distance"] !== undefined && spec["distance"] !== null) {
+      const amount = spec["distance"];
+      const units = spec["units"];
+      if (typeof amount !== "number" || !(amount > 0)) throw new Refusal("spatial.distance must be a positive number");
+      if (typeof units !== "string" || !DISTANCE_UNITS.includes(units as DistanceUnit)) {
+        throw new Refusal(`spatial.distance needs "units", one of ${quoteList(DISTANCE_UNITS)}`);
+      }
+      if (relation !== "intersects") throw new Refusal('spatial.distance means "within that distance of the source"; use it with relation "intersects"');
+      distance = { value: amount, units: units as DistanceUnit };
+    }
+
+    let source: GeometrySource;
+    let what: string;
+    if (given[0] === "layer") {
+      const sourceLayer = layerNamed(requiredString(spec, "layer"));
+      const where = optionalString(spec, "where")?.trim() || "1=1";
+      let matched: number;
+      try {
+        matched = await port.count(sourceLayer.id, where);
+      } catch (error) {
+        throw new Refusal(`spatial.where failed on layer "${sourceLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (matched === 0) {
+        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches spatial.where ${where}. Check the values with getFieldValues.`);
+      }
+      if (matched > MAX_SPATIAL_SOURCE) {
+        throw new Refusal(`spatial.where matches ${matched} features of layer "${sourceLayer.id}"; a source can combine at most ${MAX_SPATIAL_SOURCE}. Narrow it.`);
+      }
+      source = { layerId: sourceLayer.id, where };
+      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" where ${where}`;
+    } else if (given[0] === "result") {
+      const id = requiredString(spec, "result");
+      const result = results.get(id);
+      const featureResults = results.list().filter((entry) => entry.kind === "features").map((entry) => entry.id);
+      if (!result || result.kind !== "features") {
+        throw new Refusal(`"${id}" is not a feature result. Feature results so far: ${featureResults.length ? quoteList(featureResults) : "none"}`);
+      }
+      const ids = result.rows.map((row) => row["objectId"]).filter((objectId): objectId is number => typeof objectId === "number");
+      if (ids.length === 0) throw new Refusal(`result ${id} has no features to take a shape from`);
+      source = { layerId: result.layerId, objectIds: ids };
+      what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
+    } else if (given[0] === "place") {
+      const place = placeNamed(requiredString(spec, "place"));
+      // A geocoder gives a point and an extent to show it in, not a boundary:
+      // "in <city>" by that extent would quietly count the wrong features.
+      if (!distance) {
+        throw new Refusal(`${placeText(place)} is a point the geocoder found, not a boundary. For features near it, give a`
+          + " distance and units; for features in an area, use a layer whose features are that area: spatial { layer, where }.");
+      }
+      source = { point: place.candidate.point };
+      what = placeText(place);
+    } else {
+      source = { extent: port.viewExtent() };
+      what = "the map view as it was then";
+    }
+    return {
+      condition: { source, relation, ...(distance ? { distance } : {}) },
+      text: distance ? `within ${distance.value} ${distance.units} of ${what}` : `${RELATION_TEXT[relation]} ${what}`,
+    };
+  }
+
+  /** "The top N of each group", which some services answer natively and others do not, so the session does it. */
+  function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number } | undefined {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const groupBy = optionalStrings(spec, "groupBy")?.map((name) => fieldNamed(layer, name));
+    if (!groupBy) throw new Refusal('"top" needs "groupBy": the fields whose values make the groups');
+    const date = groupBy.find((field) => field.type === "date");
+    if (date) throw new Refusal(`"top" cannot group by the date field ${date.name}; group by a field holding the year, or query each period`);
+    const count = spec["count"] ?? 1;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Refusal("top.count must be a positive integer");
+    return { groupBy: groupBy.map((field) => field.name), count };
+  }
+
+  /** "Per area": one row per feature of a layer, aggregating what intersects it. */
+  async function areasOf(value: unknown): Promise<{ layer: LayerInfo; where: string; labelField: string; rows: readonly Row[] } | undefined> {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const areaLayer = layerNamed(requiredString(spec, "layer"));
+    const labelField = fieldNamed(areaLayer, requiredString(spec, "labelField")).name;
+    const where = optionalString(spec, "where")?.trim() || "1=1";
+    let matched: number;
+    try {
+      matched = await port.count(areaLayer.id, where);
+    } catch (error) {
+      throw new Refusal(`groupByArea.where failed on layer "${areaLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (matched === 0) throw new Refusal(`no feature of layer "${areaLayer.id}" matches groupByArea.where ${where}`);
+    if (matched > MAX_GROUPS) {
+      throw new Refusal(`groupByArea would make ${matched} groups; at most ${MAX_GROUPS}. Narrow them with groupByArea.where.`);
+    }
+    const rows = await port.query(areaLayer.id, { where, outFields: [labelField], orderBy: [labelField], num: MAX_GROUPS });
+    return { layer: areaLayer, where, labelField, rows };
+  }
+
+  function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (!Array.isArray(value) || value.length === 0) throw new Refusal('"statistics" must be a non-empty array of { type, field, as }');
+    return value.map((entry, index) => {
+      const item = record(entry);
+      const type = item["type"];
+      if (typeof type !== "string" || !STATISTIC_TYPES.includes(type as StatisticType)) {
+        throw new Refusal(`statistics[${index}].type must be one of ${quoteList(STATISTIC_TYPES)}`);
+      }
+      const field = typeof item["field"] === "string" ? fieldOrExpression(layer, item["field"]) : layer.objectIdField;
+      const named = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]);
+      if (!named && isExpression(field)) throw new Refusal(`statistics[${index}] is over an expression; name its column with "as"`);
+      const as = named ? item["as"] as string : `${type}_${field}`;
+      return { type: type as StatisticType, field, as };
+    });
+  }
+
+  /** A filter as a reply says it: its where clause, and its place when it has one. */
+  function filterText(layerId: string, filter: Condition): string {
+    return conditionText(filter, filterPlaces.get(layerId));
+  }
+
+  /**
+   * The layer's filter and the asked-for condition, together. A filter with a
+   * place and a query with another would need the two shapes intersected,
+   * which nothing does yet, so that is refused rather than half-applied.
+   */
+  function within(layerId: string, asked: string | undefined, place: Place | undefined): { where: string; place?: Place } {
+    const filter = port.filterOf(layerId);
+    const where = asked?.trim() || "1=1";
+    if (!filter) return { where, ...(place ? { place } : {}) };
+    if (filter.spatial && place) {
+      throw new Refusal(`the layer's filter already keeps only features ${filterPlaces.get(layerId) ?? "in a place"}, and a query inside`
+        + " it cannot add a second place. Use ignoreFilter, or clear the filter first.");
+    }
+    const merged = where === "1=1" ? filter.where : filter.where === "1=1" ? where : `(${filter.where}) AND (${where})`;
+    const kept = place ?? (filter.spatial ? { condition: filter.spatial, text: filterPlaces.get(layerId) ?? "in the filter's place" } : undefined);
+    return { where: merged, ...(kept ? { place: kept } : {}) };
+  }
+
+  function and(left: string, right: string): string {
+    return left === "1=1" ? right : right === "1=1" ? left : `(${left}) AND (${right})`;
+  }
+
+  /**
+   * The features of an earlier result or row, and the asked-for condition,
+   * together. The base already holds whatever filter the layer had when it
+   * was made, so the layer's filter now does not apply. A base with a place
+   * and a query with another would need two shapes intersected, which is
+   * refused as it is for a filter.
+   */
+  function onBase(base: Target, asked: string | undefined, place: Place | undefined): { where: string; place?: Place } {
+    const where = and(base.condition.where, asked?.trim() || "1=1");
+    if (base.condition.spatial && place) {
+      throw new Refusal(`${base.from} already keeps only features ${base.place ?? "in a place"}, and a query within it cannot add`
+        + " a second place. Drop base, or drop spatial.");
+    }
+    const kept = place ?? (base.condition.spatial ? { condition: base.condition.spatial, text: base.place ?? `in the place of ${base.from}` } : undefined);
+    return { where, ...(kept ? { place: kept } : {}) };
+  }
+
+  function placed(where: string, place: { readonly condition: SpatialCondition } | undefined): Condition {
+    return { where, ...(place ? { spatial: place.condition } : {}) };
+  }
+
+  /** A condition as a reply says it. */
+  function conditionText(condition: Condition, place: string | undefined): string {
+    return condition.spatial ? `${condition.where}, and only features ${place ?? "in a place"}` : condition.where;
+  }
+
+  /** Formats date columns, and gives a feature row the id a click carries. */
+  function present(layer: LayerInfo, rows: readonly Row[], dateColumns: ReadonlySet<string>, features: boolean): Row[] {
+    return rows.map((row) => {
+      const out: Record<string, unknown> = {};
+      if (features) out["objectId"] = row[layer.objectIdField];
+      for (const [key, value] of Object.entries(row)) {
+        if (features && key === layer.objectIdField) continue;
+        out[key] = dateColumns.has(key) ? formatDate(value) : value;
+      }
+      return out;
+    });
+  }
+
+  async function query(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<Outcome> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    const description = requiredString(args, "description");
+    const asked = optionalString(args, "where");
+    const statistics = statisticsOf(layer, args["statistics"]);
+    const groupBy = optionalStrings(args, "groupBy")?.map((name) => fieldNamed(layer, name).name);
+    if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
+    const top = topOf(layer, args["top"]);
+    if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
+    if (args["groupByArea"] && !statistics) throw new Refusal('"groupByArea" needs "statistics" — to count per area, use statistics: [{ type: "count", as: "count" }]');
+    if (args["groupByArea"] && args["spatial"]) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
+    const baseName = optionalString(args, "base");
+    const base = baseName === undefined ? undefined : handleOf(baseName.includes("/") ? { ref: baseName } : { result: baseName }, "base");
+    if (base && base.layer.id !== layer.id) throw new Refusal(`base ${base.from} is on layer "${base.layer.id}", not "${layer.id}"`);
+    const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
+    const filter = base ? null : port.filterOf(layer.id);
+    const askedPlace = await spatialOf(args["spatial"]);
+    const scope = base
+      ? onBase(base, asked, askedPlace)
+      : ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
+    const { where } = scope;
+    const spatial = scope.place;
+    if (args["groupByArea"] && spatial) {
+      throw new Refusal(`"groupByArea" restricts each row to its area, and ${base ? `base ${base.from}` : "the layer's filter"} already keeps a place`
+        + ` (${spatial.text}); ${base ? "drop base" : "use ignoreFilter, or clear the filter first"}`);
+    }
+    const areas = await areasOf(args["groupByArea"]);
+    const columns = statistics && [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
+    if (areas && statistics?.some((stat) => stat.as === areas.labelField)) {
+      throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
+    }
+    const features = !statistics;
+    // The id travels as every row's `objectId`; asked for again it would be a
+    // second column holding the same value, and a duplicate field in a query.
+    const askedOut = features ? optionalStrings(args, "outFields") : undefined;
+    const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: [] };
+    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
+    if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
+    const highlight = optionalBoolean(args, "highlight") ?? true;
+    const zoom = optionalBoolean(args, "zoom") ?? true;
+    const limitValue = args["limit"];
+    if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
+      throw new Refusal('"limit" must be a positive integer');
+    }
+    const limit = Math.min(typeof limitValue === "number" ? limitValue : MAX_RESULT_ROWS, MAX_RESULT_ROWS);
+    const filtered = !ignoreFilter && filter !== null;
+
+    const outFields = features
+      ? [...new Set([...(askedFields?.filter((name) => name !== layer.objectIdField) ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
+      : [...(groupBy ?? [])];
+    const withCalculated = calculated.length > 0 ? { calculated } : {};
+    const dateFields = new Set(layer.fields.filter((field) => field.type === "date").map((field) => field.name));
+    const dateColumns = new Set([
+      ...outFields.filter((name) => dateFields.has(name)),
+      ...(statistics ?? []).filter((stat) => dateFields.has(stat.field) && (stat.type === "min" || stat.type === "max")).map((stat) => stat.as),
+    ]);
+
+    // A statistic over the whole selection is one row, and a hosted service
+    // refuses it outright ("Unable to perform query") when it also carries a
+    // record count — which is what "how many are there in total" looked like.
+    const oneRow = statistics !== undefined && groupBy === undefined;
+    const statisticsQuery = (condition: SpatialCondition | undefined): PortQuery => ({
+      where,
+      outFields,
+      ...(groupBy ? { groupBy, num: limit } : {}),
+      ...(statistics ? { statistics } : {}),
+      ...(condition ? { spatial: condition } : {}),
+    });
+
+    let rows: readonly Row[];
+    let total: number;
+    let shape = "";
+    /** Statistics: what each row stands for. */
+    let rowConditions: RowCondition[] | undefined;
+    try {
+      if (areas) {
+        const areaLayer = areas.layer;
+        const ofRow = new Map<Row, RowCondition>();
+        const perArea = await eachLimited(areas.rows, async (area) => {
+          const objectId = area[areaLayer.objectIdField];
+          if (typeof objectId !== "number") return [];
+          const condition: SpatialCondition = { source: { layerId: areaLayer.id, objectIds: [objectId] }, relation: "intersects" };
+          const found = await port.query(layer.id, statisticsQuery(condition));
+          return found.map((row) => {
+            const labelled = { [areas.labelField]: area[areas.labelField], ...row };
+            ofRow.set(labelled, { condition: { where, spatial: condition }, place: `intersecting ${String(area[areas.labelField])} of "${areaLayer.title}"` });
+            return labelled;
+          });
+        });
+        rows = sortRows(perArea.flat(), orderBy).slice(0, limit);
+        rowConditions = rows.map((row) => ofRow.get(row)!);
+        total = rows.length;
+        shape = `One row per feature of "${areaLayer.title}" where ${areas.where} (${areas.rows.length}), aggregating the features that intersect it.`;
+      } else if (top) {
+        const groups = await port.query(layer.id, {
+          where,
+          outFields: top.groupBy,
+          groupBy: top.groupBy,
+          statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+          orderBy: top.groupBy,
+          num: MAX_GROUPS + 1,
+          ...(spatial ? { spatial: spatial.condition } : {}),
+        });
+        if (groups.length > MAX_GROUPS) {
+          throw new Refusal(`"top" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupBy)}; narrow the where clause`);
+        }
+        if (groups.length * top.count > MAX_RESULT_ROWS) {
+          throw new Refusal(`${groups.length} groups of ${top.count} is more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
+        }
+        const perGroup = await eachLimited(groups, (group) => port.query(layer.id, {
+          where: `(${where}) AND (${groupClause(layer, group, top.groupBy)})`,
+          outFields,
+          ...withCalculated,
+          orderBy: orderBy!,
+          num: top.count,
+          ...(spatial ? { spatial: spatial.condition } : {}),
+        }));
+        rows = perGroup.flat();
+        total = rows.length;
+        shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
+      } else {
+        const portQuery: PortQuery = features
+          ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
+          : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow ? { orderBy } : {}) };
+        rows = await port.query(layer.id, portQuery);
+        total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
+        if (!features) {
+          rowConditions = rows.map((row) => ({
+            condition: placed(groupBy ? `(${where}) AND (${groupClause(layer, row, groupBy)})` : where, spatial),
+            ...(spatial ? { place: spatial.text } : {}),
+          }));
+        }
+      }
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      throw new Refusal(`the query failed: ${error instanceof Error ? error.message : String(error)}. Check the where clause and the field names against the schema, and call again.`);
+    }
+
+    const id = results.nextId();
+    const presented = present(layer, rows, dateColumns, features)
+      .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
+    const result = results.add({
+      layerId: layer.id,
+      description,
+      kind: features ? "features" : "statistics",
+      condition: placed(where, spatial),
+      ...(spatial ? { spatial: spatial.text } : {}),
+      ...(rowConditions ? { rowConditions } : {}),
+      total,
+      columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
+      rows: presented,
+    });
+    hooks.onResult?.(result);
+
+    let mapNote = "";
+    if (features && (highlight || zoom)) {
+      // What is highlighted and zoomed to is the features this result kept.
+      const ids = presented.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
+      if (highlight) {
+        await port.highlight(layer.id, ids);
+        highlighted = { layerId: layer.id, count: ids.length, from: `result ${result.id}` };
+      }
+      // Features found near a place are shown with it, not zoomed away from it.
+      const around = spatial && "point" in spatial.condition.source ? spatial.condition.source.point : undefined;
+      if (zoom && ids.length > 0) await port.goTo(layer.id, { objectIds: ids, ...(around ? { around } : {}) });
+      if (ids.length > 0) {
+        mapNote = highlight && zoom ? "They are highlighted on the map and the view moved to them."
+          : highlight ? "They are highlighted on the map; the view did not move."
+          : "The view moved to them; they are not highlighted.";
+      }
+    }
+
+    const path = resultPath(result.id);
+    const text = [
+      `Result ${result.id} — ${description}: ${total} ${features ? "feature" : "group"}${total === 1 ? "" : "s"}`
+      + (rows.length < total ? `, of which the first ${rows.length} are kept.` : "."),
+      ...(shape ? [shape] : []),
+      ...(spatial ? [`Only features ${spatial.text}.`] : []),
+      ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
+      ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
+      ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
+      ...(mapNote ? [mapNote] : []),
+      `Rows are at ${path}/rows, each with: ${quoteList(result.columns)}.`
+      + ` ${path}/total is the count and ${path}/description the description.`
+      + (features ? "" : " A row's ref names its features: zoomTo and setLayerFilter take { ref }."),
+      "Bind to these paths to show them; do not copy the values into components.",
+      ...(presented.length > 0
+        ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
+        : ["No rows."]),
+    ].join("\n");
+    return { text, focus: { id: result.id, text: description, layerId: layer.id } };
+  }
+
+  async function fieldValues(args: Record<string, unknown>): Promise<string> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    const field = fieldNamed(layer, requiredString(args, "field"));
+    const rows = await port.query(layer.id, {
+      where: "1=1",
+      outFields: [field.name],
+      groupBy: [field.name],
+      statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+      orderBy: ["count DESC"],
+      num: 100,
+    });
+    const values = rows.map((row) => {
+      const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
+      return `  ${JSON.stringify(value)} (${String(row["count"])})`;
+    });
+    return [
+      `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === 100 ? " or more" : ""} distinct value(s) across the whole layer, most common first:`,
+      ...values,
+      "Use these exact values, quoted as shown, in a where clause.",
+    ].join("\n");
+  }
+
+  /** One name to places, through the portal's geocoder: one request, unstored. */
+  async function findPlace(args: Record<string, unknown>): Promise<Outcome> {
+    const text = requiredString(args, "text").trim();
+    if (!text) throw new Refusal('"text" is the place\'s name or address, as the user said it');
+    let candidates: readonly PlaceCandidate[];
+    try {
+      candidates = await port.geocode!(text);
+    } catch (error) {
+      throw new Refusal(`the geocoder failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (candidates.length === 0) return { text: `The geocoder found nothing for "${text}". Ask the user for a fuller name or an address.` };
+    // A candidate of the same name inside the best one's extent is the same
+    // place again (another entrance of one station, found live). One of another
+    // name is an alternative even inside it: a canyon's extent holds a village.
+    const [first, ...rest] = candidates as [PlaceCandidate, ...PlaceCandidate[]];
+    const box = first.extent;
+    const distinct = [first, ...rest.filter((candidate) => candidate.name !== first.name || !box || candidate.point.x < box.xmin
+      || candidate.point.x > box.xmax || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
+    const found = distinct.map((candidate) => {
+      const place: FoundPlace = { id: `p${places.length + 1}`, asked: text, candidate };
+      places.push(place);
+      return place;
+    });
+    const said = (place: FoundPlace) => `${place.id} — ${place.candidate.name} (${place.candidate.kind}, score ${Math.round(place.candidate.score)}`
+      + `${place.candidate.acrossKm !== undefined ? `, about ${place.candidate.acrossKm < 10 ? place.candidate.acrossKm.toFixed(1) : Math.round(place.candidate.acrossKm)} km across` : ""})`;
+    const [best, ...others] = found as [FoundPlace, ...FoundPlace[]];
+    return {
+      text: [
+        `Place ${said(best)}.` + (best.candidate.score < WEAK_MATCH ? " A weak match: say which place you took, or ask the user." : ""),
+        ...(others.length ? [`Other candidates: ${others.map(said).join("; ")}.`] : []),
+        "A place is a point, not a boundary; for one many kilometres across, a distance is measured from its centre, so say so"
+        + " or choose a smaller candidate. For features near it: queryFeatures or setLayerFilter with spatial"
+        + ` { place: "${best.id}", distance, units }. To show it: zoomTo { place: "${best.id}" }.`,
+      ].join("\n"),
+    };
+  }
+
+  /**
+   * The features a result stands for: the rows it kept, not everything its
+   * query matched — "the top 5" is five. A feature result is its rows' ids
+   * unless it kept them all; a statistics result is its rows' conditions,
+   * which must share one place to be one condition.
+   */
+  function keptBy(layer: LayerInfo, result: MapResult): Condition {
+    if (result.kind === "features") {
+      if (result.rows.length >= result.total) return result.condition;
+      const ids = result.rows.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
+      return placed(`${layer.objectIdField} IN (${ids.join(", ")})`, undefined);
+    }
+    const rows = result.rowConditions ?? [];
+    if (rows.length === 0) return result.condition;
+    const spatial = rows[0]!.condition.spatial;
+    if (rows.some((row) => JSON.stringify(row.condition.spatial) !== JSON.stringify(spatial))) {
+      throw new Refusal(`each row of result ${result.id} has its own place; act on one row by its ref`);
+    }
+    const where = rows.length === 1 ? rows[0]!.condition.where : rows.map((row) => `(${row.condition.where})`).join(" OR ");
+    return { where, ...(spatial ? { spatial } : {}) };
+  }
+
+  /**
+   * What an action is aimed at, named the way a click can carry it: a row of a
+   * statistics result (`ref`), a whole result (`result`), or — when `written`
+   * — a condition on a layer. Undefined when none of them is given.
+   */
+  async function targetOf(args: Record<string, unknown>, written: boolean): Promise<Target | undefined> {
+    const ref = optionalString(args, "ref");
+    const resultId = optionalString(args, "result");
+    if (ref === undefined && resultId === undefined) {
+      if (!written) return undefined;
+      const layer = layerNamed(requiredString(args, "layer"));
+      const place = await spatialOf(args["spatial"]);
+      const where = optionalString(args, "where")?.trim();
+      if (!where && !place) throw new Refusal('a filter needs "where", "spatial", or both — or "ref" or "result" to filter to what they hold');
+      return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text } : {}) };
+    }
+    if (ref !== undefined && resultId !== undefined) throw new Refusal('give "ref" or "result", not both');
+    const target = handleOf(ref !== undefined ? { ref } : { result: resultId! }, ref !== undefined ? "ref" : "result");
+    const layerId = optionalString(args, "layer");
+    if (layerId !== undefined && layerId !== target.layer.id) {
+      throw new Refusal(`${target.from} is on layer "${target.layer.id}", not "${layerId}"`);
+    }
+    return target;
+  }
+
+  /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its focus. */
+  function handleOf(named: { readonly ref: string } | { readonly result: string }, key: string): Target {
+    const said = key === "base" ? "base " : "";
+    const ref = "ref" in named ? named.ref : undefined;
+    const resultId = "result" in named ? named.result : undefined;
+    const listed = (kind?: MapResult["kind"]) => {
+      const ids = results.list().filter((entry) => !kind || entry.kind === kind).map((entry) => entry.id);
+      return ids.length ? quoteList(ids) : "none";
+    };
+    if (ref !== undefined) {
+      const match = /^(r\d+)\/(\d+)$/.exec(ref.trim());
+      const result = match ? results.get(match[1]!) : undefined;
+      const row = result?.rowConditions?.[Number(match![2]) - 1];
+      if (!result || !row) {
+        throw new Refusal(`${said}"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
+          + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
+      }
+      return { id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${match![2]} of result ${result.id} (${result.description})` };
+    }
+    const result = results.get(resultId!.trim());
+    if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
+    const layer = layerNamed(result.layerId);
+    return {
+      id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}), from: `result ${result.id} (${result.description})`,
+    };
+  }
+
+  /** The focus an action by ref or result leaves; one by a written condition or by object ids leaves none. */
+  function focusOf(target: Target, byFilter = false): Focus | undefined {
+    const { id } = target;
+    return id ? { id, text: target.from ?? id, layerId: target.layer.id, ...(byFilter ? { byFilter } : {}) } : undefined;
+  }
+
+  async function setFilter(args: Record<string, unknown>): Promise<Outcome> {
+    const target = (await targetOf(args, true))!;
+    const { layer, condition, place, from } = target;
+    const aimed = focusOf(target, true);
+    let matched: number;
+    try {
+      matched = await port.count(layer.id, condition.where, condition.spatial);
+    } catch (error) {
+      throw new Refusal(`the filter's where clause failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const all = await port.count(layer.id, "1=1");
+    const previous = port.filterOf(layer.id);
+    const previousText = previous && filterText(layer.id, previous);
+    await port.setFilter(layer.id, condition);
+    if (condition.spatial && place) filterPlaces.set(layer.id, place);
+    else filterPlaces.delete(layer.id);
+    if (matched > 0) await port.goTo(layer.id, condition);
+    return {
+      ...(aimed ? { focus: aimed } : {}),
+      text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
+        + (previousText ? ` It replaced the previous filter ${previousText}.` : ""),
+    };
+  }
+
+  async function clearFilter(args: Record<string, unknown>): Promise<Outcome> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    const previous = port.filterOf(layer.id);
+    const previousText = previous && filterText(layer.id, previous);
+    await port.setFilter(layer.id, null);
+    filterPlaces.delete(layer.id);
+    return {
+      ...(focus?.byFilter && focus.layerId === layer.id ? { focus: null } : {}),
+      text: previousText ? `Filter ${previousText} cleared on "${layer.title}"; every feature is drawn.` : `"${layer.title}" had no filter.`,
+    };
+  }
+
+  async function zoomTo(args: Record<string, unknown>): Promise<Outcome> {
+    const placeId = optionalString(args, "place");
+    if (placeId !== undefined) {
+      const place = placeNamed(placeId);
+      await port.showPlace(place.candidate);
+      return { text: `Moved the view to ${placeText(place)} and marked it.` };
+    }
+    const target = await targetOf(args, false);
+    if (!target) {
+      const layer = layerNamed(requiredString(args, "layer"));
+      const ids = objectIdsOf(args);
+      await port.highlight(layer.id, ids);
+      highlighted = { layerId: layer.id, count: ids.length };
+      await port.goTo(layer.id, { objectIds: ids });
+      return { text: `Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".` };
+    }
+    // A row or a result stands for features by condition; they are found
+    // again, highlighted while there are few enough, and zoomed to either way.
+    const { layer, condition, from } = target;
+    const aimed = focusOf(target);
+    const matched = await port.count(layer.id, condition.where, condition.spatial);
+    if (matched === 0) return { ...(aimed ? { focus: aimed } : {}), text: `No feature of "${layer.title}" is in ${from} now; the map did not move.` };
+    let text: string;
+    if (matched <= MAX_HIGHLIGHT) {
+      const found = await port.query(layer.id, { ...condition, outFields: [], num: MAX_HIGHLIGHT });
+      const ids = found.map((row) => row[layer.objectIdField]).filter((id): id is number => typeof id === "number");
+      await port.highlight(layer.id, ids);
+      highlighted = { layerId: layer.id, count: ids.length, ...(from ? { from } : {}) };
+      text = `Zoomed to and highlighted the ${ids.length} feature(s) of "${layer.title}" in ${from}.`;
+    } else {
+      await port.highlight(layer.id, []);
+      highlighted = null;
+      text = `Zoomed to the ${matched} features of "${layer.title}" in ${from}; more than ${MAX_HIGHLIGHT}, so none is highlighted.`;
+    }
+    await port.goTo(layer.id, condition);
+    return { ...(aimed ? { focus: aimed } : {}), text };
+  }
+
+  /** Runs an operation and turns a refusal into text, which is how a model and a log both receive it. */
+  async function guarded(name: string, run: () => Promise<Outcome>): Promise<{ ok: boolean; text: string }> {
+    try {
+      const outcome = await run();
+      if (outcome.focus !== undefined) focus = outcome.focus;
+      return { ok: true, text: outcome.text };
+    } catch (error) {
+      if (error instanceof Refusal) return { ok: false, text: `${name} was refused: ${error.message}` };
+      return { ok: false, text: `${name} failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+
+  const ACTIONS: Record<MapActionName, (args: Record<string, unknown>) => Promise<Outcome>> = {
+    zoomTo,
+    setLayerFilter: setFilter,
+    clearLayerFilter: clearFilter,
+  };
+
+  const LAYER = { type: "string", description: "The layer's id, as listed in the schema." } as const;
+  const SPATIAL = {
+    type: "object",
+    description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
+      + " filter does not apply), an earlier feature result, or the current view. For questions of in, through,"
+      + " near, bordering, or in view.",
+    properties: {
+      layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
+      where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
+      result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
+      view: { type: "boolean", description: "Source: the current map view." },
+      place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." },
+      relation: {
+        type: "string",
+        enum: [...SPATIAL_RELATIONS],
+        description: "From the queried features' side: intersects (overlap or cross — the default), inside (within"
+          + " the source), contains (enclose the source), touches (share a boundary only — neighbours, excluding the source itself).",
+      },
+      distance: { type: "number", description: "With intersects: features within this distance of the source." },
+      units: { type: "string", enum: [...DISTANCE_UNITS] },
+    },
+  } as const;
+  const REF = { type: "string", description: "A statistics row's ref, copied from its ref column, never composed: the features that row counted." } as const;
+  const RESULT = { type: "string", description: "An earlier result's id, as a reply or the map state gave it: the features of the rows it kept." } as const;
+
+  return {
+    port,
+    results,
+    tools(hooks = {}) {
+      const tool = (
+        name: string,
+        description: string,
+        schema: Record<string, unknown>,
+        run: (args: Record<string, unknown>) => Promise<Outcome>,
+      ) => new ContractTool({
+        name,
+        description,
+        schema: schema as unknown as typeof ANY_ARGUMENTS,
+        func: async (args: unknown) => {
+          const { text } = await guarded(name, () => run(record(args)));
+          hooks.onCalled?.(name, text);
+          return text;
+        },
+      });
+      const action = (name: MapActionName) => (args: Record<string, unknown>) => ACTIONS[name](args);
+
+      return [
+        tool(
+          "queryFeatures",
+          "Query a layer. Without statistics it returns features (rows of attributes), highlights them on the map and"
+          + " moves the view to them. With statistics it returns aggregate rows, one per group when groupBy is given."
+          + " The result is kept under an id, and its rows are put in this turn's surface data model for you to bind.",
+          {
+            type: "object",
+            properties: {
+              layer: LAYER,
+              description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition and the field it was on, so it can be reused later without the query.' },
+              where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are case-sensitive: check them with getFieldValues first." },
+              outFields: {
+                type: "array",
+                items: { type: "string" },
+                description: "Feature queries only: the fields each row carries. Defaults to every field. Only where the schema"
+                  + ' says outFields may hold SQL expressions, an entry may be "<expression> AS <name>" for a value per feature that'
+                  + " no field holds; orderBy may name it. Elsewhere, use a statistic over the expression, grouped by the object id field.",
+              },
+              statistics: {
+                type: "array",
+                description: "Aggregate instead of listing features.",
+                items: {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", enum: [...STATISTIC_TYPES] },
+                    field: {
+                      type: "string",
+                      description: "The field to aggregate, or a SQL expression over fields for a value per feature that no field"
+                        + " holds, e.g. a share: CAST(<part> AS FLOAT) / <whole>. Integers divide as integers. For count, omit it.",
+                    },
+                    as: { type: "string", description: "The output column name, e.g. count or avg_age." },
+                  },
+                  required: ["type", "as"],
+                },
+              },
+              groupBy: { type: "array", items: { type: "string" }, description: "With statistics: one row per distinct combination of these fields." },
+              orderBy: {
+                type: "array",
+                items: { type: "string" },
+                description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With statistics,'
+                  + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic and order by its name.',
+              },
+              limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
+              spatial: SPATIAL,
+              top: {
+                type: "object",
+                description: "Feature queries: the first `count` features by orderBy within each group of groupBy values. Needs"
+                  + " orderBy. Do not page through statistics to do this yourself.",
+                properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
+                required: ["groupBy"],
+              },
+              groupByArea: {
+                type: "object",
+                description: `With statistics: one row per feature of another layer (at most ${MAX_GROUPS}), aggregating this layer's`
+                  + " features that intersect it — for counts per area when no field of this layer names the area. The row is labelled with labelField.",
+                properties: {
+                  layer: { type: "string" },
+                  labelField: { type: "string", description: "A field of that layer naming each area." },
+                  where: { type: "string", description: "Which of its features make the rows. Omit for all." },
+                },
+                required: ["layer", "labelField"],
+              },
+              base: {
+                type: "string",
+                description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
+                  + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
+                  + " query the whole layer.",
+              },
+              ignoreFilter: {
+                type: "boolean",
+                description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
+                  + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
+              },
+              highlight: { type: "boolean", description: "Feature queries highlight their features unless this is false, e.g. when the user asked not to mark them." },
+              zoom: { type: "boolean", description: "Feature queries move the view to their features unless this is false, e.g. when the user asked to keep the view." },
+            },
+            required: ["layer", "description"],
+          },
+          (args) => query(args, hooks),
+        ),
+        tool(
+          "getFieldValues",
+          "The distinct values of one field across the whole layer, with how many features have each. Use it before"
+          + " writing a where clause on a string field whose exact values you have not seen.",
+          { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
+          async (args) => ({ text: await fieldValues(args) }),
+        ),
+        tool(
+          "setLayerFilter",
+          "Make the map draw only some features of a layer, and move the view to them: those of a statistics row (ref),"
+          + " of an earlier result (result), or those matching where and/or spatial on layer. Replaces any filter the"
+          + " layer had. Later queries on the layer run inside it.",
+          { type: "object", properties: { layer: LAYER, where: { type: "string" }, spatial: SPATIAL, ref: REF, result: RESULT } },
+          action("setLayerFilter"),
+        ),
+        tool(
+          "clearLayerFilter",
+          "Draw every feature of the layer again.",
+          { type: "object", properties: { layer: LAYER }, required: ["layer"] },
+          action("clearLayerFilter"),
+        ),
+        tool(
+          "zoomTo",
+          "Highlight some features and move the view to them: by layer and objectIds, or the features of a statistics"
+          + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`
+          + " Or move to a place findPlace found (place), and mark it.",
+          {
+            type: "object",
+            properties: {
+              layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
+              place: { type: "string", description: "A place's id from findPlace, e.g. p1." },
+            },
+          },
+          action("zoomTo"),
+        ),
+        // Offered only where the portal names a geocoder.
+        ...(port.geocode ? [tool(
+          "findPlace",
+          "Find a place the user names that no layer holds — an address, a landmark, a neighbourhood — with the"
+          + " portal's geocoder, weighted toward the current view. One name per call. Returns places as ids (p1…) with"
+          + " the geocoder's name for each; it does not move the map.",
+          { type: "object", properties: { text: { type: "string", description: "The name or address, as the user said it." } }, required: ["text"] },
+          findPlace,
+        )] : []),
+      ];
+    },
+    async act(name, args) {
+      return guarded(name, () => ACTIONS[name](args));
+    },
+    async describeState() {
+      const view = port.viewState();
+      const lines = [
+        `Map view: extent [${view.extent.map((value) => value.toFixed(3)).join(", ")}] (WGS84 xmin, ymin, xmax, ymax), scale 1:${Math.round(view.scale)}.`,
+      ];
+      for (const layer of port.layers) {
+        const filter = port.filterOf(layer.id);
+        if (!filter) {
+          lines.push(`Layer "${layer.id}": no filter, every feature drawn.`);
+          continue;
+        }
+        const [matched, all] = await Promise.all([port.count(layer.id, filter.where, filter.spatial), port.count(layer.id, "1=1")]);
+        lines.push(`Layer "${layer.id}": filtered to ${filterText(layer.id, filter)} — ${matched} of ${all} features drawn.`);
+      }
+      if (highlighted) {
+        lines.push(`Highlighted: ${highlighted.count} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
+      }
+      if (places.length > 0) {
+        lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
+      }
+      if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
+      const earlier = results.list();
+      if (earlier.length > 0) {
+        lines.push("Results earlier in this conversation (their rows are not in this turn's data model — query again to show them):");
+        for (const result of earlier.slice(-8)) {
+          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}`);
+        }
+      }
+      return lines.join("\n");
+    },
+  };
+}

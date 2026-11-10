@@ -1,0 +1,180 @@
+/**
+ * The map, as far as a conversation needs it.
+ *
+ * Everything that touches `@arcgis/core` sits behind this interface, for two
+ * reasons. The tools that turn a model's call into a query — validating
+ * names, folding in the active filter, formatting dates, writing the result
+ * where a surface can bind it — are the part worth testing, and they can be
+ * tested against a fake without a browser, a network or the SDK. And the map
+ * is a capability of the app rather than a component of it: nothing above
+ * this line knows whether the features come from a hosted service, a
+ * client-side layer or a test.
+ *
+ * It knows layers and fields, never a particular map. Which map is the app's
+ * binding; what is in it is read from here at runtime.
+ */
+
+export type FieldType = "oid" | "string" | "integer" | "double" | "date" | "other";
+
+export interface FieldInfo {
+  readonly name: string;
+  /** Only when it says more than the name; many services alias a field to itself. */
+  readonly alias?: string;
+  readonly type: FieldType;
+  /** A coded-value domain, when the field has one: the stored code and what it means. */
+  readonly codes?: readonly { readonly code: string | number; readonly name: string }[];
+}
+
+export interface LayerInfo {
+  /** The operational layer's id in the web map. Stable for the life of the map. */
+  readonly id: string;
+  readonly title: string;
+  readonly geometryType: string;
+  readonly objectIdField: string;
+  readonly fields: readonly FieldInfo[];
+  /**
+   * Whether a feature query may return SQL expressions as columns
+   * (`supportsOutFieldSQLExpression`). True only when the service says so.
+   */
+  readonly outFieldExpressions?: boolean;
+}
+
+export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
+
+export interface StatisticSpec {
+  readonly type: StatisticType;
+  /** A field, or a SQL expression over fields when the layer evaluates them. */
+  readonly field: string;
+  /** The output column's name. */
+  readonly as: string;
+}
+
+/**
+ * How a layer's features relate to a source geometry, said from the side of the
+ * features being queried: "inside" Colorado, "touches" Nevada. The service says
+ * it from the other side (a city inside a state is the state *containing* it),
+ * and a model given that vocabulary gets it backwards; the port translates.
+ */
+export type SpatialRelation = "intersects" | "inside" | "contains" | "touches";
+
+export type DistanceUnit = "meters" | "kilometers" | "feet" | "miles";
+
+/** A view's extent as it was, in the port's own terms; the session only keeps it. */
+export interface ViewExtent {
+  readonly xmin: number;
+  readonly ymin: number;
+  readonly xmax: number;
+  readonly ymax: number;
+  readonly spatialReference: Readonly<Record<string, unknown>>;
+}
+
+/** A point, in the port's own terms; the session only keeps it. */
+export interface PlacePoint {
+  readonly x: number;
+  readonly y: number;
+  readonly spatialReference: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * What the geocoder found for a name. A point, not a boundary: the extent is
+ * only for showing it. Found with a single unstored request, so it may be shown
+ * and used for this conversation, and is never kept beyond it.
+ */
+export interface PlaceCandidate {
+  /** The geocoder's name for it: "Union Station, 225 S Canal St, Chicago, Illinois". */
+  readonly name: string;
+  /** What kind of match: POI, PointAddress, Locality… */
+  readonly kind: string;
+  /** 0–100. */
+  readonly score: number;
+  readonly point: PlacePoint;
+  readonly extent?: ViewExtent;
+  /** Roughly how far the extent spans, in kilometres: a canyon is not a station. */
+  readonly acrossKm?: number;
+}
+
+/**
+ * Where a spatial condition's shape comes from. Never a geometry the model
+ * drew: it names features, and the port fetches and combines their shapes. The
+ * view is taken when it is named, so a condition kept for later — a filter, a
+ * row to zoom to — means the place it meant then.
+ */
+export type GeometrySource =
+  | { readonly layerId: string; readonly where: string }
+  | { readonly layerId: string; readonly objectIds: readonly number[] }
+  | { readonly extent: ViewExtent }
+  | { readonly point: PlacePoint };
+
+export interface SpatialCondition {
+  readonly source: GeometrySource;
+  readonly relation: SpatialRelation;
+  /** Buffers the source first: features within this distance of it. */
+  readonly distance?: { readonly value: number; readonly units: DistanceUnit };
+}
+
+/**
+ * Which features: a where clause and, optionally, a place. What a filter
+ * keeps, what a result was asked for, what one row of it stands for.
+ */
+export interface Condition {
+  readonly where: string;
+  readonly spatial?: SpatialCondition;
+}
+
+/** One query, already validated against the layer's fields. */
+export interface PortQuery {
+  readonly where: string;
+  readonly outFields: readonly string[];
+  /** Feature queries: columns the service calculates per feature. An order may name one. */
+  readonly calculated?: readonly { readonly expression: string; readonly as: string }[];
+  readonly orderBy?: readonly string[];
+  readonly num?: number;
+  readonly groupBy?: readonly string[];
+  readonly statistics?: readonly StatisticSpec[];
+  readonly spatial?: SpatialCondition;
+}
+
+export type Row = Readonly<Record<string, unknown>>;
+
+/** The current view, in WGS84, rounded for a prompt rather than for geometry. */
+export interface ViewState {
+  readonly extent: readonly [xmin: number, ymin: number, xmax: number, ymax: number];
+  readonly scale: number;
+}
+
+export interface MapPort {
+  readonly layers: readonly LayerInfo[];
+  /** Attribute rows; a feature row always carries the layer's object id field. */
+  query(layerId: string, query: PortQuery): Promise<readonly Row[]>;
+  count(layerId: string, where: string, spatial?: SpatialCondition): Promise<number>;
+  /** Sets or clears (null) what the layer draws: its where clause and its place. */
+  setFilter(layerId: string, filter: Condition | null): Promise<void>;
+  /** The layer's filter, including one the web map came with. */
+  filterOf(layerId: string): Condition | null;
+  /** Replaces whatever is highlighted with these features. An empty list clears it. */
+  highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
+  /**
+   * Moves the view to these features, or to everything a condition matches;
+   * with `around`, or a condition measured from a point, to them and that
+   * point together.
+   */
+  goTo(layerId: string, target: { readonly objectIds: readonly number[]; readonly around?: PlacePoint } | Condition): Promise<void>;
+  viewState(): ViewState;
+  /** The view's extent now, to keep as a spatial source. */
+  viewExtent(): ViewExtent;
+  /**
+   * Candidates for one name from the portal's geocoder, best first, weighted
+   * toward the view; absent when the portal names no geocoder. One name per
+   * request and never stored — a batch or a stored geocode costs credits.
+   */
+  readonly geocode?: (text: string) => Promise<readonly PlaceCandidate[]>;
+  /** Moves the view to a place and marks it there, replacing any earlier mark. */
+  showPlace(place: PlaceCandidate): Promise<void>;
+}
+
+/** Which web map: all an app stores about its map. */
+export interface WebMapBinding {
+  /** e.g. https://devext.arcgis.com */
+  readonly portal: string;
+  readonly itemId: string;
+}

@@ -21,3 +21,8 @@ coverage/
 
 # macOS
 .DS_Store
+
+# Playwright output (never committed: a live run's page held a token)
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/

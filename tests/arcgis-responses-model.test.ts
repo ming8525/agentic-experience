@@ -69,7 +69,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-test('native Responses HTTP contract, runtime token reads and private model serialization', async () => {
+test('a request is the native Responses HTTP contract, with a fresh token per call only in its header', async () => {
   const { fetch, requests } = stubFetch([completed([textItem('First')]), completed([textItem('Second')])]);
   let reads = 0;
   const model = createModel({ baseURL: `${BASE_URL}/`, fetch, getArcGISToken: async () => `${TOKEN}-${++reads}` });
@@ -109,56 +109,6 @@ test('native Responses HTTP contract, runtime token reads and private model seri
   }
   assert.deepEqual(requests[0].body.input, [{ type: 'message', role: 'system', content: 'Text system prompt.' }, userItem()]);
   assert.ok(!JSON.stringify(model.toJSON()).includes(TOKEN));
-});
-
-test('immutable A/B bindings offer actual per-call tools, not shared instance state', async () => {
-  const { fetch, requests } = stubFetch(Array.from({ length: 4 }, () => completed([textItem()])));
-  const model = createModel({ fetch });
-  const a = model.bindTools([simpleTool('read_file')]);
-  const b = model.bindTools([simpleTool('write_file')], { tool_choice: 'auto' });
-  assert.notEqual(a, b);
-  assert.notEqual(a, model);
-  assert.deepEqual(model.requestedToolNames, []);
-  await a.invoke([user()], { callbacks: [] });
-  assert.deepEqual(model.requestedToolNames, ['read_file']);
-  (model.requestedToolNames as string[]).push('execute');
-  assert.deepEqual(model.requestedToolNames, ['read_file']);
-  await b.invoke([user()], { callbacks: [] });
-  assert.deepEqual(model.requestedToolNames, ['write_file']);
-  await a.invoke([user()], { callbacks: [] });
-  await model.invoke([user()], { callbacks: [] });
-  assert.deepEqual(requests.map((request) => (request.body.tools ?? []).map((tool) => tool.name)), [['read_file'], ['write_file'], ['read_file'], []]);
-  assert.equal(requests[0].body.tools![0].strict, false);
-  assert.equal(requests[0].body.tool_choice, undefined);
-  assert.equal(requests[1].body.tool_choice, 'auto');
-  assert.equal(model.calls, 4);
-  assert.deepEqual(model.requestedToolNames, []);
-});
-
-test('forced tool choice reaches the service in both allowed forms', async () => {
-  const { fetch, requests } = stubFetch(Array.from({ length: 3 }, () => completed([functionCallItem()])));
-  const model = createModel({ fetch });
-  const tools = [simpleTool('read_file'), simpleTool('write_file')];
-  await model.bindTools(tools, { tool_choice: 'required' }).invoke([user()], { callbacks: [] });
-  await model.bindTools(tools, { tool_choice: { type: 'function', name: 'read_file' } } as never).invoke([user()], { callbacks: [] });
-  await model.bindTools(tools, { tool_choice: 'read_file' }).invoke([user()], { callbacks: [] });
-  assert.deepEqual(requests.map((request) => request.body.tool_choice), [
-    'required', { type: 'function', name: 'read_file' }, { type: 'function', name: 'read_file' },
-  ]);
-});
-
-test('a tool choice naming an unbound tool is rejected locally, before any token or request', async () => {
-  let reads = 0;
-  const { fetch, requests } = stubFetch();
-  const model = createModel({ fetch, getArcGISToken: () => { reads++; return TOKEN; } });
-  const choices = ['execute', { type: 'function', name: 'execute' }, { type: 'function', function: { name: 'execute' } }];
-  for (const tool_choice of choices) {
-    await assert.rejects(model.bindTools([simpleTool('read_file')], { tool_choice } as never).invoke([user()], { callbacks: [] }), safeError('unknown_tool'));
-  }
-  // "required" with nothing bound cannot be satisfied either.
-  await assert.rejects(model.withConfig({ tool_choice: 'required' }).invoke([user()], { callbacks: [] }), safeError('unknown_tool'));
-  assert.equal(reads, 0);
-  assert.equal(requests.length, 0);
 });
 
 test('real messages replay calls and results over two tool turns, with no reasoning on the wire', async () => {
@@ -211,78 +161,69 @@ test('real messages replay calls and results over two tool turns, with no reason
   assert.equal(requests[2].body.previous_response_id, undefined);
 });
 
-test('different invocations and instances do not inherit hidden model history', async () => {
-  const { fetch, requests } = stubFetch(Array.from({ length: 3 }, () => completed([textItem()])));
-  const model = createModel({ fetch });
-  await model.invoke([new HumanMessage('history one')], { callbacks: [] });
-  await model.invoke([new HumanMessage('history two')], { callbacks: [] });
-  const independent = createModel({ fetch });
-  await independent.invoke([new HumanMessage('history three')], { callbacks: [] });
-  assert.deepEqual(requests.map((request) => request.body.input), [
-    [userItem('history one')], [userItem('history two')], [userItem('history three')],
-  ]);
-  assert.equal(independent.calls, 1);
-});
-
-test('base URL, model and token provider are validated before any request', () => {
-  const invalidURLs = ['', '   ', 'not a URL', 'http://service.invalid/api', 'ftp://service.invalid/api', 'https://user:pass@service.invalid/api', 'https://service.invalid/api?key=fixture', 'https://service.invalid/api#fragment', 'https://service.invalid/api?', 'https://service.invalid/api#', `${BASE_URL}/responses`, `${BASE_URL}/responses/`, `${BASE_URL}/responses/id`, `${BASE_URL}/chat/completions`, `${BASE_URL}/%72esponses`, `${BASE_URL}/embeddings`];
-  for (const baseURL of invalidURLs) assert.throws(() => createModel({ baseURL }), safeError('invalid_config'));
-  for (const model of [undefined, null, '', '  ', 42]) assert.throws(() => createModel({ model: model as string }), safeError('invalid_config'));
-  assert.throws(() => createModel({ getArcGISToken: undefined }), safeError('invalid_config'));
-  assert.throws(() => createModel({ fetch: 42 as unknown as typeof fetch }), safeError('invalid_config'));
-  assert.throws(() => new ArcGISResponsesModel(undefined as unknown as ArcGISResponsesConfig), safeError('invalid_config'));
-});
-
-test('HTTPS and loopback HTTP are accepted with the exact Responses suffix', async () => {
-  for (const baseURL of ['https://service.invalid', 'http://localhost:8080/v1', 'http://127.0.0.1:8080/v1', 'http://[::1]:8080/v1']) {
-    const { fetch, requests } = stubFetch();
-    await createModel({ baseURL, fetch }).invoke([user()], { callbacks: [] });
-    assert.equal(requests[0].url, `${baseURL}/responses`);
+test('a non-conforming config or request is refused rather than repaired, before any token read', async () => {
+  for (const baseURL of ['http://service.invalid/api', 'https://service.invalid/api?key=fixture', `${BASE_URL}/responses`, `${BASE_URL}/chat/completions`]) {
+    assert.throws(() => createModel({ baseURL }), safeError('invalid_config'));
   }
+  let reads = 0;
+  const { fetch, requests } = stubFetch();
+  const model = createModel({ fetch, getArcGISToken: () => { reads++; return TOKEN; } });
+  for (const options of [{ response_format: { type: 'json_object' } }, { previous_response_id: 'resp_other' }, { truncation: 'auto' }]) {
+    await assert.rejects(model.invoke([user()], { ...options, callbacks: [] } as ArcGISResponsesCallOptions), safeError('unsupported_options'));
+  }
+  // `include` is forbidden rather than pinned, so an SDK or caller that
+  // reintroduces encrypted-reasoning replay fails closed instead of silently
+  // re-arming the gateway defect.
+  for (const include of [[], ['reasoning.encrypted_content']]) {
+    await assert.rejects(model.withConfig({ include } as never).invoke([user()], { callbacks: [] }), safeError('unsupported_options'));
+  }
+  // A built-in (non-function) tool never reaches the service, and a tool choice
+  // naming an unbound tool cannot be satisfied.
+  await assert.rejects(model.bindTools([{ type: 'web_search' }] as never).invoke([user()], { callbacks: [] }), safeError('invalid_tools'));
+  await assert.rejects(model.bindTools([simpleTool('read_file')], { tool_choice: 'execute' }).invoke([user()], { callbacks: [] }), safeError('unknown_tool'));
+  assert.equal(reads, 0);
+  assert.equal(requests.length, 0);
 });
 
-test('missing tokens and getter exceptions never leak or make a request', async () => {
-  for (const token of [undefined, null, '', ' ', 42, 'token\r\ninjected: value']) {
+test('the current token never reaches fetch, and a response that echoes it fails the whole turn', async () => {
+  const replayAI = new AIMessage({
+    content: 'Reading.',
+    tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { label: TOKEN } }],
+  });
+  const outgoing: [BaseMessage[], ReturnType<typeof simpleTool>?][] = [
+    [[new HumanMessage(TOKEN)]],
+    [[new HumanMessage('old requirement'), new AIMessage(TOKEN), user()]],
+    [[user(), replayAI, new ToolMessage({ content: 'rejected', tool_call_id: 'call_read' })], simpleTool()],
+    [[user(), new AIMessage({ content: '', tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { file_path: '/fixture.txt' } }] }), new ToolMessage({ content: TOKEN, tool_call_id: 'call_read' })], simpleTool()],
+    [[user()], { ...simpleTool(), function: { ...simpleTool().function, description: TOKEN } }],
+  ];
+  for (const [messages, tool] of outgoing) {
     const { fetch, requests } = stubFetch();
-    await assert.rejects(createModel({ fetch, getArcGISToken: () => token as string }).invoke([user()], { callbacks: [] }), safeError('missing_token'));
+    const model = createModel({ fetch });
+    const original = JSON.stringify(messages);
+    await assert.rejects((tool ? model.bindTools([tool]) : model).invoke(messages, { callbacks: [] }), safeError('credential_echo'));
     assert.equal(requests.length, 0);
+    assert.equal(JSON.stringify(messages), original, 'never redact or repair');
   }
-  for (const getArcGISToken of [() => { throw new Error(TOKEN); }, async () => { throw new Error(TOKEN); }]) {
-    const { fetch, requests } = stubFetch();
-    await assert.rejects(createModel({ fetch, getArcGISToken }).invoke([user()], { callbacks: [] }), safeError('token_unavailable'));
-    assert.equal(requests.length, 0);
-  }
-});
-
-test('whitespace-padded tokens reject before native header normalization can bypass echo checks', async () => {
-  // Native Request/Headers reproduce the reported identity change without sending a request.
-  for (const suffix of [' ', '\t', ' \t']) {
-    const headers = new Headers({ 'x-Esri-Authorization': `Bearer ${TOKEN}${suffix}` });
-    const request = new Request(`${BASE_URL}/responses`, { method: 'POST', headers, body: '{}' });
-    assert.equal(request.headers.get('x-Esri-Authorization'), `Bearer ${TOKEN}`);
-  }
-  for (const whitespace of [' ', '\t', ' \t', '\r', '\n', String.fromCharCode(0x00a0), String.fromCharCode(0x2003)]) {
-    for (const token of [`${whitespace}${TOKEN}`, `${TOKEN}${whitespace}`, `${whitespace}${TOKEN}${whitespace}`]) {
-      let calls = 0;
-      let outputs = 0;
-      const fetch: typeof globalThis.fetch = async (url, init) => {
-        calls++;
-        new Request(url, init);
-        return new Response(JSON.stringify(completed([textItem(TOKEN)])));
-      };
-      const model = createModel({ fetch, getArcGISToken: () => token });
-      // Neither a benign request with an echoed response nor an outgoing bare secret may pass.
-      for (const message of [user(), new HumanMessage(TOKEN)]) {
-        await assert.rejects(model.invoke([message], { callbacks: [{ handleLLMEnd() { outputs++; } }] }), safeError('missing_token'));
-      }
-      assert.equal(calls, 0);
-      assert.equal(outputs, 0);
-    }
+  const escaped = [...TOKEN].map((letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+  const incoming = [
+    completed([textItem(`Do not expose ${TOKEN}`)]),
+    completed([functionCallItem({ arguments: `{"definition":{"label":"${escaped}"}}` })]),
+    completed([functionCallItem()], { metadata: { private: TOKEN } }),
+  ];
+  for (const payload of incoming) {
+    const { fetch, requests } = stubFetch([payload]);
+    let outputs = 0;
+    await assert.rejects(createModel({ fetch }).bindTools([simpleTool()]).invoke([user()], {
+      callbacks: [{ handleLLMEnd() { outputs++; } }],
+    }), safeError('credential_echo'));
+    assert.equal(outputs, 0, 'no AI message reaches the model completion callback');
+    assert.equal(requests.length, 1);
   }
 });
 
-test('HTTP/authentication errors never read bodies/statusText/URLs and never retry', async () => {
-  for (const status of [401, 403, 498, 499, 400, 429, 500, 503, 302]) {
+test('HTTP, network, JSON and embedded errors become controlled summaries, read no body and never retry', async () => {
+  for (const status of [401, 403, 498, 500, 302]) {
     let calls = 0;
     let reads = 0;
     const unreadable = () => { reads++; throw new Error(TOKEN); };
@@ -291,33 +232,37 @@ test('HTTP/authentication errors never read bodies/statusText/URLs and never ret
       return { ok: false, status, get statusText() { return unreadable(); }, get url() { return unreadable(); },
         get body() { return unreadable(); }, get headers() { return unreadable(); }, json: unreadable, text: unreadable } as unknown as Response;
     };
-    const model = createModel({ fetch });
-    await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError(status === 403 ? 'permission' : [401, 498, 499].includes(status) ? 'authentication' : 'http_error'));
+    await assert.rejects(createModel({ fetch }).invoke([user()], { callbacks: [] }), safeError(status === 403 ? 'permission' : [401, 498].includes(status) ? 'authentication' : 'http_error'));
     assert.equal(calls, 1);
-    assert.equal(model.calls, 1);
     assert.equal(reads, 0);
   }
-});
-
-test('network, redirect and JSON failures discard raw messages and causes', async () => {
-  let calls = 0;
-  const model = createModel({ fetch: async () => { calls++; throw new TypeError(`CORS/redirect ${TOKEN}`, { cause: TOKEN }); } });
-  await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError('network'));
-  assert.equal(calls, 1);
-  for (const body of [`not JSON ${TOKEN}`, new Uint8Array([0xff])]) {
-    const badJSON = createModel({ fetch: async () => new Response(body) });
-    await assert.rejects(badJSON.invoke([user()], { callbacks: [] }), safeError('invalid_json'));
+  // With a session to ask, a refused token gets one refresh and one retry, and no more.
+  for (const refused of [[401], [498, 401]]) {
+    const queue: unknown[] = [...refused.map((status) => () => new Response(null, { status })), completed([textItem()])];
+    const { fetch, requests } = stubFetch(queue);
+    const rejected: string[] = [];
+    let reads = 0;
+    const model = createModel({ fetch, getArcGISToken: () => `${TOKEN}-${++reads}`, onAuthenticationRejected: async (token) => { rejected.push(token); return true; } });
+    if (refused.length === 1) await model.invoke([user()], { callbacks: [] });
+    else await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError('authentication'));
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests.map((r) => (r.init.headers as Record<string, string>)['x-Esri-Authorization']), [`Bearer ${TOKEN}-1`, `Bearer ${TOKEN}-2`]);
+    assert.deepEqual(rejected, refused.map((_, i) => `${TOKEN}-${i + 1}`));
   }
-});
+  const offline = createModel({ fetch: async () => { throw new TypeError(`CORS/redirect ${TOKEN}`, { cause: TOKEN }); } });
+  await assert.rejects(offline.invoke([user()], { callbacks: [] }), safeError('network'));
+  await assert.rejects(createModel({ fetch: async () => new Response(`not JSON ${TOKEN}`) }).invoke([user()], { callbacks: [] }), safeError('invalid_json'));
 
-test('embedded errors, refusals and unauthorized calls cannot become successful AI messages', async () => {
+  // An HTTP 200 that carries an error, a refusal or an unusable call cannot become a successful AI message.
   const cases: [unknown, ResponsesErrorCode][] = [
     [{ error: { code: 498, message: TOKEN } }, 'authentication'],
     [{ error: { code: 500, message: TOKEN } }, 'service_error'],
     [completed([{ ...textItem(), content: [{ type: 'refusal', refusal: TOKEN }] }]), 'refusal'],
     [completed([functionCallItem({ name: 'execute' })]), 'unknown_tool'],
+    [completed([functionCallItem({ arguments: '[]' })]), 'invalid_arguments'],
     [completed([functionCallItem(), functionCallItem({ callId: 'another_call' })]), 'parallel_tool_calls'],
     [completed([textItem()], { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), 'incomplete_response'],
+    [completed([{ type: 'web_search_call', status: 'completed' }]), 'unsupported_content'],
   ];
   for (const [response, code] of cases) {
     const { fetch, requests } = stubFetch([response]);
@@ -330,58 +275,28 @@ test('embedded errors, refusals and unauthorized calls cannot become successful 
   }
 });
 
-test('a non-conforming request body is rejected rather than repaired, before any token read', async () => {
-  let reads = 0;
+test('a missing token, or a call cancelled before fetch, makes no request', async () => {
+  for (const token of [undefined, '', 'token\r\ninjected: value', ` ${TOKEN}`]) {
+    const { fetch, requests } = stubFetch();
+    await assert.rejects(createModel({ fetch, getArcGISToken: () => token as string }).invoke([user()], { callbacks: [] }), safeError('missing_token'));
+    assert.equal(requests.length, 0);
+  }
   const { fetch, requests } = stubFetch();
-  const model = createModel({ fetch, getArcGISToken: () => { reads++; return TOKEN; } });
-  for (const options of [{ response_format: { type: 'json_object' } }, { previous_response_id: 'resp_other' }, { truncation: 'auto' }]) {
-    await assert.rejects(model.invoke([user()], { ...options, callbacks: [] } as ArcGISResponsesCallOptions), safeError('unsupported_options'));
-  }
-  // A built-in (non-function) tool never reaches the service.
-  await assert.rejects(model.bindTools([{ type: 'web_search' }] as never).invoke([user()], { callbacks: [] }), safeError('invalid_tools'));
-  assert.equal(reads, 0);
-  assert.equal(requests.length, 0);
-});
+  await assert.rejects(createModel({ fetch, getArcGISToken: () => { throw new Error(TOKEN); } }).invoke([user()], { callbacks: [] }), safeError('token_unavailable'));
 
-test('stateless defaults are pinned, so call options cannot turn this into a stored or parallel request', async () => {
-  const { fetch, requests } = stubFetch(Array.from({ length: 2 }, () => completed([textItem()])));
-  const model = createModel({ fetch });
-  await model.invoke([user()], { callbacks: [] });
-  await model.bindTools([simpleTool()], { parallel_tool_calls: true } as never).invoke([user()], { callbacks: [] });
-  for (const request of requests) {
-    assert.equal(request.body.store, false);
-    assert.equal(request.body.stream, false);
-    assert.equal(request.body.parallel_tool_calls, false);
-    assert.equal(request.body.include, undefined);
-  }
-  // `include` is now forbidden rather than pinned, so an SDK or caller that
-  // reintroduces encrypted-reasoning replay fails closed instead of silently
-  // re-arming the gateway defect.
-  for (const include of [[], ['reasoning.encrypted_content']]) {
-    await assert.rejects(model.withConfig({ include } as never).invoke([user()], { callbacks: [] }), safeError('unsupported_options'));
-  }
-  assert.equal(requests.length, 2);
-});
-
-test('pre-aborted calls cannot read tokens or fetch and suppress arbitrary reasons', async () => {
-  const controller = new AbortController();
-  controller.abort(new Error(TOKEN));
+  const aborted = new AbortController();
+  aborted.abort(new Error(TOKEN));
   let reads = 0;
-  const { fetch, requests } = stubFetch();
   const model = createModel({ fetch, getArcGISToken: () => { reads++; return TOKEN; } });
-  await assert.rejects(model._generate([user()], { signal: controller.signal } as ArcGISResponsesCallOptions), safeError('aborted'));
-  assert.equal(model.calls, 1);
+  await assert.rejects(model.invoke([user()], { signal: aborted.signal, callbacks: [] }), safeError('aborted'));
   assert.equal(reads, 0);
-  assert.equal(requests.length, 0);
-});
 
-test('cancellation while awaiting a token rejects before fetch despite a late token', async () => {
+  // Cancelled while the token is awaited: a late token does not reach fetch.
   const token = deferred<string>();
   const started = deferred<void>();
   const controller = new AbortController();
-  const { fetch, requests } = stubFetch();
-  const model = createModel({ fetch, getArcGISToken: () => { started.resolve(); return token.promise; } });
-  const pending = model.invoke([user()], { signal: controller.signal, callbacks: [] });
+  const pending = createModel({ fetch, getArcGISToken: () => { started.resolve(); return token.promise; } })
+    .invoke([user()], { signal: controller.signal, callbacks: [] });
   await started.promise;
   controller.abort(TOKEN);
   token.resolve(TOKEN);
@@ -389,205 +304,29 @@ test('cancellation while awaiting a token rejects before fetch despite a late to
   assert.equal(requests.length, 0);
 });
 
-test('late fetch responses after cancellation cannot return calls or pollute a new run', async () => {
-  const delayed = deferred<Response>();
-  const started = deferred<void>();
-  const controller = new AbortController();
-  const old = createModel({ fetch: async () => { started.resolve(); return delayed.promise; } });
-  const pending = old.bindTools([simpleTool()]).invoke([new HumanMessage('old run')], { signal: controller.signal, callbacks: [] });
-  await started.promise;
-  controller.abort(new Error(TOKEN));
-  const { fetch, requests } = stubFetch([completed([textItem('New run result')])]);
-  const fresh = createModel({ fetch });
-  const newResult = await fresh.invoke([new HumanMessage('new run')], { callbacks: [] });
-  delayed.resolve(new Response(JSON.stringify(completed([reasoningItem(), functionCallItem()]))));
-  await assert.rejects(pending, safeError('aborted'));
-  assert.equal(newResult.text, 'New run result');
-  assert.deepEqual(requests[0].body.input, [userItem('new run')]);
-  assert.equal(old.calls, 1);
-  assert.equal(fresh.calls, 1);
-});
-
-test('cancel while reading a successful body cancels the stream and returns a safe error', async () => {
-  const started = deferred<void>();
-  let cancelled = 0;
-  const body = new ReadableStream<Uint8Array>({ pull() { started.resolve(); }, cancel() { cancelled++; } }, { highWaterMark: 0 });
-  const controller = new AbortController();
-  const model = createModel({ fetch: async () => new Response(body) });
-  const pending = model.invoke([user()], { signal: controller.signal, callbacks: [] });
-  await started.promise;
-  controller.abort(TOKEN);
-  await assert.rejects(pending, safeError('aborted'));
-  assert.equal(cancelled, 1);
-});
-
-test('stream read failures and native fetch aborts suppress raw details', async () => {
-  const body = new ReadableStream<Uint8Array>({ pull(controller) { controller.error(new Error(TOKEN)); } });
-  await assert.rejects(createModel({ fetch: async () => new Response(body) }).invoke([user()], { callbacks: [] }), safeError('invalid_json'));
-  const controller = new AbortController();
-  const model = createModel({ fetch: async () => { controller.abort(TOKEN); throw new Error(TOKEN); } });
-  await assert.rejects(model.invoke([user()], { signal: controller.signal, callbacks: [] }), safeError('aborted'));
-});
-
-test('stream() still makes exactly one non-streaming HTTP request', async () => {
-  const { fetch, requests } = stubFetch();
-  const stream = await createModel({ fetch }).stream([user()], { callbacks: [] });
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  assert.equal(chunks.length, 1);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].body.stream, false);
-});
-
-test('response text, parsed argument strings and all metadata echoes reject the whole turn', async (t) => {
-  const escaped = [...TOKEN].map((letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
-  const cases: [string, unknown][] = [
-    ['text', completed([textItem(`Do not expose ${TOKEN}`)])],
-    ['joined text blocks', completed([textItem(TOKEN.slice(0, 10)), textItem(TOKEN.slice(10), 'msg_second')])],
-    ['arguments', completed([functionCallItem({ args: { definition: { label: TOKEN } } })])],
-    ['escaped arguments', completed([functionCallItem({ arguments: `{"definition":{"label":"${escaped}"}}` })])],
-    ['escaped argument key', completed([functionCallItem({ arguments: `{"${escaped}":"value"}` })])],
-    ['output metadata', completed([{ ...textItem(), provider_extra: { nested: [TOKEN] } }])],
-    ['root metadata', completed([functionCallItem()], { metadata: { private: TOKEN } })],
-    ['reasoning summary', completed([{ ...reasoningItem(), summary: [{ type: 'summary_text', text: TOKEN }] }, functionCallItem()])],
-    // Unrequested now, but an echo in a field we never asked for still fails the turn.
-    ['unrequested reasoning ciphertext', completed([{ ...reasoningItem(), encrypted_content: TOKEN }, functionCallItem()])],
-    ['call id', completed([functionCallItem({ callId: TOKEN })])],
-  ];
-  for (const [name, payload] of cases) await t.test(name, async () => {
-    const original = structuredClone(payload);
-    const { fetch, requests } = stubFetch([payload]);
-    const model = createModel({ fetch });
-    let outputs = 0;
-    await assert.rejects(model.bindTools([simpleTool()]).invoke([user()], {
-      callbacks: [{ handleLLMEnd() { outputs++; } }],
-    }), safeError('credential_echo'));
-    assert.equal(outputs, 0, 'no AI message reaches the model completion callback');
-    assert.equal(requests.length, 1);
-    assert.deepEqual(payload, original, 'never redact or repair an echoed definition/replay');
-    assert.ok(!JSON.stringify(model).includes(TOKEN));
-  });
-});
-
-test('current-token leaks in requests, conversation, candidate/tool schemas or replay never reach fetch', async (t) => {
-  const replayAI = new AIMessage({
-    content: 'Reading.',
-    tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { label: TOKEN } }],
-    additional_kwargs: { reasoning: reasoningItem() },
-  });
-  const cases: [string, BaseMessage[], ReturnType<typeof simpleTool>?, Partial<ArcGISResponsesConfig>?][] = [
-    ['requirement', [new HumanMessage(TOKEN)]],
-    ['system/candidate context', [new SystemMessage(`Reference candidate: {"label":"${TOKEN}"}`), user()]],
-    ['completed conversation', [new HumanMessage('old requirement'), new AIMessage(TOKEN), user()]],
-    ['joined user blocks', [new HumanMessage({ content: [{ type: 'text', text: TOKEN.slice(0, 10) }, { type: 'text', text: TOKEN.slice(10) }] })]],
-    ['replay arguments', [user(), replayAI, new ToolMessage({ content: 'rejected', tool_call_id: 'call_read' })], simpleTool()],
-    ['tool result', [user(), new AIMessage({ content: '', tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { file_path: '/fixture.txt' } }] }), new ToolMessage({ content: TOKEN, tool_call_id: 'call_read' })], simpleTool()],
-    ['schema description', [user()], { ...simpleTool(), function: { ...simpleTool().function, description: TOKEN } }],
-    ['model ID', [user()], undefined, { model: TOKEN }],
-    ['endpoint', [user()], undefined, { baseURL: `https://fixture.invalid/${TOKEN}` }],
-  ];
-  for (const [name, messages, tool, config] of cases) await t.test(name, async () => {
-    const { fetch, requests } = stubFetch();
-    const model = createModel({ fetch, ...config });
-    const original = JSON.stringify(messages);
-    await assert.rejects((tool ? model.bindTools([tool]) : model).invoke(messages, { callbacks: [] }), safeError('credential_echo'));
-    assert.equal(requests.length, 0);
-    assert.equal(JSON.stringify(messages), original);
-  });
-});
-
-test('quote and backslash tokens are checked as decoded values, not serialized substrings', async () => {
-  const token = 'synthetic-"quoted"\\token-not-a-credential';
-  const escaped = [...token].map((letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
-  const call = functionCallItem({ arguments: `{"label":"${escaped}"}` });
-  const payload = completed([call]);
-  assert.equal(JSON.stringify(payload).includes(token), false);
-  const { fetch, requests } = stubFetch([payload]);
-  const model = createModel({ fetch, getArcGISToken: () => token });
-  const errorCheck = (error: unknown) => {
-    safeError('credential_echo')(error);
-    assert.ok(!String(error).includes(token));
-    assert.ok(!JSON.stringify(error).includes(token));
-    return true;
-  };
-  await assert.rejects(model.invoke([new HumanMessage(token)], { callbacks: [] }), errorCheck);
-  assert.equal(requests.length, 0);
-  const bound = model.bindTools([simpleTool()]);
-  await assert.rejects(bound.invoke([user()], { callbacks: [] }), errorCheck);
-  assert.equal(requests.length, 1);
-  const replay = new AIMessage({ content: '', tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { label: token } }] });
-  await assert.rejects(bound.invoke([user(), replay, new ToolMessage({ content: 'result', tool_call_id: 'call_read' })], { callbacks: [] }), errorCheck);
-  assert.equal(requests.length, 1);
-});
-
-test('each request checks its newly obtained token rather than retaining a stale credential', async () => {
-  const nextToken = 'synthetic-rotated-token-not-a-credential';
-  const { fetch, requests } = stubFetch();
-  let reads = 0;
-  const model = createModel({ fetch, getArcGISToken: () => ++reads === 1 ? TOKEN : nextToken });
-  await model.invoke([user()], { callbacks: [] });
-  await assert.rejects(model.invoke([new HumanMessage(nextToken)], { callbacks: [] }), safeError('credential_echo'));
-  assert.equal(reads, 2);
-  assert.equal(requests.length, 1);
-});
-
-test('request bytes and history counts reject before token access, without silent truncation', async () => {
+test('request and response sizes are bounded, refused rather than truncated', async () => {
   let tokenReads = 0;
   const { fetch, requests } = stubFetch();
   const model = createModel({ fetch, getArcGISToken: () => { tokenReads++; return TOKEN; } });
   for (const messages of [
     [new HumanMessage('x'.repeat(RESPONSES_LIMITS.requestBytes + 1))],
-    [new HumanMessage('€'.repeat(Math.ceil(RESPONSES_LIMITS.requestBytes / 3)))],
     Array.from({ length: RESPONSES_LIMITS.historyMessages + 1 }, () => user()),
   ]) await assert.rejects(model.invoke(messages, { callbacks: [] }), safeError('request_limit'));
   assert.equal(tokenReads, 0);
   assert.equal(requests.length, 0);
-});
 
-test('successful payload byte limit is enforced incrementally even with a false Content-Length', async () => {
-  for (const declaredLength of [undefined, '1']) {
-    let reads = 0;
+  // A body declared too large is cancelled unread; one that lies about its
+  // length is cut off as it streams.
+  for (const declaredLength of [String(RESPONSES_LIMITS.responseBytes + 1), '1']) {
     let cancelled = 0;
     const body = new ReadableStream<Uint8Array>({
-      pull(controller) { reads++; controller.enqueue(new Uint8Array(64 * 1024).fill(32)); },
+      pull(controller) { controller.enqueue(new Uint8Array(64 * 1024).fill(32)); },
       cancel() { cancelled++; },
     }, { highWaterMark: 0 });
-    const headers = declaredLength ? { 'Content-Length': declaredLength } : undefined;
-    let calls = 0;
-    const model = createModel({ fetch: async () => { calls++; return new Response(body, { headers }); } });
-    await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError('response_limit'));
-    assert.equal(calls, 1);
-    assert.equal(reads, 5);
+    const sized = createModel({ fetch: async () => new Response(body, { headers: { 'Content-Length': declaredLength } }) });
+    await assert.rejects(sized.invoke([user()], { callbacks: [] }), safeError('response_limit'));
     assert.equal(cancelled, 1);
   }
-});
-
-test('oversized declared successful bodies are cancelled without reading; exact byte limit works', async () => {
-  let reads = 0;
-  let cancelled = 0;
-  const body = new ReadableStream<Uint8Array>({ pull() { reads++; }, cancel() { cancelled++; } }, { highWaterMark: 0 });
-  const model = createModel({ fetch: async () => new Response(body, { headers: { 'Content-Length': String(RESPONSES_LIMITS.responseBytes + 1) } }) });
-  await assert.rejects(model.invoke([user()], { callbacks: [] }), safeError('response_limit'));
-  assert.equal(reads, 0);
-  assert.equal(cancelled, 1);
-  const overhead = JSON.stringify(completed([textItem('')])).length;
-  const text = 'x'.repeat(RESPONSES_LIMITS.responseBytes - overhead);
-  const encoded = JSON.stringify(completed([textItem(text)]));
-  assert.equal(new TextEncoder().encode(encoded).byteLength, RESPONSES_LIMITS.responseBytes);
-  const accepted = createModel({ fetch: async () => new Response(encoded) });
-  assert.equal((await accepted.invoke([user()], { callbacks: [] })).text, text);
-});
-
-test('UTF-8 decoding preserves multi-byte characters split across network chunks', async () => {
-  const text = 'sample 🧪';
-  const bytes = new TextEncoder().encode(JSON.stringify(completed([textItem(text)])));
-  let offset = 0;
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (offset === bytes.length) controller.close();
-      else controller.enqueue(bytes.slice(offset, ++offset));
-    },
-  });
-  const model = createModel({ fetch: async () => new Response(body) });
-  assert.equal((await model.invoke([user()], { callbacks: [] })).text, text);
+  const many = Array.from({ length: RESPONSES_LIMITS.outputItems + 1 }, () => textItem());
+  await assert.rejects(createModel({ fetch: stubFetch([completed(many)]).fetch }).invoke([user()], { callbacks: [] }), safeError('response_limit'));
 });

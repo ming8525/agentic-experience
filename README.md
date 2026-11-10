@@ -1,518 +1,235 @@
 # Agentic Workspace
 
-An experiment in **scoped service apps with generated UI**:
+Conversational map apps with generated UI:
 
 ```
-builder  → conversation → a scoped service contract  =  an app
-end-user → conversation with that app → the app answers with generated UI
+an app   = a web map + what the app is for
+end-user → conversation → map operations on the main map
+                        + answers drawn as A2UI in the chat
 ```
 
-An app is a scope, not an interface. The concrete interface is generated per turn at
-runtime, constrained by the scope the builder produced. See [`AGENTS.md`](AGENTS.md) for the
-architecture decisions and the hard rules that follow from this.
+The goal is that a user can get map work done by talking — ask about the data, find and
+locate features, filter what the map shows — and that each answer is drawn as UI rather than
+only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rules.
 
-## Current status: two programs, and no hand-written app between them
+## Current status
 
-The previous slice froze a component tree at build time and let the end-user side only fill
-values into it. It has been removed; the full prior implementation remains on the `develop`
-branch (`git show develop:src/ui-bridge.ts`, etc.).
+Steps 1–3 of the map direction are done: a map app, its conversation, and a builder that
+binds one.
 
-What exists now is **two programs with no code between them**, each deployed on its own:
+- **Sign in first.** Everything is one page, and signing in is its own screen in front of
+  it (`/login`); the sign-in then holds while you move between the builder and apps.
+- **The builder** (`/build`): the header holds the app's title, its map (a picker listing
+  your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
+  app. On the left, a conversation writes what the app is for (tools `setTitle`, `setIntent`),
+  with the current title and intent shown above it; on the right, the app itself as its
+  preview, its chat behind "Try the app". **An app is saved as**
+  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent } }` —
+  nothing about the map's contents — in this browser's `localStorage`. An app whose portal
+  is not the signed-in one is refused with both named, not loaded.
+- **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
+- **The chat** beside it talks to a model with the map tools — `queryFeatures`,
+  `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo`, and `findPlace` where the
+  portal has a geocoder — and every answer that
+  draws gets its own A2UI surface in the transcript. A query can be restricted by place
+  (`spatial`: inside, through, near or bordering features of a layer, an earlier result, or
+  the view), ask for the top features of each group (`top`), count per area of another layer
+  (`groupByArea`), look past a filter without clearing it (`ignoreFilter`), or run within an
+  earlier result or row (`base`, for "of these").
+- **Buttons in an answer** zoom to a feature or a statistics row's features (`ref`), or
+  set/clear a filter, directly on the map with no model call, or send a follow-up (`ask`).
+- **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
+  app, `/?webmap=<item id>&intent=…` a map tried without saving one.
 
 ```
-apps/builder   index.html      the builder     a conversation whose product is a scope
-               app.html#/<id>  its preview     the runtime's page, served beside the builder
-apps/app       index.html#/<id>  an app        that scope, running
+packages/core       the scoped A2UI catalog and its checks, the model transport. No DOM.
+packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
+packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
+packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt,
+                    the app definition and its store, ChatView (shared with the builder)
+packages/builder    the builder page and its conversation (setTitle, setIntent), the map
+                    picker, the apps list.
+                    The runtime never imports it.
+apps/app            the one deployable: routes, and the sign-in shared by every page
+tests               node:test, no browser; a fake map port and a scripted model
+e2e                 Playwright in Chromium: sign-in, model and map services stubbed
 ```
-
-They do not import each other — `tests/boundaries.test.ts` fails if they ever do. Four
-layers, and one rule:
-
-```
-builder ─┐
-         ├─→ web ─→ core
-runtime ─┘    ↑
-          providers
-```
-
-```
-apps/builder  → builder + runtime (its preview page) + providers     :5174
-apps/app      → runtime + providers                                   :5175
-```
-
-Each layer is a pnpm workspace package under `packages/`; `apps/builder` and `apps/app`
-are the two deployables, each with its own sign-in. Everything the two agree on is in
-`core` (no DOM) and `web` (the browser half); the sample business capabilities are in
-`providers`, which neither program imports — each deployable builds the same provider set
-and hands it in; and the only thing that crosses between the halves is a **saved scope** in
-`localStorage`, read back through `parseAppScope` against whatever registry this build has.
-The builder's **Preview** is an iframe over `app.html`: the runtime's own `AppPage`, served
-beside the builder because the frame borrows the builder's sign-in by `postMessage` and only
-a same-origin parent can answer. It is the same package and the same load path the
-standalone app takes, so "it previewed fine" is a statement about the load path rather than
-about an object that happened to be in memory.
-
-`localStorage` is per origin, so until scopes are stored somewhere real the standalone app
-at `:5175` cannot see what the builder at `:5174` saved — open a saved app through the
-builder's own `app.html` meanwhile.
-
-**There are no example apps any more**, and that is the point. The build ships
-capabilities; every scope over them comes out of a conversation. The two hand-written
-scopes and the hand-written turns that used to stand in for a model now live in
-`tests/support/` as fixtures, which is what they always were — a known-good agent output,
-not a mode of the product. The cost is named under [Verification](#verification): the
-no-login *browser* walkthrough went with them.
-
-The **place-finder** provider is there to show that a capability provider need not be
-remote: it is a small stateful map in the browser. The map is not a component and is never
-generated — it renders from the provider's own state and answers through capabilities,
-because thousands of features cannot reach a model's context. Since there is no app
-hand-written around it, the provider hands the runner a `ProviderPanel`: the runner draws
-the panels its scope's providers gave it and has never heard of a map. It also settles two
-things the food provider could not: a capability whose product is a side effect
-(`focusPlace` moves the camera, and `/result/view` is the declared summary of the move),
-and who owns a selection the user makes outside the generated surface (the map does — a pin
-click is not an A2UI action, and nothing in the registry can set it, so the agent may move
-the camera but cannot choose for the user).
-
-| Area | State |
-| --- | --- |
-| Food-ordering provider — `searchRestaurants`, `getMenu`, `createOrder` | In memory, tested |
-| Place-finder provider — a stateful client-side map, four capabilities | In the browser, tested |
-| The capability gate — scope narrowing, confirmation, nonce replay, preconditions | One shared copy, tested |
-| Capability declarations — what a provider really implements | JSON beside the code, validated on load |
-| Scope artifact — chosen capabilities, component subset, function subset, intent | Generated by the builder, resolved against the registry |
-| Persistence — the handoff between the two halves | `localStorage`, re-validated on read, tested |
-| Layer boundaries — builder and app cannot see each other | A failing test, not a convention |
-| Provider panels — a provider's own rendering, for what is not a capability | Wired, tested |
-| The preview — the builder's iframe over `app.html` | Same `AppPage` and load path the standalone app runs |
-| Scoped catalog — narrows the renderer *and* the prompt from one list | Enforced, tested |
-| Generated turns — `deepagents/browser` over the ArcGIS adapter | Working in the browser |
-| Host boundary — user-action gate, nonce replay, result recomputation | Enforced, tested |
-| Turn conventions — Host regions, WYSIWYS, no agent data writes | Checked before ingest |
-| Builder — the conversation that produces a scope | Run live once (2026-11-06): one food scope, first try |
-| Can-it-be-drawn check — the component subset against the declared shapes | Enforced at load and on submission |
-| Composite Host — one app over several providers, routed by action name | Enforced, tested |
-| Provider-shipped guidance as a skill — name and description in the prompt, body on demand | Wired, tested |
-
-**The thesis holds.** From a scope of nine components, six catalog functions, three method
-declarations and one sentence of intent, the model produced all three turns: a `List`
-template over the Host's array, per-row actions carrying that row's id, checkboxes bound
-into the Host-seeded draft, `formatCurrency(divide(priceCents, 100))` for money, and an
-order confirmation read back from what the Host wrote. Its layout differed from the
-hand-written reference — which is the point.
-
-The screen showed prices that were never in the model's context, so they can only have
-come from bindings.
-
-**What the live runs found.** Both failures were in this repository, not in the model:
-
-- **Identity paths cannot be hand-maintained.** The first generated surface was rejected
-  for submitting `/result/restaurants/*/id` — correct output, failed by a list that only
-  covered one turn. Identity is now declared per field and derived with `identityPathsOf`.
-- **An action name must come from the contract.** The app routed on a hard-coded
-  `viewMenu`; the model picked its own name and the click silently did nothing. An action
-  name is now the method name, routing is a lookup, and `onAction` holds no business
-  branches.
-
-**Renderer constraints** the design rests on, pinned by `tests/a2ui-renderer-contract.test.ts`:
-
-- **A live node does track a later data write.** Each turn still ingests the Host's writes
-  before the agent's components, in the one place that ordering lives (`createTurnRunner`, under `useAppRunner`), but
-  for presentation rather than correctness. This needs a single `@preact/signals-core`, so
-  `@a2ui/web_core` is declared at the version `ui-runtime` pins.
-- **A v0.9.1 Button action is `{ event: { name, context } }`** — not the bare
-  `{ name, context }` that `@a2ui-sdk/types` 0.4.0 still publishes.
-- **`formatString` interpolates**, despite a Zod signature that reads like a plain
-  coercion. It takes JSON Pointer paths and nested calls.
-- **Function names are not validated by the catalog.** `FunctionCallSchema.call` is a
-  plain string, so an invented function passes validation and renders blank;
-  `createScopedCatalog` checks names itself.
-- **The normalizer's refusals are now written for the model** (`0.0.1-beta.11`): an
-  unknown component is answered with the list of available ones, and a wrong function
-  argument with the accepted properties and their types. The repair loop used to add a
-  line of its own because beta.10 answered the first with "Register it in the catalog
-  descriptor"; it no longer needs to.
-- **`createDeepAgent({ tools: [] })` is not tool-free.** It registers ls, read_file,
-  write_file, edit_file, delete, glob, grep and task. The narrowest the harness allows is
-  `read_file` plus `task`, over an empty in-memory backend.
-
-## The builder
-
-Say what an app is for, and what comes back is a scope over the seven capabilities this
-build provides. It can ask before it builds — the tool is deliberately **not** forced,
-because "what should the app help you do?" is often the right turn — and a "Build it now"
-button is the user's own escape hatch, forcing submission for that one call without making
-a bad app acceptable. Signing in comes before the compose box rather than in a drawer under
-it: the builder is a conversation, and a page that lets you type and then refuses is worse
-than one that says what it needs.
-
-An accepted scope is **saved immediately** — the scope *is* the app, so there is nothing to
-gain by waiting for a Save click and a whole conversation to lose. Then **Preview this
-app**, which is an iframe over `app.html#/<id>`: no build step, no code generation, nothing
-hand-written in between, and nothing in the builder that knows how to run anything. The
-builder lends the frame its sign-in by `postMessage` rather than writing a token to
-storage — making someone sign in twice to look at their own app is not a security boundary,
-but moving a credential out of a closure and into something an injected script can read
-is a change to the threat model.
-
-An app has no reference turns, so a generation failure is shown as an error rather than
-quietly replaced.
-
-A saved scope pins no registry version, so an app saved against a build that had a provider
-this one does not is **refused by name** on load rather than trimmed: a smaller app is not
-the app that was saved. That refusal is also the only place the mismatch can surface.
-
-What the builder can get wrong is small by construction, and each refusal names the fix:
-
-- a capability nothing provides, answered with the list that exists;
-- a component or function the catalog does not have;
-- a capability whose precondition no chosen capability establishes (`focusPlace` without
-  `findPlaces`), which would otherwise ship a button that could only ever be refused;
-- a component subset that cannot draw the chosen shapes (`assertScopeCanRender`).
-
-Two fields are not the model's to choose: the app stamps `version` and derives `catalogId`
-from the app id, because inviting a model to invent a catalog URL makes "a surface claiming
-the wrong catalog" a thing that can happen at design time.
-
-The place provider also ships its own **guidance** as a skill — that `focusPlace` is a
-camera move and so a poor last turn, that the screen should not restate the map. Only its
-name and description are in the prompt; the body is read on demand. Which is the same line
-already drawn for declarations, extended to advice: whoever implements a capability is who
-knows how to use it, and the builder's prompt should know nothing about maps.
-
-## An app is a conversation, not a console
-
-The step that reads a sentence and picks a capability is in. It is **not** a dispatcher:
-there is no second model call and no hand-written routing. The scope's read capabilities
-are simply tools on the surface agent, so one agent loop calls what the sentence needs —
-possibly several times, a later call using what an earlier one returned — and then draws
-the result. The entry bar is gone with it; a form per capability with a text field per
-parameter was a console, and it was only ever honest while nothing turned a sentence into
-a call.
-
-Three things make that safe without weakening anything. The Host is still the one gate: a
-tool call enters `invoke` exactly where a click does, so narrowing, preconditions and
-argument validation all still apply, and a refusal comes back as text the model repairs
-from inside the same turn. Writes are deliberately **not** tools yet — not because a user
-may not order dinner by typing, but because the Host-rendered confirmation card does not
-exist, and a tool whose every call is refused teaches a lesson that stops being true next
-slice. And `agentSummary` is gone: a capability now returns what it wrote and where, which
-is what a model choosing its next call actually needs, with size handled generically by the
-harness rather than by a projection every provider had to hand-write.
-
-**Next.** The measurement this slice was built to take has been taken (2026-11-06, under
-Verification): multi-step turns converge on a transport that replays no reasoning, so
-composition stays. Then human-in-the-loop — `prepare` /
-`approve`, a Host-rendered card, and writes as tools — and data-model region ownership
-enforced rather than conventional. The map last, because that is where a snapshot stops
-fitting in a context. Subagents stay unbuilt until a live run shows which of them would
-have caught something.
 
 ## Run
 
-Node `^20.19.0 || >=22.12.0`.
+Node `^20.19.0 || >=22.12.0`, pnpm only.
 
 ```sh
 pnpm install
-pnpm dev           # http://127.0.0.1:5174/           the builder
-                   # http://127.0.0.1:5174/app.html   the apps the builder saved
-pnpm dev:app       # http://127.0.0.1:5175/           the app, deployed on its own
+pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
 pnpm test
 pnpm typecheck
-pnpm build         # both deployables
-pnpm preview       # http://127.0.0.1:4174            the builder's build
-pnpm preview:app   # http://127.0.0.1:4175            the app's build
+pnpm e2e          # Playwright, stubbed; not part of pnpm test
+pnpm build
+pnpm preview      # http://127.0.0.1:4175
 ```
 
-pnpm only (`packageManager` in `package.json`). `tests/lockfile.test.ts` fails on a second
-lockfile, or when the lockfile resolves `@preact/signals-core`, `@langchain/core` or
-`deepagents` more than one way — two instances of any of them cannot see each other's state
-(for signals, rule 3 of `AGENTS.md`).
+The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
+(2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
+string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
+`6ff29945e7264bb8a07bf2f6668a0588`; pick it in the builder (or paste the id), or open
+`/?webmap=6ff29945e7264bb8a07bf2f6668a0588` to try it unsaved.
 
-Servers bind to `127.0.0.1` only and fail on an occupied port rather than choosing another.
-No `.env` is required.
+Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
+host needs the same rewrite). Navigation inside the page never reloads it.
 
-**Signing in is its own screen**, shown instead of the page rather than in a drawer beneath
-it, because neither half does anything without a model: the builder is a conversation, an
-app's interface is generated. It is one component in `web` with two callers, not two
-placements of a panel. The app index is the single thing that opens without a model —
-looking at what you have is not work a model does. Everything else needs one; the
-hand-written turns that used to stand in for one are test fixtures now.
+Servers bind to `127.0.0.1` and fail on an occupied port. No `.env` is required.
+`@vaadin/vaadin-usage-statistics` (a usage-telemetry postinstall under `@arcgis/core`) is
+denied in `pnpm-workspace.yaml`.
 
-It is a screen and not its own HTML document on purpose: the access token lives only in
-memory, so a real `login.html` would have to carry it across a full navigation — either
-into storage, where an injected script can read it, or through an opener handshake that
-breaks whenever someone opens the builder directly.
+## End-to-end
+
+`pnpm e2e` runs nine Playwright journeys in Chromium against a Vite server of its own on
+`:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
+Nothing leaves the machine and no credential is needed:
+
+- **Sign-in:** a made-up credential is seeded into `sessionStorage` before the page loads.
+- **Model:** `POST …/responses` is answered from a per-test script in the Responses wire format
+  (each response carries a reasoning item); the tests read what the app sent back — tool
+  outputs, no `include`, no replayed reasoning, the token header.
+- **Geocoder:** `findAddressCandidates` on the portal's listed geocoder answers one landmark.
+- **Map:** the portal item and data, the layer's `?f=json` and its `/query` come from
+  `e2e/fixtures` (cut down from ChicagoCr); the SDK's CDN assets are served from the installed
+  `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
+  changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
+
+Covered: a stored sign-in survives a reload; no sign-in redirects to `/login?next=…`; a feature
+query drawn as bound rows, whose locate button zooms with no model call; a SQL-expression
+statistic sent as `MAX(<expression>) DESC`; a calculated column sent as `<expr> AS <name>`, and
+refused to the model where the layer does not advertise it; a statistics row's button zooming
+by `ref`, a follow-up within it by `base`, and a filter that keeps a place; a named place
+found with one unstored geocode and used as a point with a distance; a layer lacking a
+baseline capability stops the map.
+
+**Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
+:5175 (the registered callback; started if not running). You sign in in the popup; it then
+asks the real model about ChicagoCr and expects 134. Traces, videos and screenshots are off,
+no storage state is saved, and `e2e/test-results/` is ignored by git.
 
 ## Model connection
 
-Select **GPT-6 Astra** (default) or **GPT-6 Sol**, confirm the Portal URL (defaults to
-`https://devext.arcgis.com`), then log in through the popup. Profiles live in
-[`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
+Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
+profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
-The target Portal must already have the exact callback registered
-for each deployable it serves — `http://127.0.0.1:5174/oauth-callback.html` (builder dev),
-`:4174` (builder preview), `:5175` (app dev), `:4175` (app preview) — and must support
-PKCE S256 plus browser token exchange and CORS. This repository does not create or modify
-registrations, and there is no fallback to manual token entry, a proxy, or persistent login.
+The Portal must have the exact callback registered — `http://127.0.0.1:5175/oauth-callback.html`
+(dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS.
+The credential (access and refresh token, with their expiries) is kept under one key in the
+tab's `sessionStorage` — never in a URL, log, source or env file — so a reload, including a Vite
+full reload, stays signed in, though the conversation on the page is lost; closing the tab
+forgets it. The access token is refreshed a minute before it expires, and once when the model
+service refuses it, while the Portal's refresh token lasts. A failed refresh, signing out, or
+changing the Portal clears it and sends you to the sign-in screen and back. Checked live on devext,
+2026-11-09: a 30-minute access token and a 60-minute refresh token; a reload kept the
+sign-in; a reload with the access token marked expired refreshed it (`grant_type=refresh_token`,
+200) and the model accepted the new token. devext did not rotate the refresh token, so a
+session ends an hour after sign-in (`expiration` in `portal.ts`).
 
-The access token lives only in private runtime memory. It never enters chat, source, env
-files, logs, or browser storage; refresh tokens are not kept and tokens are not renewed.
-Disconnecting does not end the Portal SSO session.
-
-Requests are fixed to `POST {baseURL}/responses` with `x-Esri-Authorization: Bearer <token>`,
-native fetch, `stream:false`, `store:false`, `parallel_tool_calls:false`, and **no `include`**
-— encrypted reasoning is neither requested nor replayed. No Chat Completions, proxy, or
-automatic retry.
-
-**Why reasoning is not replayed.** A turn makes at least two model calls — the model submits
-the surface through the send tool, then writes its sentence on a second call. Against the
-live endpoint that second call failed intermittently with
-`invalid_encrypted_content: the encrypted content for item rs_… could not be verified`.
-Captured response headers show why: `aimodelsdev.arcgis.com` load-balances across at least
-two backends with no session affinity — successes carry `server: Microsoft-IIS/10.0` and no
-region header, failures carry `server: istio-envoy` and `x-ms-region: South Central US`. A
-ZDR encrypted-reasoning blob is bound to the instance that minted it, so replaying it is a
-coin flip. That is a service-side defect, raised separately.
-
-The deliberate trade: stop requesting `reasoning.encrypted_content` **and** strip reasoning
-items out of the replayed history. Dropping the request alone is not enough —
-`@langchain/openai`'s converter replays an assistant message's `response_metadata.output`
-array verbatim and never reaches its reasoning-aware branch, so a reasoning item would still
-go back out carrying a server-assigned `id` under `store: false`, which is a different
-failure rather than a fix. `stripReasoningFromReplay` in
-[`packages/core/src/model/arcgis-responses-model.ts`](packages/core/src/model/arcgis-responses-model.ts) does this where
-the next request's history is shaped, not in the hardened fetch, which stays a faithful
-report of what the service returned. The model therefore loses its chain of thought between
-tool rounds; the tool result text carries what the next round needs, and the tool loop works.
-`include` is now forbidden by `assertConformingRequest`, so an SDK change that starts sending
-it again fails closed.
+Requests are `POST {baseURL}/responses` with `store:false`, no streaming, no `include`, and
+reasoning items stripped from replayed history; [`AGENTS.md`](AGENTS.md) explains why the
+transport replays no reasoning.
 
 ## Verification
 
-`pnpm test` — **317/317 passing**: the provider conformance suite over three providers and
-over both at once, each provider's own tests and the shared capability gate, the capability
-registry, the scope loader and what each refuses, the can-it-be-drawn check with a scope
-built to break each rule, the builder's submission tool, the builder conversation with a
-scripted model, progressive disclosure of a skill, the layer boundaries, the lockfile, the saved-app
-store, the turn conventions, both fixture scopes' turns rendered headlessly, the scoped
-catalog and the prompt it produces, one whole turn with a scripted model in place of a
-live one — capability calls through the real Host included — the between-turns workspace
-snapshot, the renderer constraints the design depends on, plus the Responses
-protocol, the ArcGIS model adapter, PKCE session lifecycle and Portal normalisation.
-Typecheck and build pass.
+**Automated:** 73/73 tests pass (`pnpm test`), 9/9 stubbed browser journeys pass
+(`pnpm e2e`, ~8 s, unchanged over 5 repeats), `pnpm typecheck` is clean, `pnpm build`
+succeeds. The map session is tested against a fake port; turns against a scripted model and
+a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
+against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
+queries, refusing bindings to another turn's result, ingesting data before components, the
+runtime never importing the builder, an ungrouped statistic carrying no record count, the
+builder's tools refusing with no map open, refusing an app on another portal, quoting a
+group's value in the where clause the session writes for `top`, and ordering by a field
+whose name is not an identifier — and each mutation fails a test.
 
-**The layer rule is a test.** `tests/boundaries.test.ts` reads every import in every package and
-fails if `runtime` and `builder` reference each other, if `core` or `web` reaches upward, if either program imports a provider, if a
-relative path walks into another package, or if an import is missing from its package's
-manifest — the part pnpm's own isolation does not cover. A diagram keeps itself honest for
-about a week; this one fails in the commit that breaks it.
+**Live** (GPT-6 Astra on devext, driven through the real UI with Playwright after a human
+sign-in; one run each, so observations rather than rates; answers checked against the
+services). Model requests / time per turn.
 
-**The harness's eviction is pinned, not assumed.** Letting a capability return its whole
-result rests on `deepagents` writing an oversized tool result to a file and leaving the
-path behind, so `tests/capability-tools.test.ts` drives a 400-row result through the real
-middleware and asserts the path, the `read_file` instruction and a preview that *admits*
-it is truncated — then asserts an ordinary result is not evicted, so the first test cannot
-pass vacuously. Two things it found rather than assumed: the default limit is 20000 tokens
-(~80 KB), far above anything here, so the mechanism would have been dead code; and
-`createContentPreview` keeps five lines from each end, which for single-line
-`JSON.stringify` output means a silent cut at 1000 characters with no truncation notice at
-all. Tool results are pretty-printed with a summary line at each end because of it.
-Reported upstream.
+**ChicagoCr** (134 crimes, one hosted point layer):
 
-**The store is a checkpoint, not a serialiser.** `tests/app-store.test.ts` covers the case
-that looks like a bug and is not: an app saved when a provider existed, opened by a build
-where it does not, refused by name. It also pins two things found by running the page — that
-a resolved `AppScope` must be written back as the seven *choices* (serialising the resolved
-method table produces a scope that declares, and would not load), and that equal storage
-must hand back the identical array, since `list` is a `useSyncExternalStore` snapshot and a
-fresh array per call is an infinite render loop.
+| Request | What happened | Result |
+| --- | --- | --- |
+| 哪种犯罪最多？按年份呢？ | two grouped statistics queries | ROBBERY 59, BATTERY 53, ASSAULT 22, and per year; 4 / 27 s |
+| 2015 年的抢劫案在哪？ | `getFieldValues` for the exact value, then a feature query | 3 highlighted and zoomed to, a locate button per row; 4–5 / 27 s |
+| click a row's locate | no model call | that feature highlighted and zoomed to |
+| 2015 年的抢劫案 → 其中没有逮捕的 → 在所有案件里有多少没有逮捕 | a filter; a query inside it; a query without it (`Arrest = 'FALSE'`) | 3 of 134 drawn; 3; 105; 3–4 calls each |
+| 各类型案件各有多少, click BATTERY's locate, 其中 2015 年的有几起 | the click needs no model and leaves `r3/2` as the focus; the follow-up is one query with `base: "r3/2"`, sent as `((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)` | 53 highlighted; 4; 2 calls |
+| clear-filter button | no model call | every feature drawn |
 
-**The conformance suite is where the abstraction is checked.**
-`tests/support/capability-conformance.ts` states what is true of any provider — without
-naming a restaurant, a pin or a badge — and `tests/capability-conformance.test.ts` runs it
-over three: an in-memory backend, a stateful client-side map, and a device fixture that is
-unavailable until the user connects it. A fourth case runs the same rules over **both
-providers at once** through the composite Host, since nothing else proves they survive
-composition — in particular that one provider's preconditions are not consulted for the
-other's calls. Two of its rules are not the shared gate and so are aimed at a deliberately
-wrong provider as well: a provider writes only where its declaration said it would, and what
-reaches the model is smaller than what reached the screen.
+Named places (2026-11-10), through the portal's geocoder:
 
-The turn tests render through `NodeResolver` with no DOM, which is the same resolution the
-React renderer draws. The generation tests replace the model with a scripted one, so they
-cover envelope splitting, catalog validation and the turn conventions, but say nothing
-about whether a real model writes a good surface.
+| Request | What happened | Result |
+| --- | --- | --- |
+| Union Station 2 公里内有多少起案件 | `findPlace` (one `findAddressCandidates`, `forStorage=false`, weighted to the view: Chicago's station), then a statistic by the point and a 2 km distance | 4; 3 calls |
+| 带我去 Union Station | `zoomTo { place }` | the view moved there, the SDK's search pin drawn |
+| Union Station 2 公里内的案件，在地图上显示出来 | `setLayerFilter` with the place | 4 of 134 drawn; the view fits them and the station |
+| The Loop 里有多少起案件 | no geocode: the layer has a community number but no names or boundaries, and the model asked for the number | — |
+| Grand Canyon 100 英里内有哪些城市 (USA_FeatureLayers) | `findPlace`: p1 the canyon (about 572 km across), p2 Grand Canyon, Arizona (the village, 1.7 km), p3 a namesake far east; the model kept p1 and said distances run from its centre | 15 cities, Las Vegas to St. George, a point and 100 miles (`esriSRUnit_StatuteMile`); 3 calls |
 
-The browser path was checked by hand on 2026-10-26, in both modes: all three turns, a
-checkbox edit, a note and a submit, with no console errors. The generated run was repeated
-after the fixtures were translated to English.
+The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 
-It was re-run on 2026-10-28, once the scope became data, driven through Playwright against
-the live service with a user-supplied login. Both modes, all three turns each: the
-hand-written mode priced a two-dish order at CN¥50.00, and the generated mode produced
-three surfaces from six requests, all 200, with no console errors and no repair attempt
-spent — CN¥76.00 for the two dishes ticked, recomputed by the Host. The generated turn 1
-showed each restaurant's cuisine and ETA, neither of which was in the model's context.
+**Builder** (same model, one sign-in held across every page):
 
-The place finder was checked the same day, hand-written mode only: a category switch, a pin
-click, a centre, two ticks, a name and a save — `rt-1`, 20 minutes on foot, recomputed by
-the provider, no console errors. Its generated mode has not been run against a live model
-yet.
+| Step | Result |
+| --- | --- |
+| `/build?app=…` signed out | sent to `/login?next=…`, and back after signing in |
+| "给社区民警用，写个草稿" with no map | told to pick a map with the Map button; 6 s |
+| Map picker | the signed-in user's web maps on devext, non-public ones marked |
+| pick ChicagoCr, same request | `setIntent` (Chinese, no field names) and `setTitle`; 13 s |
+| preview chat, "2015 年有多少起抢劫？" | 3; 23 s; the conversation survives hiding the preview |
+| Save, Open app, "哪种犯罪最多？" | header went Not saved yet → Saved; the app opened with no second sign-in; ROBBERY 59 first |
+| `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals |
+| Sign out | back to `/login?next=…` |
 
-Both walkthroughs were re-run by hand on 2026-10-29, after the two spikes were collapsed
-into one shared runner, hand-written mode only, driven through Playwright with no console
-errors or warnings: the three food turns through to `o-1` at CN¥76.00, and the place
-finder's pin click, a centre, two ticks, a name and a save — `rt-1`, 21 minutes on foot,
-recomputed by the provider. The builder page renders and refuses to be used without a
-login; **its live run has not happened**, so nothing here says a real model writes a good
-scope.
+**USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
+of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.
 
-That check found one defect, since fixed: `describeSelection` drew its neighbours from every
-place the provider knows, so `/result/selection` carried ids that matched no pin, and the
-Centre button beside them called `focusPlace` with one — a surface offering an action that
-could only be refused. Neighbours are now the nearest among the pins, and every id a
-projection carries is a pin.
+| Request | Result |
+| --- | --- |
+| 一共有多少个城市 / 人口最多的 10 个 / 各大区人口 / 显示所有州府 | right; 10–32 s |
+| 收费公路 / 有许可证的地块 / 2024 年以后的地块 / 当前视图里的城市 | 111, 76 (by the coded value), 1, 0; 11–43 s |
+| 只显示德州的城市 → 其中人口最多的 | 205, then Houston; five cities fit El Paso to Houston, one city clicked pans at the same level |
+| 哪些高速公路经过科罗拉多州 | `spatial` intersects → I-25, I-70, I-76; 5 / 24 s |
+| 和内华达州接壤的州 | `touches` → AZ, CA, ID, OR, UT; 4 / 17 s |
+| I-80 附近 20 英里内的城市 | 455, 200 kept (a short flagged page refetched); 4 / 18 s |
+| 每个州有多少条高速 | `groupByArea` over the states; 3 / 17 s |
+| 每个州人口最多的城市 | `top` → 51 cities; 3 / 21 s |
+| 哪个州面积最大 | ordered by `ss6.gdb.States.area` → Alaska; 2 / 11 s |
+| 只显示州府城市, then 加州人口超过 50 万的城市 | `ignoreFilter`, the user's filter kept → LA, San Diego, San Jose, San Francisco; 4 / 16 s |
+| 法定面积与图形面积之比最高的 5 个地块 | `Legal_Area / Shape__Area AS area_ratio` on the hosted parcels, ordered by the expression; 4 / 26 s |
 
-**2026-11-02, after the split into two pages**, driven through Playwright with no console
-errors or warnings. What can be checked without a model, and what cannot, both changed
-here — so this is stated as what was actually run:
+Tool descriptions carry no example from any map (`tests/no-map-names.test.ts`); every
+question above was answered on the first call, and nothing from general knowledge.
 
-- `app.html` with nothing saved: the index, and the honest empty state.
-- a scope seeded directly into `localStorage` — which is the same write the builder makes —
-  opened at `app.html#/place-finder`: parsed, the entry bar derived from the scope (the
-  three read capabilities, `saveRoute` correctly absent), and the map drawn by the
-  provider's own panel with the runner knowing nothing about it. The entry bar in that run
-  no longer exists; what replaced it is below.
-- `findPlaces cafe` → the Host's summary in the log and three pins on the panel, which is
-  the panel re-reading provider state on `tick`.
-- a pin click → `selectPlace` → `describeSelection` with two neighbours, through the
-  panel's one verb and the same gate a button goes through. No app-specific code is
-  involved anywhere in that chain, which is what the refactor had to show.
-- the connection bridge, driven directly since the UI path to it needs a login: an
-  `app.html` frame asks its parent, accepts the offer, enables generation, and renders no
-  sign-in form or masthead of its own.
+**USA Census states** (`f950e17…`): one MapServer layer, 52 fields, every alias equal to its
+abbreviated name; no calculated columns.
 
-The surface stays empty in all of that, because without a model there are no components —
-the hand-written turns are fixtures now. **The no-login browser walkthrough is gone**, and
-that is the deliberate cost of deleting the example apps: the headless turn tests keep the
-assertions, but checking a UI change in a browser now needs a live model.
+| Request | Result |
+| --- | --- |
+| 哪个州的单亲父亲家庭最多 / 美洲原住民人口最多的州 | `MHH_CHILD`, `AMERI_ES` → California both; 2 / 16–21 s |
+| 平均农场面积最大的州，单位是什么 | `AVG_SIZE97` → Arizona, 4,379; the unit is not in the data, and it said so; 2 / 15 s |
+| 只显示人口密度超过每平方英里 500 的州 → 新英格兰地区各州的人口 | `POP07_SQMI > 500` → 6 of 51; then `ignoreFilter`, six states; 3–4 / 18–23 s |
+| 65岁以上人口占比最高的5个州，每行可以在地图上定位 | one statistic, `MAX(100.0 * AGE_65_UP / POP2000)` grouped by `OBJECTID, STATE_NAME`; FL 17.57% … ND 14.71% through `formatNumber`, a locate button per row bound to `ref`; 3 calls |
+| click Pennsylvania's locate | no model call; `(POP2000 > 0) AND (STATE_NAME = 'Pennsylvania')` written by the session |
+| 地图上只显示这5个州 | `setLayerFilter { result: "r1" }` → 5 of 51; 3 / 32 s |
+| 人口最多的5个州，显示人口 | 37,483,448 … grouped; 3 / 23 s |
 
-**2026-11-06, the convergence measurement, live — Playwright driving the real UI.** The
-user signed in to the builder in the Playwright browser; everything after that was driven
-by Playwright and read off the page and the network, so this is a single observed run, not
-a reproduction. The model was GPT-6 Astra on the ArcGIS endpoint, `@langchain/core` 1.3.4.
-
-- **The builder**, asked for "an app for ordering food delivery … food only, no maps",
-  produced and saved a scope on its first turn: `searchRestaurants`, `getMenu`,
-  `createOrder`; `Text Column List TextField CheckBox Button`; `divide formatCurrency`.
-- **The preview** opened with a generated introduction and four cuisine buttons, and a
-  click on one ran `searchRestaurants({"query":"Chinese"})` before the model was asked
-  anything, then drew the result.
-- **The ten requests**, with the bar fixed before the run (≥ 9 of 10 answered, no
-  capability called twice with the same arguments):
-
-| # | Request | Capability calls | Outcome |
-| --- | --- | --- | --- |
-| 1 | I want Sichuan food | `searchRestaurants(Sichuan)` | drew three restaurants |
-| 2 | show me the menu at Shu Flavor House | `getMenu(r-shuwei)` — id taken from the snapshot | drew the menu |
-| 3 | find somewhere Sichuan and show me its menu | `searchRestaurants(Sichuan)` → `getMenu(r-shuwei)` | drew the menu |
-| 4 | what Cantonese places are there? | `searchRestaurants(Cantonese)` | drew one restaurant |
-| 5 | pick the one that arrives soonest and show me what it has | `getMenu(r-yuexiang)` | drew the menu |
-| 6 | is there anything under 30 minutes away? | `searchRestaurants("")` | drew the one under 30 min |
-| 7 | compare the menus at Shu Flavor House and Chuanyu Diner | `getMenu(r-chuanyu)` → `getMenu(r-shuwei)` | compared in words, drew the last — the known one-path limit, as the prompt asks |
-| 8 | what am I looking at right now? | — | answered from the snapshot |
-| 9 | add two Mapo Tofu | — | answered: the draft has no quantity, tick it once |
-| 10 | thanks | — | answered |
-
-  **10 of 10 answered, no repeated call, no turn failed. The bar is met and composition
-  stays.** Turns took 3–24 s.
-- **What it found.** Six of the seven drawing turns needed a second `send_ui_to_client`:
-  the first surface used `Row`, which the builder had not put in the scope, and was refused
-  with "Unknown A2UI component "Row" … Available components: …"; the model replaced it and
-  the second submission was accepted every time. So the repair loop works, and it is also
-  costing a model round on almost every drawing turn. Nothing in this repository's prompts
-  names `Row`; the model reaches for it unprompted.
-
-**Re-run after the builder was told to include both `Row` and `Column`** (same day, same
-request to the builder, a fresh sign-in). The builder's scope now had `Text Row Column List
-TextField CheckBox Button`. Over the opening and five drawing requests, one first
-submission was refused instead of six of seven, and not for `Row`: the model wrote
-`formatString` with `{ template, values }` instead of `{ value: "…${path}…" }` — the
-signature `AGENTS.md` already warns about — and the refusal's own wording repaired it on
-the next call. One answer was wrong, which the bar does not measure and is worth stating:
-asked "is there anything under 30 minutes away?" right after a Cantonese search, the model
-searched Cantonese again and answered no; Shu Flavor House is 28 minutes. In the first run
-the same request was answered correctly.
-
-`tests/support/convergence-run.ts`, the headless script written for this measurement, was
-deleted unrun: the browser run covers the same ten requests through the real UI.
-
-**2026-11-05, user-reported from a live run — the first turn a real model has drawn, and
-it failed.** Kept separate from the automated results above because it is a report, not a
-reproduction. The opening screen drew and a suggestion click reached the Host
-(`searchRestaurants ← {"query":"川菜"}`), and then the surface for the result was refused
-three times and the turn failed loudly, which is the post-loop check working as designed.
-The reported refusal names the cause: the model wrote `Button { label: "查看菜单" }`. Two
-defects came out of that one log line, both reproduced in tests before being fixed:
-
-1. the refusal flattens `child`'s type to `string`, dropping the schema's own sentence
-   saying it is a component *id* — so the most likely repair from reading it is
-   `child: "查看菜单"`;
-2. **nothing validated that a component id resolves.** That repair passes the catalog, the
-   normalizer and every check here, and renders a button with nothing in it. Silent, like
-   the invented function name before it.
-
-So the second is now refused (`assertReferencedComponentsExist`, over the reference
-properties read off the tool schema) and the first has the dropped sentence added back.
-Whether the model then converges was measured on 2026-11-06, above.
-
-**2026-11-05, the opening turn and a click, driven against a stub model.** The live
-endpoint still has not been used, but the whole in-browser path can be exercised without
-it by pointing the connection at a local server that answers the Responses API: the app
-opens, asks for its own opening screen unprompted, draws two suggestion buttons from its
-scope, and a click on one arrives at the Host as `searchRestaurants ← {"query":"川菜"}` —
-a literal action context, which is what makes a suggestion a real call rather than a hint.
-No console errors. That run found a bug no test had: a click invokes the capability before
-the model is asked anything, so the model's own call list is empty and the
-"data moved ⇒ redraw" check passed — a button that fetched fresh results and drew nothing
-left a stale screen and logged "answered without running anything". Both the check and the
-log now count the click.
-
-**2026-11-03, after the capabilities became tools**, Playwright, no console errors. Only
-the shell is checkable without a model, and this says exactly that much: the food scope
-seeded into `localStorage` and opened at `app.html#/food-ordering` renders the runner with
-one composer and nothing else — no entry bar, no generation toggle — and the empty state
-says what the app is for. **No turn had been run against a live model yet**, so nothing
-here was evidence that a sentence reaches a capability; the 2026-11-06 run above is. What *is* checked
-headlessly is the whole path from a scripted tool call through the Host to an ingested
-surface, including a second call that uses the first one's result, and the harness
-eviction that lets a capability return everything (`tests/capability-tools.test.ts`).
-
-Browser CI is not configured, so none of these results is reproduced automatically, and a
-live run depends on a model and Portal this repository does not control.
-
-Transport and auth coverage is unchanged. The user previously reported successful local
-validation of Portal login and both model profiles against the live service; that result was
-never independently revalidated in a development session, and does not extend to other
-models, Portals, or Origins.
+Open: number formatting is a prompt preference, so a model may still bind a raw number.
 
 ## Dependencies
 
-`deepagents/browser` is the agent harness for both halves of the app. The browser entry
-needs the `process.platform` define and the bare-`path` alias in
-[`vite-preset.ts`](packages/web/src/vite-preset.ts); both were already there from an earlier SDK spike.
+`deepagents/browser` is the agent harness; its browser entry needs the `process.platform`
+define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
+`@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The bundle is ~3.05 MB (~858 kB gzipped) and the build reports `node:path` and `util` as
-externalised through `langsmith` and `fill-range`. That cost is accepted for now on the
-grounds that the builder needs the harness and the two halves should not diverge; code
-splitting is the obvious later fix, since the builder is a separate page.
+The main chunk is ~3.03 MB (~860 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
+Code splitting the agent harness is the obvious later fix.
 
-Skill text is bundled through Vite's `?raw`, so a provider's guidance stays an editable
-`.md` file beside its declarations. Node cannot import that, so the tests read the same
-files from disk — what the bundler-only path proves is that the imports resolve, which is
-`pnpm build`'s job.
-
-The dependency audit still reports findings from the `braces`/`micromatch` chain under
-`deepagents`; narrowing the filesystem toolset is not a fix for them.
+`tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,
+`@langchain/core` or `deepagents` resolves more than one way — two instances of any of them
+cannot see each other's state.

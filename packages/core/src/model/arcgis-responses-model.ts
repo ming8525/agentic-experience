@@ -25,6 +25,8 @@ export interface ArcGISResponsesConfig {
   baseURL: string;
   model: string;
   getArcGISToken: () => string | Promise<string>;
+  /** The service refused `token`. Resolves true when one retry with a new token is worth it. */
+  onAuthenticationRejected?: (token: string) => Promise<boolean>;
   fetch?: typeof globalThis.fetch;
 }
 export type ArcGISResponsesCallOptions = ChatOpenAICallOptions;
@@ -157,6 +159,58 @@ function createHardenedFetch(
     try { parsed = JSON.parse(body); } catch { fail("unsupported_options"); }
     state.toolNames = [...assertConformingRequest(parsed)];
 
+    // A refused token gets one refresh and one retry; the body is a string, so it can be resent as is.
+    for (let attempt = 0; ; attempt++) {
+      const token = await readToken(signal);
+      try { return await send(token); }
+      catch (error) {
+        if (!(error instanceof ArcGISResponsesError) || error.code !== "authentication" || !config.onAuthenticationRejected) throw error;
+        let retry = false;
+        try { retry = await config.onAuthenticationRejected(token); } catch { /* No retry. */ }
+        assertNotAborted(signal);
+        if (!retry || attempt > 0) throw error;
+      }
+    }
+
+    async function send(token: string): Promise<Response> {
+      // Reject the whole request, never redact/repair definitions, tool arguments or replay.
+      assertNoCredential(parsed, token);
+      assertNoCredential(endpoint, token);
+
+      let response: Response;
+      try {
+        // Headers are rebuilt, not merged: that is what drops the placeholder
+        // Authorization header and the SDK's client-identification headers.
+        response = await baseFetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-Esri-Authorization": `Bearer ${token}` },
+          body, signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+        });
+      } catch (error) {
+        assertNotAborted(signal);
+        if (error instanceof ArcGISResponsesError) throw error;
+        throw new ArcGISResponsesError("network");
+      }
+      assertNotAborted(signal);
+      if (!response.ok) {
+        // Do not read error bodies, statusText or the response URL into an error.
+        throw new ArcGISResponsesError(isPermissionCode(response.status) ? "permission" : isAuthenticationCode(response.status) ? "authentication" : "http_error");
+      }
+      const payload = await readPayload(response, signal);
+      assertNotAborted(signal);
+      const validated = assertValidResponsePayload(payload, new Set(state.toolNames));
+      // Check all payload metadata, the joined assistant text and decoded arguments
+      // before the SDK builds an AIMessage.
+      assertNoCredential(validated.payload, token);
+      assertNoCredential(validated.text, token);
+      assertNotAborted(signal);
+      // Hand the SDK the validated snapshot, so a getter cannot show one value to
+      // validation and another to parsing.
+      return new Response(JSON.stringify(validated.payload), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+  };
+
+  async function readToken(signal: AbortSignal | undefined): Promise<string> {
     let token: string;
     try {
       token = await getToken();
@@ -169,41 +223,8 @@ function createHardenedFetch(
     if (typeof token !== "string" || !token.trim() || token !== token.trim() || /[\r\n]/.test(token)) {
       throw new ArcGISResponsesError("missing_token");
     }
-    // Reject the whole request, never redact/repair definitions, tool arguments or replay.
-    assertNoCredential(parsed, token);
-    assertNoCredential(endpoint, token);
-
-    let response: Response;
-    try {
-      // Headers are rebuilt, not merged: that is what drops the placeholder
-      // Authorization header and the SDK's client-identification headers.
-      response = await baseFetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-Esri-Authorization": `Bearer ${token}` },
-        body, signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-      });
-    } catch (error) {
-      assertNotAborted(signal);
-      if (error instanceof ArcGISResponsesError) throw error;
-      throw new ArcGISResponsesError("network");
-    }
-    assertNotAborted(signal);
-    if (!response.ok) {
-      // Do not read error bodies, statusText or the response URL into an error.
-      throw new ArcGISResponsesError(isPermissionCode(response.status) ? "permission" : isAuthenticationCode(response.status) ? "authentication" : "http_error");
-    }
-    const payload = await readPayload(response, signal);
-    assertNotAborted(signal);
-    const validated = assertValidResponsePayload(payload, new Set(state.toolNames));
-    // Check all payload metadata, the joined assistant text and decoded arguments
-    // before the SDK builds an AIMessage.
-    assertNoCredential(validated.payload, token);
-    assertNoCredential(validated.text, token);
-    assertNotAborted(signal);
-    // Hand the SDK the validated snapshot, so a getter cannot show one value to
-    // validation and another to parsing.
-    return new Response(JSON.stringify(validated.payload), { status: 200, headers: { "Content-Type": "application/json" } });
-  };
+    return token;
+  }
 }
 
 /**
@@ -326,7 +347,8 @@ export class ArcGISResponsesModel extends ChatOpenAI {
 
   constructor(config: ArcGISResponsesConfig) {
     if (!config || typeof config.model !== "string" || !config.model.trim() || typeof config.getArcGISToken !== "function" ||
-      (config.fetch !== undefined && typeof config.fetch !== "function")) throw new ArcGISResponsesError("invalid_config");
+      (config.fetch !== undefined && typeof config.fetch !== "function")
+      || (config.onAuthenticationRejected !== undefined && typeof config.onAuthenticationRejected !== "function")) throw new ArcGISResponsesError("invalid_config");
     const { base, endpoint } = endpointFor(config.baseURL);
     // Created before super() so the token getter is reachable only from the
     // fetch closure, never from a field the model can serialize or trace.

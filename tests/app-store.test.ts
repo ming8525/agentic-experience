@@ -1,167 +1,114 @@
 /**
- * The handoff between the two programs, which is a file rather than a call.
- *
- * The builder writes a scope here and the app reads it back; nothing else
- * crosses. So what has to be true of this module is not "it round-trips" —
- * `JSON.parse` round-trips — but that **reading is a checkpoint**. Storage was
- * written by an earlier build, possibly against a registry that has since
- * changed, possibly by whoever had devtools open. It is untrusted input in the
- * same sense model output is.
- *
- * The case worth the most here is the one that looks like a bug and is not: an
- * app saved when a provider existed, opened by a build where it does not. It
- * is refused, by name, rather than quietly trimmed — a scope pins no registry
- * version, so this read is the only place the mismatch can surface at all.
+ * An app as it is saved and read back: the definition is checked on the way
+ * in and on the way out, and a damaged record says what is wrong with it.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createCapabilityRegistry } from "@agentic-workspace/core/capability/registry.js";
-import { createAppStore, ENVELOPE_VERSION, STORAGE_KEY } from "@agentic-workspace/web/apps/store.js";
-import { SAMPLE_PROVIDERS } from "@agentic-workspace/providers/registry.js";
-import rawFoodCapabilities from "@agentic-workspace/providers/food/food-capabilities.json";
-import { FOOD_SCOPE, PLACE_SCOPE } from "./support/example-scopes.js";
+import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/runtime/app-definition.js";
+import { createAppStore } from "@agentic-workspace/runtime/app-store.js";
 
-/** Enough `Storage` for the store, and nothing the store does not use. */
-function memoryStorage(seed: Record<string, string> = {}): Storage {
-  const map = new Map(Object.entries(seed));
+const CHICAGO: MapAppDefinition = {
+  title: "芝加哥案件查询",
+  map: { portal: "https://devext.arcgis.com", itemId: "6ff29945e7264bb8a07bf2f6668a0588" },
+  intent: "帮助用户了解芝加哥的案件。",
+};
+
+/** `Storage`, over a Map, in insertion order. */
+function memoryStorage(): Storage {
+  const entries = new Map<string, string>();
   return {
-    get length() { return map.size; },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => [...map.keys()][index] ?? null,
-    removeItem: (key) => void map.delete(key),
-    setItem: (key, value) => void map.set(key, value),
+    get length() { return entries.size; },
+    key: (index) => [...entries.keys()][index] ?? null,
+    getItem: (key) => entries.get(key) ?? null,
+    setItem: (key, value) => void entries.set(key, String(value)),
+    removeItem: (key) => void entries.delete(key),
+    clear: () => entries.clear(),
   };
 }
 
-const clock = () => "2026-11-02T10:00:00.000Z";
+function clock(...times: string[]) {
+  let index = 0;
+  return () => new Date(times[Math.min(index++, times.length - 1)]!);
+}
 
-test("a saved scope reads back as the same scope", () => {
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
-  const entry = store.save(FOOD_SCOPE, "Lunch");
-
-  assert.equal(entry.id, FOOD_SCOPE.id);
-  assert.equal(entry.title, "Lunch");
-  assert.equal(entry.createdAt, clock());
-
-  const loaded = store.read(FOOD_SCOPE.id);
-  assert.ok(loaded?.ok);
-  // Deep-equal through JSON is the claim that matters: the app gets the scope
-  // the builder submitted, not a React-side object that happens to be nearby.
-  assert.deepEqual(loaded.scope, FOOD_SCOPE);
-});
-
-test("one app per id — saving again replaces it and keeps its title", () => {
+test("a saved app is the definition, an id, a format version and when it was saved, replaced under its id, listed newest first", () => {
   const storage = memoryStorage();
-  let at = "2026-11-02T10:00:00.000Z";
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, () => at);
-  store.save(FOOD_SCOPE, "Lunch");
-  at = "2026-11-02T11:00:00.000Z";
-  store.save(FOOD_SCOPE);
+  const store = createAppStore(storage, { now: clock("2026-11-06T10:20:00Z"), newId: () => "a7f3c2" });
+  const app = store.save(CHICAGO);
 
-  const [only] = store.list();
-  assert.equal(store.list().length, 1);
-  assert.equal(only!.title, "Lunch", "a re-submission must not throw away the user's name for it");
-  assert.equal(only!.createdAt, "2026-11-02T10:00:00.000Z");
-  assert.equal(only!.updatedAt, at);
-});
-
-test("the list is most-recent first", () => {
-  const storage = memoryStorage();
-  let at = "2026-11-02T10:00:00.000Z";
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, () => at);
-  store.save(FOOD_SCOPE);
-  at = "2026-11-02T12:00:00.000Z";
-  store.save(PLACE_SCOPE);
-  assert.deepEqual(store.list().map((app) => app.id), [PLACE_SCOPE.id, FOOD_SCOPE.id]);
-});
-
-test("a scope naming a capability this build no longer provides is refused, by name", () => {
-  // Saved by a build with both providers; opened by one that only has food.
-  const storage = memoryStorage();
-  createAppStore(SAMPLE_PROVIDERS.capabilities, storage, clock).save(PLACE_SCOPE);
-
-  const foodOnly = createAppStore(createCapabilityRegistry([rawFoodCapabilities]), storage, clock);
-  const loaded = foodOnly.read(PLACE_SCOPE.id);
-  assert.ok(loaded && !loaded.ok);
-  assert.match(loaded.error, /findPlaces/);
-  // Still listed. "Cannot be opened by this build" is a thing the user should
-  // see about an app they have, not an app that silently disappeared.
-  assert.deepEqual(foodOnly.list().map((app) => app.id), [PLACE_SCOPE.id]);
-});
-
-test("a stored scope that is not a scope at all is refused rather than thrown past", () => {
-  const storage = memoryStorage({
-    [STORAGE_KEY]: JSON.stringify({
-      version: ENVELOPE_VERSION,
-      apps: [{
-        id: "junk",
-        title: "Junk",
-        createdAt: clock(),
-        updatedAt: clock(),
-        scope: { id: "junk", version: "1", catalogId: "x", methods: "not an array" },
-      }],
-    }),
+  assert.deepEqual(JSON.parse(storage.getItem("agentic-workspace/app/a7f3c2")!), {
+    id: "a7f3c2",
+    version: 1,
+    savedAt: "2026-11-06T10:20:00.000Z",
+    definition: CHICAGO,
   });
-  const loaded = createAppStore(SAMPLE_PROVIDERS.capabilities, storage, clock).read("junk");
-  assert.ok(loaded && !loaded.ok);
-  assert.match(loaded.error, /scope\.methods/);
+  assert.deepEqual(store.get("a7f3c2"), { id: "a7f3c2", app });
+  assert.equal(store.get("missing"), null);
+
+  // Saving under an id replaces that app; the list is newest first.
+  const later = createAppStore(storage, { now: clock("2026-11-06T11:00:00Z", "2026-11-06T12:00:00Z"), newId: () => "b8e4d1" });
+  later.save({ ...CHICAGO, title: "第二个" });
+  later.save({ ...CHICAGO, title: "改过的" }, "a7f3c2");
+  assert.deepEqual(later.list().map((entry) => "app" in entry && [entry.id, entry.app.definition.title]), [
+    ["a7f3c2", "改过的"],
+    ["b8e4d1", "第二个"],
+  ]);
+  later.remove("a7f3c2");
+  assert.deepEqual(later.list().map((entry) => entry.id), ["b8e4d1"]);
 });
 
-test("unreadable or older storage reads as empty rather than as a page that cannot open", () => {
-  const broken = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage({ [STORAGE_KEY]: "{not json" }), clock);
-  assert.deepEqual(broken.list(), []);
+test("a definition that would have to be guessed about is refused before it is saved, and what is saved is normalised", () => {
+  const store = createAppStore(memoryStorage());
+  const refused = (definition: unknown, reason: RegExp) =>
+    assert.throws(() => store.save(definition as MapAppDefinition), (error: unknown) => error instanceof AppDefinitionError && reason.test(error.message));
 
-  const older = createAppStore(
-    SAMPLE_PROVIDERS.capabilities,
-    memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 0, apps: [{ id: "a" }] }) }),
-    clock,
+  refused({ ...CHICAGO, map: { ...CHICAGO.map, itemId: "ChicagoCr" } }, /not a portal item id/);
+  refused({ ...CHICAGO, map: { ...CHICAGO.map, portal: "http://devext.arcgis.com" } }, /not https/);
+  refused({ ...CHICAGO, intent: "  " }, /intent is missing or empty/);
+  refused({ ...CHICAGO, intent: "x".repeat(2001) }, /2001 characters; at most 2000/);
+  assert.deepEqual(createAppStore(memoryStorage()).list(), []);
+
+  // A trailing slash, an upper-case id, surrounding space.
+  assert.deepEqual(parseDefinition({
+    title: "  ",
+    map: { portal: "https://devext.arcgis.com/", itemId: "6FF29945E7264BB8A07BF2F6668A0588" },
+    intent: "  帮助用户了解芝加哥的案件。\n",
+  }), { map: CHICAGO.map, intent: CHICAGO.intent });
+});
+
+test("a damaged record is listed with what is wrong, and does not hide the others", () => {
+  const storage = memoryStorage();
+  const store = createAppStore(storage, { newId: () => "good" });
+  store.save(CHICAGO);
+  storage.setItem("agentic-workspace/app/torn", "{\"id\":\"torn\"");
+  storage.setItem("agentic-workspace/app/future", JSON.stringify({ id: "future", version: 2, savedAt: "2026-11-06T00:00:00Z", definition: CHICAGO }));
+  storage.setItem("agentic-workspace/app/moved", JSON.stringify({ id: "elsewhere", version: 1, savedAt: "2026-11-06T00:00:00Z", definition: CHICAGO }));
+  storage.setItem("someone-else's-key", "not ours");
+
+  const byId = Object.fromEntries(store.list().map((entry) => [entry.id, "error" in entry ? entry.error : "ok"]));
+  assert.deepEqual(byId, {
+    good: "ok",
+    torn: "The saved app is not valid JSON.",
+    future: "The saved app has format version 2; this page reads version 1.",
+    moved: "The record under \"moved\" says its id is \"elsewhere\".",
+  });
+});
+
+test("an address binds a map to try without saving, through the same checks", () => {
+  assert.equal(definitionFromAddress(""), null);
+  const tried = definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&intent=%E6%A1%88%E4%BB%B6");
+  assert.deepEqual(tried, { map: { portal: "https://devext.arcgis.com", itemId: CHICAGO.map.itemId }, intent: "案件" });
+  assert.throws(() => definitionFromAddress("?webmap=abc"), /not a portal item id/);
+});
+
+test("an app opens only under a sign-in to the portal its map is on, and says both when not", () => {
+  assert.equal(portalMismatch("https://devext.arcgis.com", "https://devext.arcgis.com"), null);
+  assert.equal(portalMismatch("https://devext.arcgis.com", "https://DEVEXT.arcgis.com/"), null, "the same portal written differently");
+  assert.equal(
+    portalMismatch("https://devext.arcgis.com", "https://www.arcgis.com"),
+    "This app's map is on https://devext.arcgis.com, and you are signed in to https://www.arcgis.com. Sign out, and sign in to https://devext.arcgis.com to open it.",
   );
-  assert.deepEqual(older.list(), []);
-
-  // An entry missing the fields the envelope promises is dropped, not trusted
-  // as far as `read`, because `list` is what the index renders.
-  const partial = createAppStore(
-    SAMPLE_PROVIDERS.capabilities,
-    memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: ENVELOPE_VERSION, apps: [{ id: "a" }, 7, null] }) }),
-    clock,
-  );
-  assert.deepEqual(partial.list(), []);
-});
-
-test("rename and remove", () => {
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
-  store.save(FOOD_SCOPE);
-  store.rename(FOOD_SCOPE.id, "Weekday lunch");
-  assert.equal(store.find(FOOD_SCOPE.id)!.title, "Weekday lunch");
-  store.rename("nobody", "ignored");
-  store.remove(FOOD_SCOPE.id);
-  assert.deepEqual(store.list(), []);
-  assert.equal(store.read(FOOD_SCOPE.id), undefined);
-});
-
-test("equal storage gives back the same array", () => {
-  // `list` is a `useSyncExternalStore` snapshot and React compares snapshots
-  // by identity, so a fresh array per call is an infinite render loop — which
-  // is how this was found, as a blank app page and a depth-exceeded error.
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
-  assert.equal(store.list(), store.list());
-  store.save(FOOD_SCOPE);
-  const after = store.list();
-  assert.equal(after, store.list());
-  assert.notEqual(after.length, 0);
-});
-
-test("a write tells the subscribers", () => {
-  const store = createAppStore(SAMPLE_PROVIDERS.capabilities, memoryStorage(), clock);
-  let calls = 0;
-  const stop = store.subscribe(() => { calls += 1; });
-  store.save(FOOD_SCOPE);
-  store.remove(FOOD_SCOPE.id);
-  assert.equal(calls, 2);
-  stop();
-  store.save(FOOD_SCOPE);
-  assert.equal(calls, 2);
+  assert.match(portalMismatch("https://devext.arcgis.com", null)!, /there is no sign-in/);
 });

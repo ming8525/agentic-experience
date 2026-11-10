@@ -1,0 +1,220 @@
+/**
+ * Everything the app reaches outside its own origin, answered in the test.
+ *
+ * - The sign-in: a syntactically valid credential is put where a reload finds
+ *   one, the tab's sessionStorage. Its token is a made-up string; nothing here
+ *   ever holds a real one.
+ * - The model: `POST {baseURL}/responses` is answered from a script, in the
+ *   Responses wire format the transport validates, and every request is kept
+ *   for the test to read.
+ * - The map: the portal's item and data, the layer's `?f=json` and its
+ *   `/query` are answered from `fixtures/map.ts`; every query is kept.
+ * - The portal's geocoder: `findAddressCandidates` answers one landmark;
+ *   every request is kept, and nothing else of the geocoder is answered.
+ * - The ArcGIS SDK's assets (workers, wasm), which it loads from its CDN, are
+ *   served from the installed `@arcgis/core`.
+ *
+ * Anything else outside the origin is aborted, so a test cannot pass by
+ * reaching the network.
+ */
+
+import { readFile, realpath } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Page, Route } from "@playwright/test";
+
+import {
+  FEATURES, GEOCODED, GEOCODER_URL, ITEM, ITEM_DATA, ITEM_ID, LAYER, LAYER_URL, PORTAL, PORTAL_SELF, type Feature, type LayerJSON,
+} from "../fixtures/map.js";
+
+/** The key and shape `packages/web/src/auth/pkce-session.ts` reads back. */
+export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
+export const STUB_TOKEN = "e2e-stub-token-not-a-credential";
+export const MODEL = "gpt-6-astra";
+export const MODEL_URL = "https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1/responses";
+
+/** The page's origin, with credentials allowed: the SDK sends cookies to ArcGIS hosts. */
+const CORS = { "access-control-allow-origin": "http://127.0.0.1:5186", "access-control-allow-credentials": "true" };
+const PREFLIGHT = {
+  ...CORS,
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type, x-esri-authorization, authorization",
+  "access-control-max-age": "600",
+};
+
+/**
+ * A credential that is there when the page first loads, once per tab: a
+ * reload then finds whatever the app itself left in storage, not a new seed.
+ */
+export async function seedCredential(page: Page): Promise<void> {
+  await page.addInitScript(({ key, token, portal, model }) => {
+    if (sessionStorage.getItem("e2e/seeded")) return;
+    sessionStorage.setItem("e2e/seeded", "1");
+    sessionStorage.setItem(key, JSON.stringify({ portal, model, accessToken: token, expiresAt: Date.now() + 3_600_000 }));
+  }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, model: MODEL });
+}
+
+/** One model response: a tool call, or the final sentence. */
+export type Step =
+  | { readonly call: string; readonly args: Record<string, unknown> }
+  | { readonly say: string };
+
+export interface ModelRequest {
+  readonly body: {
+    readonly input: readonly Record<string, unknown>[];
+    readonly tools?: readonly { name: string }[];
+    readonly [key: string]: unknown;
+  };
+  readonly headers: Record<string, string>;
+}
+
+export interface StubOptions {
+  /** The model's responses, in order. A request past the end is answered 500. */
+  readonly model?: readonly Step[];
+  /** Changes the layer's `?f=json`, e.g. to take a capability away. */
+  readonly layer?: (layer: LayerJSON) => unknown;
+  /** Rows for a statistics query, from its parameters. */
+  readonly statistics?: (params: URLSearchParams) => readonly Record<string, unknown>[];
+}
+
+export interface Stubs {
+  /** Every request to the model, in order. */
+  readonly modelRequests: ModelRequest[];
+  /** Every `/query` to the layer, as its parameters, in order. */
+  readonly queries: URLSearchParams[];
+  /** Every request to the geocoder, as its parameters, in order. */
+  readonly geocodes: URLSearchParams[];
+  /** Hosts asked for that nothing here answers. */
+  readonly aborted: string[];
+}
+
+async function sdkAssets(): Promise<{ dir: string; prefix: string }> {
+  const root = await realpath(fileURLToPath(new URL("../../apps/app/node_modules/@arcgis/core", import.meta.url)));
+  const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as { version: string };
+  return { dir: path.join(root, "assets"), prefix: `https://js.arcgis.com/${version}/@arcgis/core/assets/` };
+}
+
+const TYPES: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
+
+function json(route: Route, body: unknown): Promise<void> {
+  return route.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+
+function paramsOf(url: URL, postData: string | null): URLSearchParams {
+  const params = new URLSearchParams(url.search);
+  if (postData) for (const [key, value] of new URLSearchParams(postData)) params.append(key, value);
+  return params;
+}
+
+function objectIdsOf(params: URLSearchParams): number[] | null {
+  const ids = params.get("objectIds");
+  return ids ? ids.split(",").map(Number) : null;
+}
+
+function answerQuery(params: URLSearchParams, options: StubOptions): unknown {
+  const ids = objectIdsOf(params);
+  const rows: readonly Feature[] = ids ? FEATURES.filter((feature) => ids.includes(feature.attributes["FID"] as number)) : FEATURES;
+  // Asked with returnCountOnly too: the extent is what decides.
+  if (params.get("returnExtentOnly") === "true") {
+    const xs = rows.map((row) => row.geometry.x), ys = rows.map((row) => row.geometry.y);
+    return {
+      count: rows.length,
+      extent: rows.length === 0 ? null : {
+        xmin: Math.min(...xs), ymin: Math.min(...ys), xmax: Math.max(...xs), ymax: Math.max(...ys),
+        spatialReference: { wkid: 102100, latestWkid: 3857 },
+      },
+    };
+  }
+  if (params.get("returnCountOnly") === "true") return { count: rows.length };
+  if (params.get("returnIdsOnly") === "true") return { objectIdFieldName: "FID", objectIds: rows.map((row) => row.attributes["FID"]) };
+  if (params.get("outStatistics")) {
+    return { features: (options.statistics?.(params) ?? []).map((attributes) => ({ attributes })) };
+  }
+  const offset = Number(params.get("resultOffset") ?? 0);
+  const count = Number(params.get("resultRecordCount") ?? rows.length);
+  const outFields = (params.get("outFields") ?? "*").split(",").map((entry) => entry.trim());
+  const geometry = params.get("returnGeometry") !== "false";
+  return {
+    objectIdFieldName: "FID",
+    geometryType: "esriGeometryPoint",
+    spatialReference: { wkid: 102100, latestWkid: 3857 },
+    fields: LAYER.fields,
+    exceededTransferLimit: false,
+    features: rows.slice(offset, offset + count).map((row) => {
+      const attributes: Record<string, unknown> = {};
+      for (const field of outFields) {
+        if (field === "*") Object.assign(attributes, row.attributes);
+        else if (/\s+AS\s+/i.test(field)) attributes[field.split(/\s+AS\s+/i)[1]!] = (row.attributes["FID"] as number) / 10;
+        else if (field in row.attributes) attributes[field] = row.attributes[field];
+      }
+      return geometry ? { attributes, geometry: row.geometry } : { attributes };
+    }),
+  };
+}
+
+function responseFor(step: Step, n: number): unknown {
+  // Every response carries a reasoning item, as the service's do: the app must not replay it.
+  const reasoning = { type: "reasoning", id: `rs_${n}`, summary: [{ type: "summary_text", text: "stub" }] };
+  const item = "call" in step
+    ? { type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: step.call, arguments: JSON.stringify(step.args), status: "completed" }
+    : { type: "message", id: `msg_${n}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: step.say, annotations: [] }] };
+  return { object: "response", id: `resp_${n}`, model: MODEL, status: "completed", error: null, incomplete_details: null, output: [reasoning, item] };
+}
+
+/** Installs every stub on the page's context. Call before the first navigation. */
+export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs> {
+  const assets = await sdkAssets();
+  const script = [...(options.model ?? [])];
+  const stubs: Stubs = { modelRequests: [], queries: [], geocodes: [], aborted: [] };
+  const portal = `${PORTAL}/sharing/rest`;
+
+  await page.context().route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const address = `${url.origin}${url.pathname}`;
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: PREFLIGHT });
+
+    if (request.url().startsWith(assets.prefix)) {
+      const file = path.join(assets.dir, decodeURIComponent(url.pathname.slice(new URL(assets.prefix).pathname.length)));
+      if (!file.startsWith(assets.dir)) return route.abort();
+      try {
+        return await route.fulfill({ status: 200, headers: { ...CORS, "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }, body: await readFile(file) });
+      } catch {
+        return route.fulfill({ status: 404, headers: CORS });
+      }
+    }
+
+    if (address === MODEL_URL) {
+      stubs.modelRequests.push({ body: request.postDataJSON(), headers: request.headers() });
+      const step = script.shift();
+      if (!step) return route.fulfill({ status: 500, headers: CORS });
+      return json(route, responseFor(step, stubs.modelRequests.length));
+    }
+
+    if (address === `${portal}/portals/self`) return json(route, PORTAL_SELF);
+    if (address === `${portal}/content/items/${ITEM_ID}`) return json(route, ITEM);
+    if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, ITEM_DATA);
+    if (address === LAYER_URL) return json(route, options.layer ? options.layer(structuredClone(LAYER)) : LAYER);
+    if (address === `${LAYER_URL}/query`) {
+      const params = paramsOf(url, request.postData());
+      stubs.queries.push(params);
+      return json(route, answerQuery(params, options));
+    }
+
+    if (address === `${GEOCODER_URL}/findAddressCandidates`) {
+      stubs.geocodes.push(paramsOf(url, request.postData()));
+      return json(route, GEOCODED);
+    }
+
+    stubs.aborted.push(address);
+    return route.abort();
+  });
+  return stubs;
+}
+
+/** What the app told the model each tool call returned, in order. */
+export function toolOutputs(request: ModelRequest): string[] {
+  return request.body.input
+    .filter((item) => item["type"] === "function_call_output")
+    .map((item) => typeof item["output"] === "string" ? item["output"] : JSON.stringify(item["output"]));
+}

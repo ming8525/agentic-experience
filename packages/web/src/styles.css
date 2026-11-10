@@ -328,30 +328,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .app-composer button { padding: 9px 16px; color: var(--paper); background: var(--ink); border: none; border-radius: 8px; font-size: 13px; }
 .app-composer button:disabled, .app-composer input:disabled { opacity: .5; cursor: default; }
 
-/* --- The two programs. The builder is apps/builder; an app is AppPage at #/<id>. --- */
-
-.masthead-link { margin-left: auto; font-size: 12px; color: var(--muted); }
-.masthead-link:hover { color: var(--accent); }
-
-/* An app in the builder's preview frame draws no chrome of its own: the frame
-   is already inside a page that has a masthead and a sign-in. */
-/* Inside the builder's frame the page is already surrounded by chrome, so it
-   drops the masthead and the outer gutter — but not all of its breathing room. */
-.app-shell.is-preview { padding: 0 20px; }
-.app-shell.is-preview .spike { margin: 20px 0; }
-
-.app-index { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.app-index li { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
-.app-index a { font-size: 15px; font-weight: 500; }
-.app-index .subtle { font-size: 12px; color: var(--muted); }
-
-.preview-frame { width: 100%; height: 680px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.preview .spike-controls { gap: 12px; }
-.preview .spike-controls .subtle { font-size: 12px; color: var(--muted); }
-
-/* --- Signing in: one screen, shown instead of the page, never beside it. --- */
-
-.login-page { max-width: 680px; padding: 48px 0 24px; display: grid; gap: 28px; }
+/* Signing in: its own screen, before any page. */
+.login-page { width: min(680px, 100% - 40px); margin: 0 auto; padding: 48px 0 24px; display: grid; gap: 28px; }
 .login-intro h1 { margin: 10px 0 0; }
 .login-intro p { margin: 15px 0 0; font-size: 13px; color: var(--muted); }
 .login-form { display: grid; gap: 16px; padding: 24px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; }
@@ -364,3 +342,96 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .connection-badge { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
 .link-button { padding: 0; background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .link-button:hover { color: var(--accent); }
+
+/* A map app: the map, and the conversation about it. */
+.map-app { display: flex; flex-direction: column; height: 100vh; }
+.map-app-head { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.map-app-head .connection-badge { margin-left: auto; }
+.map-app-body { display: grid; grid-template-columns: minmax(0, 1fr) 440px; flex: 1; min-height: 0; }
+.map-app-map { position: relative; min-width: 0; }
+.map-app-view { position: absolute; inset: 0; }
+.map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
+.map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--paper); }
+.map-app-empty { max-width: 640px; margin: 80px auto; }
+.chat-log { flex: 1; overflow-y: auto; margin: 0; padding: 16px; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.chat-user { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 3px 12px; background: var(--accent); color: var(--paper); font-size: 13px; white-space: pre-wrap; }
+.chat-assistant { align-self: stretch; font-size: 13px; }
+.chat-assistant p { margin: 6px 0 0; white-space: pre-wrap; }
+.chat-surface { padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.chat-note { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.chat-error { padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
+.chat-composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.chat-composer input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+
+/* The apps list and the builder. */
+.apps-page { width: min(760px, 100% - 40px); margin: 32px auto; }
+.apps-list { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.apps-list li { display: grid; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.apps-list .subtle { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-actions { display: flex; gap: 12px; font-size: 12px; }
+.builder { display: flex; flex-direction: column; height: 100vh; }
+.builder-head { gap: 12px; }
+.builder-head .connection-badge { margin-left: 0; }
+.builder-title { flex: 0 1 280px; min-width: 120px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); }
+.builder-title:hover, .builder-title:focus { border-color: var(--line); background: var(--paper); outline: none; }
+.builder-map { position: relative; }
+.builder-map > .secondary-button { padding: 7px 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.builder-state { margin-left: auto; color: var(--muted); font-size: 12px; }
+.builder-state.is-dirty { color: var(--accent); }
+.builder-head .primary-button { min-height: 32px; padding: 6px 14px; }
+.text-button.is-disabled { color: var(--muted); border-color: transparent; cursor: default; }
+.builder-problem { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.map-picker { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; width: 420px; max-height: 70vh; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(15 30 45 / 14%); font-size: 13px; }
+.map-picker form { display: flex; gap: 8px; }
+.map-picker input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }
+.map-picker .secondary-button { padding: 7px 12px; }
+.map-picker .subtle { margin: 0; color: var(--muted); font-size: 12px; }
+.map-picker-list { margin: 0; padding: 0; list-style: none; overflow-y: auto; display: grid; gap: 2px; }
+.map-picker-list button { width: 100%; display: grid; gap: 2px; padding: 8px 10px; text-align: left; background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer; }
+.map-picker-list button:hover { background: #f1f5f9; }
+.map-picker-list button[aria-current="true"] { background: #e6f2f3; }
+.map-picker-id { padding-top: 10px; border-top: 1px solid var(--line); }
+.builder-body { display: grid; grid-template-columns: 380px minmax(0, 1fr); flex: 1; min-height: 0; }
+.builder-conversation { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--paper); }
+.builder-summary { padding: 12px 16px; border-bottom: 1px solid var(--line); background: #f8fafc; font-size: 12px; }
+.builder-summary p { margin: 0; }
+.builder-summary-title { font-weight: 600; font-size: 13px; }
+.builder-summary-intent { margin-top: 4px !important; max-height: 7.5em; overflow-y: auto; line-height: 1.5; white-space: pre-wrap; }
+.builder-summary-intent.subtle { color: var(--muted); }
+.map-app-body.is-chat-collapsed { grid-template-columns: minmax(0, 1fr); }
+/* `hidden` alone loses to `.map-app-chat { display: flex }`. */
+.map-app-chat[hidden] { display: none; }
+.map-app-try { position: absolute; top: 16px; right: 16px; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--paper); color: var(--accent); font-size: 12px; box-shadow: 0 2px 8px rgb(15 30 45 / 12%); cursor: pointer; }
+.builder-preview { display: flex; min-width: 0; min-height: 0; }
+.builder-preview > .map-app-body { flex: 1; }
+.builder-preview > .chat-note { margin: 24px; }
+
+/*
+ * A long answer scrolls inside itself, so one answer does not fill the chat.
+ * On the surface, not its List: the renderer gives a List no class or
+ * attribute to select it by.
+ */
+.chat-surface {
+  max-height: min(28rem, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* IconButton (packages/runtime/src/ui): a quiet square, coloured on hover. */
+.map-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--a2ui-color-primary, #0079c1);
+  cursor: pointer;
+}
+.map-icon-button:hover { background: color-mix(in srgb, currentColor 10%, transparent); border-color: color-mix(in srgb, currentColor 25%, transparent); }
+.map-icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.map-icon-button svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }

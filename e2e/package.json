@@ -1,0 +1,15 @@
+{
+  "name": "@agentic-workspace/e2e",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Playwright journeys through the app in Chromium, with the sign-in, the model and the map's services stubbed.",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "vite": "8.3.4"
+  }
+}
