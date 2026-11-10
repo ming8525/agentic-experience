@@ -1,0 +1,69 @@
+/**
+ * A conversation as a transcript, with no React in it.
+ *
+ * What the app's chat and the builder's share: the entries, whether a turn is
+ * running, and the sentences a next turn carries. What answers a turn — an
+ * agent, its tools, a surface — is the runner's, built on top of this.
+ */
+
+/** Earlier sentences a turn carries. Older ones drop off; what matters beyond them is the runner's to carry. */
+export const HISTORY_LIMIT = 12;
+
+/** One line of the conversation as a model is told it. Sentences only — never a tool result. */
+export interface DialogueMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+/** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
+export type ChatEntry<S = unknown> =
+  | { readonly kind: "user"; readonly text: string }
+  | { readonly kind: "assistant"; readonly text: string; readonly surface?: { readonly id: string; readonly view: S } }
+  /** What ran: a tool the model called, or an action a click ran. */
+  | { readonly kind: "note"; readonly text: string }
+  | { readonly kind: "error"; readonly text: string };
+
+export interface ChatState<S = unknown> {
+  readonly entries: readonly ChatEntry<S>[];
+  readonly busy: boolean;
+}
+
+/** What a view needs: a transcript to read and a way to ask. */
+export interface ChatSource<S = unknown> {
+  getState(): ChatState<S>;
+  subscribe(listener: () => void): () => void;
+  ask(text: string): Promise<void>;
+}
+
+export interface Transcript<S = unknown> {
+  getState(): ChatState<S>;
+  subscribe(listener: () => void): () => void;
+  append(entry: ChatEntry<S>): void;
+  setBusy(busy: boolean): void;
+  /** The last sentences, oldest first, for the next turn. */
+  dialogue(): DialogueMessage[];
+}
+
+export function createTranscript<S = unknown>(): Transcript<S> {
+  let state: ChatState<S> = { entries: [], busy: false };
+  const listeners = new Set<() => void>();
+
+  function update(patch: Partial<ChatState<S>>): void {
+    state = { ...state, ...patch };
+    for (const listener of listeners) listener();
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    append: (entry) => update({ entries: [...state.entries, entry] }),
+    setBusy: (busy) => update({ busy }),
+    dialogue: () => state.entries
+      .flatMap((entry): DialogueMessage[] =>
+        entry.kind === "user" || (entry.kind === "assistant" && entry.text) ? [{ role: entry.kind, text: entry.text }] : [])
+      .slice(-HISTORY_LIMIT),
+  };
+}

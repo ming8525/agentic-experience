@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/definition": "workspace:*",
     "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/runtime": "workspace:*",
     "@agentic-workspace/web": "workspace:*",

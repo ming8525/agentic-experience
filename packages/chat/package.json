@@ -1,0 +1,20 @@
+{
+  "name": "@agentic-workspace/chat",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A conversation as a transcript, and on screen. Knows nothing about maps or agents: the app's chat and the builder's share it.",
+  "exports": {
+    "./ChatView.js": "./src/ChatView.tsx",
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0"
+  }
+}

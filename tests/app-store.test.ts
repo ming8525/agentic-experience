@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/runtime/app-definition.js";
-import { createAppStore } from "@agentic-workspace/runtime/app-store.js";
+import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import { createAppStore } from "@agentic-workspace/definition/app-store.js";
 
 const CHICAGO: MapAppDefinition = {
   title: "芝加哥案件查询",

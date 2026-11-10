@@ -6,7 +6,6 @@
   "description": "The app: a main map and a conversation about it, answered with generated UI.",
   "exports": {
     "./AppPage.js": "./src/AppPage.tsx",
-    "./ChatView.js": "./src/ChatView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {
@@ -16,7 +15,9 @@
     "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
     "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
+    "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/definition": "workspace:*",
     "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/web": "workspace:*",
     "@langchain/core": "1.3.4",

@@ -17,9 +17,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
-import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
-import { ChatView } from "@agentic-workspace/runtime/ChatView.js";
+import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import {
   AppDefinitionError,
   DEFAULT_INTENT,
@@ -27,8 +25,10 @@ import {
   parseDefinition,
   portalMismatch,
   type MapAppDefinition,
-} from "@agentic-workspace/runtime/app-definition.js";
-import type { AppStore } from "@agentic-workspace/runtime/app-store.js";
+} from "@agentic-workspace/definition/app-definition.js";
+import type { AppStore } from "@agentic-workspace/definition/app-store.js";
+import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
+import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { createBuilderAgent } from "./agent/builder-agent.js";

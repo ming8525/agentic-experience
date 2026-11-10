@@ -1,16 +1,14 @@
 /**
  * The builder's conversation, turn by turn, with no React in it.
  *
- * The same transcript shape as the app's chat (`ChatState`), so the same
+ * The same transcript as the app's chat (`createTranscript`), so the same
  * `ChatView` shows it. Its answers are words only, for now; what a turn
  * changed shows in the definition beside the conversation, and each tool call
  * is a note in the transcript, as the app's are.
  */
 
+import { createTranscript, type ChatSource } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { HISTORY_LIMIT, type ChatEntry, type ChatState } from "@agentic-workspace/runtime/agent/chat-runner.js";
-import type { DialogueMessage } from "@agentic-workspace/runtime/agent/map-prompt.js";
-import type { ChatSource } from "@agentic-workspace/runtime/ChatView.js";
 import type { BuilderAgent } from "./builder-agent.js";
 
 export interface BuilderRunnerOptions {
@@ -20,39 +18,23 @@ export interface BuilderRunnerOptions {
 }
 
 export function createBuilderRunner(options: BuilderRunnerOptions): ChatSource {
-  let state: ChatState = { entries: [], busy: false };
+  const transcript = createTranscript();
+  const { append } = transcript;
   let agent: BuilderAgent | undefined;
-  const listeners = new Set<() => void>();
-
-  function update(patch: Partial<ChatState>): void {
-    state = { ...state, ...patch };
-    for (const listener of listeners) listener();
-  }
-  const append = (entry: ChatEntry) => update({ entries: [...state.entries, entry] });
-
-  function dialogue(): DialogueMessage[] {
-    return state.entries
-      .flatMap((entry): DialogueMessage[] =>
-        entry.kind === "user" || (entry.kind === "assistant" && entry.text) ? [{ role: entry.kind, text: entry.text }] : [])
-      .slice(-HISTORY_LIMIT);
-  }
 
   return {
-    getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    getState: transcript.getState,
+    subscribe: transcript.subscribe,
     async ask(text) {
-      if (state.busy) return;
+      if (transcript.getState().busy) return;
       const connection = options.readConnection();
-      const history = dialogue();
+      const history = transcript.dialogue();
       append({ kind: "user", text });
       if (!connection) {
         append({ kind: "error", text: "There is no model connection. Sign in again." });
         return;
       }
-      update({ busy: true });
+      transcript.setBusy(true);
       try {
         agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "note", text: `${name}: ${summary}` }) });
         const outcome = await agent.generate({ userText: text, history });
@@ -60,7 +42,7 @@ export function createBuilderRunner(options: BuilderRunnerOptions): ChatSource {
       } catch (error) {
         append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}` });
       } finally {
-        update({ busy: false });
+        transcript.setBusy(false);
       }
     },
   };

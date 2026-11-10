@@ -11,6 +11,7 @@
  * map belongs in that app's intent.
  */
 
+import type { DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import { MAP_ACTIONS } from "@agentic-workspace/map/session.js";
 
 /** The button action that comes back as the user's next message. */
@@ -80,12 +81,6 @@ export function buildMapSystemPrompt({ intent }: { readonly intent: string }): s
     "== Surfaces ==",
     ...SURFACE_RULES.map((rule, index) => `${index + 1}. ${rule}`),
   ].join("\n");
-}
-
-/** One line of the conversation. Sentences only — never a tool result. */
-export interface DialogueMessage {
-  readonly role: "user" | "assistant";
-  readonly text: string;
 }
 
 export interface MapTurnContext {

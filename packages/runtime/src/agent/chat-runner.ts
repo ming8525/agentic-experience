@@ -19,31 +19,17 @@
 
 import { A2UI_PROTOCOL_VERSION, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
+import { createTranscript, type ChatEntry, type ChatSource } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import { TurnError, type MapAgent } from "./map-agent.js";
-import { ASK_ACTION, type DialogueMessage } from "./map-prompt.js";
-
-/** Earlier sentences a turn carries. Older ones drop off; the map state carries what matters. */
-export const HISTORY_LIMIT = 12;
+import { ASK_ACTION } from "./map-prompt.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface TurnSurface {
   ingest(messages: readonly SpecA2UIMessage[]): void;
-}
-
-export type ChatEntry<S extends TurnSurface = TurnSurface> =
-  | { readonly kind: "user"; readonly text: string }
-  | { readonly kind: "assistant"; readonly text: string; readonly surface?: { readonly id: string; readonly view: S } }
-  /** What ran: a tool the model called, or a map action a click ran. */
-  | { readonly kind: "note"; readonly text: string }
-  | { readonly kind: "error"; readonly text: string };
-
-export interface ChatState<S extends TurnSurface = TurnSurface> {
-  readonly entries: readonly ChatEntry<S>[];
-  readonly busy: boolean;
 }
 
 export interface ChatRunnerOptions<S extends TurnSurface> {
@@ -57,10 +43,7 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   readConnection(): ConnectionSettings | null;
 }
 
-export interface ChatRunner<S extends TurnSurface = TurnSurface> {
-  getState(): ChatState<S>;
-  subscribe(listener: () => void): () => void;
-  ask(text: string): Promise<void>;
+export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
   /** Something the page saw that belongs in the transcript, such as a render error. */
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
   /** A button in a generated surface. */
@@ -69,28 +52,10 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> {
 
 export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptions<S>): ChatRunner<S> {
   const { session, schema } = options;
-  let state: ChatState<S> = { entries: [], busy: false };
+  const transcript = createTranscript<S>();
+  const { append } = transcript;
   let agent: MapAgent | undefined;
   let turns = 0;
-  const listeners = new Set<() => void>();
-
-  function update(patch: Partial<ChatState<S>>): void {
-    state = { ...state, ...patch };
-    for (const listener of listeners) listener();
-  }
-
-  function append(entry: ChatEntry<S>): void {
-    update({ entries: [...state.entries, entry] });
-  }
-
-  function dialogue(): DialogueMessage[] {
-    return state.entries
-      .flatMap((entry): DialogueMessage[] =>
-        entry.kind === "user" || (entry.kind === "assistant" && entry.text)
-          ? [{ role: entry.kind, text: entry.text }]
-          : [])
-      .slice(-HISTORY_LIMIT);
-  }
 
   function agentFor(connection: ConnectionSettings): MapAgent {
     agent ??= options.createAgent(connection, {
@@ -100,9 +65,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   async function ask(text: string): Promise<void> {
-    if (state.busy) return;
+    if (transcript.getState().busy) return;
     const connection = options.readConnection();
-    const history = dialogue();
+    const history = transcript.dialogue();
     append({ kind: "user", text });
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in to talk to this map." });
@@ -110,7 +75,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     }
     turns += 1;
     const surfaceId = `turn-${turns}`;
-    update({ busy: true });
+    transcript.setBusy(true);
     try {
       const [schemaText, mapState] = await Promise.all([schema.describe(text), session.describeState()]);
       const outcome = await agentFor(connection).generate({ userText: text, history, schema: schemaText, mapState, surfaceId });
@@ -133,16 +98,13 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });
     } finally {
-      update({ busy: false });
+      transcript.setBusy(false);
     }
   }
 
   return {
-    getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    getState: transcript.getState,
+    subscribe: transcript.subscribe,
     ask,
     report: append,
     async click(name, context) {

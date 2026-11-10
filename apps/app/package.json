@@ -13,6 +13,7 @@
   "dependencies": {
     "@a2ui/web_core": "0.11.0",
     "@agentic-workspace/builder": "workspace:*",
+    "@agentic-workspace/definition": "workspace:*",
     "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/runtime": "workspace:*",
     "@agentic-workspace/web": "workspace:*",

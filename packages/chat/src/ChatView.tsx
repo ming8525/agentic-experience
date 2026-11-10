@@ -10,15 +10,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import type { ChatEntry, ChatState, TurnSurface } from "./agent/chat-runner.js";
+import type { ChatEntry, ChatSource } from "./transcript.js";
 
-export interface ChatSource<S extends TurnSurface = TurnSurface> {
-  getState(): ChatState<S>;
-  subscribe(listener: () => void): () => void;
-  ask(text: string): Promise<void>;
-}
-
-export interface ChatViewProps<S extends TurnSurface> {
+export interface ChatViewProps<S> {
   readonly source: ChatSource<S>;
   /** False when there is no model to ask; the composer is not offered. */
   readonly ready: boolean;
@@ -29,7 +23,7 @@ export interface ChatViewProps<S extends TurnSurface> {
   readonly renderSurface?: (view: S) => ReactNode;
 }
 
-function Entry<S extends TurnSurface>({ entry, renderSurface }: { readonly entry: ChatEntry<S>; readonly renderSurface?: (view: S) => ReactNode }) {
+function Entry<S>({ entry, renderSurface }: { readonly entry: ChatEntry<S>; readonly renderSurface?: (view: S) => ReactNode }) {
   switch (entry.kind) {
     case "user":
       return <li className="chat-user">{entry.text}</li>;
@@ -51,7 +45,7 @@ function Entry<S extends TurnSurface>({ entry, renderSurface }: { readonly entry
   }
 }
 
-export function ChatView<S extends TurnSurface>({ source, ready, emptyText, composerLabel, renderSurface }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
