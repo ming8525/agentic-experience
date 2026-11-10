@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 
-import type { AppStore } from "@agentic-workspace/runtime/app-store.js";
+import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
 

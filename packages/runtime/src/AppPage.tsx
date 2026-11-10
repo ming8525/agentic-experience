@@ -17,7 +17,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { UIAgentSurface, UIThemeProvider, basicCatalog } from "@agentic-ui-experience/ui-react";
 import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
+import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -26,8 +28,6 @@ import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/mo
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
-import { portalMismatch, type MapAppDefinition } from "./app-definition.js";
-import { ChatView } from "./ChatView.js";
 import { ICON_BUTTON_DESCRIPTION } from "./ui/icon-button.js";
 import { IconButton } from "./ui/IconButton.js";
 

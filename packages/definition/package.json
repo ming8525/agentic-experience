@@ -1,0 +1,17 @@
+{
+  "name": "@agentic-workspace/definition",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "What an app is — a web map and what it is for — checked on the way in, and where it is kept. The contract between the builder and the runtime.",
+  "exports": {
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-workspace/map": "workspace:*",
+    "@agentic-workspace/web": "workspace:*"
+  }
+}

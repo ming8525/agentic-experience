@@ -3,7 +3,9 @@
  *
  * ```
  * builder ─→ runtime ─→ map ─→ core
- *                └──────→ web ──↑
+ *    │          ├─────→ web ──↑
+ *    ├──────────┼─────→ definition ─→ map, web
+ *    └──────────┴─────→ chat
  * ```
  *
  * `core` is what every program must agree on — the scoped catalog and its
@@ -11,9 +13,12 @@
  * a browser global there is a type error. `map` is what a conversation can do
  * to a map, knowing layers and fields and never a particular map; only its
  * `arcgis/` directory touches the SDK. `web` is the browser half: sign-in and
- * page chrome. `runtime` is the app. `builder` binds an app to a map and
- * previews it with the runtime's own component; the runtime never imports the
- * builder, so an app can be deployed without it.
+ * page chrome. `definition` is what an app is, the contract the builder writes
+ * and the runtime reads; `chat` is a conversation as a transcript and on
+ * screen, shared by both. `runtime` is the app. `builder` binds an app to a
+ * map and previews it with the runtime's own page, and takes nothing else from
+ * it; the runtime never imports the builder, so an app can be deployed without
+ * it.
  *
  * Each layer is a workspace package whose manifest states its dependencies.
  * pnpm enforces part of that and not the rest, which is what this file is for:
@@ -35,16 +40,24 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "web" | "map" | "runtime" | "builder";
+type Layer = "core" | "web" | "map" | "definition" | "chat" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   core: [],
   web: ["core"],
   map: ["core"],
-  runtime: ["core", "web", "map"],
-  builder: ["core", "web", "map", "runtime"],
+  definition: ["map", "web"],
+  chat: [],
+  runtime: ["core", "web", "map", "definition", "chat"],
+  builder: ["core", "web", "map", "definition", "chat", "runtime"],
 };
+
+/**
+ * What the builder may take from the runtime: the app's page, which it
+ * previews as it is. Anything more and the preview could drift from the app.
+ */
+const BUILDER_FROM_RUNTIME = [`${SCOPE}runtime/AppPage.js`];
 
 const LAYERS = Object.keys(MAY_IMPORT) as Layer[];
 
@@ -137,6 +150,8 @@ test("no layer imports from a layer it may not see", () => {
         const to = packageNameOf(specifier).slice(SCOPE.length) as Layer;
         if (to !== from && !MAY_IMPORT[from].includes(to)) {
           violations.push(`${path.relative(ROOT, file)} → ${specifier} (${from} may not import ${to})`);
+        } else if (from === "builder" && to === "runtime" && !BUILDER_FROM_RUNTIME.includes(specifier)) {
+          violations.push(`${path.relative(ROOT, file)} → ${specifier} (the builder takes only the app's page from the runtime)`);
         }
       }
     }

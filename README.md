@@ -45,11 +45,14 @@ binds one.
 packages/core       the scoped A2UI catalog and its checks, the model transport. No DOM.
 packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
-packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt,
-                    the app definition and its store, ChatView (shared with the builder)
+packages/definition what an app is (map + intent), its checks and its store: the contract
+                    the builder writes and the runtime reads
+packages/chat       a conversation as a transcript and on screen (ChatView), shared by
+                    the app's chat and the builder's
+packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt
 packages/builder    the builder page and its conversation (setTitle, setIntent), the map
-                    picker, the apps list.
-                    The runtime never imports it.
+                    picker, the apps list. Takes only the app's page from the runtime;
+                    the runtime never imports it.
 apps/app            the one deployable: routes, and the sign-in shared by every page
 tests               node:test, no browser; a fake map port and a scripted model
 e2e                 Playwright in Chromium: sign-in, model and map services stubbed

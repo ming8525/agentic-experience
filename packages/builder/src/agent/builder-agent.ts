@@ -22,7 +22,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText } from "@agentic-workspace/core/model/tool-loop.js";
-import { checkIntent, checkTitle, MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/runtime/app-definition.js";
+import { checkIntent, checkTitle, MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/definition/app-definition.js";
 import { BUILDER_SYSTEM_PROMPT, buildBuilderTurnMessage, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
 
 /** Low enough that nothing a tool says is evicted to a file; these replies are a sentence. */

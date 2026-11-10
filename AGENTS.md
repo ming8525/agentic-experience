@@ -37,13 +37,15 @@ We are validating a pattern, not finishing a case.
 | **Derived knowledge** | The map's layers, fields, types, values | read at runtime, never stored |
 
 - `MapAppDefinition { title?, map: { portal, itemId }, intent }`, stored as
-  `StoredApp { id, version: 1, savedAt, definition }` (`packages/runtime/src/app-definition.ts`).
+  `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the builder writes and the runtime reads).
   Everything read back goes through `parseDefinition`, which refuses rather than guesses.
 - An app stores only the item id, not the fields it uses. View state (extent, filters,
   highlight) belongs to the session.
 - The builder (`packages/builder`) previews the app itself (`MapApp`) and writes the
-  definition through a conversation whose tools share the save-time checks. **The runtime
-  never imports the builder** (`tests/boundaries.test.ts`).
+  definition through a conversation whose tools share the save-time checks. It takes only
+  the app's page from the runtime, so the preview is the app; **the runtime never imports
+  the builder** (`tests/boundaries.test.ts`). Both conversations share `packages/chat`
+  (the transcript and `ChatView`).
 - One document, one sign-in: every page is in-page navigation; the credential is kept in
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on

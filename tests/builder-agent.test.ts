@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createBuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
-import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/runtime/app-definition.js";
+import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/definition/app-definition.js";
 import { CRIMES } from "./support/fake-map.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 

@@ -10,10 +10,10 @@
  * changed, and would be the one place an app recorded what it depends on.
  */
 
+import type { DialogueMessage } from "@agentic-workspace/chat/transcript.js";
+import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { describeLayer } from "@agentic-workspace/map/schema-index.js";
-import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS } from "@agentic-workspace/runtime/app-definition.js";
-import type { DialogueMessage } from "@agentic-workspace/runtime/agent/map-prompt.js";
 
 export const BUILDER_SYSTEM_PROMPT = [
   "You help an author build a conversational map app. An app is a web map and a statement of what the app is for (its intent). Another assistant, the app's assistant, will read the intent as part of its instructions, and will answer the app's users by querying the map, filtering it, zooming to features and drawing results in a chat.",
