@@ -262,7 +262,8 @@ export function createMapSession(port: MapPort): MapSession {
         continue;
       }
       if (!layer.outFieldExpressions) {
-        throw new Refusal(`layer "${layer.id}" does not return calculated columns, so outFields takes fields: ${quoteList(layer.fields.map((entry) => entry.name))}`);
+        throw new Refusal(`layer "${layer.id}" does not return calculated columns, so outFields takes fields: ${quoteList(layer.fields.map((entry) => entry.name))}.`
+          + ` For a value per feature, make it a statistic over the expression, grouped by ${layer.objectIdField} and the fields to show.`);
       }
       const match = /^(.*\S)\s+AS\s+([A-Za-z_]\w*)$/is.exec(name.trim());
       if (!match) throw new Refusal(`outFields "${name}" is an expression; name its column: "<expression> AS <name>"`);
@@ -875,9 +876,9 @@ export function createMapSession(port: MapPort): MapSession {
               outFields: {
                 type: "array",
                 items: { type: "string" },
-                description: "Feature queries only: the fields each row carries. Defaults to every field. Where the layer allows"
-                  + ' SQL expressions in outFields, an entry may be "<expression> AS <name>" for a value per feature that no field'
-                  + " holds; orderBy may name it.",
+                description: "Feature queries only: the fields each row carries. Defaults to every field. Only where the schema"
+                  + ' says outFields may hold SQL expressions, an entry may be "<expression> AS <name>" for a value per feature that'
+                  + " no field holds; orderBy may name it. Elsewhere, use a statistic over the expression, grouped by the object id field.",
               },
               statistics: {
                 type: "array",

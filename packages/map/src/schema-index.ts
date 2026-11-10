@@ -34,7 +34,9 @@ function describeField(field: FieldInfo): string {
 }
 
 export function describeLayer(layer: LayerInfo): string {
-  const calculated = layer.outFieldExpressions ? "; SQL expressions also in outFields" : "";
+  const calculated = layer.outFieldExpressions
+    ? "; outFields may also hold SQL expressions"
+    : "; outFields holds fields only: a value per feature is a statistic over an expression, grouped by the object id field";
   return [
     `  layer "${layer.id}" — ${layer.title} (${layer.geometryType}; object id field ${layer.objectIdField}${calculated})`,
     ...layer.fields.filter((field) => field.type !== "oid").map(describeField),

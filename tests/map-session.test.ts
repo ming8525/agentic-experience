@@ -224,7 +224,7 @@ test("the state a turn is told: view, filter with its counts, highlight, earlier
 test("the inline schema omits the object id field, shows an alias only when it says more, and refuses past its budget", async () => {
   const { createInlineSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
   const text = await createInlineSchemaIndex([CRIMES]).describe("anything");
-  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID\)/);
+  assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID; outFields holds fields only: a value per feature is a statistic over an expression, grouped by the object id field\)/);
   assert.match(text, / {4}Location_D "Location description": string/);
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
@@ -294,7 +294,7 @@ test("a value no field holds is an expression for the service — a statistic, a
 
   // A column the service calculates exists only where the layer says so; an order names it.
   assert.match(await call("queryFeatures", { layer: "states", description: "x", outFields: ["state_name", `${share} AS share`] }),
-    /layer "states" does not return calculated columns, so outFields takes fields: objectid, state_name/);
+    /layer "states" does not return calculated columns, so outFields takes fields: objectid, state_name.*\. For a value per feature, make it a statistic over the expression, grouped by objectid/);
   const hosted = createFakeMap([{ ...STATES, outFieldExpressions: true }]);
   const queryHosted = createMapSession(hosted).tools().find((entry) => entry.name === "queryFeatures")!;
   await queryHosted.invoke({ layer: "states", description: "x", outFields: ["state_name", `${share} AS share`], orderBy: ["share DESC"], limit: 5 });
