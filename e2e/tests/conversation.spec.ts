@@ -173,7 +173,7 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
   expect(stubs.modelRequests).toHaveLength(0);
 });
 
-test("a statistics row's button zooms to the features it counted, by ref, and a filter may keep a place", async ({ page }) => {
+test("a statistics row's button zooms to the features it counted, by ref; \"of these\" queries within it; a filter may keep a place", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
@@ -205,6 +205,8 @@ test("a statistics row's button zooms to the features it counted, by ref, and a 
         },
       },
       { say: "Cases per type." },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", showOnMap: false } },
+      { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
       { say: "Filtered." },
     ],
@@ -224,8 +226,15 @@ test("a statistics row's button zooms to the features it counted, by ref, and a 
   expect(clicked.some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(3);
 
+  // The click left the row as the focus; the next turn is told so, and a query
+  // with base sends the row's condition and the new one, not a retyped where.
+  await ask(page, "Of these, which are from 2015?");
+  await expect(page.getByText("Found them.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
+  expect(stubs.queries.some((params) => params.get("where") === "((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)")).toBe(true);
+
   await ask(page, "Only 2015, near case 2.");
   await expect(page.getByText("Filtered.")).toBeVisible();
-  expect(toolOutputs(stubs.modelRequests[4]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
+  expect(toolOutputs(stubs.modelRequests[6]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });

@@ -30,6 +30,9 @@ const RULES: readonly string[] = [
   + " ignoreFilter rather than clearing a filter the user set.",
   "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
   + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
+  "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
+  + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
+  + " earlier result's where clause to narrow it.",
 ];
 
 const SURFACE_RULES: readonly string[] = [

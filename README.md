@@ -278,12 +278,27 @@ In this run the browser could not reach the basemap host (connection reset; `cur
 it), and the map refused to open: `loadAll` rejected for the basemap alone. Only the feature
 layers are loaded and checked now; a basemap that fails leaves the view without a background.
 
+Every layer's schema line now says whether outFields takes SQL expressions, and the refusal
+names the alternative (a statistic over the expression, grouped by the object id field). Not
+yet rerun on the Census map, where the wasted call was seen.
+
+"Of these" now narrows by handle: `queryFeatures` takes `base` (a result id or a row's ref),
+and each turn's state names the focus — the last result, or the row or result a click or
+action aimed at. Live 2026-11-10 on ChicagoCr. "2015 年的抢劫案" was answered with a filter
+(3 of 134; 3 calls), "其中没有逮捕的" ran inside it (3; 4 calls), "在所有案件里有多少没有逮捕"
+went out as `Arrest = 'FALSE'` alone (105; 3 calls). Then, filter cleared, "各类型案件各有多少"
+(59 / 53 / 22), a click on BATTERY's locate (53 highlighted, no model call, focus `r3/2`), and
+"其中 2015 年的有几起": one query with `base: "r3/2"`, sent as
+`((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)` → 4; 2 calls. The live e2e tier
+(`E2E_LIVE=1`) passed the same day, 1/1 in 1.1 min.
+
 On ChicagoCr, every surface was accepted on its first submission. Three things worth knowing:
 
 - **Context carried into an ambiguous request.** Right after the 2015-robberies answer,
   "只显示没有逮捕的" was filtered as `Year = 2015 AND Primary_Ty = 'ROBBERY' AND Arrest = 'FALSE'`
   (3 features), not all unarrested crimes. Defensible, but not what was meant; saying "在所有案件里"
-  gave the expected 105. Not addressed.
+  gave the expected 105. Since `base` and the focus (above), the same sequence kept the
+  two apart: "of them" ran inside the filter, "all cases" went out without it.
 - **"How many in total" failed twice before it worked.** An ungrouped count went out with
   `resultRecordCount=200`, which the hosted service refuses ("Unable to perform query"); the
   model recovered by grouping. Fixed — a statistic with no `groupBy` now carries no record

@@ -41,6 +41,31 @@ interface Target {
   readonly place?: string;
   /** Which result or row it came from, for the reply. */
   readonly from?: string;
+  /** That result's id or row's ref. */
+  readonly id?: string;
+}
+
+/**
+ * What "these" refers to next: the result or row the last query produced or
+ * the last action by ref or result aimed at. A query's `base` names it.
+ */
+interface Focus {
+  /** A result id or a row's ref. */
+  readonly id: string;
+  readonly text: string;
+  readonly layerId: string;
+  /** Set by a filter on this layer, so clearing that filter clears it too. */
+  readonly byFilter?: boolean;
+}
+
+/**
+ * What an operation did, said explicitly rather than written into the
+ * session's state from inside it: the text its caller reads, and the focus it
+ * leaves — `null` clears it, absent leaves it as it was.
+ */
+interface Outcome {
+  readonly text: string;
+  readonly focus?: Focus | null;
 }
 
 /** The actions a generated button may run without asking the model. */
@@ -216,6 +241,7 @@ export function createMapSession(port: MapPort): MapSession {
   let highlighted: { readonly layerId: string; readonly count: number; readonly from?: string } | null = null;
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();
+  let focus: Focus | null = null;
 
   function layerNamed(id: string): LayerInfo {
     const layer = port.layers.find((entry) => entry.id === id);
@@ -449,6 +475,27 @@ export function createMapSession(port: MapPort): MapSession {
     return { where: merged, ...(kept ? { place: kept } : {}) };
   }
 
+  function and(left: string, right: string): string {
+    return left === "1=1" ? right : right === "1=1" ? left : `(${left}) AND (${right})`;
+  }
+
+  /**
+   * The features of an earlier result or row, and the asked-for condition,
+   * together. The base already holds whatever filter the layer had when it
+   * was made, so the layer's filter now does not apply. A base with a place
+   * and a query with another would need two shapes intersected, which is
+   * refused as it is for a filter.
+   */
+  function onBase(base: Target, asked: string | undefined, place: Place | undefined): { where: string; place?: Place } {
+    const where = and(base.condition.where, asked?.trim() || "1=1");
+    if (base.condition.spatial && place) {
+      throw new Refusal(`${base.from} already keeps only features ${base.place ?? "in a place"}, and a query within it cannot add`
+        + " a second place. Drop base, or drop spatial.");
+    }
+    const kept = place ?? (base.condition.spatial ? { condition: base.condition.spatial, text: base.place ?? `in the place of ${base.from}` } : undefined);
+    return { where, ...(kept ? { place: kept } : {}) };
+  }
+
   function placed(where: string, place: { readonly condition: SpatialCondition } | undefined): Condition {
     return { where, ...(place ? { spatial: place.condition } : {}) };
   }
@@ -471,7 +518,7 @@ export function createMapSession(port: MapPort): MapSession {
     });
   }
 
-  async function query(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<string> {
+  async function query(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const description = requiredString(args, "description");
     const asked = optionalString(args, "where");
@@ -482,14 +529,20 @@ export function createMapSession(port: MapPort): MapSession {
     if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
     if (args["groupByArea"] && !statistics) throw new Refusal('"groupByArea" needs "statistics" — to count per area, use statistics: [{ type: "count", as: "count" }]');
     if (args["groupByArea"] && args["spatial"]) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
-    const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
-    const filter = port.filterOf(layer.id);
+    const baseName = optionalString(args, "base");
+    const base = baseName === undefined ? undefined : handleOf(baseName.includes("/") ? { ref: baseName } : { result: baseName }, "base");
+    if (base && base.layer.id !== layer.id) throw new Refusal(`base ${base.from} is on layer "${base.layer.id}", not "${layer.id}"`);
+    const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
+    const filter = base ? null : port.filterOf(layer.id);
     const askedPlace = await spatialOf(args["spatial"]);
-    const scope = ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
+    const scope = base
+      ? onBase(base, asked, askedPlace)
+      : ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
     const { where } = scope;
     const spatial = scope.place;
     if (args["groupByArea"] && spatial) {
-      throw new Refusal(`"groupByArea" restricts each row to its area, and the layer's filter already keeps a place (${filterPlaces.get(layer.id) ?? "a place"}); use ignoreFilter, or clear the filter first`);
+      throw new Refusal(`"groupByArea" restricts each row to its area, and ${base ? `base ${base.from}` : "the layer's filter"} already keeps a place`
+        + ` (${spatial.text}); ${base ? "drop base" : "use ignoreFilter, or clear the filter first"}`);
     }
     const areas = await areasOf(args["groupByArea"]);
     const columns = statistics && [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
@@ -629,11 +682,12 @@ export function createMapSession(port: MapPort): MapSession {
     }
 
     const path = resultPath(result.id);
-    return [
+    const text = [
       `Result ${result.id} — ${description}: ${total} ${features ? "feature" : "group"}${total === 1 ? "" : "s"}`
       + (rows.length < total ? `, of which the first ${rows.length} are kept.` : "."),
       ...(shape ? [shape] : []),
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
+      ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
@@ -645,6 +699,7 @@ export function createMapSession(port: MapPort): MapSession {
         ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
         : ["No rows."]),
     ].join("\n");
+    return { text, focus: { id: result.id, text: description, layerId: layer.id } };
   }
 
   async function fieldValues(args: Record<string, unknown>): Promise<string> {
@@ -708,26 +763,7 @@ export function createMapSession(port: MapPort): MapSession {
       return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text } : {}) };
     }
     if (ref !== undefined && resultId !== undefined) throw new Refusal('give "ref" or "result", not both');
-    const listed = (kind?: MapResult["kind"]) => {
-      const ids = results.list().filter((entry) => !kind || entry.kind === kind).map((entry) => entry.id);
-      return ids.length ? quoteList(ids) : "none";
-    };
-    let target: Target;
-    if (ref !== undefined) {
-      const match = /^(r\d+)\/(\d+)$/.exec(ref.trim());
-      const result = match ? results.get(match[1]!) : undefined;
-      const row = result?.rowConditions?.[Number(match![2]) - 1];
-      if (!result || !row) {
-        throw new Refusal(`"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
-          + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
-      }
-      target = { layer: layerNamed(result.layerId), ...row, from: `row ${match![2]} of result ${result.id} (${result.description})` };
-    } else {
-      const result = results.get(resultId!);
-      if (!result) throw new Refusal(`there is no result "${resultId}". Results so far: ${listed()}`);
-      const layer = layerNamed(result.layerId);
-      target = { layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}), from: `result ${result.id} (${result.description})` };
-    }
+    const target = handleOf(ref !== undefined ? { ref } : { result: resultId! }, ref !== undefined ? "ref" : "result");
     const layerId = optionalString(args, "layer");
     if (layerId !== undefined && layerId !== target.layer.id) {
       throw new Refusal(`${target.from} is on layer "${target.layer.id}", not "${layerId}"`);
@@ -735,8 +771,43 @@ export function createMapSession(port: MapPort): MapSession {
     return target;
   }
 
-  async function setFilter(args: Record<string, unknown>): Promise<ActionOutcome> {
-    const { layer, condition, place, from } = (await targetOf(args, true))!;
+  /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its focus. */
+  function handleOf(named: { readonly ref: string } | { readonly result: string }, key: string): Target {
+    const said = key === "base" ? "base " : "";
+    const ref = "ref" in named ? named.ref : undefined;
+    const resultId = "result" in named ? named.result : undefined;
+    const listed = (kind?: MapResult["kind"]) => {
+      const ids = results.list().filter((entry) => !kind || entry.kind === kind).map((entry) => entry.id);
+      return ids.length ? quoteList(ids) : "none";
+    };
+    if (ref !== undefined) {
+      const match = /^(r\d+)\/(\d+)$/.exec(ref.trim());
+      const result = match ? results.get(match[1]!) : undefined;
+      const row = result?.rowConditions?.[Number(match![2]) - 1];
+      if (!result || !row) {
+        throw new Refusal(`${said}"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
+          + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
+      }
+      return { id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${match![2]} of result ${result.id} (${result.description})` };
+    }
+    const result = results.get(resultId!.trim());
+    if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
+    const layer = layerNamed(result.layerId);
+    return {
+      id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}), from: `result ${result.id} (${result.description})`,
+    };
+  }
+
+  /** The focus an action by ref or result leaves; one by a written condition or by object ids leaves none. */
+  function focusOf(target: Target, byFilter = false): Focus | undefined {
+    const { id } = target;
+    return id ? { id, text: target.from ?? id, layerId: target.layer.id, ...(byFilter ? { byFilter } : {}) } : undefined;
+  }
+
+  async function setFilter(args: Record<string, unknown>): Promise<Outcome> {
+    const target = (await targetOf(args, true))!;
+    const { layer, condition, place, from } = target;
+    const aimed = focusOf(target, true);
     let matched: number;
     try {
       matched = await port.count(layer.id, condition.where, condition.spatial);
@@ -751,25 +822,25 @@ export function createMapSession(port: MapPort): MapSession {
     else filterPlaces.delete(layer.id);
     if (matched > 0) await port.goTo(layer.id, condition);
     return {
-      ok: true,
+      ...(aimed ? { focus: aimed } : {}),
       text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
         + (previousText ? ` It replaced the previous filter ${previousText}.` : ""),
     };
   }
 
-  async function clearFilter(args: Record<string, unknown>): Promise<ActionOutcome> {
+  async function clearFilter(args: Record<string, unknown>): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const previous = port.filterOf(layer.id);
     const previousText = previous && filterText(layer.id, previous);
     await port.setFilter(layer.id, null);
     filterPlaces.delete(layer.id);
     return {
-      ok: true,
+      ...(focus?.byFilter && focus.layerId === layer.id ? { focus: null } : {}),
       text: previousText ? `Filter ${previousText} cleared on "${layer.title}"; every feature is drawn.` : `"${layer.title}" had no filter.`,
     };
   }
 
-  async function zoomTo(args: Record<string, unknown>): Promise<ActionOutcome> {
+  async function zoomTo(args: Record<string, unknown>): Promise<Outcome> {
     const target = await targetOf(args, false);
     if (!target) {
       const layer = layerNamed(requiredString(args, "layer"));
@@ -777,13 +848,14 @@ export function createMapSession(port: MapPort): MapSession {
       await port.highlight(layer.id, ids);
       highlighted = { layerId: layer.id, count: ids.length };
       await port.goTo(layer.id, { objectIds: ids });
-      return { ok: true, text: `Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".` };
+      return { text: `Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".` };
     }
     // A row or a result stands for features by condition; they are found
     // again, highlighted while there are few enough, and zoomed to either way.
     const { layer, condition, from } = target;
+    const aimed = focusOf(target);
     const matched = await port.count(layer.id, condition.where, condition.spatial);
-    if (matched === 0) return { ok: true, text: `No feature of "${layer.title}" is in ${from} now; the map did not move.` };
+    if (matched === 0) return { ...(aimed ? { focus: aimed } : {}), text: `No feature of "${layer.title}" is in ${from} now; the map did not move.` };
     let text: string;
     if (matched <= MAX_HIGHLIGHT) {
       const found = await port.query(layer.id, { ...condition, outFields: [], num: MAX_HIGHLIGHT });
@@ -797,20 +869,22 @@ export function createMapSession(port: MapPort): MapSession {
       text = `Zoomed to the ${matched} features of "${layer.title}" in ${from}; more than ${MAX_HIGHLIGHT}, so none is highlighted.`;
     }
     await port.goTo(layer.id, condition);
-    return { ok: true, text };
+    return { ...(aimed ? { focus: aimed } : {}), text };
   }
 
   /** Runs an operation and turns a refusal into text, which is how a model and a log both receive it. */
-  async function guarded(name: string, run: () => Promise<string>): Promise<{ ok: boolean; text: string }> {
+  async function guarded(name: string, run: () => Promise<Outcome>): Promise<{ ok: boolean; text: string }> {
     try {
-      return { ok: true, text: await run() };
+      const outcome = await run();
+      if (outcome.focus !== undefined) focus = outcome.focus;
+      return { ok: true, text: outcome.text };
     } catch (error) {
       if (error instanceof Refusal) return { ok: false, text: `${name} was refused: ${error.message}` };
       return { ok: false, text: `${name} failed: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 
-  const ACTIONS: Record<MapActionName, (args: Record<string, unknown>) => Promise<ActionOutcome>> = {
+  const ACTIONS: Record<MapActionName, (args: Record<string, unknown>) => Promise<Outcome>> = {
     zoomTo,
     setLayerFilter: setFilter,
     clearLayerFilter: clearFilter,
@@ -837,8 +911,8 @@ export function createMapSession(port: MapPort): MapSession {
       units: { type: "string", enum: [...DISTANCE_UNITS] },
     },
   } as const;
-  const REF = { type: "string", description: 'A statistics row\'s ref, e.g. "r1/3": the features that row counted.' } as const;
-  const RESULT = { type: "string", description: "An earlier result's id, e.g. r2: the features of the rows it kept." } as const;
+  const REF = { type: "string", description: "A statistics row's ref, copied from its ref column, never composed: the features that row counted." } as const;
+  const RESULT = { type: "string", description: "An earlier result's id, as a reply or the map state gave it: the features of the rows it kept." } as const;
 
   return {
     port,
@@ -848,7 +922,7 @@ export function createMapSession(port: MapPort): MapSession {
         name: string,
         description: string,
         schema: Record<string, unknown>,
-        run: (args: Record<string, unknown>) => Promise<string>,
+        run: (args: Record<string, unknown>) => Promise<Outcome>,
       ) => new ContractTool({
         name,
         description,
@@ -859,7 +933,7 @@ export function createMapSession(port: MapPort): MapSession {
           return text;
         },
       });
-      const action = (name: MapActionName) => async (args: Record<string, unknown>) => (await ACTIONS[name](args)).text;
+      const action = (name: MapActionName) => (args: Record<string, unknown>) => ACTIONS[name](args);
 
       return [
         tool(
@@ -924,6 +998,12 @@ export function createMapSession(port: MapPort): MapSession {
                 },
                 required: ["layer", "labelField"],
               },
+              base: {
+                type: "string",
+                description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
+                  + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
+                  + " query the whole layer.",
+              },
               ignoreFilter: {
                 type: "boolean",
                 description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
@@ -940,7 +1020,7 @@ export function createMapSession(port: MapPort): MapSession {
           "The distinct values of one field across the whole layer, with how many features have each. Use it before"
           + " writing a where clause on a string field whose exact values you have not seen.",
           { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
-          fieldValues,
+          async (args) => ({ text: await fieldValues(args) }),
         ),
         tool(
           "setLayerFilter",
@@ -969,8 +1049,7 @@ export function createMapSession(port: MapPort): MapSession {
       ];
     },
     async act(name, args) {
-      const outcome = await guarded(name, async () => (await ACTIONS[name](args)).text);
-      return outcome;
+      return guarded(name, () => ACTIONS[name](args));
     },
     async describeState() {
       const view = port.viewState();
@@ -989,6 +1068,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (highlighted) {
         lines.push(`Highlighted: ${highlighted.count} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
       }
+      if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
       const earlier = results.list();
       if (earlier.length > 0) {
         lines.push("Results earlier in this conversation (their rows are not in this turn's data model — query again to show them):");

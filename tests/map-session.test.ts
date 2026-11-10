@@ -132,6 +132,20 @@ test("statistics group, order by their own outputs, format a date extreme, and t
 
   assert.match((await session.act("zoomTo", { ref: "r1/2" })).text, /"r1\/2" is not a row of a statistics result.*statistics results so far: r1/);
   assert.match((await session.act("zoomTo", { ref: "r1/1", layer: "other" })).text, /is on layer "crimes", not "other"/);
+
+  // What the row was filtered to is what "these" means next; clearing that
+  // filter clears it. A query with base runs within the row's features — the
+  // layer's filter does not apply on top — and becomes the focus itself.
+  assert.match(await session.describeState(), /Focus \("these", "of them"; a query's base\): r1\/1 — row 1 of result r1 \(各类型案件数\)\./);
+  await session.act("clearLayerFilter", { layer: "crimes" });
+  assert.doesNotMatch(await session.describeState(), /Focus/);
+  map.filters.set("crimes", { where: "Year = 2015" });
+  map.rows = [[{ FID: 4, Arrest: "false" }]];
+  const narrowed = await call("queryFeatures", { layer: "crimes", description: "其中未逮捕的", base: "r1/1", where: "Arrest = 'false'" });
+  assert.equal(map.queries().at(-1)!.where, "((1=1) AND (Primary_Ty = 'ROBBERY')) AND (Arrest = 'false')");
+  assert.match(narrowed, /It ran within row 1 of result r1 \(各类型案件数\) rather than the layer's filter/);
+  assert.match(await session.describeState(), /Focus \("these", "of them"; a query's base\): r2 — 其中未逮捕的\./);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r7" }), /base "r7" is not a result\. Results so far: r1, r2/);
 });
 
 test("a statistic over everything asks for no record count, which a hosted service refuses, and groupBy needs statistics", async () => {
@@ -401,6 +415,13 @@ test("a statistic per area is one query per area feature, labelled, and sorted b
     place: 'intersecting Utah of "USA - States"',
   }, "sorted with its row");
   assert.match((await session.act("zoomTo", { result: "r1" })).text, /each row of result r1 has its own place; act on one row by its ref/);
+  // A row's place goes with it as a base, and a second place is refused.
+  map.rows = [[]];
+  await call("queryFeatures", { layer: "cities", description: "x", base: "r1/1", where: "pop2000 > 1000" });
+  assert.deepEqual([map.queries().at(-1)!.where, map.queries().at(-1)!.spatial],
+    ["pop2000 > 1000", { source: { layerId: "states", objectIds: [2] }, relation: "intersects" }]);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", base: "r1/1", spatial: { view: true } }),
+    /row 1 of result r1 \(每州的城市数\) already keeps only features intersecting Utah of "USA - States".*cannot add a second place\. Drop base/);
 });
 
 test("a filter may keep a place; queries run inside it, and a second place is refused rather than half-applied", async () => {

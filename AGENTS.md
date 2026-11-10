@@ -61,8 +61,8 @@ We are validating a pattern, not finishing a case.
   says so in the reply. A filter is a condition — a where clause and optionally a place
   (`definitionExpression` plus the layer view's `FeatureFilter`); a query inside a filter
   that keeps a place cannot add a second place, and is refused.
-- Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`;
-  a feature query highlights and zooms unless `showOnMap: false`), `getFieldValues`,
+- Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`,
+  `base`; a feature query highlights and zooms unless `showOnMap: false`), `getFieldValues`,
   `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too).
 
 What the tools hold to, because a model is the reader:
@@ -79,6 +79,11 @@ What the tools hold to, because a model is the reader:
   turn's data model at `/results/<id>`, and tells the model a count, columns and a sample.
   A feature row's id is `objectId`; a statistics row's is `ref` (`r1/3`), standing for the
   features it counted, so a click zooms to or filters by a group without retyping its values.
+  A query's `base` (a result id or a ref) runs within those features instead of the layer's
+  filter: "of these" narrows by handle, not by a retyped where clause.
+- An operation returns what it did (text, and the focus it leaves); the session applies it.
+  The focus — the last result, or the last row or result an action aimed at — is what
+  "these" means, and each turn's state names it.
 - View and paging rules come from the map, not constants (`zoom.ts`, `paging.ts`).
 - `SchemaIndex.describe(question)` is the seam for schema retrieval. Today it is inline and
   refuses past its budget rather than truncating; ranking with embeddings waits for a map
