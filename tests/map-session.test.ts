@@ -56,8 +56,18 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
   assert.match(text, /"Date":"2015-06-06"/);
 
   map.calls.length = 0;
-  await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", showOnMap: false });
+  await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", highlight: false, zoom: false });
   assert.deepEqual(methods(map), ["query", "count"]);
+
+  // Each is its own switch: keep the view but mark the features, or the reverse.
+  map.calls.length = 0;
+  const kept = await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", zoom: false });
+  assert.deepEqual(methods(map), ["query", "count", "highlight"]);
+  assert.match(kept, /highlighted on the map; the view did not move/);
+  map.calls.length = 0;
+  const moved = await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", highlight: false });
+  assert.deepEqual(methods(map), ["query", "count", "goTo"]);
+  assert.match(moved, /view moved to them; they are not highlighted/);
 });
 
 test("a query runs inside the layer's filter and says so; ignoreFilter answers outside it without changing the map", async () => {
@@ -435,7 +445,7 @@ test("a filter may keep a place; queries run inside it, and a second place is re
   assert.deepEqual(map.filterOf("cities"), { where: "pop2000 > 1000", spatial: colorado });
   assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["cities", { where: "pop2000 > 1000", spatial: colorado }] });
 
-  await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CO'", showOnMap: false });
+  await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CO'", highlight: false, zoom: false });
   assert.deepEqual([map.queries().at(-1)!.where, map.queries().at(-1)!.spatial], ["(pop2000 > 1000) AND (st = 'CO')", colorado]);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true } }),
     /already keeps only features inside 1 feature of "USA - States".*cannot add a second place\. Use ignoreFilter/);

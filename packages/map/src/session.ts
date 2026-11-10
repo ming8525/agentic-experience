@@ -591,7 +591,8 @@ export function createMapSession(port: MapPort): MapSession {
     const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: [] };
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
-    const showOnMap = optionalBoolean(args, "showOnMap") ?? true;
+    const highlight = optionalBoolean(args, "highlight") ?? true;
+    const zoom = optionalBoolean(args, "zoom") ?? true;
     const limitValue = args["limit"];
     if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
       throw new Refusal('"limit" must be a positive integer');
@@ -707,15 +708,21 @@ export function createMapSession(port: MapPort): MapSession {
     hooks.onResult?.(result);
 
     let mapNote = "";
-    if (features && showOnMap) {
-      // What is highlighted is what is zoomed to: the features this result kept.
+    if (features && (highlight || zoom)) {
+      // What is highlighted and zoomed to is the features this result kept.
       const ids = presented.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
-      await port.highlight(layer.id, ids);
-      highlighted = { layerId: layer.id, count: ids.length, from: `result ${result.id}` };
+      if (highlight) {
+        await port.highlight(layer.id, ids);
+        highlighted = { layerId: layer.id, count: ids.length, from: `result ${result.id}` };
+      }
       // Features found near a place are shown with it, not zoomed away from it.
       const around = spatial && "point" in spatial.condition.source ? spatial.condition.source.point : undefined;
-      if (ids.length > 0) await port.goTo(layer.id, { objectIds: ids, ...(around ? { around } : {}) });
-      mapNote = ids.length > 0 ? "They are highlighted on the map and the view moved to them." : "";
+      if (zoom && ids.length > 0) await port.goTo(layer.id, { objectIds: ids, ...(around ? { around } : {}) });
+      if (ids.length > 0) {
+        mapNote = highlight && zoom ? "They are highlighted on the map and the view moved to them."
+          : highlight ? "They are highlighted on the map; the view did not move."
+          : "The view moved to them; they are not highlighted.";
+      }
     }
 
     const path = resultPath(result.id);
@@ -1090,7 +1097,8 @@ export function createMapSession(port: MapPort): MapSession {
                 description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
                   + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
               },
-              showOnMap: { type: "boolean", description: "Feature queries highlight and zoom to their features unless this is false, e.g. when the user asked not to move the map." },
+              highlight: { type: "boolean", description: "Feature queries highlight their features unless this is false, e.g. when the user asked not to mark them." },
+              zoom: { type: "boolean", description: "Feature queries move the view to their features unless this is false, e.g. when the user asked to keep the view." },
             },
             required: ["layer", "description"],
           },

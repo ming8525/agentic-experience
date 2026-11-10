@@ -205,7 +205,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
         },
       },
       { say: "Cases per type." },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", showOnMap: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", highlight: false, zoom: false } },
       { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
       { say: "Filtered." },
@@ -243,7 +243,7 @@ test("a named place is found with one unstored geocode, and features near it are
   const stubs = await openMap(page, {
     model: [
       { call: "findPlace", args: { text: "Union Station" } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, showOnMap: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, highlight: false, zoom: false } },
       { call: "zoomTo", args: { place: "p1" } },
       { say: "Shown." },
     ],

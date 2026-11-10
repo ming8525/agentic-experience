@@ -62,7 +62,7 @@ We are validating a pattern, not finishing a case.
   (`definitionExpression` plus the layer view's `FeatureFilter`); a query inside a filter
   that keeps a place cannot add a second place, and is refused.
 - Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`,
-  `base`; a feature query highlights and zooms unless `showOnMap: false`), `getFieldValues`,
+  `base`; a feature query highlights and zooms unless `highlight: false` / `zoom: false`), `getFieldValues`,
   `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too), and
   `findPlace` where the portal names a geocoder.
 
