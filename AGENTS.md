@@ -63,7 +63,8 @@ We are validating a pattern, not finishing a case.
   that keeps a place cannot add a second place, and is refused.
 - Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`,
   `base`; a feature query highlights and zooms unless `showOnMap: false`), `getFieldValues`,
-  `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too).
+  `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too), and
+  `findPlace` where the portal names a geocoder.
 
 What the tools hold to, because a model is the reader:
 
@@ -75,6 +76,10 @@ What the tools hold to, because a model is the reader:
 - Place is named, never drawn: `spatial` takes a source and a relation said from the queried
   features' side; the port translates to the service's words. The view is kept as it was
   when named, so a stored condition does not move with the map.
+- A place no layer holds is found by the portal's geocoder: one name per request, unstored
+  (`forStorage: false`), never a batch — the paid operations. It becomes `p1`… in memory
+  only; it is a point, so near it takes a distance and "in" it is refused. `zoomTo { place }`
+  moves there and marks it; features found near a place are zoomed to with it.
 - **A result is a handle.** `queryFeatures` stores rows as `r1`, `r2`…, puts them in this
   turn's data model at `/results/<id>`, and tells the model a count, columns and a sample.
   A feature row's id is `objectId`; a statistics row's is `ref` (`r1/3`), standing for the

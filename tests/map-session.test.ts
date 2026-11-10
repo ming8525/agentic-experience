@@ -14,7 +14,7 @@ import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
 import { createMapSession, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
-import { CRIMES, JUNE_6_2015, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
+import { CRIMES, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
 function setup() {
   const map = createFakeMap();
@@ -440,6 +440,36 @@ test("a filter may keep a place; queries run inside it, and a second place is re
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true } }),
     /already keeps only features inside 1 feature of "USA - States".*cannot add a second place\. Use ignoreFilter/);
   assert.match(await session.describeState(), /filtered to pop2000 > 1000, and only features inside 1 feature of "USA - States" where state_name = 'Colorado' — 12 of 3500/);
+});
+
+test("a place the geocoder found is a point: near it takes a distance, in it is refused, and the tool needs a geocoder", async () => {
+  assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "findPlace"), "no geocoder, no tool");
+  // The second is inside the first's extent — the same station again — and is not offered.
+  const entrance = { ...STATION, point: { ...STATION.point, x: -87.641 } };
+  const map = createFakeMap([CRIMES], [STATION, entrance, { ...STATION, name: "Union Station, Chicago Heights", score: 71, point: { ...STATION.point, y: 41.5 } }]);
+  const session = createMapSession(map);
+  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+
+  const found = await call("findPlace", { text: "Union Station" });
+  assert.deepEqual(map.calls.map((entry) => entry.method), ["geocode"], "finding a place does not move the map");
+  assert.match(found, /^Place p1 — Union Station, 225 S Canal St, Chicago, Illinois, 60606 \(POI, score 100\)\.\nOther candidates: p2 — Union Station, Chicago Heights \(POI, score 71\)\./);
+
+  map.counts["1=1"] = 7;
+  map.rows = [[{ FID: 5 }]];
+  const near = await call("queryFeatures", { layer: "crimes", description: "x", spatial: { place: "p1", distance: 2, units: "kilometers" } });
+  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [5], around: STATION.point }] }, "zoomed with the place, not away from it");
+  assert.deepEqual(map.queries().at(-1)!.spatial, { source: { point: STATION.point }, relation: "intersects", distance: { value: 2, units: "kilometers" } });
+  assert.match(near, /Only features within 2 kilometers of Union Station, 225 S Canal St.* \(place p1\)\./);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "x", spatial: { place: "p1" } }),
+    /is a point the geocoder found, not a boundary\. For features near it, give a distance.*spatial \{ layer, where \}/);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "x", spatial: { place: "p9", distance: 1, units: "miles" } }),
+    /there is no place "p9"\. Places found so far: p1, p2/);
+
+  const shown = await session.act("zoomTo", { place: "p1" });
+  assert.match(shown.text, /Moved the view to Union Station.* \(place p1\) and marked it\./);
+  assert.deepEqual(map.calls.at(-1), { method: "showPlace", args: [STATION] });
+  assert.match(await session.describeState(), /Places found \(spatial\.place with a distance, zoomTo place\): p1 — Union Station, 225 S Canal St/);
 });
 
 test("the id field asked for by name is the row's objectId, not a second column", async () => {

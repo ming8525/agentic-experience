@@ -18,6 +18,21 @@ export const LAYER_ID = "ChicagoCr_6172";
 export type LayerJSON = typeof layer;
 export const LAYER: LayerJSON = layer;
 
+/** The portal's geocoder, as its helper services name it. */
+export const GEOCODER_URL = "https://geocodedev.arcgis.com/arcgis/rest/services/World/GeocodeServer";
+
+/** What the geocoder answers for any name: one landmark near the sample's features, in Web Mercator. */
+export const GEOCODED = {
+  spatialReference: { wkid: 102100, latestWkid: 3857 },
+  candidates: [{
+    address: "Union Station",
+    location: { x: -9755900, y: 5142800 },
+    score: 100,
+    attributes: { Addr_type: "POI", Match_addr: "Union Station" },
+    extent: { xmin: -9756400, ymin: 5142300, xmax: -9755400, ymax: 5143300 },
+  }],
+};
+
 export const PORTAL_SELF = {
   id: "e2e-portal",
   name: "e2e",
@@ -25,7 +40,7 @@ export const PORTAL_SELF = {
   urlKey: "devext",
   customBaseUrl: "arcgis.com",
   supportsOAuth: true,
-  helperServices: {},
+  helperServices: { geocode: [{ name: "ArcGIS World Geocoding Service", url: GEOCODER_URL }] },
 };
 
 export const ITEM = {

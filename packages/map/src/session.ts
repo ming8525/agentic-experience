@@ -20,7 +20,7 @@
 
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import type {
-  Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
+  Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
 } from "./port.js";
 import {
   MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ResultStore, type RowCondition,
@@ -44,6 +44,17 @@ interface Target {
   /** That result's id or row's ref. */
   readonly id?: string;
 }
+
+/** A place the geocoder found, under an id a spatial source or zoomTo names. */
+interface FoundPlace {
+  readonly id: string;
+  /** What was asked for. */
+  readonly asked: string;
+  readonly candidate: PlaceCandidate;
+}
+
+/** Below this score a geocoder's best candidate is a guess, and the reply says so. */
+const WEAK_MATCH = 80;
 
 /**
  * What "these" refers to next: the result or row the last query produced or
@@ -242,6 +253,20 @@ export function createMapSession(port: MapPort): MapSession {
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();
   let focus: Focus | null = null;
+  /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
+  const places: FoundPlace[] = [];
+
+  function placeNamed(id: string): FoundPlace {
+    const found = places.find((entry) => entry.id === id.trim());
+    if (!found) {
+      throw new Refusal(`there is no place "${id}". ${places.length ? `Places found so far: ${quoteList(places.map((entry) => entry.id))}` : "Find one with findPlace first."}`);
+    }
+    return found;
+  }
+
+  function placeText(place: FoundPlace): string {
+    return `${place.candidate.name} (place ${place.id})`;
+  }
 
   function layerNamed(id: string): LayerInfo {
     const layer = port.layers.find((entry) => entry.id === id);
@@ -342,10 +367,10 @@ export function createMapSession(port: MapPort): MapSession {
   async function spatialOf(value: unknown): Promise<Place | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
-    const given = ["layer", "result", "view"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    const given = ["layer", "result", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
     if (given.length !== 1) {
       throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
-        + ' "result" (the id of an earlier feature result), or "view": true');
+        + ' "result" (the id of an earlier feature result), "place" (a place findPlace found, with a distance), or "view": true');
     }
     const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
     if (!SPATIAL_RELATIONS.includes(relation)) throw new Refusal(`spatial.relation must be one of ${quoteList(SPATIAL_RELATIONS)}`);
@@ -391,6 +416,16 @@ export function createMapSession(port: MapPort): MapSession {
       if (ids.length === 0) throw new Refusal(`result ${id} has no features to take a shape from`);
       source = { layerId: result.layerId, objectIds: ids };
       what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
+    } else if (given[0] === "place") {
+      const place = placeNamed(requiredString(spec, "place"));
+      // A geocoder gives a point and an extent to show it in, not a boundary:
+      // "in <city>" by that extent would quietly count the wrong features.
+      if (!distance) {
+        throw new Refusal(`${placeText(place)} is a point the geocoder found, not a boundary. For features near it, give a`
+          + " distance and units; for features in an area, use a layer whose features are that area: spatial { layer, where }.");
+      }
+      source = { point: place.candidate.point };
+      what = placeText(place);
     } else {
       source = { extent: port.viewExtent() };
       what = "the map view as it was then";
@@ -677,7 +712,9 @@ export function createMapSession(port: MapPort): MapSession {
       const ids = presented.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
       await port.highlight(layer.id, ids);
       highlighted = { layerId: layer.id, count: ids.length, from: `result ${result.id}` };
-      if (ids.length > 0) await port.goTo(layer.id, { objectIds: ids });
+      // Features found near a place are shown with it, not zoomed away from it.
+      const around = spatial && "point" in spatial.condition.source ? spatial.condition.source.point : undefined;
+      if (ids.length > 0) await port.goTo(layer.id, { objectIds: ids, ...(around ? { around } : {}) });
       mapNote = ids.length > 0 ? "They are highlighted on the map and the view moved to them." : "";
     }
 
@@ -722,6 +759,40 @@ export function createMapSession(port: MapPort): MapSession {
       ...values,
       "Use these exact values, quoted as shown, in a where clause.",
     ].join("\n");
+  }
+
+  /** One name to places, through the portal's geocoder: one request, unstored. */
+  async function findPlace(args: Record<string, unknown>): Promise<Outcome> {
+    const text = requiredString(args, "text").trim();
+    if (!text) throw new Refusal('"text" is the place\'s name or address, as the user said it');
+    let candidates: readonly PlaceCandidate[];
+    try {
+      candidates = await port.geocode!(text);
+    } catch (error) {
+      throw new Refusal(`the geocoder failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (candidates.length === 0) return { text: `The geocoder found nothing for "${text}". Ask the user for a fuller name or an address.` };
+    // A candidate inside the best one's extent is the same place again (another
+    // entrance of one station, found live), not an alternative to choose from.
+    const [first, ...rest] = candidates as [PlaceCandidate, ...PlaceCandidate[]];
+    const box = first.extent;
+    const distinct = [first, ...rest.filter((candidate) => !box || candidate.point.x < box.xmin || candidate.point.x > box.xmax
+      || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
+    const found = distinct.map((candidate) => {
+      const place: FoundPlace = { id: `p${places.length + 1}`, asked: text, candidate };
+      places.push(place);
+      return place;
+    });
+    const said = (place: FoundPlace) => `${place.id} — ${place.candidate.name} (${place.candidate.kind}, score ${Math.round(place.candidate.score)})`;
+    const [best, ...others] = found as [FoundPlace, ...FoundPlace[]];
+    return {
+      text: [
+        `Place ${said(best)}.` + (best.candidate.score < WEAK_MATCH ? " A weak match: say which place you took, or ask the user." : ""),
+        ...(others.length ? [`Other candidates: ${others.map(said).join("; ")}.`] : []),
+        "A place is a point, not a boundary. For features near it: queryFeatures or setLayerFilter with spatial"
+        + ` { place: "${best.id}", distance, units }. To show it: zoomTo { place: "${best.id}" }.`,
+      ].join("\n"),
+    };
   }
 
   /**
@@ -841,6 +912,12 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   async function zoomTo(args: Record<string, unknown>): Promise<Outcome> {
+    const placeId = optionalString(args, "place");
+    if (placeId !== undefined) {
+      const place = placeNamed(placeId);
+      await port.showPlace(place.candidate);
+      return { text: `Moved the view to ${placeText(place)} and marked it.` };
+    }
     const target = await targetOf(args, false);
     if (!target) {
       const layer = layerNamed(requiredString(args, "layer"));
@@ -901,6 +978,7 @@ export function createMapSession(port: MapPort): MapSession {
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
       view: { type: "boolean", description: "Source: the current map view." },
+      place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." },
       relation: {
         type: "string",
         enum: [...SPATIAL_RELATIONS],
@@ -1039,13 +1117,26 @@ export function createMapSession(port: MapPort): MapSession {
         tool(
           "zoomTo",
           "Highlight some features and move the view to them: by layer and objectIds, or the features of a statistics"
-          + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`,
+          + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`
+          + " Or move to a place findPlace found (place), and mark it.",
           {
             type: "object",
-            properties: { layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT },
+            properties: {
+              layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
+              place: { type: "string", description: "A place's id from findPlace, e.g. p1." },
+            },
           },
           action("zoomTo"),
         ),
+        // Offered only where the portal names a geocoder.
+        ...(port.geocode ? [tool(
+          "findPlace",
+          "Find a place the user names that no layer holds — an address, a landmark, a neighbourhood — with the"
+          + " portal's geocoder, weighted toward the current view. One name per call. Returns places as ids (p1…) with"
+          + " the geocoder's name for each; it does not move the map.",
+          { type: "object", properties: { text: { type: "string", description: "The name or address, as the user said it." } }, required: ["text"] },
+          findPlace,
+        )] : []),
       ];
     },
     async act(name, args) {
@@ -1067,6 +1158,9 @@ export function createMapSession(port: MapPort): MapSession {
       }
       if (highlighted) {
         lines.push(`Highlighted: ${highlighted.count} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
+      }
+      if (places.length > 0) {
+        lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
       if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
       const earlier = results.list();

@@ -28,8 +28,9 @@ binds one.
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
-- **The chat** beside it talks to a model with five map tools — `queryFeatures`,
-  `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo` — and every answer that
+- **The chat** beside it talks to a model with the map tools — `queryFeatures`,
+  `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo`, and `findPlace` where the
+  portal has a geocoder — and every answer that
   draws gets its own A2UI surface in the transcript. A query can be restricted by place
   (`spatial`: inside, through, near or bordering features of a layer, an earlier result, or
   the view), ask for the top features of each group (`top`), count per area of another layer
@@ -83,7 +84,7 @@ denied in `pnpm-workspace.yaml`.
 
 ## End-to-end
 
-`pnpm e2e` runs eight Playwright journeys in Chromium against a Vite server of its own on
+`pnpm e2e` runs nine Playwright journeys in Chromium against a Vite server of its own on
 `:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
 Nothing leaves the machine and no credential is needed:
 
@@ -91,6 +92,7 @@ Nothing leaves the machine and no credential is needed:
 - **Model:** `POST …/responses` is answered from a per-test script in the Responses wire format
   (each response carries a reasoning item); the tests read what the app sent back — tool
   outputs, no `include`, no replayed reasoning, the token header.
+- **Geocoder:** `findAddressCandidates` on the portal's listed geocoder answers one landmark.
 - **Map:** the portal item and data, the layer's `?f=json` and its `/query` come from
   `e2e/fixtures` (cut down from ChicagoCr); the SDK's CDN assets are served from the installed
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
@@ -100,7 +102,8 @@ Covered: a stored sign-in survives a reload; no sign-in redirects to `/login?nex
 query drawn as bound rows, whose locate button zooms with no model call; a SQL-expression
 statistic sent as `MAX(<expression>) DESC`; a calculated column sent as `<expr> AS <name>`, and
 refused to the model where the layer does not advertise it; a statistics row's button zooming
-by `ref`, a follow-up within it by `base`, and a filter that keeps a place; a layer lacking a
+by `ref`, a follow-up within it by `base`, and a filter that keeps a place; a named place
+found with one unstored geocode and used as a point with a distance; a layer lacking a
 baseline capability stops the map.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
@@ -132,7 +135,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 72/72 tests pass (`pnpm test`), 8/8 stubbed browser journeys pass
+**Automated:** 73/73 tests pass (`pnpm test`), 9/9 stubbed browser journeys pass
 (`pnpm e2e`, ~8 s, unchanged over 5 repeats), `pnpm typecheck` is clean, `pnpm build`
 succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
@@ -157,6 +160,15 @@ services). Model requests / time per turn.
 | 2015 年的抢劫案 → 其中没有逮捕的 → 在所有案件里有多少没有逮捕 | a filter; a query inside it; a query without it (`Arrest = 'FALSE'`) | 3 of 134 drawn; 3; 105; 3–4 calls each |
 | 各类型案件各有多少, click BATTERY's locate, 其中 2015 年的有几起 | the click needs no model and leaves `r3/2` as the focus; the follow-up is one query with `base: "r3/2"`, sent as `((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)` | 53 highlighted; 4; 2 calls |
 | clear-filter button | no model call | every feature drawn |
+
+Named places (2026-11-10), through the portal's geocoder:
+
+| Request | What happened | Result |
+| --- | --- | --- |
+| Union Station 2 公里内有多少起案件 | `findPlace` (one `findAddressCandidates`, `forStorage=false`, weighted to the view: Chicago's station), then a statistic by the point and a 2 km distance | 4; 3 calls |
+| 带我去 Union Station | `zoomTo { place }` | the view moved there, the SDK's search pin drawn |
+| Union Station 2 公里内的案件，在地图上显示出来 | `setLayerFilter` with the place | 4 of 134 drawn; the view fits them and the station |
+| The Loop 里有多少起案件 | no geocode: the layer has a community number but no names or boundaries, and the model asked for the number | — |
 
 The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 
@@ -214,7 +226,7 @@ Open: number formatting is a prompt preference, so a model may still bind a raw 
 define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
 `@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The main chunk is ~2.98 MB (~845 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
+The main chunk is ~3.03 MB (~860 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
 Code splitting the agent harness is the obvious later fix.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,

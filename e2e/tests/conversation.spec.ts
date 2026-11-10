@@ -238,3 +238,27 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   expect(toolOutputs(stubs.modelRequests[6]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
+
+test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "findPlace", args: { text: "Union Station" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, showOnMap: false } },
+      { call: "zoomTo", args: { place: "p1" } },
+      { say: "Shown." },
+    ],
+  });
+  await ask(page, "Cases within 2 km of Union Station?");
+  await expect(page.getByText("Shown.")).toBeVisible();
+
+  expect(stubs.modelRequests[0]!.body.tools?.some((tool) => tool.name === "findPlace")).toBe(true);
+  expect(stubs.geocodes).toHaveLength(1);
+  const geocode = stubs.geocodes[0]!;
+  expect([geocode.get("SingleLine"), geocode.get("forStorage"), geocode.get("maxLocations")]).toEqual(["Union Station", "false", "3"]);
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Place p1 — Union Station \(POI, score 100\)\./);
+
+  const near = sent(stubs, (params) => params.get("geometryType") === "esriGeometryPoint");
+  expect([near.get("distance"), near.get("units")]).toEqual(["2", "esriSRUnit_Kilometer"]);
+  expect(toolOutputs(stubs.modelRequests[3]!).at(-1)).toBe("Moved the view to Union Station (place p1) and marked it.");
+  expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
+});

@@ -9,6 +9,8 @@
  *   for the test to read.
  * - The map: the portal's item and data, the layer's `?f=json` and its
  *   `/query` are answered from `fixtures/map.ts`; every query is kept.
+ * - The portal's geocoder: `findAddressCandidates` answers one landmark;
+ *   every request is kept, and nothing else of the geocoder is answered.
  * - The ArcGIS SDK's assets (workers, wasm), which it loads from its CDN, are
  *   served from the installed `@arcgis/core`.
  *
@@ -21,7 +23,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page, Route } from "@playwright/test";
 
-import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER, LAYER_URL, PORTAL, PORTAL_SELF, type Feature, type LayerJSON } from "../fixtures/map.js";
+import {
+  FEATURES, GEOCODED, GEOCODER_URL, ITEM, ITEM_DATA, ITEM_ID, LAYER, LAYER_URL, PORTAL, PORTAL_SELF, type Feature, type LayerJSON,
+} from "../fixtures/map.js";
 
 /** The key and shape `packages/web/src/auth/pkce-session.ts` reads back. */
 export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
@@ -78,6 +82,8 @@ export interface Stubs {
   readonly modelRequests: ModelRequest[];
   /** Every `/query` to the layer, as its parameters, in order. */
   readonly queries: URLSearchParams[];
+  /** Every request to the geocoder, as its parameters, in order. */
+  readonly geocodes: URLSearchParams[];
   /** Hosts asked for that nothing here answers. */
   readonly aborted: string[];
 }
@@ -159,7 +165,7 @@ function responseFor(step: Step, n: number): unknown {
 export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs> {
   const assets = await sdkAssets();
   const script = [...(options.model ?? [])];
-  const stubs: Stubs = { modelRequests: [], queries: [], aborted: [] };
+  const stubs: Stubs = { modelRequests: [], queries: [], geocodes: [], aborted: [] };
   const portal = `${PORTAL}/sharing/rest`;
 
   await page.context().route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, async (route) => {
@@ -193,6 +199,11 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       const params = paramsOf(url, request.postData());
       stubs.queries.push(params);
       return json(route, answerQuery(params, options));
+    }
+
+    if (address === `${GEOCODER_URL}/findAddressCandidates`) {
+      stubs.geocodes.push(paramsOf(url, request.postData()));
+      return json(route, GEOCODED);
     }
 
     stubs.aborted.push(address);

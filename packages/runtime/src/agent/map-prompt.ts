@@ -30,6 +30,8 @@ const RULES: readonly string[] = [
   + " ignoreFilter rather than clearing a filter the user set.",
   "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
   + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
+  "A place the user names that no layer holds — an address, a landmark — is found with findPlace, when it is offered,"
+  + " never placed from memory. It is a point: near it takes a distance; in an area needs a layer whose features are that area.",
   "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
   + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
   + " earlier result's where clause to narrow it.",
@@ -57,7 +59,7 @@ const SURFACE_RULES: readonly string[] = [
   `A button's action.event.name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
   + " zoomTo needs context { layer, objectId } for a feature row — inside a row template, objectId: { path: \"objectId\" } —"
   + " or { ref } for a statistics row, ref: { path: \"ref\" }, which stands for the features the row counted; { result }"
-  + " stands for a whole result. setLayerFilter takes the same { ref } or { result }, or { layer, where };"
+  + " stands for a whole result; { place } moves to a place findPlace found. setLayerFilter takes the same { ref } or { result }, or { layer, where };"
   + " clearLayerFilter needs { layer }. These run on the map at once, without you."
   + ` ${ASK_ACTION} needs { text } and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
   "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",

@@ -7,7 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
-import type { Condition, LayerInfo, MapPort, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -41,7 +41,17 @@ export interface FakeMap extends MapPort {
   queries(): PortQuery[];
 }
 
-export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES]): FakeMap {
+/** A geocoder's best answer for a landmark near the sample map: a point, with an extent to show it in. */
+export const STATION: PlaceCandidate = {
+  name: "Union Station, 225 S Canal St, Chicago, Illinois, 60606",
+  kind: "POI",
+  score: 100,
+  point: { x: -87.64, y: 41.879, spatialReference: { wkid: 4326 } },
+  extent: { xmin: -87.645, ymin: 41.874, xmax: -87.635, ymax: 41.884, spatialReference: { wkid: 4326 } },
+};
+
+/** `geocoder`: what every geocode answers; without it the portal names no geocoder. */
+export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?: readonly PlaceCandidate[]): FakeMap {
   const calls: { method: string; args: unknown[] }[] = [];
   const view: ViewState = { extent: [-87.94, 41.64, -87.52, 42.02], scale: 144_448 };
   const fake: FakeMap = {
@@ -79,6 +89,15 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES]): FakeMap 
     },
     viewState: () => view,
     viewExtent: () => VIEW_EXTENT,
+    ...(geocoder ? {
+      async geocode(text: string) {
+        calls.push({ method: "geocode", args: [text] });
+        return geocoder;
+      },
+    } : {}),
+    async showPlace(place) {
+      calls.push({ method: "showPlace", args: [place] });
+    },
   };
   return fake;
 }

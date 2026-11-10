@@ -15,6 +15,8 @@
 import esriConfig from "@arcgis/core/config.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
+import Point from "@arcgis/core/geometry/Point.js";
+import Graphic from "@arcgis/core/Graphic.js";
 import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
@@ -24,12 +26,16 @@ import type Field from "@arcgis/core/layers/support/Field.js";
 import Query from "@arcgis/core/rest/support/Query.js";
 import StatisticDefinition from "@arcgis/core/rest/support/StatisticDefinition.js";
 import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
+import { addressToLocations } from "@arcgis/core/rest/locator.js";
+import PictureMarkerSymbol from "@arcgis/core/symbols/PictureMarkerSymbol.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
 
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
-import type { Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding } from "../port.js";
+import type {
+  Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
+} from "../port.js";
 import { zoomScale } from "../zoom.js";
 
 export interface OpenedMap {
@@ -37,6 +43,15 @@ export interface OpenedMap {
   readonly port: MapPort;
   readonly title: string;
   destroy(): void;
+}
+
+/** Candidates a geocode asks for: enough to tell a clear match from an ambiguous name. */
+const PLACE_CANDIDATES = 3;
+
+/** The portal's geocoder, by its helper services: the World Geocoding Service when listed. */
+function geocoderOf(map: WebMap): string | undefined {
+  const services = (map.portalItem?.portal?.helperServices as { geocode?: { name?: string; url?: string }[] } | undefined)?.geocode ?? [];
+  return (services.find((service) => service.name === "ArcGIS World Geocoding Service") ?? services[0])?.url;
 }
 
 /** Margin around features zoomed to, so the outermost are not on the view's edge. */
@@ -186,6 +201,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   /** One geometry for a source, in the view's spatial reference: its features' shapes combined. */
   function shapeOf(source: GeometrySource): Promise<Geometry> {
     if ("extent" in source) return Promise.resolve(Extent.fromJSON(source.extent));
+    if ("point" in source) return Promise.resolve(Point.fromJSON(source.point));
     const key = JSON.stringify(source);
     let shape = shapes.get(key);
     if (!shape) {
@@ -268,7 +284,42 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return (projectOperator.projectExecute(extent, view.spatialReference) as Extent | null) ?? null;
   }
 
+  const geocoder = geocoderOf(map);
+  // The SDK's own search pin, as its goToAddress draws: a found place must not
+  // look like a feature, and a plain circle did, on a layer drawn in circles.
+  const assets = esriConfig.assetsPath?.endsWith("/") ? esriConfig.assetsPath : `${esriConfig.assetsPath}/`;
+  const marker = new PictureMarkerSymbol({ url: `${assets}esri/images/search/search-symbol-32.png`, width: 24, height: 24 });
+
   const port: MapPort = {
+    ...(geocoder ? {
+      async geocode(text: string): Promise<readonly PlaceCandidate[]> {
+        const candidates = await addressToLocations(geocoder, {
+          address: { SingleLine: text },
+          location: view.center,
+          maxLocations: PLACE_CANDIDATES,
+          outFields: ["Addr_type", "Match_addr"],
+          outSpatialReference: view.spatialReference,
+          forStorage: false,
+        });
+        return candidates.flatMap((candidate) => {
+          if (!candidate.location) return [];
+          const attributes = (candidate.attributes ?? {}) as Record<string, unknown>;
+          return [{
+            name: String(attributes["Match_addr"] ?? candidate.address ?? text),
+            kind: String(attributes["Addr_type"] ?? "unknown"),
+            score: candidate.score ?? 0,
+            point: candidate.location.toJSON() as PlacePoint,
+            ...(candidate.extent ? { extent: candidate.extent.toJSON() as ViewExtent } : {}),
+          }];
+        });
+      },
+    } : {}),
+    async showPlace(place) {
+      const point = Point.fromJSON(place.point);
+      view.graphics.removeAll();
+      view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
+      await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
+    },
     layers: layers.map(layerInfo),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
@@ -310,8 +361,14 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const query = "objectIds" in target
         ? new Query({ objectIds: [...target.objectIds] })
         : await applySpatial(new Query({ where: target.where }), target.spatial);
-      const extent = await extentOf(layer, query);
-      if (!extent) return;
+      const found = await extentOf(layer, query);
+      if (!found) return;
+      // Features near a found place are shown with it: the place asked for, or the one the condition is measured from.
+      const point = "objectIds" in target ? target.around : target.spatial && "point" in target.spatial.source ? target.spatial.source.point : undefined;
+      const around = point ? Point.fromJSON(point) : null;
+      const extent = around && around.spatialReference.equals(found.spatialReference) ? found.clone().union(new Extent({
+        xmin: around.x, ymin: around.y, xmax: around.x, ymax: around.y, spatialReference: around.spatialReference,
+      })) : found;
       // The scale that fits the features, measured against the view's own
       // extent and scale; a point has none, and keeps the view's.
       const fit = extent.width === 0 && extent.height === 0

@@ -68,6 +68,29 @@ export interface ViewExtent {
   readonly spatialReference: Readonly<Record<string, unknown>>;
 }
 
+/** A point, in the port's own terms; the session only keeps it. */
+export interface PlacePoint {
+  readonly x: number;
+  readonly y: number;
+  readonly spatialReference: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * What the geocoder found for a name. A point, not a boundary: the extent is
+ * only for showing it. Found with a single unstored request, so it may be shown
+ * and used for this conversation, and is never kept beyond it.
+ */
+export interface PlaceCandidate {
+  /** The geocoder's name for it: "Union Station, 225 S Canal St, Chicago, Illinois". */
+  readonly name: string;
+  /** What kind of match: POI, PointAddress, Locality… */
+  readonly kind: string;
+  /** 0–100. */
+  readonly score: number;
+  readonly point: PlacePoint;
+  readonly extent?: ViewExtent;
+}
+
 /**
  * Where a spatial condition's shape comes from. Never a geometry the model
  * drew: it names features, and the port fetches and combines their shapes. The
@@ -77,7 +100,8 @@ export interface ViewExtent {
 export type GeometrySource =
   | { readonly layerId: string; readonly where: string }
   | { readonly layerId: string; readonly objectIds: readonly number[] }
-  | { readonly extent: ViewExtent };
+  | { readonly extent: ViewExtent }
+  | { readonly point: PlacePoint };
 
 export interface SpatialCondition {
   readonly source: GeometrySource;
@@ -127,11 +151,23 @@ export interface MapPort {
   filterOf(layerId: string): Condition | null;
   /** Replaces whatever is highlighted with these features. An empty list clears it. */
   highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
-  /** Moves the view to these features, or to everything a condition matches. */
-  goTo(layerId: string, target: { readonly objectIds: readonly number[] } | Condition): Promise<void>;
+  /**
+   * Moves the view to these features, or to everything a condition matches;
+   * with `around`, or a condition measured from a point, to them and that
+   * point together.
+   */
+  goTo(layerId: string, target: { readonly objectIds: readonly number[]; readonly around?: PlacePoint } | Condition): Promise<void>;
   viewState(): ViewState;
   /** The view's extent now, to keep as a spatial source. */
   viewExtent(): ViewExtent;
+  /**
+   * Candidates for one name from the portal's geocoder, best first, weighted
+   * toward the view; absent when the portal names no geocoder. One name per
+   * request and never stored — a batch or a stored geocode costs credits.
+   */
+  readonly geocode?: (text: string) => Promise<readonly PlaceCandidate[]>;
+  /** Moves the view to a place and marks it there, replacing any earlier mark. */
+  showPlace(place: PlaceCandidate): Promise<void>;
 }
 
 /** Which web map: all an app stores about its map. */
