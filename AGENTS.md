@@ -36,7 +36,7 @@ We are validating a pattern, not finishing a case.
 | **Binding** | Which web map (`portal` + `itemId`) and what the app is for | the app definition |
 | **Derived knowledge** | The map's layers, fields, types, values | read at runtime, never stored |
 
-- `MapAppDefinition { title?, map: { portal, itemId }, intent }`, stored as
+- `MapAppDefinition { title?, map: { portal, itemId }, intent, catalogs? }`, stored as
   `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the builder writes and the runtime reads).
   Everything read back goes through `parseDefinition`, which refuses rather than guesses.
 - An app stores only the item id, not the fields it uses. View state (extent, filters,
@@ -131,9 +131,17 @@ a summary counts rather than re-lists, reply in the user's language.
 Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only by
 `packages/a2ui` (`tests/boundaries.test.ts`), which pins their versions:
 
-- `catalog.ts` — an app's catalog: a subset of the basic v1 catalog (`derive`, which also
-  drops the basic examples) plus our components (`IconButton`). The agent and the renderer
-  get the same catalog; headless code passes schemas, the page React implementations.
+- `catalog.ts` — `composeCatalog(id, parts)`: entries of the basic v1 catalog by name and
+  entries of any other catalog as they are, merged into the one catalog a surface names
+  (`derive`, which also drops the basic examples). Refuses a missing basic name and an entry
+  that shadows a basic one. The agent and the renderer get the same catalog; headless code
+  passes schemas, the page React implementations.
+- `parts.ts`, `icon-button.ts` / `IconButton.tsx` — our common catalog: parts any app may use
+  (`LAYOUT`, `FORMAT`) and an icon button whose icons, and what each means, the app passes.
+- An app's catalog (`packages/runtime/src/ui/answer-catalog.ts`) is what every map app has —
+  `LAYOUT` and the icon button with the map's icons (`map-icons.ts`) — plus the catalogs its
+  definition names (`APP_CATALOGS`; today `format`), with an id that lists them
+  (`map-app+format`). What an app did not name is not in its prompt and does not compile.
 - `express.ts` — the send tool. The model writes A2UI Express (`root = Column([...])`) as one
   string argument; `@a2ui/agent` compiles it and refuses with errors addressed to a model,
   returned as the tool result. The Express contract and the catalog's signatures go in the

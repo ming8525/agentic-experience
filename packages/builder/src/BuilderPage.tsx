@@ -42,8 +42,8 @@ interface OpenedMapInfo {
 }
 
 /** What decides "saved": the definition as it would be written, compared as text. */
-function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly title?: string }): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), title: definition.title?.trim() ?? "" });
+function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly title?: string; readonly catalogs?: readonly string[] }): string {
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [] });
 }
 
 export interface BuilderPageProps {
@@ -110,12 +110,14 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const openedMap = current.current.map;
   const effectiveTitle = title.trim() || openedMap?.title || "";
-  const candidate = binding ? { map: binding, intent, title: effectiveTitle } : null;
+  // The builder does not choose catalogs yet; an app keeps the ones it was saved with.
+  const catalogs = existing?.catalogs;
+  const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...(catalogs ? { catalogs } : {}) } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   const canSave = candidate !== null && intent.trim().length > 0 && dirty;
 
   const preview: MapAppDefinition | null = binding
-    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}) }
+    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...(catalogs ? { catalogs } : {}) }
     : null;
 
   function chooseMap(itemId: string) {
@@ -129,7 +131,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   function save() {
     if (!candidate) return;
     try {
-      const definition = parseDefinition({ map: candidate.map, intent: candidate.intent, ...(candidate.title ? { title: candidate.title } : {}) });
+      const definition = parseDefinition(candidate);
       const app = store.save(definition, appId ?? undefined);
       setSaved(savedForm(definition));
       if (!appId) navigate(`/build?app=${app.id}`, { replace: true });

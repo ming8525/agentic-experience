@@ -3,9 +3,10 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Our A2UI layer on the official packages: the send tool in Express, the checks a surface goes through, and one answer's surface, headless or drawn.",
+  "description": "Our A2UI layer on the official packages: catalogs composed of parts, the send tool in Express, the checks a surface goes through, and one answer's surface, headless or drawn.",
   "exports": {
     "./SurfaceView.js": "./src/SurfaceView.tsx",
+    "./IconButton.js": "./src/IconButton.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

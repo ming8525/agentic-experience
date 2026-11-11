@@ -1,10 +1,10 @@
 /**
- * What an app is: a web map, and what the app is for.
+ * What an app is: a web map, what the app is for, and which catalogs its
+ * answers may draw with beyond the ones every map app has.
  *
  * That is all an app stores. The map's layers and fields are read from the map
- * when the app opens, the view and filters belong to a conversation, and the
- * components an answer may use are the same for every map app — so none of
- * them is here.
+ * when the app opens, and the view and filters belong to a conversation — so
+ * neither is here.
  *
  * Whatever arrives here — from storage, from the address — is read as
  * untrusted: the intent goes into a system prompt, and the portal is where the
@@ -23,7 +23,17 @@ export interface MapAppDefinition {
   readonly map: WebMapBinding;
   /** What the app is for, addressed to the model; it goes into the system prompt. */
   readonly intent: string;
+  /** Catalogs added to what every answer may use, by name; absent means none. */
+  readonly catalogs?: readonly AppCatalogName[];
 }
+
+/**
+ * Catalogs an app may add. Each is a set of components and functions the
+ * runtime has under that name; every map app already has the basic layout
+ * and the map's own buttons.
+ */
+export const APP_CATALOGS = ["format"] as const;
+export type AppCatalogName = (typeof APP_CATALOGS)[number];
 
 /** A saved app: its definition, and what storage needs to find and read it. */
 export interface StoredApp {
@@ -71,11 +81,26 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   }
   const intent = checkIntent(value["intent"]);
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
+  const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
   return {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
     intent,
+    ...(catalogs.length > 0 ? { catalogs } : {}),
   };
+}
+
+/** Catalog names as they will be saved: known, each once. */
+export function checkCatalogs(value: unknown): AppCatalogName[] {
+  if (!Array.isArray(value)) throw new AppDefinitionError("catalogs must be a list of names.");
+  const known: readonly string[] = APP_CATALOGS;
+  const unknown = value.filter((name) => typeof name !== "string" || !known.includes(name));
+  if (unknown.length > 0) {
+    throw new AppDefinitionError(`catalogs names ${unknown.map((name) => JSON.stringify(name)).join(", ")}, which there is no catalog for; there are: ${APP_CATALOGS.join(", ")}.`);
+  }
+  const repeated = value.filter((name, index) => value.indexOf(name) !== index);
+  if (repeated.length > 0) throw new AppDefinitionError(`catalogs names ${[...new Set(repeated)].join(", ")} more than once.`);
+  return value as AppCatalogName[];
 }
 
 /** An intent as it will be saved: trimmed, non-empty, within the limit. The builder's tools share it. */
@@ -126,7 +151,7 @@ export function parseStoredApp(value: unknown): StoredApp {
 }
 
 /**
- * An app bound in the address — `?webmap=<item id>&intent=…&portal=…&title=…` —
+ * An app bound in the address — `?webmap=<item id>&intent=…&portal=…&title=…&catalogs=a,b` —
  * for trying a map without saving an app. Null when the address binds nothing.
  */
 export function definitionFromAddress(search: string): MapAppDefinition | null {
@@ -137,5 +162,6 @@ export function definitionFromAddress(search: string): MapAppDefinition | null {
     map: { portal: params.get("portal") ?? DEFAULT_PORTAL, itemId },
     intent: params.get("intent") ?? DEFAULT_INTENT,
     ...(params.get("title") ? { title: params.get("title") } : {}),
+    ...(params.get("catalogs") ? { catalogs: params.get("catalogs")!.split(",").map((name) => name.trim()) } : {}),
   });
 }

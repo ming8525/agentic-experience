@@ -68,6 +68,8 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, map: { ...CHICAGO.map, portal: "http://devext.arcgis.com" } }, /not https/);
   refused({ ...CHICAGO, intent: "  " }, /intent is missing or empty/);
   refused({ ...CHICAGO, intent: "x".repeat(2001) }, /2001 characters; at most 2000/);
+  refused({ ...CHICAGO, catalogs: ["format", "charts"] }, /names "charts", which there is no catalog for; there are: format\./);
+  refused({ ...CHICAGO, catalogs: ["format", "format"] }, /names format more than once/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
 
   // A trailing slash, an upper-case id, surrounding space.
@@ -75,7 +77,8 @@ test("a definition that would have to be guessed about is refused before it is s
     title: "  ",
     map: { portal: "https://devext.arcgis.com/", itemId: "6FF29945E7264BB8A07BF2F6668A0588" },
     intent: "  帮助用户了解芝加哥的案件。\n",
-  }), { map: CHICAGO.map, intent: CHICAGO.intent });
+    catalogs: [],
+  }), { map: CHICAGO.map, intent: CHICAGO.intent }, "no catalogs is the same as none named");
 });
 
 test("a damaged record is listed with what is wrong, and does not hide the others", () => {
@@ -101,6 +104,8 @@ test("an address binds a map to try without saving, through the same checks", ()
   const tried = definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&intent=%E6%A1%88%E4%BB%B6");
   assert.deepEqual(tried, { map: { portal: "https://devext.arcgis.com", itemId: CHICAGO.map.itemId }, intent: "案件" });
   assert.throws(() => definitionFromAddress("?webmap=abc"), /not a portal item id/);
+  assert.deepEqual(definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&catalogs=format")?.catalogs, ["format"]);
+  assert.throws(() => definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&catalogs=format,video"), /names "video"/);
 });
 
 test("an app opens only under a sign-in to the portal its map is on, and says both when not", () => {

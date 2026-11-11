@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
+import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildMapSystemPrompt } from "@agentic-workspace/runtime/agent/map-prompt.js";
 import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
@@ -30,7 +31,8 @@ const MAP_NAMES = [
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
   const session = createMapSession(createFakeMap([]));
-  const sendUi = createSendUi(answerCatalog());
+  // Every catalog an app may name, so what any app's model reads is checked.
+  const sendUi = createSendUi(answerCatalog(APP_CATALOGS));
   const read = [
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt }),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
