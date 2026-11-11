@@ -35,6 +35,12 @@ export interface MapAppDefinition {
 export const APP_CATALOGS = ["chart", "format"] as const;
 export type AppCatalogName = (typeof APP_CATALOGS)[number];
 
+/** What each catalog lets an app's answers do, said to whoever chooses them. */
+export const APP_CATALOG_USES: Readonly<Record<AppCatalogName, string>> = {
+  chart: "charts of query results — bars comparing groups, lines over periods of time",
+  format: "dates, money and plurals written for the reader",
+};
+
 /** A saved app: its definition, and what storage needs to find and read it. */
 export interface StoredApp {
   readonly id: string;

@@ -21,10 +21,11 @@ binds one.
   it (`/login`); the sign-in then holds while you move between the builder and apps.
 - **The builder** (`/build`): the header holds the app's title, its map (a picker listing
   your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
-  app. On the left, a conversation writes what the app is for (tools `setTitle`, `setIntent`),
-  with the current title and intent shown above it; on the right, the app itself as its
+  app. On the left, a conversation writes what the app is for and which catalogs its answers
+  may use (tools `setTitle`, `setIntent`, `setCatalogs`), with the current title, intent and
+  catalogs shown above it; on the right, the app itself as its
   preview, its chat behind "Try the app". **An app is saved as**
-  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent } }` —
+  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, catalogs? } }` —
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
@@ -53,7 +54,7 @@ packages/definition what an app is (map + intent), its checks and its store: the
 packages/chat       a conversation as a transcript and on screen (ChatView), shared by
                     the app's chat and the builder's
 packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt
-packages/builder    the builder page and its conversation (setTitle, setIntent), the map
+packages/builder    the builder page and its conversation (setTitle, setIntent, setCatalogs), the map
                     picker, the apps list. Takes only the app's page from the runtime;
                     the runtime never imports it.
 apps/app            the one deployable: routes, and the sign-in shared by every page
@@ -266,6 +267,12 @@ refused once on the same miss, a `}` short at the end of the nested spec, which 
 reports only as a line and column; with the refusal quoting the place, the second run had one
 such refusal, repaired in one. 7–54 s. The model said the months not returned are unknown,
 not zero.
+
+The builder choosing catalogs, five new apps on this map: residents asking whether their
+area is getting safer → `chart, format`; duty officers who only locate one case → none, and
+"add charts" after it → `chart`; reporters needing dates with weekdays and yearly change →
+`chart, format`; the district commander's intent above → `chart, format`. Each in one turn
+beside the intent and title, 5–18 s. `format` came along with every chart, unasked for.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.
