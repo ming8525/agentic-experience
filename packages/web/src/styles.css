@@ -417,8 +417,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   overscroll-behavior: contain;
 }
 
-/* IconButton (packages/runtime/src/ui): a quiet square, coloured on hover. */
-.map-icon-button {
+/* IconButton (packages/a2ui): a quiet square, coloured on hover. */
+.a2ui-icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -432,6 +432,6 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   color: var(--a2ui-color-primary, #0079c1);
   cursor: pointer;
 }
-.map-icon-button:hover { background: color-mix(in srgb, currentColor 10%, transparent); border-color: color-mix(in srgb, currentColor 25%, transparent); }
-.map-icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.map-icon-button svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.a2ui-icon-button:hover { background: color-mix(in srgb, currentColor 10%, transparent); border-color: color-mix(in srgb, currentColor 25%, transparent); }
+.a2ui-icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.a2ui-icon-button svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }

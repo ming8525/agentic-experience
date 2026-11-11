@@ -3,7 +3,8 @@
  *
  * Each was found in a live run and none is about a particular map: the repair
  * loop, the compiler's wording it depends on, the surface being the Host's,
- * the current refusal of data writes, and the cap on attempts.
+ * the current refusal of data writes, the cap on attempts, and the catalogs
+ * an app names.
  */
 
 import assert from "node:assert/strict";
@@ -12,6 +13,8 @@ import test from "node:test";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createMapAgent, MAX_SURFACE_ATTEMPTS, TurnError } from "@agentic-workspace/runtime/agent/map-agent.js";
 import type { MapTurnContext } from "@agentic-workspace/runtime/agent/map-prompt.js";
+import { composeCatalog } from "@agentic-workspace/a2ui/catalog.js";
+import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { createFakeMap } from "./support/fake-map.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -89,4 +92,22 @@ test("repair attempts are capped, the cap is stated, and the turn fails rather t
   assert.equal(model.calls, 4, "never asked for a fourth surface");
   assert.match(model.seen.at(-1)!, /attempt 3 of 3/);
   assert.match(model.seen.at(-1)!, /No attempts are left/);
+});
+
+test("an app's catalogs decide what the model is told and what compiles; the surface names the merged catalog", async () => {
+  const dated = surface('root = Text(formatDate("2015-06-06", "MMM d"))');
+  const plain = agentRunning([dated, GOOD, { says: "好。" }]);
+  assert.doesNotMatch(plain.agent.systemPrompt, /• formatDate\(/);
+  await plain.agent.generate(TURN);
+  assert.match(plain.model.seen[1]!, /Function 'formatDate' is not defined in the catalog/);
+
+  const model = new ScriptedModel([dated, { says: "好。" }]);
+  const agent = createMapAgent({ catalog: answerCatalog(["format"]), session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
+  assert.match(agent.systemPrompt, /• formatDate\(/);
+  const result = await agent.generate(TURN);
+  assert.equal((result.surface[0] as { createSurface: { catalogId: string } }).createSurface.catalogId, "map-app+format");
+
+  // A part names what the basic catalog has, and brings nothing that would replace a basic entry.
+  assert.throws(() => composeCatalog("c", [{ components: ["Chart"] }]), /the basic catalog has no component Chart/);
+  assert.throws(() => composeCatalog("c", [{ components: [{ ...iconButtonApi({ x: { path: "", meaning: "" } }), name: "Button" }] }]), /components shadow basic ones: Button/);
 });

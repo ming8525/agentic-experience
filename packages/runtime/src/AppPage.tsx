@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
@@ -29,7 +30,7 @@ import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { answerCatalog } from "./ui/answer-catalog.js";
-import { IconButton } from "./ui/IconButton.js";
+import { MAP_ICONS } from "./ui/map-icons.js";
 
 type MapState =
   | { readonly phase: "loading" }
@@ -63,12 +64,15 @@ function useWebMap(binding: WebMapBinding) {
 /** One answer's renderer: its own surface, its own data model. */
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
-function useChat(opened: OpenedMap, intent: string, connection: ModelConnection) {
+function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: ModelConnection) {
+  const { intent } = definition;
+  // By value: a preview passes a new definition object every render.
+  const catalogs = (definition.catalogs ?? []).join(",");
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
   return useMemo(() => {
-    const catalog = answerCatalog<ReactCatalogComponent>(IconButton);
+    const catalog = answerCatalog<ReactCatalogComponent>(definition.catalogs, iconButton(MAP_ICONS));
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {
@@ -91,13 +95,13 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
     } catch (error) {
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [opened, intent]);
+  }, [opened, intent, catalogs]);
 }
 
 const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
 
-function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap; readonly intent: string; readonly connection: ModelConnection }) {
-  const chat = useChat(opened, intent, connection);
+function ChatPanel({ opened, definition, connection }: { readonly opened: OpenedMap; readonly definition: MapAppDefinition; readonly connection: ModelConnection }) {
+  const chat = useChat(opened, definition, connection);
   if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
   return (
     <ChatView
@@ -150,7 +154,7 @@ export function MapApp({ definition, connection, onOpened, chat = "open" }: MapA
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
       <aside className="map-app-chat" hidden={collapsed}>
         {opened
-          ? <ChatPanel opened={opened} intent={definition.intent} connection={connection} />
+          ? <ChatPanel opened={opened} definition={definition} connection={connection} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>
     </div>

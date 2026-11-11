@@ -43,9 +43,9 @@ binds one.
 
 ```
 packages/core       the model transport. No DOM.
-packages/a2ui       our layer on the official A2UI v1.0 packages: an app's catalog, the
-                    send tool in Express, surface walks, one answer's surface. The only
-                    package that imports @a2ui/*.
+packages/a2ui       our layer on the official A2UI v1.0 packages: catalogs composed of parts
+                    (ours: LAYOUT, FORMAT, IconButton), the send tool in Express, surface
+                    walks, one answer's surface. The only package that imports @a2ui/*.
 packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
 packages/definition what an app is (map + intent), its checks and its store: the contract
@@ -242,6 +242,15 @@ result without a query and said it predates the 2016 filter. Typed numbers that 
 also holds: no counts or rates — but two period captions type a date range taken from a
 result (`2015年5月8日至6月6日`), and the rest are the layer id and years. A4 still glosses values (`STRONGARM - NO WEAPON：…`), now allowed as words about them.
 The map has three types, so no result passed the model's 10-row sample.
+
+The same map as an app that names the `format` catalog (`?catalogs=format`), four requests
+that invite dates: 4 of 4 accepted first time, 9–31 s. `formatDate` was used where it fits —
+a weekday per row (`formatDate($Date, "yyyy-MM-dd EEEE")`) and a date range inside
+`formatString` — and the icon button, now ours in `packages/a2ui`, drew its icons. Weekday
+names come out in English in a Chinese answer: `formatDate` does not follow the user's
+language. "Cases per month" cannot group by an expression (`groupBy` takes fields), so the
+model asked for twelve `SUM(CASE …)` columns in one row and drew them through a one-row
+`List` — the capability gap, not the catalog, shaped that answer.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.

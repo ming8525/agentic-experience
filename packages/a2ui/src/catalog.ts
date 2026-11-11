@@ -1,40 +1,56 @@
 /**
- * The catalog an app's answers are drawn from: a subset of the official basic
- * catalog (v1.0), plus components of our own.
+ * The catalog an app's answers are drawn from, composed of parts: entries of
+ * the official basic catalog (v1.0) by name, and entries of any other catalog
+ * — another official one, or our own — as they are.
  *
- * One profile, two uses: the agent reads it as signatures (`createSendUi`),
+ * A surface names one catalog, so the parts are merged into one, derived from
+ * the basic catalog (`derive`, which also drops the basic examples). One
+ * composition, two uses: the agent reads it as signatures (`createSendUi`),
  * the renderer as implementations. Headless code passes a component's schema
  * alone; the browser passes the React implementation of the same schema, so
  * what the model is told, what is checked and what is drawn cannot differ.
  */
 
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
+import type { Catalog, ComponentApi, FunctionImplementation } from "@a2ui/web_core/v1_0";
 
 export { basicCatalog };
 export { CommonSchemas, type ComponentApi, type Catalog } from "@a2ui/web_core/v1_0";
 export { z } from "zod";
 
-export interface CatalogProfile {
-  readonly id: string;
-  /** Basic components, by name. */
-  readonly components: readonly string[];
-  /** Basic functions, by name. */
-  readonly functions: readonly string[];
+/** A part of a composed catalog. A name is a basic entry; anything else is an entry of its own. */
+export interface CatalogPart {
+  readonly components?: readonly (string | ComponentApi)[];
+  readonly functions?: readonly (string | FunctionImplementation)[];
   /** Said to the model with the catalog's signatures. */
   readonly instructions?: string;
 }
 
-export function profileCatalog<T extends ComponentApi>(profile: CatalogProfile, custom: readonly T[] = []): Catalog<T> {
-  const source = basicCatalog as unknown as Catalog<T>;
-  const missing = profile.components.filter((name) => !source.components.has(name));
-  if (missing.length > 0) throw new Error(`the basic catalog has no ${missing.join(", ")}`);
-  const shadowed = custom.filter((component) => source.components.has(component.name)).map((component) => component.name);
-  if (shadowed.length > 0) throw new Error(`custom components shadow basic ones: ${shadowed.join(", ")}`);
+const nameOf = (entry: string | { readonly name: string }) => (typeof entry === "string" ? entry : entry.name);
+
+/** Entries by name, each once; refuses a basic name that is missing, and an entry that shadows a basic one. */
+function entries<E extends { readonly name: string }>(kind: string, wanted: readonly (string | E)[], basic: ReadonlyMap<string, unknown>): (string | E)[] {
+  const missing = wanted.filter((entry) => typeof entry === "string" && !basic.has(entry));
+  if (missing.length > 0) throw new Error(`the basic catalog has no ${kind} ${missing.join(", ")}`);
+  const shadowed = wanted.filter((entry) => typeof entry !== "string" && basic.has(entry.name)).map(nameOf);
+  if (shadowed.length > 0) throw new Error(`${kind}s shadow basic ones: ${shadowed.join(", ")}`);
+  const seen = new Map<string, string | E>();
+  for (const entry of wanted) {
+    const earlier = seen.get(nameOf(entry));
+    if (earlier !== undefined && earlier !== entry) throw new Error(`two ${kind}s are named ${nameOf(entry)}`);
+    seen.set(nameOf(entry), entry);
+  }
+  return [...seen.values()];
+}
+
+/** `T` is what the parts' own components are: schemas headless, React implementations in the page. */
+export function composeCatalog<T extends ComponentApi = ComponentApi>(id: string, parts: readonly CatalogPart[]): Catalog<T> {
+  const source = basicCatalog as unknown as Catalog<ComponentApi>;
+  const instructions = parts.flatMap((part) => part.instructions ?? []).join("\n");
   return source.derive({
-    catalogId: profile.id,
-    components: [...profile.components, ...custom],
-    functions: [...profile.functions],
-    ...(profile.instructions ? { instructions: profile.instructions } : {}),
-  });
+    catalogId: id,
+    components: entries("component", parts.flatMap((part) => part.components ?? []), source.components),
+    functions: entries("function", parts.flatMap((part) => part.functions ?? []), source.functions),
+    ...(instructions ? { instructions } : {}),
+  }) as unknown as Catalog<T>;
 }

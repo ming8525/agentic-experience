@@ -1,20 +1,36 @@
 /**
- * What every answer may be drawn with: a few basic components and functions,
- * and the icon button. The agent passes the schema, the page the React
- * implementation of it; both get the same catalog.
+ * What an app's answers may be drawn with: what every map app has — the
+ * layout part and an icon button with the map's icons — plus the catalogs its
+ * definition names. The agent passes the icon button's schema, the page its
+ * React implementation; both compose the catalog from the same names, so the
+ * model is told, checked against and drawn with the same one.
+ *
+ * A surface names one catalog, so an app's are merged, and the id says what
+ * went into it.
  */
 
-import { profileCatalog, type Catalog, type ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
+import { composeCatalog, type Catalog, type CatalogPart, type ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
+import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
+import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
+import type { AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 
-import { ICON_BUTTON_DESCRIPTION, IconButtonApi } from "./icon-button.js";
+import { MAP_ICON_INSTRUCTIONS, MAP_ICONS } from "./map-icons.js";
 
-export const ANSWER_PROFILE = {
-  id: "map-app",
-  components: ["Text", "Row", "Column", "List", "Card", "Divider", "Button"],
-  functions: ["formatString", "formatNumber"],
-  instructions: ICON_BUTTON_DESCRIPTION,
-} as const;
+export const MAP_APP_CATALOG_ID = "map-app";
 
-export function answerCatalog<T extends ComponentApi = ComponentApi>(iconButton: T = IconButtonApi as unknown as T): Catalog<T> {
-  return profileCatalog(ANSWER_PROFILE, [iconButton]);
+/** What each catalog an app may name adds. */
+export const APP_CATALOG_PARTS: Record<AppCatalogName, CatalogPart> = {
+  format: FORMAT,
+};
+
+export function answerCatalog<T extends ComponentApi = ComponentApi>(
+  catalogs: readonly AppCatalogName[] = [],
+  iconButton: ComponentApi = iconButtonApi(MAP_ICONS),
+): Catalog<T> {
+  const names = [...new Set(catalogs)].sort();
+  return composeCatalog<T>([MAP_APP_CATALOG_ID, ...names].join("+"), [
+    LAYOUT,
+    { components: [iconButton], instructions: MAP_ICON_INSTRUCTIONS },
+    ...names.map((name) => APP_CATALOG_PARTS[name]),
+  ]);
 }
