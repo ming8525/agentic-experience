@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
+import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
@@ -72,7 +73,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   readConnection.current = connection.read;
 
   return useMemo(() => {
-    const catalog = answerCatalog<ReactCatalogComponent>(definition.catalogs, iconButton(MAP_ICONS));
+    const catalog = answerCatalog<ReactCatalogComponent>(definition.catalogs, [iconButton(MAP_ICONS), vegaChart]);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {

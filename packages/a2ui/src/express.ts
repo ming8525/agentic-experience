@@ -46,6 +46,23 @@ function readExpress(args: unknown): string {
   return raw;
 }
 
+/**
+ * A syntax error names a line and column, which a model cannot see in a long
+ * line — found live as a brace short at the end of a chart's nested spec, the
+ * same miss three times. Quote where it is. The parser counts lines from
+ * after the opening tag, and the Host's surface line is one of them.
+ */
+function withPlace(error: unknown, text: string): unknown {
+  const message = error instanceof Error ? error.message : String(error);
+  const [, line, column] = /line (\d+):(\d+)/.exec(message) ?? [];
+  const source = line === undefined ? undefined : text.split("\n")[Number(line)];
+  if (source === undefined) return error;
+  const at = Number(column);
+  // The surface line is the Host's, so the model's own text starts a line later.
+  return new Error(`${message} That is line ${Number(line) - 1} of your ui, marked ⟨here⟩: …${source.slice(Math.max(0, at - 60), at)}⟨here⟩${source.slice(at, at + 20)}…`
+    + " Check that every { [ ( opened before it is closed, in order.");
+}
+
 export function createSendUi(catalog: Catalog<ComponentApi>, options: { readonly name?: string } = {}): SendUi {
   const name = options.name ?? SEND_UI_TOOL;
   const processor = new A2uiGenerator([new CatalogConfig(catalog)], undefined, new ExpressFormatFactory())
@@ -69,7 +86,13 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: { readonly
       }
       // A fresh state per call: each answer is a new surface, so a call may
       // not refer to anything an earlier one drew.
-      const parts = processor.parseResponse(`<a2ui>\nsurface(${JSON.stringify(surfaceId)})\n${body}\n</a2ui>`);
+      const text = `<a2ui>\nsurface(${JSON.stringify(surfaceId)})\n${body}\n</a2ui>`;
+      let parts: ReturnType<typeof processor.parseResponse>;
+      try {
+        parts = processor.parseResponse(text);
+      } catch (error) {
+        throw withPlace(error, text);
+      }
       const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
       if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
       return messages;

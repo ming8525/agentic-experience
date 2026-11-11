@@ -119,8 +119,9 @@ CSS or JS — A2UI only, compiled and checked against the catalog before any ren
 `Text` has no Markdown renderer, so nothing a model writes becomes HTML.
 **Checked today, open to change** (`packages/runtime/src/agent/map-agent.ts`, one place each):
 the model writes no data; a surface binds results the session holds (the Host puts each it
-binds in its data model); a binding into a result names a part, row or column it has; a button
-names an action something answers. These are where the app stands, not principles — revise
+binds in its data model); a binding into a result names a part, row or column it has; a chart's
+data is a result's rows, bound, and its fields are their columns; a button names an action
+something answers. These are where the app stands, not principles — revise
 them from live runs.
 **Preferences** (`packages/runtime/src/agent/map-prompt.ts`): draw when there is something to
 look at or act on, a single number in words, values bound and the words about them the model's,
@@ -138,10 +139,14 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
   passes schemas, the page React implementations.
 - `parts.ts`, `icon-button.ts` / `IconButton.tsx` — our common catalog: parts any app may use
   (`LAYOUT`, `FORMAT`) and an icon button whose icons, and what each means, the app passes.
+- `chart.ts` / `VegaChart.tsx` — `CHART`: the official VegaChart's v1.0 API (unpublished, so
+  drawn here with vega-embed, loaded on first draw). Its `spec` is a DynamicValue, so its data
+  binds rows. A spec is a model's: the chart loads nothing (no URL, image or link) and runs
+  expressions in Vega's interpreter.
 - An app's catalog (`packages/runtime/src/ui/answer-catalog.ts`) is what every map app has —
   `LAYOUT` and the icon button with the map's icons (`map-icons.ts`) — plus the catalogs its
-  definition names (`APP_CATALOGS`; today `format`), with an id that lists them
-  (`map-app+format`). What an app did not name is not in its prompt and does not compile.
+  definition names (`APP_CATALOGS`: `chart`, `format`), with an id that lists them
+  (`map-app+chart+format`). The page passes React implementations by name. What an app did not name is not in its prompt and does not compile.
 - `express.ts` — the send tool. The model writes A2UI Express (`root = Column([...])`) as one
   string argument; `@a2ui/agent` compiles it and refuses with errors addressed to a model,
   returned as the tool result. The Express contract and the catalog's signatures go in the
