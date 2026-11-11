@@ -38,48 +38,64 @@ const RULES: readonly string[] = [
   + " earlier result's where clause to narrow it.",
 ];
 
+/**
+ * How this app draws, in Express (the syntax `send_ui` takes). Several of these
+ * are also checked when a surface is sent — this turn's results only, rows by
+ * their own columns, no data written, buttons that something answers. Those
+ * checks are where the app stands today, not fixed rules: change them with
+ * what live runs show.
+ */
 const SURFACE_RULES: readonly string[] = [
   "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
   + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
   + " button that clears it.",
   "A surface may bind only the results this turn's queries produced, at the paths each query reported"
-  + " (/results/<id>/rows, /results/<id>/total, /results/<id>/description). Earlier turns' results are not in this"
+  + " ($/results/<id>/rows, $/results/<id>/total, $/results/<id>/description). Earlier turns' results are not in this"
   + " turn's data model; query again to show them.",
-  "To show rows, use one template over the rows array: a List whose children are { componentId, path: \"/results/<id>/rows\" }."
-  + " Inside the template, paths are relative to the row: { path: \"Year\" }, { path: \"objectId\" }.",
-  "Never emit updateDataModel, and never type a value from a result into a component — bind it. Fixed wording (titles,"
-  + " labels) is literal. To compose text from values, use formatString: { call: \"formatString\", args: { value: \"${/results/r1/total} cases\" }, returnType: \"string\" }.",
+  "To show rows, repeat one template over the rows array: row = Row([...]) and List(_template($/results/<id>/rows, row))."
+  + " Inside the template, paths are relative to the row: $Year, $objectId.",
+  "Never assign to the data model ($/path = ...), and never type a value from a result into a component — bind it."
+  + ' Fixed wording (titles, labels) is literal. To compose text from values, use formatString("${/results/r1/total} cases").',
   "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
-  + " decimals, a large count grouped. Inside formatString: \"${formatNumber(value:${<column>}, decimals:1)}%\";"
-  + " alone: { call: \"formatNumber\", args: { value: { path: \"<column>\" }, decimals: 0, grouping: true }, returnType: \"string\" }."
-  + " Ids, codes and years stay as they are.",
-  "For a map action on each row or beside a result, use IconButton { icon, label, action }: icon locate for zoomTo,"
-  + " filter / clearFilter for setLayerFilter / clearLayerFilter. Its label is the tooltip; in a row template bind it,"
-  + " e.g. { call: \"formatString\", args: { value: \"Zoom to ${<name field>}\" }, returnType: \"string\" }. Keep Button"
-  + " (with a Text child) for a follow-up worth words.",
-  `A button's action.event.name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
-  + " zoomTo needs context { layer, objectId } for a feature row — inside a row template, objectId: { path: \"objectId\" } —"
-  + " or { ref } for a statistics row, ref: { path: \"ref\" }, which stands for the features the row counted; { result }"
-  + " stands for a whole result; { place } moves to a place findPlace found. setLayerFilter takes the same { ref } or { result }, or { layer, where };"
-  + " clearLayerFilter needs { layer }. These run on the map at once, without you."
-  + ` ${ASK_ACTION} needs { text } and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
+  + ' decimals, a large count grouped. Inside formatString: "${formatNumber(value:${<column>}, decimals:1)}%";'
+  + " alone: formatNumber($<column>, 0, true). Ids, codes and years stay as they are.",
+  "For a map action on each row or beside a result, use IconButton(icon, label, action): icon \"locate\" for zoomTo,"
+  + ' "filter" / "clearFilter" for setLayerFilter / clearLayerFilter. Its label is the tooltip; in a row template bind it,'
+  + ' e.g. formatString("Zoom to ${<name field>}"). Keep Button(Text("..."), action=Event(...)) for a follow-up worth words: the second positional argument of Button is its variant, so name action.',
+  `A button's action is Event(name, {context}), and the name must be one of: ${MAP_ACTIONS.join(", ")}, or ${ASK_ACTION}.`
+  + " zoomTo needs {layer: \"<layer>\", objectId: $objectId} for a feature row, or {ref: $ref} for a statistics row,"
+  + " which stands for the features the row counted; {result: \"<id>\"} stands for a whole result; {place: \"<id>\"} moves"
+  + " to a place findPlace found. setLayerFilter takes the same {ref} or {result}, or {layer, where};"
+  + " clearLayerFilter needs {layer}. These run on the map at once, without you."
+  + ` ${ASK_ACTION} needs {text: "..."} and sends that text to you as the user's next message — use it for follow-ups worth one click.`,
   "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",
 ];
 
-export function buildMapSystemPrompt({ intent }: { readonly intent: string }): string {
+export interface MapSystemPromptOptions {
+  readonly intent: string;
+  /** The send tool's name. */
+  readonly sendTool: string;
+  /** The Express contract and the catalog's signatures (`SendUi.prompt`). */
+  readonly uiContract: string;
+}
+
+export function buildMapSystemPrompt({ intent, sendTool, uiContract }: MapSystemPromptOptions): string {
   return [
     "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
     `What this app is for: ${intent}`,
     "",
     "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
-    + " earlier one returned), then either answer in a sentence, or call send_ui_to_client once with a surface and then say"
-    + " one short sentence. If send_ui_to_client refuses, read what it says, fix that, and call it again.",
+    + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and then say`
+    + ` one short sentence. If ${sendTool} refuses, read what it says, fix that, and call it again.`,
     "",
     "== Rules ==",
     ...RULES.map((rule, index) => `${index + 1}. ${rule}`),
     "",
     "== Surfaces ==",
     ...SURFACE_RULES.map((rule, index) => `${index + 1}. ${rule}`),
+    "",
+    `== How to write a surface (the ui argument of ${sendTool}) ==`,
+    uiContract,
   ].join("\n");
 }
 
@@ -91,6 +107,7 @@ export interface MapTurnContext {
   readonly schema: string;
   /** The view, filters, highlight and earlier results, as they stand. */
   readonly mapState: string;
+  /** The surface this turn draws on, if it draws. The Host sets it; the model never names it. */
   readonly surfaceId: string;
 }
 
@@ -105,6 +122,6 @@ export function buildMapTurnMessage(turn: MapTurnContext): string {
     "",
     `User: ${turn.userText}`,
     "",
-    `Answer it. If you draw a surface, use "${turn.surfaceId}" as the surfaceId.`,
+    "Answer it.",
   ].join("\n");
 }

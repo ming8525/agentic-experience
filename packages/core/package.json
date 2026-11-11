@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "What every program here must agree on: the scoped catalog and its checks, and the model transport. No DOM, no React.",
+  "description": "The model transport every program here shares. No DOM, no React.",
   "exports": {
     "./*.js": "./src/*.ts"
   },
@@ -11,8 +11,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
     "@langchain/core": "1.3.4",
     "@langchain/openai": "1.6.2",
     "deepagents": "1.14.2"

@@ -2,33 +2,27 @@
  * Plays one turn of a conversation about a map: the model calls map tools,
  * then answers in a sentence, a surface, or both.
  *
- * Kept from the agent this replaces, because each was paid for in a live run:
- * the surface goes through one tool whose refusals the model can read and
- * repair inside the same turn; a refusal about `child`/`children` says what
- * the flattened schema drops (they hold another component's id, never text);
- * the model may not write the data model, because what it would write is a
- * copy of values the Host already put there.
+ * The surface goes through one tool, `send_ui`, which takes A2UI Express and
+ * refuses with what to fix, so the model repairs it inside the same turn.
+ * Compiling and the catalog's own checks are `@a2ui/agent`'s; what is checked
+ * here is this app's, as it stands today and open to change with live runs:
  *
- * New, because a chat about a map is not one screen replaced each turn: every
- * turn gets its own surface, and binds only what this turn's queries produced.
- * A path into an earlier turn's result would render blank — that surface's
- * data model is not this one's — so it is refused here rather than drawn.
- * A button may only name an action something answers: a map action runs
- * directly, `ask` comes back as the user's next message. Anything else would
- * be a click that silently does nothing.
+ * - every turn gets its own surface and binds only what this turn's queries
+ *   produced: a path into an earlier turn's result would render blank;
+ * - a binding inside a row template names a column the rows have;
+ * - the model does not write the data model, because what it would write is
+ *   a copy of values the Host already put there;
+ * - a button names an action something answers: a map action runs directly,
+ *   `ask` comes back as the user's next message.
  */
 
 import { createDeepAgent, createFilesystemMiddleware, StateBackend } from "deepagents/browser";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
-import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
 
-import type { ScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
-import {
-  assertNoAgentDataWrites,
-  assertReferencedComponentsExist,
-  type ComponentDefinition,
-} from "@agentic-workspace/core/a2ui/regions.js";
+import type { Catalog, ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
+import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { absolutePaths, componentsOf, dataWrites, eventNames, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText } from "@agentic-workspace/core/model/tool-loop.js";
@@ -49,7 +43,8 @@ export class TurnError extends Error {
 }
 
 export interface MapAgentOptions {
-  readonly scoped: ScopedCatalog;
+  /** What answers are drawn with; the agent needs its schemas, not its implementations. */
+  readonly catalog: Catalog<ComponentApi>;
   readonly session: MapSession;
   /** What the app is for: the binding's intent, written by the builder. */
   readonly intent: string;
@@ -62,8 +57,8 @@ export interface MapAgentOptions {
 
 export interface MapTurnOutcome {
   readonly text: string;
-  /** The components to draw, without `createSurface`; empty when the turn answered in words. */
-  readonly components: readonly SpecA2UIMessage[];
+  /** The surface to draw — a `createSurface` with its components — or empty when the turn answered in words. */
+  readonly surface: readonly AgentToRendererMessage[];
   /** Results this turn's queries produced, in order. The surface binds these. */
   readonly results: readonly MapResult[];
   readonly called: readonly string[];
@@ -75,53 +70,16 @@ export interface MapAgent {
 }
 
 interface Submission {
-  accepted: SpecA2UIMessage[] | null;
+  accepted: AgentToRendererMessage[] | null;
   readonly rejections: string[];
   readonly results: MapResult[];
   readonly called: string[];
 }
 
-/** Absolute `/results/<id>` references anywhere in a component tree. */
-function referencedResults(components: readonly ComponentDefinition[]): string[] {
-  const text = JSON.stringify(components);
-  return [...new Set([...text.matchAll(/"\/results\/([^/"]+)/g)].map((match) => match[1]!))];
-}
-
-/** Every `action.event.name` a component tree carries. */
-function actionNames(components: readonly ComponentDefinition[]): string[] {
-  const names: string[] = [];
-  const visit = (node: unknown): void => {
-    if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    const record = node as Record<string, unknown>;
-    const event = (record["action"] as { event?: { name?: unknown } } | undefined)?.event;
-    if (typeof event?.name === "string") names.push(event.name);
-    Object.values(record).forEach(visit);
-  };
-  visit(components);
-  return names;
-}
-
-/** The names a row-relative binding reads: `{ path: "<column>" }`, and `${<column>}` inside a formatString. */
-function relativeNames(value: unknown, skip: ReadonlySet<string>, into: string[] = []): string[] {
-  if (typeof value === "string") {
-    for (const match of value.matchAll(/\$\{([A-Za-z_][^{}/()\s:]*)\}/g)) into.push(match[1]!.split("/")[0]!);
-    return into;
-  }
-  if (!value || typeof value !== "object") return into;
-  if (Array.isArray(value)) {
-    value.forEach((item) => relativeNames(item, skip, into));
-    return into;
-  }
-  const record = value as Record<string, unknown>;
-  if (typeof record["path"] === "string" && !record["path"].startsWith("/") && !("componentId" in record)) {
-    into.push(record["path"].split("/")[0]!);
-  }
-  for (const [key, inner] of Object.entries(record)) if (!skip.has(key)) relativeNames(inner, skip, into);
-  return into;
+/** The `/results/<id>` a surface binds or iterates. */
+function referencedResults(messages: readonly AgentToRendererMessage[]): string[] {
+  const ids = absolutePaths(componentsOf(messages)).map((path) => /^\/results\/([^/]+)/.exec(path)?.[1]);
+  return [...new Set(ids.filter((id): id is string => id !== undefined))];
 }
 
 /**
@@ -130,41 +88,27 @@ function relativeNames(value: unknown, skip: ReadonlySet<string>, into: string[]
  * renders blank, and a button's context arrives without the value — found
  * live as a locate button refused on click, after the surface was accepted.
  */
-function unknownRowColumns(components: readonly ComponentDefinition[], results: readonly MapResult[], references: readonly string[]): string[] {
-  const byId = new Map(components.map((component) => [String(component["id"]), component as Record<string, unknown>]));
-  const skip = new Set(["id", "component", ...references]);
+function unknownRowColumns(messages: readonly AgentToRendererMessage[], results: readonly MapResult[], catalog: Catalog<ComponentApi>): string[] {
   const problems: string[] = [];
-  for (const component of byId.values()) {
-    const template = component["children"] as { componentId?: unknown; path?: unknown } | undefined;
-    if (!template || Array.isArray(template) || typeof template.componentId !== "string" || typeof template.path !== "string") continue;
-    const resultId = /^\/results\/([^/]+)\/rows$/.exec(template.path)?.[1];
+  for (const scope of templateScopes(componentsOf(messages), catalog.componentRefMap)) {
+    const resultId = /^\/results\/([^/]+)\/rows$/.exec(scope.path)?.[1];
     const result = results.find((entry) => entry.id === resultId);
     if (!result) continue;
-    const seen = new Set<string>();
-    const visit = (id: string) => {
-      const node = byId.get(id);
-      if (!node || seen.has(id)) return;
-      seen.add(id);
-      const unknown = [...new Set(relativeNames(node, skip))].filter((name) => !result.columns.includes(name));
-      for (const name of unknown) {
-        problems.push(`component "${id}" in the template over ${template.path} binds "${name}", which its rows do not have`
-          + ` (each row has: ${result.columns.join(", ")})`);
-      }
-      for (const property of references) {
-        const target = node[property];
-        // A nested template starts its own scope; it is checked on its own.
-        if (typeof target === "string") visit(target);
-        else if (Array.isArray(target)) target.forEach((child) => typeof child === "string" && visit(child));
-      }
-    };
-    visit(template.componentId);
+    const reported = new Set<string>();
+    for (const { componentId, name } of scope.bindings) {
+      if (result.columns.includes(name) || reported.has(`${componentId}/${name}`)) continue;
+      reported.add(`${componentId}/${name}`);
+      problems.push(`component "${componentId}" in the template over ${scope.path} binds "${name}", which its rows do not have`
+        + ` (each row has: ${result.columns.join(", ")})`);
+    }
   }
   return problems;
 }
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
-  const { scoped, session, intent, connection } = options;
-  const systemPrompt = buildMapSystemPrompt({ intent });
+  const { catalog, session, intent, connection } = options;
+  const sendUi = createSendUi(catalog);
+  const systemPrompt = buildMapSystemPrompt({ intent, sendTool: sendUi.name, uiContract: sendUi.prompt });
 
   const model = options.model ?? (() => {
     if (!connection) throw new Error("a map agent needs a connection or an explicit model");
@@ -185,69 +129,49 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       `What is wrong: ${reason}`,
       ...(advice ? [`What to do: ${advice}`] : []),
       remaining > 0
-        ? `Call send_ui_to_client again with the whole corrected surface, changing only what this message names. ${remaining} attempt${remaining === 1 ? "" : "s"} left.`
-        : "No attempts are left. Do not call send_ui_to_client again; answer in plain text.",
+        ? `Call ${sendUi.name} again with the whole corrected surface, changing only what this message names. ${remaining} attempt${remaining === 1 ? "" : "s"} left.`
+        : `No attempts are left. Do not call ${sendUi.name} again; answer in plain text.`,
     ].join("\n");
-  }
-
-  const REFERENCE_ADVICE = `${scoped.referenceProperties.join(" and ")} hold the id of another component in the`
-    + " same components array, never text. For a labelled button, define a Text component with its own id and"
-    + ' point the button at it: { id: "zoomBtn", component: "Button", child: "zoomBtnLabel", action: ... } beside'
-    + ' { id: "zoomBtnLabel", component: "Text", text: "..." }.';
-
-  function referenceAdvice(error: unknown): string | undefined {
-    const reason = error instanceof Error ? error.message : String(error);
-    return scoped.referenceProperties.some((property) => reason.includes(`/${property}`) || reason.includes(`"${property}"`))
-      ? REFERENCE_ADVICE
-      : undefined;
   }
 
   function buildAgent(turn: MapTurnContext, submission: Submission) {
     const send = new ContractTool({
-      name: scoped.sendTool.name,
-      description: scoped.sendTool.description,
-      schema: scoped.sendTool.parameters as unknown as typeof ANY_ARGUMENTS,
+      name: sendUi.name,
+      description: sendUi.description,
+      schema: sendUi.parameters as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
-        let messages: SpecA2UIMessage[];
+        let messages: AgentToRendererMessage[];
         try {
-          messages = scoped.parseToolArguments(args, turn.surfaceId);
+          messages = sendUi.parse(args, turn.surfaceId);
         } catch (error) {
-          return refuse(submission, error, referenceAdvice(error));
+          return refuse(submission, error);
         }
-        const components = messages.flatMap((message) =>
-          "updateComponents" in message ? message.updateComponents.components : []) as ComponentDefinition[];
-        try {
-          assertReferencedComponentsExist(components, scoped.referenceProperties);
-        } catch (error) {
-          return refuse(submission, error, REFERENCE_ADVICE);
-        }
-        try {
-          assertNoAgentDataWrites(messages);
-        } catch (error) {
-          return refuse(submission, error,
-            "Remove that updateDataModel message. Query results are already in the data model at the paths the query reported; bind to them, or write fixed wording as a literal.");
+        const written = dataWrites(messages);
+        if (written.length > 0) {
+          return refuse(submission, new Error(`the surface writes the data model at ${written.join(", ")}`),
+            "Remove every $/path = ... assignment. Query results are already in the data model at the paths the query reported; bind to them, or write fixed wording as a literal.");
         }
         const available = submission.results.map((result) => result.id);
-        const stale = referencedResults(components).filter((id) => !available.includes(id));
+        const stale = referencedResults(messages).filter((id) => !available.includes(id));
         if (stale.length > 0) {
           return refuse(submission, new Error(`it binds /results/${stale.join(", /results/")}, which this turn did not produce`),
             available.length > 0
-              ? `This turn's data model holds only ${available.map((id) => `/results/${id}`).join(", ")}. Bind to those, or call queryFeatures again for what you need.`
+              ? `This turn's data model holds only ${available.map((id) => `$/results/${id}`).join(", ")}. Bind to those, or call queryFeatures again for what you need.`
               : "This turn has run no query, so its data model is empty. Call queryFeatures for the data first, or draw without bindings.");
         }
-        const unknownColumns = unknownRowColumns(components, submission.results, scoped.referenceProperties);
+        const unknownColumns = unknownRowColumns(messages, submission.results, catalog);
         if (unknownColumns.length > 0) {
           return refuse(submission, new Error(unknownColumns.join("; ")),
             "Inside a row template a path is relative to the row and must be one of its columns exactly, case included —"
             + ' the feature id is "objectId", whatever the layer calls its id field.');
         }
-        const unknownActions = actionNames(components).filter((name) => !CLICKABLE_ACTIONS.includes(name));
+        const unknownActions = eventNames(componentsOf(messages)).filter((name) => !CLICKABLE_ACTIONS.includes(name));
         if (unknownActions.length > 0) {
-          return refuse(submission, new Error(`a button's action.event.name is ${unknownActions.map((name) => `"${name}"`).join(", ")}, which nothing answers`),
-            `Use one of ${CLICKABLE_ACTIONS.join(", ")}. For anything else the user might want next, use "${ASK_ACTION}" with context { text: "<the request, as the user would say it>" }.`);
+          return refuse(submission, new Error(`a button's event is ${[...new Set(unknownActions)].map((name) => `"${name}"`).join(", ")}, which nothing answers`),
+            `Use one of ${CLICKABLE_ACTIONS.join(", ")}. For anything else the user might want next, use Event("${ASK_ACTION}", {text: "<the request, as the user would say it>"}).`);
         }
         submission.accepted = messages;
-        return "Surface accepted and ready to show. Do not call send_ui_to_client again; reply with one short sentence for the user.";
+        return `Surface accepted and ready to show. Do not call ${sendUi.name} again; reply with one short sentence for the user.`;
       },
     });
 
@@ -291,7 +215,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       }
       return {
         text,
-        components: (submission.accepted ?? []).filter((message) => !("createSurface" in message)),
+        surface: submission.accepted ?? [],
         results: submission.results,
         called: submission.called,
       };

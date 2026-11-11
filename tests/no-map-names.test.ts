@@ -12,12 +12,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
-
-import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildMapSystemPrompt } from "@agentic-workspace/runtime/agent/map-prompt.js";
-import { ICON_BUTTON_DESCRIPTION, IconButtonApi } from "@agentic-workspace/runtime/ui/icon-button.js";
+import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [
@@ -32,18 +30,12 @@ const MAP_NAMES = [
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
   const session = createMapSession(createFakeMap([]));
-  const scoped = createScopedCatalog({
-    source: basicCatalog,
-    id: "map-app",
-    componentNames: ["Text", "Row", "Column", "List", "Card", "Divider", "Button"],
-    customComponents: [IconButtonApi],
-    customDescriptions: { IconButton: ICON_BUTTON_DESCRIPTION },
-  });
+  const sendUi = createSendUi(answerCatalog());
   const read = [
-    buildMapSystemPrompt({ intent: "" }),
+    buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt }),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
-    scoped.sendTool.description,
-    JSON.stringify(scoped.sendTool.parameters),
+    sendUi.description,
+    JSON.stringify(sendUi.parameters),
   ].join("\n");
   const found = MAP_NAMES.filter((name) => new RegExp(`\\b${name.replace(/[-]/g, "\\-")}\\b`).test(read));
   assert.deepEqual(found, []);

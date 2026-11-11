@@ -1,54 +1,34 @@
 /**
  * The send tool's refusals, as the model reads them.
  *
- * Carried over from the agent the map agent replaced, because each of these
- * was found in a live run and none of them is about food or maps: the repair
- * loop, the upstream wording it depends on, the one sentence about `child`
- * that the upstream refusal drops, the ban on writing the data model, and the
- * cap on attempts.
+ * Each was found in a live run and none is about a particular map: the repair
+ * loop, the compiler's wording it depends on, the surface being the Host's,
+ * the current refusal of data writes, and the cap on attempts.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { basicCatalog } from "@agentic-ui-experience/ui-runtime";
-import { createScopedCatalog } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createMapAgent, MAX_SURFACE_ATTEMPTS, TurnError } from "@agentic-workspace/runtime/agent/map-agent.js";
 import type { MapTurnContext } from "@agentic-workspace/runtime/agent/map-prompt.js";
+import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { createFakeMap } from "./support/fake-map.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
-const CATALOG_ID = "map-app";
 const SURFACE_ID = "turn-1";
-const scoped = createScopedCatalog({
-  source: basicCatalog,
-  id: CATALOG_ID,
-  componentNames: ["Text", "Row", "Column", "List", "Card", "Divider", "Button"],
-  functionNames: ["formatString", "formatNumber"],
-});
+const catalog = answerCatalog();
 
 const TURN: MapTurnContext = { userText: "一共多少起？", history: [], schema: "Layers: crimes", mapState: "Map view: …", surfaceId: SURFACE_ID };
 
-function surface(components: unknown[]): ScriptStep {
-  return {
-    calls: "send_ui_to_client",
-    args: {
-      surfaceId: SURFACE_ID,
-      messages: [
-        { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: CATALOG_ID } },
-        { version: "v0.9.1", updateComponents: { surfaceId: SURFACE_ID, components } },
-      ],
-    },
-  };
-}
+const surface = (ui: string): ScriptStep => ({ calls: "send_ui", args: { ui } });
 
-const GOOD = surface([{ id: "root", component: "Text", text: "134 起" }]);
-const SLIDER = surface([{ id: "root", component: "Slider", value: 3 }]);
+const GOOD = surface('root = Text("134 起")');
+const SLIDER = surface("root = Slider(3)");
 
 function agentRunning(script: readonly ScriptStep[]) {
   const model = new ScriptedModel(script);
-  const agent = createMapAgent({ scoped, session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
+  const agent = createMapAgent({ catalog, session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
   return { agent, model };
 }
 
@@ -56,13 +36,13 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   const { agent, model } = agentRunning([SLIDER, GOOD, { says: "共 134 起。" }]);
   const result = await agent.generate(TURN);
 
-  assert.equal(result.components.length, 1, "only the accepted surface's components come back");
+  assert.equal(result.surface.length, 1, "only the accepted surface comes back");
   assert.equal(model.calls, 3);
   const refusal = model.seen.at(-1)!;
   assert.match(refusal, /was not accepted \(attempt 1 of 3\)/);
-  // Since 0.0.1-beta.11 the catalog's refusal is addressed to the model. If a
-  // later version regresses it, the repair loop has nothing to act on.
-  assert.match(refusal, /Replace this component with an available component/);
+  // The compiler's refusal is addressed to the model. If a later version of
+  // @a2ui/agent regresses it, the repair loop has nothing to act on.
+  assert.match(refusal, /Component 'Slider' is not defined in the catalog/);
   assert.doesNotMatch(refusal, /What to do:/);
   assert.match(refusal, /2 attempts left/);
 
@@ -70,51 +50,33 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   // drop. Forcing the send tool would end composition: a second query whose
   // argument comes out of the first could never be made.
   assert.deepEqual([...model.boundTools].sort(), [
-    "clearLayerFilter", "getFieldValues", "queryFeatures", "read_file", "send_ui_to_client", "setLayerFilter", "task", "zoomTo",
+    "clearLayerFilter", "getFieldValues", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "task", "zoomTo",
   ]);
   assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), []);
 });
 
-test("a label-shaped Button is told that child holds an id, and a child that is its label text is refused", async () => {
+test("a label-shaped Button is told which properties Button takes", async () => {
   const { agent, model } = agentRunning([
-    surface([
-      { id: "root", component: "Column", children: ["btn"] },
-      { id: "btn", component: "Button", label: "清除筛选", action: { event: { name: "clearLayerFilter", context: { layer: "crimes" } } } },
-    ]),
-    surface([
-      { id: "root", component: "Column", children: ["btn"] },
-      { id: "btn", component: "Button", child: "清除筛选", action: { event: { name: "clearLayerFilter", context: { layer: "crimes" } } } },
-    ]),
+    surface('root = Button(label="清除筛选", action=Event("clearLayerFilter", {layer: "crimes"}))'),
     GOOD,
     { says: "好了。" },
   ]);
   await agent.generate(TURN);
-
-  const first = model.seen[1]!;
-  assert.match(first, /"child" \(required\): string/, "the upstream wording this advice completes");
-  assert.match(first, /What to do: child and children hold the id of another component/);
-  const second = model.seen[2]!;
-  assert.match(second, /"btn" \(Button\) names "清除筛选" in its child/);
+  assert.match(model.seen[1]!, /Property 'label' is not a valid property of component 'Button'/);
+  assert.match(model.seen[1]!, /accepts properties: action, checks, child, variant, weight/);
 });
 
-test("a surface that writes the data model, or targets another catalog, is refused with what to do", async () => {
-  const send = (messages: unknown[]): ScriptStep => ({ calls: "send_ui_to_client", args: { surfaceId: SURFACE_ID, messages } });
+test("a surface that writes the data model is refused with what to do; the surface it names is replaced by the turn's", async () => {
   const { agent, model } = agentRunning([
-    send([
-      { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: CATALOG_ID } },
-      { version: "v0.9.1", updateDataModel: { surfaceId: SURFACE_ID, path: "/results/r1", value: { total: 134 } } },
-      { version: "v0.9.1", updateComponents: { surfaceId: SURFACE_ID, components: [{ id: "root", component: "Text", text: { path: "/results/r1/total" } }] } },
-    ]),
-    send([
-      { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "https://a2ui.org/specification/v0_9/basic_catalog.json" } },
-      { version: "v0.9.1", updateComponents: { surfaceId: SURFACE_ID, components: [{ id: "root", component: "Text", text: "hi" }] } },
-    ]),
-    GOOD,
+    surface('$/results/r1 = {total: 134}\nroot = Text($/results/r1/total)'),
+    surface('surface("elsewhere")\nroot = Text("134 起")'),
     { says: "共 134 起。" },
   ]);
-  await agent.generate(TURN);
-  assert.match(model.seen[1]!, /Remove that updateDataModel message/);
-  assert.match(model.seen[2]!, /createSurface\.catalogId must be 'map-app'/);
+  const result = await agent.generate(TURN);
+  assert.match(model.seen[1]!, /the surface writes the data model at \//);
+  assert.match(model.seen[1]!, /Remove every \$\/path = \.\.\. assignment/);
+  const created = (result.surface[0] as { createSurface: { surfaceId: string; catalogId: string } }).createSurface;
+  assert.deepEqual([created.surfaceId, created.catalogId], [SURFACE_ID, "map-app"]);
 });
 
 test("repair attempts are capped, the cap is stated, and the turn fails rather than drawing nothing", async () => {

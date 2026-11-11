@@ -1,0 +1,26 @@
+{
+  "name": "@agentic-workspace/a2ui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Our A2UI layer on the official packages: the send tool in Express, the checks a surface goes through, and one answer's surface, headless or drawn.",
+  "exports": {
+    "./SurfaceView.js": "./src/SurfaceView.tsx",
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@a2ui/agent": "0.1.0",
+    "@a2ui/react": "0.15.0",
+    "@a2ui/web_core": "0.15.0",
+    "zod": "3.25.76"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0"
+  }
+}

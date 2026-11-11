@@ -1,0 +1,78 @@
+/**
+ * The send tool: a surface written in A2UI Express, checked in code.
+ *
+ * Express is the official compact syntax (`root = Column([Text($/x)])`), which
+ * `@a2ui/agent` compiles into v1.0 messages and refuses with errors addressed
+ * to a model. Its rules and the catalog's signatures go in the system prompt
+ * (`prompt`), once per conversation; the tool itself takes one string, so a
+ * refusal comes back as a tool result and the model repairs it inside the
+ * turn. What the string loses against a JSON schema is constrained decoding;
+ * what it gains is a prompt about half the size and a surface about a fifth.
+ *
+ * The surface is the Host's: whatever `surface(...)` the model writes is
+ * replaced by the one this turn draws on.
+ */
+
+import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, type AgentToRendererMessage } from "@a2ui/agent";
+import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
+
+export type { AgentToRendererMessage };
+
+export const SEND_UI_TOOL = "send_ui";
+
+export interface SendUi {
+  readonly name: string;
+  readonly description: string;
+  /** JSON Schema of the tool's one argument. */
+  readonly parameters: Record<string, unknown>;
+  /** The Express contract and this catalog's signatures, for the system prompt. */
+  readonly prompt: string;
+  /**
+   * Compiles one call's argument into the messages for `surfaceId`. Throws an
+   * error whose message a model can act on.
+   */
+  parse(args: unknown, surfaceId: string): AgentToRendererMessage[];
+}
+
+const SURFACE_LINE = /^\s*surface\s*\([^)]*\)\s*$/gm;
+const BLOCK_TAGS = /<\/?a2ui>/g;
+
+/** The Express text of a call, whether it came as `{ ui }` or as the string itself. */
+function readExpress(args: unknown): string {
+  const raw = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new Error('the call has no "ui" argument; send { ui: "<the surface in A2UI Express>" }');
+  }
+  return raw;
+}
+
+export function createSendUi(catalog: Catalog<ComponentApi>, options: { readonly name?: string } = {}): SendUi {
+  const name = options.name ?? SEND_UI_TOOL;
+  const processor = new A2uiGenerator([new CatalogConfig(catalog)], undefined, new ExpressFormatFactory())
+    .createProcessor({ supportedCatalogIds: [catalog.id] });
+
+  return {
+    name,
+    description: "Shows the user a surface, written in A2UI Express as the system prompt describes. "
+      + "Send the statements only: no <a2ui> tags and no surface(...) line; this turn's surface is chosen for you.",
+    parameters: {
+      type: "object",
+      properties: { ui: { type: "string", description: "A2UI Express statements, ending with root = ..." } },
+      required: ["ui"],
+      additionalProperties: false,
+    },
+    prompt: processor.promptSnippet,
+    parse(args, surfaceId) {
+      const body = readExpress(args).replace(BLOCK_TAGS, "").replace(SURFACE_LINE, "").trim();
+      if (!/^\s*root\s*=/m.test(body)) {
+        throw new Error("nothing is assigned to root; the surface starts from root = <component>");
+      }
+      // A fresh state per call: each answer is a new surface, so a call may
+      // not refer to anything an earlier one drew.
+      const parts = processor.parseResponse(`<a2ui>\nsurface(${JSON.stringify(surfaceId)})\n${body}\n</a2ui>`);
+      const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
+      if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
+      return messages;
+    },
+  };
+}

@@ -5,12 +5,14 @@
  * builder ─→ runtime ─→ map ─→ core
  *    │          ├─────→ web ──↑
  *    ├──────────┼─────→ definition ─→ map, web
- *    └──────────┴─────→ chat
+ *    ├──────────┼─────→ chat
+ *    │          └─────→ a2ui
  * ```
  *
- * `core` is what every program must agree on — the scoped catalog and its
- * checks, the model transport — and has no DOM library in its `tsconfig`, so
- * a browser global there is a type error. `map` is what a conversation can do
+ * `core` is what every program must agree on — the model transport — and has
+ * no DOM library in its `tsconfig`, so a browser global there is a type error.
+ * `a2ui` is our layer on the official A2UI packages, and the only one that
+ * touches them. `map` is what a conversation can do
  * to a map, knowing layers and fields and never a particular map; only its
  * `arcgis/` directory touches the SDK. `web` is the browser half: sign-in and
  * page chrome. `definition` is what an app is, the contract the builder writes
@@ -40,7 +42,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "web" | "map" | "definition" | "chat" | "runtime" | "builder";
+type Layer = "core" | "web" | "map" | "definition" | "chat" | "a2ui" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
@@ -49,7 +51,8 @@ const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   map: ["core"],
   definition: ["map", "web"],
   chat: [],
-  runtime: ["core", "web", "map", "definition", "chat"],
+  a2ui: [],
+  runtime: ["core", "web", "map", "definition", "chat", "a2ui"],
   builder: ["core", "web", "map", "definition", "chat", "runtime"],
 };
 
@@ -177,6 +180,18 @@ test("only the map's arcgis/ directory touches the SDK", () => {
       const inside = path.relative(path.join(ROOT, "packages/map/src/arcgis"), file);
       if (!inside.startsWith("..")) continue;
       if (specifiersOf(file).some((specifier) => specifier.startsWith("@arcgis/"))) violations.push(path.relative(ROOT, file));
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("only packages/a2ui touches the official A2UI packages", () => {
+  // One place pins their versions and absorbs their changes; the contract
+  // tests read them directly, on purpose.
+  const violations: string[] = [];
+  for (const layer of LAYERS.filter((name) => name !== "a2ui")) {
+    for (const file of sourceFiles(path.join(ROOT, "packages", layer))) {
+      if (specifiersOf(file).some((specifier) => specifier.startsWith("@a2ui/"))) violations.push(path.relative(ROOT, file));
     }
   }
   assert.deepEqual(violations, []);

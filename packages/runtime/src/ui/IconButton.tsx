@@ -3,7 +3,7 @@
  * my_location, filter_alt, close, chat_bubble_outline.
  */
 
-import { createComponentImplementation } from "@agentic-ui-experience/ui-react";
+import { createComponentImplementation } from "@agentic-workspace/a2ui/react.js";
 
 import { IconButtonApi, type MapIcon } from "./icon-button.js";
 
@@ -15,7 +15,7 @@ const PATHS: Record<MapIcon, string> = {
 };
 
 export const IconButton = createComponentImplementation(IconButtonApi, ({ props }) => (
-  <button type="button" className="map-icon-button" title={props.label} aria-label={props.label} onClick={props.action}>
+  <button type="button" className="map-icon-button" title={props.label} aria-label={props.label} onClick={() => void props.action()}>
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={PATHS[props.icon]} /></svg>
   </button>
 ));

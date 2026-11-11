@@ -100,41 +100,58 @@ What the tools hold to, because a model is the reader:
 ## One turn, one surface
 
 ```
-user says something → agent: 0..N map tools, then optionally send_ui_to_client → a sentence
+user says something → agent: 0..N map tools, then optionally send_ui → a sentence
 user clicks a map action (zoomTo, setLayerFilter, clearLayerFilter) → runs on the map, no model
 user clicks `ask` → its text is the next message
 ```
 
 - Every answer has its own surface (`turn-<n>`) and runtime, kept in the transcript; its
   buttons carry everything they need.
-- Data first: surface, this turn's results, then components, in one ingestion.
+- One message per answer: the model's `createSurface` with its components, and this turn's
+  results put in as its data model by the Host. The Host names the surface, not the model.
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
-- Clicks come from the runtime's `onAction`; `UIAgentSurface`'s prop never fired (cause unknown).
+- Clicks come from the processor's action handler (`createAnswerSurface`), the path the
+  headless tests drive too.
 
 **Enforced:** the map changes only through tools and the three click actions; no HTML, JSX,
-CSS or JS — A2UI only, strictly validated; the model never writes the data model; a surface
-binds only this turn's results; a button names only an action something answers.
+CSS or JS — A2UI only, compiled and checked against the catalog before any renderer sees it;
+`Text` has no Markdown renderer, so nothing a model writes becomes HTML.
+**Checked today, open to change** (`packages/runtime/src/agent/map-agent.ts`, one place each):
+the model writes no data; a surface binds only this turn's results; a row template binds the
+rows' own columns; a button names an action something answers. These are where the app
+stands, not principles — revise them from live runs.
 **Preferences** (`packages/runtime/src/agent/map-prompt.ts`): draw when there is something to
 look at or act on, a single number in words, bind rather than transcribe, reply in the
 user's language.
 
-## A2UI: use the packages, know their limits
+## A2UI: the official packages, through `packages/a2ui`
 
-Use `@agentic-ui-experience/ui-*` through public APIs and published versions:
-`buildUIInstructions`, `createScopedCatalog`, `createUISendNormalizer`, `useUIAgent` /
-`UIAgentSurface` / `createUIRuntime`. Where upstream falls short, copy the code here and
-extend it (`IconButton`, added via `customComponents`). Surfaces are drawn light.
+Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only by
+`packages/a2ui` (`tests/boundaries.test.ts`), which pins their versions:
+
+- `catalog.ts` — an app's catalog: a subset of the basic v1 catalog (`derive`, which also
+  drops the basic examples) plus our components (`IconButton`). The agent and the renderer
+  get the same catalog; headless code passes schemas, the page React implementations.
+- `express.ts` — the send tool. The model writes A2UI Express (`root = Column([...])`) as one
+  string argument; `@a2ui/agent` compiles it and refuses with errors addressed to a model,
+  returned as the tool result. The Express contract and the catalog's signatures go in the
+  system prompt, once.
+- `tree.ts` — generic walks of a surface (components, bindings, data writes, events,
+  template scopes, child properties from the catalog's `componentRefMap`). No rule in it.
+- `surface.ts`, `SurfaceView.tsx` — one answer's processor and surface, headless or drawn
+  light (`a2ui-light`).
 
 Limits, pinned in `tests/a2ui-renderer-contract.test.ts`:
 
-- Binding paths are JSON Pointer only; they cannot filter. Inside a template, paths resolve
+- A binding is `{ "@path": p }`; a v0.9 `{ path }` is a literal object and silently stops
+  binding. Paths are JSON Pointer only and cannot filter; inside a template they resolve
   against the current item.
 - `formatString` interpolates `${path}` and nested calls.
-- A v0.9.1 Button action is `{ event: { name, context } }`.
-- Upstream accepts things that render blank — an unknown function name, a component id that
-  resolves to nothing. Validate through the descriptor path and
-  `assertReferencedComponentsExist`; prefer refusing to trusting.
+- A Button action is `{ event: { name, context } }` or a `functionCall`. In Express, Button's
+  second positional argument is `variant`: write `action=Event(...)`.
+- The renderer still draws an unknown function or a dangling child blank; the compiler
+  refuses both. Every surface goes through `createSendUi` first.
 
 ## Dependencies and transport
 

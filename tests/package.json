@@ -9,9 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@a2ui/web_core": "0.11.0",
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
+    "@a2ui/web_core": "0.15.0",
+    "@agentic-workspace/a2ui": "workspace:*",
     "@agentic-workspace/builder": "workspace:*",
     "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
