@@ -738,7 +738,7 @@ export function createMapSession(port: MapPort): MapSession {
       `Rows are at ${path}/rows, each with: ${quoteList(result.columns)}.`
       + ` ${path}/total is the count and ${path}/description the description.`
       + (features ? "" : " A row's ref names its features: zoomTo and setLayerFilter take { ref }."),
-      "Bind to these paths to show them; do not copy the values into components.",
+      `Bind these paths to show the values — one row's at ${path}/rows/<n>/<column> — rather than typing them; the words about them are yours.`,
       ...(presented.length > 0
         ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
         : ["No rows."]),
@@ -1176,7 +1176,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
       const earlier = results.list();
       if (earlier.length > 0) {
-        lines.push("Results earlier in this conversation (their rows are not in this turn's data model — query again to show them):");
+        lines.push("Results earlier in this conversation (a surface may bind them at $/results/<id>; each holds what it matched when it ran):");
         for (const result of earlier.slice(-8)) {
           lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}`);
         }

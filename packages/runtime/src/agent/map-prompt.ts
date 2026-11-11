@@ -36,12 +36,14 @@ const RULES: readonly string[] = [
   "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
   + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
   + " earlier result's where clause to narrow it.",
+  "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"
+  + " how much and of what.",
 ];
 
 /**
  * How this app draws, in Express (the syntax `send_ui` takes). Several of these
- * are also checked when a surface is sent — this turn's results only, rows by
- * their own columns, no data written, buttons that something answers. Those
+ * are also checked when a surface is sent — results the session holds, paths
+ * a result has, no data written, buttons that something answers. Those
  * checks are where the app stands today, not fixed rules: change them with
  * what live runs show.
  */
@@ -49,13 +51,16 @@ const SURFACE_RULES: readonly string[] = [
   "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
   + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
   + " button that clears it.",
-  "A surface may bind only the results this turn's queries produced, at the paths each query reported"
-  + " ($/results/<id>/rows, $/results/<id>/total, $/results/<id>/description). Earlier turns' results are not in this"
-  + " turn's data model; query again to show them.",
+  "A surface binds results at the paths each query reported ($/results/<id>/rows, $/results/<id>/total,"
+  + " $/results/<id>/description) — this turn's, or an earlier one the map state lists. An earlier result holds what it"
+  + " matched when it ran; if the map's filter has changed since, say which it is.",
   "To show rows, repeat one template over the rows array: row = Row([...]) and List(_template($/results/<id>/rows, row))."
-  + " Inside the template, paths are relative to the row: $Year, $objectId.",
-  "Never assign to the data model ($/path = ...), and never type a value from a result into a component — bind it."
-  + ' Fixed wording (titles, labels) is literal. To compose text from values, use formatString("${/results/r1/total} cases").',
+  + " Inside the template, paths are relative to the row: $Year, $objectId. One row's value is"
+  + " $/results/<id>/rows/<n>/<column>, e.g. a single statistic: $/results/r2/rows/0/count.",
+  "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
+  + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
+  + ' values, use formatString("${/results/r1/total} cases"). This app\'s data model is written by the app, not by you:'
+  + " never assign to it ($/path = ...), whatever the Express rules below say about populating it.",
   "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
   + ' decimals, a large count grouped. Inside formatString: "${formatNumber(value:${<column>}, decimals:1)}%";'
   + " alone: formatNumber($<column>, 0, true). Ids, codes and years stay as they are.",
