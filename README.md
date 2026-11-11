@@ -252,6 +252,11 @@ language. "Cases per month" cannot group by an expression (`groupBy` takes field
 model asked for twelve `SUM(CASE …)` columns in one row and drew them through a one-row
 `List` — the capability gap, not the catalog, shaped that answer.
 
+With `groupBy: [{ field, part }]` (year, month, day, hour, extracted by the service): "per
+month in 2015", "per year" and "robberies by hour" were one query and one surface each,
+accepted first time, 16–29 s; each row's locate button carries the period's ref. The hours
+all came back 0 — the dates carry no time — and the model said so rather than naming a peak.
+
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.
 

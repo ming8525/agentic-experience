@@ -125,7 +125,10 @@ export interface Condition {
 export interface PortQuery {
   readonly where: string;
   readonly outFields: readonly string[];
-  /** Feature queries: columns the service calculates per feature. An order may name one. */
+  /**
+   * Columns the service calculates: per feature in a feature query; in a
+   * statistics query, groups that `groupBy` names. An order may name one.
+   */
   readonly calculated?: readonly { readonly expression: string; readonly as: string }[];
   readonly orderBy?: readonly string[];
   readonly num?: number;
