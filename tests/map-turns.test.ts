@@ -102,7 +102,7 @@ test("a turn lands its surface, its result and the components that bind it in on
   assert.match(String((runner.getState().entries.at(-1) as { text: string }).text), /Zoomed to and highlighted 1 feature/);
 });
 
-test("binding a result this turn did not produce, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
+test("binding a result the conversation does not hold, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
   const { runner, surfaces, model } = setup([
     ROBBERIES,
     listSurface("r7"),
@@ -111,8 +111,8 @@ test("binding a result this turn did not produce, or a button naming an action n
     { says: "好了。" },
   ]);
   await runner.ask("2015 年的抢劫案");
-  assert.match(model.seen[2]!, /it binds \/results\/r7, which this turn did not produce/);
-  assert.match(model.seen[2]!, /This turn's data model holds only \$\/results\/r1/);
+  assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
+  assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
   assert.match(model.seen[3]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, ask/);
   assert.equal(surfaces.length, 1);
@@ -133,13 +133,13 @@ test("a turn may answer in words alone, and each turn carries the schema and the
   assert.ok(answer.kind === "assistant" && !answer.surface);
 });
 
-test("every answer keeps its own surface, and the next turn is told what was said", async () => {
-  const { runner, surfaces, model } = setup([
+test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said", async () => {
+  const { runner, surfaces, model, ingested } = setup([
     ROBBERIES, listSurface(), { says: "找到 2 起。" },
-    ROBBERIES, listSurface("r2"), { says: "还是 2 起。" },
+    listSurface("r1"), { says: "还是这 2 起。" },
   ]);
   await runner.ask("2015 年的抢劫案");
-  await runner.ask("再查一次");
+  await runner.ask("再列一次");
 
   const answers = runner.getState().entries.filter((entry) => entry.kind === "assistant");
   assert.deepEqual(answers.map((entry) => entry.kind === "assistant" && entry.surface?.id), ["turn-1", "turn-2"]);
@@ -148,6 +148,9 @@ test("every answer keeps its own surface, and the next turn is told what was sai
   const secondTurn = model.seen.slice(3).join("\n");
   assert.match(secondTurn, /User: 2015 年的抢劫案\nYou: 找到 2 起。/);
   assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features/, "the earlier result is listed in the map state");
+  const second = (ingested[1]![0] as unknown as { createSurface: { dataModel: { results: Record<string, unknown> } } }).createSurface;
+  assert.deepEqual(Object.keys(second.dataModel.results), ["r1"], "the Host puts the earlier result it binds in its data model");
+  assert.deepEqual(surfaces[1]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]).slice(0, 2), ["2015 年的抢劫案", "2015-06-06"]);
 });
 
 test("an ask button is the user's next message; a click nothing answers is reported; without a connection nothing is generated", async () => {
@@ -179,13 +182,23 @@ function iconListSurface(icon = "locate", idPath = "objectId"): ScriptStep {
   };
 }
 
-test("a row binding that names no column is refused at submission, not discovered on click", async () => {
+test("a binding into a result that names nothing it has is refused at submission, not discovered on click", async () => {
   // Found live: a locate button bound to the layer's own id field name, which
   // the rows carry as objectId; the surface was accepted and every click refused.
-  const { runner, model, surfaces } = setup([ROBBERIES, iconListSurface("locate", "FID"), iconListSurface(), { says: "好。" }]);
+  const { runner, model, surfaces } = setup([
+    ROBBERIES,
+    iconListSurface("locate", "FID"),
+    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count)])" } },
+    iconListSurface(),
+    { says: "好。" },
+  ]);
   await runner.ask("2015 年的抢劫案在哪？");
   assert.match(model.seen[2]!, /component "zoom" in the template over \/results\/r1\/rows binds "FID", which its rows do not have \(each row has: objectId, /);
   assert.match(model.seen[2]!, /the feature id is "objectId"/);
+  // A single row is bound by index; the row and the column must be there.
+  assert.match(model.seen[3]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1/);
+  assert.match(model.seen[3]!, /\/results\/r1\/rows\/0\/Dates names "Dates", which r1's rows do not have/);
+  assert.match(model.seen[3]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows\)/);
   assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
   const buttons = surfaces[0]!.nodes().filter((node) => node.componentId === "zoom");
   assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [

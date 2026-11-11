@@ -16,6 +16,7 @@ import test from "node:test";
 
 import { getValue, MessageProcessor, NodeResolver } from "@a2ui/web_core/v1_0";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { CommonSchemas, profileCatalog, z } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 
 const V = "1.0" as const;
@@ -98,6 +99,29 @@ test("a binding is a JSON Pointer that cannot filter, and a built node follows l
   processor.processMessages([{ version: V, updateDataModel: { surfaceId, path: "/x", value: "X" } }]);
   assert.equal(getValue(resolver.rootNode)?.toJSON()["text"], "X", "a built node stopped tracking data writes");
   resolver.dispose();
+});
+
+test("a DynamicValue property resolves bindings nested in an object; a plain object property leaves them literal", () => {
+  // What a chart's spec needs to bind result rows instead of inlining them,
+  // as the official VegaChart declares its spec.
+  const spec = { mark: "bar", data: { values: { "@path": "/rows" } }, title: { "@call": "formatString", args: { value: "n=${/total}" } } };
+  const draw = (schema: z.ZodTypeAny) => {
+    const catalog = profileCatalog({ id: "c", components: [], functions: ["formatString"] }, [{ name: "Chart", schema: z.object({ spec: schema }) }]);
+    const processor = new MessageProcessor([catalog]);
+    processor.processMessages([{ version: V, createSurface: { surfaceId, catalogId: "c", components: [{ id: "root", component: "Chart", spec }], dataModel: { total: 2, rows: [{ a: 1 }, { a: 2 }] } } }]);
+    const resolver = new NodeResolver(processor.getSurface(surfaceId)!, catalog);
+    try {
+      return getValue(resolver.rootNode)?.toJSON()["spec"];
+    } finally {
+      resolver.dispose();
+    }
+  };
+  assert.deepEqual(draw(CommonSchemas.DynamicValue), { mark: "bar", data: { values: [{ a: 1 }, { a: 2 }] }, title: "n=2" });
+  assert.deepEqual(draw(z.record(z.unknown())), spec);
+  // Express writes the same spec with $ paths inside an object literal.
+  const sendUi = createSendUi(profileCatalog({ id: "c", components: [], functions: ["formatString"] }, [{ name: "Chart", schema: z.object({ spec: CommonSchemas.DynamicValue }) }]));
+  const [message] = sendUi.parse({ ui: 'root = Chart({mark: "bar", data: {values: $/rows}, title: formatString("n=${/total}")})' }, surfaceId);
+  assert.deepEqual((message as { createSurface: { components: { spec?: unknown }[] } }).createSurface.components[0]!.spec, spec);
 });
 
 test("the renderer still draws an unknown function or a dangling child blank; only the compiler refuses them", () => {

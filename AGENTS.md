@@ -107,8 +107,8 @@ user clicks `ask` → its text is the next message
 
 - Every answer has its own surface (`turn-<n>`) and runtime, kept in the transcript; its
   buttons carry everything they need.
-- One message per answer: the model's `createSurface` with its components, and this turn's
-  results put in as its data model by the Host. The Host names the surface, not the model.
+- One message per answer: the model's `createSurface` with its components, and the results it
+  binds (this turn's, or earlier ones the session holds) put in as its data model by the Host. The Host names the surface, not the model.
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the
@@ -118,12 +118,13 @@ user clicks `ask` → its text is the next message
 CSS or JS — A2UI only, compiled and checked against the catalog before any renderer sees it;
 `Text` has no Markdown renderer, so nothing a model writes becomes HTML.
 **Checked today, open to change** (`packages/runtime/src/agent/map-agent.ts`, one place each):
-the model writes no data; a surface binds only this turn's results; a row template binds the
-rows' own columns; a button names an action something answers. These are where the app
-stands, not principles — revise them from live runs.
+the model writes no data; a surface binds results the session holds (the Host puts each it
+binds in its data model); a binding into a result names a part, row or column it has; a button
+names an action something answers. These are where the app stands, not principles — revise
+them from live runs.
 **Preferences** (`packages/runtime/src/agent/map-prompt.ts`): draw when there is something to
-look at or act on, a single number in words, bind rather than transcribe, reply in the
-user's language.
+look at or act on, a single number in words, values bound and the words about them the model's,
+a summary counts rather than re-lists, reply in the user's language.
 
 ## A2UI: the official packages, through `packages/a2ui`
 

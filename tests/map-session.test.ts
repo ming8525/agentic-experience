@@ -52,7 +52,7 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
 
   assert.match(text, /^Result r1 — 2015 年的案件: 1 feature\./);
   assert.match(text, /Rows are at \/results\/r1\/rows, each with: objectId, Date/);
-  assert.match(text, /do not copy the values/);
+  assert.match(text, /one row's at \/results\/r1\/rows\/<n>\/<column> — rather than typing them/);
   assert.match(text, /"Date":"2015-06-06"/);
 
   map.calls.length = 0;

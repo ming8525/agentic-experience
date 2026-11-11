@@ -7,11 +7,13 @@
  * Compiling and the catalog's own checks are `@a2ui/agent`'s; what is checked
  * here is this app's, as it stands today and open to change with live runs:
  *
- * - every turn gets its own surface and binds only what this turn's queries
- *   produced: a path into an earlier turn's result would render blank;
- * - a binding inside a row template names a column the rows have;
- * - the model does not write the data model, because what it would write is
- *   a copy of values the Host already put there;
+ * - every turn gets its own surface, and binds results the session holds —
+ *   this turn's or an earlier one's; the Host puts each it binds in the data
+ *   model, so a path to a result that does not exist would render blank;
+ * - a binding into a result names something it has: a column its rows have,
+ *   a row it kept;
+ * - the model does not write the data model: values are bound from what the
+ *   queries returned, and the words about them are the model's;
  * - a button names an action something answers: a map action runs directly,
  *   `ask` comes back as the user's next message.
  */
@@ -26,7 +28,7 @@ import { absolutePaths, componentsOf, dataWrites, eventNames, templateScopes } f
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText } from "@agentic-workspace/core/model/tool-loop.js";
-import type { MapResult } from "@agentic-workspace/map/results.js";
+import { resultDataModel, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { ASK_ACTION, buildMapSystemPrompt, buildMapTurnMessage, CLICKABLE_ACTIONS, type MapTurnContext } from "./map-prompt.js";
 
@@ -59,7 +61,7 @@ export interface MapTurnOutcome {
   readonly text: string;
   /** The surface to draw — a `createSurface` with its components — or empty when the turn answered in words. */
   readonly surface: readonly AgentToRendererMessage[];
-  /** Results this turn's queries produced, in order. The surface binds these. */
+  /** What the surface's data model holds: this turn's results, in order, then any earlier one it binds. */
   readonly results: readonly MapResult[];
   readonly called: readonly string[];
 }
@@ -83,16 +85,21 @@ function referencedResults(messages: readonly AgentToRendererMessage[]): string[
 }
 
 /**
- * Inside a template over a result's rows, every relative binding names a
- * column of those rows. A name that is not one binds nothing, silently: a Text
- * renders blank, and a button's context arrives without the value — found
- * live as a locate button refused on click, after the surface was accepted.
+ * Every binding into a result names something it has. A name that is not
+ * there binds nothing, silently: a Text renders blank, and a button's context
+ * arrives without the value — found live as a locate button refused on click,
+ * after the surface was accepted.
+ *
+ * Inside a template over a result's rows, a relative path names a column; an
+ * absolute path names a part of the result, and into its rows, a row it kept
+ * and one of that row's columns.
  */
-function unknownRowColumns(messages: readonly AgentToRendererMessage[], results: readonly MapResult[], catalog: Catalog<ComponentApi>): string[] {
+function unknownResultPaths(messages: readonly AgentToRendererMessage[], held: (id: string) => MapResult | undefined, catalog: Catalog<ComponentApi>): string[] {
   const problems: string[] = [];
-  for (const scope of templateScopes(componentsOf(messages), catalog.componentRefMap)) {
+  const components = componentsOf(messages);
+  for (const scope of templateScopes(components, catalog.componentRefMap)) {
     const resultId = /^\/results\/([^/]+)\/rows$/.exec(scope.path)?.[1];
-    const result = results.find((entry) => entry.id === resultId);
+    const result = resultId === undefined ? undefined : held(resultId);
     if (!result) continue;
     const reported = new Set<string>();
     for (const { componentId, name } of scope.bindings) {
@@ -100,6 +107,19 @@ function unknownRowColumns(messages: readonly AgentToRendererMessage[], results:
       reported.add(`${componentId}/${name}`);
       problems.push(`component "${componentId}" in the template over ${scope.path} binds "${name}", which its rows do not have`
         + ` (each row has: ${result.columns.join(", ")})`);
+    }
+  }
+  for (const path of absolutePaths(components)) {
+    const [, id, part, index, column] = /^\/results\/([^/]+)(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?/.exec(path) ?? [];
+    const result = id === undefined ? undefined : held(id);
+    if (!result || part === undefined) continue;
+    const parts = Object.keys(resultDataModel(result));
+    if (!parts.includes(part)) {
+      problems.push(`${path} names "${part}", which a result does not have (it has: ${parts.join(", ")})`);
+    } else if (part === "rows" && index !== undefined && !(/^\d+$/.test(index) && Number(index) < result.rows.length)) {
+      problems.push(`${path} names row "${index}", but ${id} kept rows 0 to ${result.rows.length - 1}`);
+    } else if (part === "rows" && column !== undefined && !result.columns.includes(column)) {
+      problems.push(`${path} names "${column}", which ${id}'s rows do not have (each row has: ${result.columns.join(", ")})`);
     }
   }
   return problems;
@@ -149,21 +169,21 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         const written = dataWrites(messages);
         if (written.length > 0) {
           return refuse(submission, new Error(`the surface writes the data model at ${written.join(", ")}`),
-            "Remove every $/path = ... assignment. Query results are already in the data model at the paths the query reported; bind to them, or write fixed wording as a literal.");
+            "Remove every $/path = ... assignment. Query results are already in the data model at the paths the query reported; bind to them. Words about them — titles, labels, a reading — are literals.");
         }
-        const available = submission.results.map((result) => result.id);
-        const stale = referencedResults(messages).filter((id) => !available.includes(id));
+        const held = session.results.list().map((result) => result.id);
+        const stale = referencedResults(messages).filter((id) => !held.includes(id));
         if (stale.length > 0) {
-          return refuse(submission, new Error(`it binds /results/${stale.join(", /results/")}, which this turn did not produce`),
-            available.length > 0
-              ? `This turn's data model holds only ${available.map((id) => `$/results/${id}`).join(", ")}. Bind to those, or call queryFeatures again for what you need.`
-              : "This turn has run no query, so its data model is empty. Call queryFeatures for the data first, or draw without bindings.");
+          return refuse(submission, new Error(`it binds /results/${stale.join(", /results/")}, which this conversation has no result for`),
+            held.length > 0
+              ? `The results so far are ${held.map((id) => `$/results/${id}`).join(", ")}. Bind to those, or call queryFeatures for what you need.`
+              : "No query has run yet, so there is nothing to bind. Call queryFeatures for the data first, or draw without bindings.");
         }
-        const unknownColumns = unknownRowColumns(messages, submission.results, catalog);
-        if (unknownColumns.length > 0) {
-          return refuse(submission, new Error(unknownColumns.join("; ")),
+        const unknownPaths = unknownResultPaths(messages, (id) => session.results.get(id), catalog);
+        if (unknownPaths.length > 0) {
+          return refuse(submission, new Error(unknownPaths.join("; ")),
             "Inside a row template a path is relative to the row and must be one of its columns exactly, case included —"
-            + ' the feature id is "objectId", whatever the layer calls its id field.');
+            + ' the feature id is "objectId", whatever the layer calls its id field. One row\'s value is $/results/<id>/rows/<n>/<column>.');
         }
         const unknownActions = eventNames(componentsOf(messages)).filter((name) => !CLICKABLE_ACTIONS.includes(name));
         if (unknownActions.length > 0) {
@@ -213,10 +233,13 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       if (!text && submission.accepted === null) {
         throw new TurnError("The turn ended with neither an answer nor a surface.");
       }
+      const bound = submission.accepted ? referencedResults(submission.accepted) : [];
+      const earlier = bound.filter((id) => !submission.results.some((result) => result.id === id))
+        .map((id) => session.results.get(id)).filter((result): result is MapResult => result !== undefined);
       return {
         text,
         surface: submission.accepted ?? [],
-        results: submission.results,
+        results: [...submission.results, ...earlier],
         called: submission.called,
       };
     },

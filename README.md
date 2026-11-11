@@ -229,8 +229,19 @@ a bound label, `$/results/<id>` and `$column` paths, `formatNumber` inside `form
 B's summary now counts (3 cases, 3 without arrest, a date range); A's still lists the rows,
 and adds a legend that types result values (`STREET`, `FALSE`) as text, which no check
 catches. "Where needs attention" again kept the previous turn's 30-day scope in both. A
-single statistic is shown through a one-row `List` template, the only way to bind a row
-without retyping it.
+single statistic is shown through a one-row `List` template; the prompt had not taught
+binding one row by index (`$/results/<id>/rows/0/<column>`), which the renderer supports.
+
+Rerun after "values are bound, the words about them are the model's", row-index paths and
+earlier results bindable (the same five requests plus: all types listed, a 2016 filter, "show
+that breakdown again"): 15 surfaces in 16 turns (A1 in words), one refusal (B8 bound `count`
+where the rows have `case_count`, repaired), 22 s per turn on average. Single statistics bind
+`rows/0/<column>`; no one-row `List`. Both summaries count with `base` (total, date range, per
+location or district) instead of re-listing. "Show that breakdown again" bound the earlier
+result without a query and said it predates the 2016 filter. Typed numbers that a tool output
+also holds: no counts or rates — but two period captions type a date range taken from a
+result (`2015年5月8日至6月6日`), and the rest are the layer id and years. A4 still glosses values (`STRONGARM - NO WEAPON：…`), now allowed as words about them.
+The map has three types, so no result passed the model's 10-row sample.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.

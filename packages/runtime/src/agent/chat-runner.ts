@@ -4,12 +4,12 @@
  * Each answer that draws gets its own surface, kept in the transcript: a chat
  * scrolls back, and an answer from three turns ago must still show what it
  * showed. So every turn has its own surface id and its own data model, holding
- * exactly the results that turn's queries produced, and a button on an old
+ * that turn's results and any earlier one its surface binds, and a button on an old
  * answer still works — a map action carries everything it needs in its
  * context, and `ask` is a new message.
  *
  * The Host's data and the components that bind it arrive as one message: the
- * model's `createSurface`, with this turn's results put in as its data model,
+ * model's `createSurface`, with the results it binds put in as its data model,
  * so a surface is never briefly an empty shape.
  *
  * A click on a map action runs here and goes nowhere near the model. It was
@@ -31,7 +31,7 @@ export interface TurnSurface {
   ingest(messages: readonly AgentToRendererMessage[]): void;
 }
 
-/** The surface with this turn's results as its data model, at `/results/<id>`. */
+/** The surface with its results as its data model, at `/results/<id>`. */
 function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[]): AgentToRendererMessage[] {
   const dataModel = { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
   return surface.map((message) => ("createSurface" in message
