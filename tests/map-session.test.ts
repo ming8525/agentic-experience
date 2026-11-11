@@ -158,6 +158,38 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r7" }), /base "r7" is not a result\. Results so far: r1, r2/);
 });
 
+test("a date field groups by a period the service extracts, named <field>_<part>; a row's ref is that period", async () => {
+  // Found live: "per month" could only group by fields, so the model asked for
+  // twelve SUM(CASE ...) columns in one row.
+  const { map, session, produced, call } = setup();
+  map.rows = [[{ Date_year: 2015, Date_month: 5, count: 3 }]];
+  await call("queryFeatures", {
+    layer: "crimes",
+    description: "每月案件数",
+    groupBy: [{ field: "date", part: "year" }, { field: "Date", part: "month" }],
+    statistics: [{ type: "count", as: "count" }],
+    orderBy: ["Date_month ASC"],
+  });
+  const query = map.queries()[0]!;
+  assert.deepEqual(query.groupBy, ["Date_year", "Date_month"]);
+  assert.deepEqual(query.calculated, [
+    { expression: "EXTRACT(YEAR FROM Date)", as: "Date_year" },
+    { expression: "EXTRACT(MONTH FROM Date)", as: "Date_month" },
+  ]);
+  assert.deepEqual(query.outFields, []);
+  assert.deepEqual(query.orderBy, ["Date_month ASC"]);
+  assert.deepEqual(produced[0]!.rows, [{ ref: "r1/1", Date_year: 2015, Date_month: 5, count: 3 }], "a period is a number, not a date");
+  assert.deepEqual(produced[0]!.columns, ["ref", "Date_year", "Date_month", "count"]);
+
+  map.calls.length = 0;
+  await session.act("setLayerFilter", { ref: "r1/1" });
+  assert.deepEqual(map.filterOf("crimes"), { where: "(1=1) AND (EXTRACT(YEAR FROM Date) = 2015 AND EXTRACT(MONTH FROM Date) = 5)" });
+
+  const refused = (groupBy: unknown) => call("queryFeatures", { layer: "crimes", description: "x", groupBy, statistics: [{ type: "count", as: "count" }] });
+  assert.match(await refused([{ field: "Year", part: "month" }]), /groupBy part takes a date field; "Year" is not one\. Date fields: Date/);
+  assert.match(await refused([{ field: "Date", part: "weekday" }]), /groupBy part "weekday" is not one of year, month, day, hour/);
+});
+
 test("a statistic over everything asks for no record count, which a hosted service refuses, and groupBy needs statistics", async () => {
   const { map, call } = setup();
   map.rows = [[{ count: 134 }]];

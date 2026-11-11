@@ -102,6 +102,9 @@ const RELATION_TEXT: Record<SpatialRelation, string> = {
 export const MAX_SPATIAL_SOURCE = 1000;
 /** Groups a top-per-group or per-area query runs one query each for. */
 export const MAX_GROUPS = 60;
+
+/** Periods a date field groups by: the parts standardized SQL extracts on every service. */
+export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** Features an action highlights at most — one service page; past it, the view still moves to them. */
 export const MAX_HIGHLIGHT = 1000;
 /** Queries a per-group run keeps in flight at once. */
@@ -328,6 +331,39 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   /**
+   * A statistics query's groups: fields, and a part of a date field — its year,
+   * month, day or hour — which the service calculates (`EXTRACT`, standardized
+   * SQL) and the result names `<field>_<part>`. Grouping by a period is what a
+   * model would otherwise do by hand, a statistic per period.
+   */
+  function groupsOf(layer: LayerInfo, value: unknown): { names: string[]; calculated: Calculated[] } | undefined {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value) || value.length === 0) throw new Refusal('"groupBy" is a list of fields, or of { field, part } for a date field\'s period');
+    const names: string[] = [];
+    const calculated: Calculated[] = [];
+    for (const entry of value) {
+      if (typeof entry === "string") {
+        names.push(fieldNamed(layer, entry).name);
+        continue;
+      }
+      const { field: name, part } = (entry ?? {}) as { field?: unknown; part?: unknown };
+      if (typeof name !== "string") throw new Refusal('a groupBy entry is a field, or { field, part } for a date field\'s period');
+      const field = fieldNamed(layer, name);
+      if (field.type !== "date") throw new Refusal(`groupBy part takes a date field; "${field.name}" is not one. Date fields: ${quoteList(layer.fields.filter((each) => each.type === "date").map((each) => each.name))}`);
+      if (typeof part !== "string" || !(DATE_PARTS as readonly string[]).includes(part)) {
+        throw new Refusal(`groupBy part ${JSON.stringify(part)} is not one of ${quoteList(DATE_PARTS)}`);
+      }
+      const as = `${field.name}_${part}`;
+      if (layer.fields.some((each) => each.name.toLowerCase() === as.toLowerCase()) || calculated.some((each) => each.as === as)) {
+        throw new Refusal(`a group would be named "${as}", which another column has`);
+      }
+      calculated.push({ expression: `EXTRACT(${part.toUpperCase()} FROM ${field.name})`, as });
+      names.push(as);
+    }
+    return { names, calculated };
+  }
+
+  /**
    * `FIELD [ASC|DESC]`. A statistics query's rows carry only its columns, so it
    * orders by one of them; a feature query orders by a field, a calculated
    * column or an expression.
@@ -346,9 +382,10 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   /** A comparison that selects one group's features: `st = 'TX'`, `Year = 2015`, `Zone IS NULL`. */
-  function groupClause(layer: LayerInfo, group: Row, fields: readonly string[]): string {
-    return fields.map((name) => {
-      const value = group[name];
+  function groupClause(layer: LayerInfo, group: Row, fields: readonly string[], calculated: readonly Calculated[] = []): string {
+    return fields.map((column) => {
+      const value = group[column];
+      const name = calculated.find((entry) => entry.as === column)?.expression ?? column;
       if (value === null || value === undefined) return `${name} IS NULL`;
       if (typeof value === "number" && layer.fields.some((field) => field.name === name && field.type === "date")) {
         return `${name} = TIMESTAMP '${new Date(value).toISOString().slice(0, 19).replace("T", " ")}'`;
@@ -558,7 +595,8 @@ export function createMapSession(port: MapPort): MapSession {
     const description = requiredString(args, "description");
     const asked = optionalString(args, "where");
     const statistics = statisticsOf(layer, args["statistics"]);
-    const groupBy = optionalStrings(args, "groupBy")?.map((name) => fieldNamed(layer, name).name);
+    const groups = groupsOf(layer, args["groupBy"]);
+    const groupBy = groups?.names;
     if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
     const top = topOf(layer, args["top"]);
     if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
@@ -588,7 +626,7 @@ export function createMapSession(port: MapPort): MapSession {
     // The id travels as every row's `objectId`; asked for again it would be a
     // second column holding the same value, and a duplicate field in a query.
     const askedOut = features ? optionalStrings(args, "outFields") : undefined;
-    const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: [] };
+    const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: groups?.calculated ?? [] };
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
     const highlight = optionalBoolean(args, "highlight") ?? true;
@@ -602,7 +640,7 @@ export function createMapSession(port: MapPort): MapSession {
 
     const outFields = features
       ? [...new Set([...(askedFields?.filter((name) => name !== layer.objectIdField) ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
-      : [...(groupBy ?? [])];
+      : [...(groupBy ?? [])].filter((name) => !calculated.some((entry) => entry.as === name));
     const withCalculated = calculated.length > 0 ? { calculated } : {};
     const dateFields = new Set(layer.fields.filter((field) => field.type === "date").map((field) => field.name));
     const dateColumns = new Set([
@@ -618,6 +656,7 @@ export function createMapSession(port: MapPort): MapSession {
       where,
       outFields,
       ...(groupBy ? { groupBy, num: limit } : {}),
+      ...withCalculated,
       ...(statistics ? { statistics } : {}),
       ...(condition ? { spatial: condition } : {}),
     });
@@ -681,7 +720,7 @@ export function createMapSession(port: MapPort): MapSession {
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
         if (!features) {
           rowConditions = rows.map((row) => ({
-            condition: placed(groupBy ? `(${where}) AND (${groupClause(layer, row, groupBy)})` : where, spatial),
+            condition: placed(groupBy ? `(${where}) AND (${groupClause(layer, row, groupBy, calculated)})` : where, spatial),
             ...(spatial ? { place: spatial.text } : {}),
           }));
         }
@@ -1059,7 +1098,22 @@ export function createMapSession(port: MapPort): MapSession {
                   required: ["type", "as"],
                 },
               },
-              groupBy: { type: "array", items: { type: "string" }, description: "With statistics: one row per distinct combination of these fields." },
+              groupBy: {
+                type: "array",
+                items: {
+                  anyOf: [
+                    { type: "string" },
+                    {
+                      type: "object",
+                      properties: { field: { type: "string" }, part: { type: "string", enum: [...DATE_PARTS] } },
+                      required: ["field", "part"],
+                    },
+                  ],
+                },
+                description: "With statistics: one row per distinct combination of these fields. A date field's period groups by"
+                  + ' { field, part }: "per month" is { field: "<date field>", part: "month" }, a column named <field>_month (1–12);'
+                  + " add the year as a second entry to keep years apart.",
+              },
               orderBy: {
                 type: "array",
                 items: { type: "string" },

@@ -163,6 +163,23 @@ function serviceOrderTerm(layer: FeatureLayer, term: string, spec: PortQuery): s
   return `${stat.type.toUpperCase()}(${stat.field})${direction}`;
 }
 
+const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find((entry) => entry.as === name);
+
+/**
+ * A service names a group over an expression `EXPR_1`, `EXPR_2`… in the order
+ * the expressions were grouped by; the row gets the names the query gave them.
+ */
+function namedGroups(spec: PortQuery, attributes: Record<string, unknown>): Row {
+  if (!spec.statistics || !spec.groupBy) return attributes;
+  spec.groupBy.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
+    const serviceName = `EXPR_${index + 1}`;
+    if (!(serviceName in attributes)) return;
+    attributes[name] = attributes[serviceName];
+    delete attributes[serviceName];
+  });
+  return attributes;
+}
+
 /** The layer's REST endpoint, which `rest/query` addresses directly. */
 function endpoint(layer: FeatureLayer): string {
   return layer.layerId === undefined || layer.layerId === null ? layer.url! : `${layer.url}/${layer.layerId}`;
@@ -274,7 +291,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         onStatisticField: stat.field,
         outStatisticFieldName: stat.as,
       }));
-      if (spec.groupBy) query.groupByFieldsForStatistics = [...spec.groupBy];
+      if (spec.groupBy) query.groupByFieldsForStatistics = spec.groupBy.map((name) => calculatedNamed(spec, name)?.expression ?? name);
     }
     return applySpatial(query, spec.spatial);
   }
@@ -336,7 +353,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const rows = await fetchUpTo(spec.num, async (num) => {
         const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec, num));
         return {
-          rows: result.features.map((feature) => ({ ...feature.attributes }) as Row),
+          rows: result.features.map((feature) => namedGroups(spec, { ...feature.attributes })),
           exceededTransferLimit: result.exceededTransferLimit === true,
         };
       });
