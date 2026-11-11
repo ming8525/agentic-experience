@@ -8,20 +8,19 @@
  * answer still works — a map action carries everything it needs in its
  * context, and `ask` is a new message.
  *
- * The order rule is the one the previous runner kept: the Host's data first,
- * then the components that bind it, in one ingestion, so a surface is never
- * briefly an empty shape.
+ * The Host's data and the components that bind it arrive as one message: the
+ * model's `createSurface`, with this turn's results put in as its data model,
+ * so a surface is never briefly an empty shape.
  *
  * A click on a map action runs here and goes nowhere near the model. It was
  * already decided — the user pressed "zoom to this one" — and a model round
  * trip would only make a map that responds in seconds instead of at once.
  */
 
-import { A2UI_PROTOCOL_VERSION, type SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
-
+import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { createTranscript, type ChatEntry, type ChatSource } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
+import { resultDataModel, type MapResult } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import { TurnError, type MapAgent } from "./map-agent.js";
@@ -29,13 +28,20 @@ import { ASK_ACTION } from "./map-prompt.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface TurnSurface {
-  ingest(messages: readonly SpecA2UIMessage[]): void;
+  ingest(messages: readonly AgentToRendererMessage[]): void;
+}
+
+/** The surface with this turn's results as its data model, at `/results/<id>`. */
+function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[]): AgentToRendererMessage[] {
+  const dataModel = { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
+  return surface.map((message) => ("createSurface" in message
+    ? { ...message, createSurface: { ...message.createSurface, dataModel } }
+    : message));
 }
 
 export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly session: MapSession;
   readonly schema: SchemaIndex;
-  readonly catalogId: string;
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
   /** Built once, the first time a turn has a connection. */
@@ -80,17 +86,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const [schemaText, mapState] = await Promise.all([schema.describe(text), session.describeState()]);
       const outcome = await agentFor(connection).generate({ userText: text, history, schema: schemaText, mapState, surfaceId });
       let surface: { id: string; view: S } | undefined;
-      if (outcome.components.length > 0) {
+      if (outcome.surface.length > 0) {
         const view = options.createSurface();
-        // One ingestion: the surface, this turn's results, then what binds them.
-        view.ingest([
-          { version: A2UI_PROTOCOL_VERSION, createSurface: { surfaceId, catalogId: options.catalogId } },
-          ...outcome.results.map((result): SpecA2UIMessage => ({
-            version: A2UI_PROTOCOL_VERSION,
-            updateDataModel: { surfaceId, path: resultPath(result.id), value: resultDataModel(result) },
-          })),
-          ...outcome.components,
-        ]);
+        view.ingest(withResults(outcome.surface, outcome.results));
         surface = { id: surfaceId, view };
       }
       append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });

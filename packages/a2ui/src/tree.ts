@@ -1,0 +1,138 @@
+/**
+ * Reading a v1.0 surface: its components, what they bind, what they write and
+ * which events they send.
+ *
+ * Generic walks with no rule in them. Which bindings or events a surface may
+ * carry is the app's to decide, and changes with what live runs show, so the
+ * rules live beside the agent that applies them; this only says what is there.
+ *
+ * Which properties hold another component's id comes from the catalog
+ * (`componentRefMap`), not from a list kept here.
+ */
+
+import type { AgentToRendererMessage } from "@a2ui/agent";
+import type { ComponentRefMap } from "@a2ui/web_core/v1_0";
+
+export type SurfaceComponent = Record<string, unknown> & { readonly id: string; readonly component: string };
+
+/** Every component a batch of messages defines, in order. */
+export function componentsOf(messages: readonly AgentToRendererMessage[]): SurfaceComponent[] {
+  return messages.flatMap((message) => {
+    const record = message as unknown as Record<string, { components?: unknown } | undefined>;
+    const list = record["createSurface"]?.components ?? record["updateComponents"]?.components;
+    return Array.isArray(list) ? (list as SurfaceComponent[]) : [];
+  });
+}
+
+/** The data-model paths a batch writes: a `createSurface.dataModel` writes the root. */
+export function dataWrites(messages: readonly AgentToRendererMessage[]): string[] {
+  return messages.flatMap((message) => {
+    const record = message as unknown as Record<string, Record<string, unknown> | undefined>;
+    if (record["createSurface"]?.["dataModel"] !== undefined) return ["/"];
+    const update = record["updateDataModel"];
+    return update ? [typeof update["path"] === "string" ? update["path"] : "/"] : [];
+  });
+}
+
+function visit(node: unknown, onRecord: (record: Record<string, unknown>) => void): void {
+  if (Array.isArray(node)) {
+    node.forEach((item) => visit(item, onRecord));
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  const record = node as Record<string, unknown>;
+  onRecord(record);
+  Object.values(record).forEach((value) => visit(value, onRecord));
+}
+
+/** Every `action.event.name`. */
+export function eventNames(components: readonly SurfaceComponent[]): string[] {
+  const names: string[] = [];
+  visit(components, (record) => {
+    const event = (record["action"] as { event?: { name?: unknown } } | undefined)?.event;
+    if (typeof event?.name === "string") names.push(event.name);
+  });
+  return names;
+}
+
+/** `${...}` paths inside a formatString template, absolute or relative; calls and `@` system functions excluded. */
+function templatePaths(value: string): string[] {
+  return [...value.matchAll(/\$\{(\/?[A-Za-z_][^{}()\s:]*)\}/g)].map((match) => match[1]!);
+}
+
+/** The paths a value binds: `{ "@path": p }`, and `${p}` inside a formatString. */
+function boundPaths(value: unknown): string[] {
+  const paths: string[] = [];
+  visit(value, (record) => {
+    if (typeof record["@path"] === "string") paths.push(record["@path"]);
+    if (record["@call"] === "formatString") {
+      const template = (record["args"] as { value?: unknown } | undefined)?.value;
+      if (typeof template === "string") paths.push(...templatePaths(template));
+    }
+  });
+  return paths;
+}
+
+/** Every absolute path a component binds or a template iterates. */
+export function absolutePaths(components: readonly SurfaceComponent[]): string[] {
+  const paths = boundPaths(components);
+  visit(components, (record) => {
+    if (typeof record["componentId"] === "string" && typeof record["path"] === "string") paths.push(record["path"]);
+  });
+  return [...new Set(paths.filter((path) => path.startsWith("/")))];
+}
+
+export interface TemplateScope {
+  /** The array the template repeats over. */
+  readonly path: string;
+  /** Each relative name a component inside the template binds, with the component. */
+  readonly bindings: readonly { readonly componentId: string; readonly name: string }[];
+}
+
+/**
+ * The templates of a surface, each with the relative names bound inside it.
+ *
+ * Inside a template a relative path reads the current item, so these are the
+ * names an item must have. A nested template starts its own scope and is
+ * reported on its own.
+ */
+export function templateScopes(components: readonly SurfaceComponent[], refs: ComponentRefMap): TemplateScope[] {
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const childIds = (component: SurfaceComponent): string[] => {
+    const own = refs[component.component];
+    if (!own) return [];
+    const ids: string[] = [];
+    for (const property of own.singleRefs) {
+      if (typeof component[property] === "string") ids.push(component[property] as string);
+    }
+    for (const property of own.listRefs) {
+      const value = component[property];
+      if (Array.isArray(value)) ids.push(...value.filter((id): id is string => typeof id === "string"));
+    }
+    return ids;
+  };
+  const scopes: TemplateScope[] = [];
+  for (const owner of components) {
+    for (const property of refs[owner.component]?.listRefs ?? []) {
+      const template = owner[property] as { componentId?: unknown; path?: unknown } | undefined;
+      if (!template || Array.isArray(template) || typeof template.componentId !== "string" || typeof template.path !== "string") continue;
+      const bindings: { componentId: string; name: string }[] = [];
+      const seen = new Set<string>();
+      const walk = (id: string) => {
+        const component = byId.get(id);
+        if (!component || seen.has(id)) return;
+        seen.add(id);
+        for (const [key, value] of Object.entries(component)) {
+          if (key === "id" || key === "component") continue;
+          for (const path of boundPaths(value)) {
+            if (!path.startsWith("/")) bindings.push({ componentId: id, name: path.split("/")[0]! });
+          }
+        }
+        childIds(component).forEach(walk);
+      };
+      walk(template.componentId);
+      scopes.push({ path: template.path, bindings });
+    }
+  }
+  return scopes;
+}

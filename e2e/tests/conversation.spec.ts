@@ -44,32 +44,13 @@ function expectConformingRequests(stubs: Stubs): void {
 const SURFACE_ID = "turn-1";
 /** A list of a result's rows, each with a locate button, as the model would send it. */
 const LIST: Step = {
-  call: "send_ui_to_client",
+  call: "send_ui",
   args: {
-    surfaceId: SURFACE_ID,
-    messages: [
-      { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "map-app" } },
-      {
-        version: "v0.9.1",
-        updateComponents: {
-          surfaceId: SURFACE_ID,
-          components: [
-            { id: "root", component: "Column", children: ["title", "list"] },
-            { id: "title", component: "Text", text: { path: "/results/r1/description" } },
-            { id: "list", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
-            { id: "row", component: "Row", children: ["case", "locate"] },
-            { id: "case", component: "Text", text: { path: "Case_Numbe" } },
-            {
-              id: "locate",
-              component: "IconButton",
-              icon: "locate",
-              label: { call: "formatString", args: { value: "Locate ${Case_Numbe}" }, returnType: "string" },
-              action: { event: { name: "zoomTo", context: { layer: LAYER_ID, objectId: { path: "objectId" } } } },
-            },
-          ],
-        },
-      },
-    ],
+    ui: [
+      `locate = IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
+      "row = Row([Text($Case_Numbe), locate])",
+      "root = Column([Text($/results/r1/description), List(_template($/results/r1/rows, row))])",
+    ].join("\n"),
   },
 };
 
@@ -178,30 +159,12 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
       {
-        call: "send_ui_to_client",
+        call: "send_ui",
         args: {
-          surfaceId: SURFACE_ID,
-          messages: [
-            { version: "v0.9.1", createSurface: { surfaceId: SURFACE_ID, catalogId: "map-app" } },
-            {
-              version: "v0.9.1",
-              updateComponents: {
-                surfaceId: SURFACE_ID,
-                components: [
-                  { id: "root", component: "List", children: { componentId: "row", path: "/results/r1/rows" } },
-                  { id: "row", component: "Row", children: ["type", "locate"] },
-                  { id: "type", component: "Text", text: { path: "Primary_Ty" } },
-                  {
-                    id: "locate",
-                    component: "IconButton",
-                    icon: "locate",
-                    label: { call: "formatString", args: { value: "Locate ${Primary_Ty}" }, returnType: "string" },
-                    action: { event: { name: "zoomTo", context: { ref: { path: "ref" } } } },
-                  },
-                ],
-              },
-            },
-          ],
+          ui: [
+            'locate = IconButton("locate", formatString("Locate ${Primary_Ty}"), Event("zoomTo", {ref: $ref}))',
+            "root = List(_template($/results/r1/rows, Row([Text($Primary_Ty), locate])))",
+          ].join("\n"),
         },
       },
       { say: "Cases per type." },

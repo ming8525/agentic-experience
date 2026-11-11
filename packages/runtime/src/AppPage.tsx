@@ -14,11 +14,11 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { UIAgentSurface, UIThemeProvider, basicCatalog } from "@agentic-ui-experience/ui-react";
-import { createUIRuntime } from "@agentic-ui-experience/ui-runtime";
 
+import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
+import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
-import { createScopedCatalog, type BasicComponentName } from "@agentic-workspace/core/a2ui/scoped-catalog.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -28,13 +28,8 @@ import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/mo
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
-import { ICON_BUTTON_DESCRIPTION } from "./ui/icon-button.js";
+import { answerCatalog } from "./ui/answer-catalog.js";
 import { IconButton } from "./ui/IconButton.js";
-
-/** The components and functions every answer may be drawn with. */
-const COMPONENTS: readonly BasicComponentName[] = ["Text", "Row", "Column", "List", "Card", "Divider", "Button"];
-const FUNCTIONS: readonly string[] = ["formatString", "formatNumber"];
-const CATALOG_ID = "map-app";
 
 type MapState =
   | { readonly phase: "loading" }
@@ -65,32 +60,22 @@ function useWebMap(binding: WebMapBinding) {
   return { container, state };
 }
 
-/** One answer's renderer runtime: its own surface, its own data model. */
-type SurfaceRuntime = Parameters<typeof UIAgentSurface>[0]["runtime"];
+/** One answer's renderer: its own surface, its own data model. */
+type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
 function useChat(opened: OpenedMap, intent: string, connection: ModelConnection) {
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
   return useMemo(() => {
-    const scoped = createScopedCatalog({
-      source: basicCatalog,
-      id: CATALOG_ID,
-      componentNames: COMPONENTS,
-      customComponents: [IconButton],
-      customDescriptions: { IconButton: ICON_BUTTON_DESCRIPTION },
-      functionNames: FUNCTIONS,
-    });
+    const catalog = answerCatalog<ReactCatalogComponent>(IconButton);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {
-      return createUIRuntime({
-        catalog: scoped.catalog,
-        normalizeMode: "strict",
-        // Clicks are taken here rather than from the surface component, which
-        // is the same path the headless tests drive.
+      return createAnswerSurface(catalog, {
+        // The same path the headless tests drive.
         onAction: (action) => void runner?.click(action.name, action.context),
-        onError: (error) => runner?.report({ kind: "error", text: `Render error: ${error.message}` }),
+        onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
       });
     }
     try {
@@ -98,10 +83,9 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
       runner = createChatRunner({
         session,
         schema,
-        catalogId: CATALOG_ID,
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
-        createAgent: (settings, hooks) => createMapAgent({ scoped, session, intent, connection: settings, ...hooks }),
+        createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, connection: settings, ...hooks }),
       });
       return { runner, error: null };
     } catch (error) {
@@ -110,13 +94,7 @@ function useChat(opened: OpenedMap, intent: string, connection: ModelConnection)
   }, [opened, intent]);
 }
 
-// Light, whatever the system says: the app around the surfaces is light, and a
-// surface following a dark system drew pale text on a white chat.
-const renderSurface = (view: SurfaceRuntime) => (
-  <UIThemeProvider mode="light">
-    <UIAgentSurface runtime={view} />
-  </UIThemeProvider>
-);
+const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
 
 function ChatPanel({ opened, intent, connection }: { readonly opened: OpenedMap; readonly intent: string; readonly connection: ModelConnection }) {
   const chat = useChat(opened, intent, connection);

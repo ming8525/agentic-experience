@@ -12,9 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@agentic-ui-experience/ui-core": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-react": "0.0.1-beta.11",
-    "@agentic-ui-experience/ui-runtime": "0.0.1-beta.11",
+    "@agentic-workspace/a2ui": "workspace:*",
     "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
     "@agentic-workspace/definition": "workspace:*",

@@ -42,7 +42,10 @@ binds one.
   app, `/?webmap=<item id>&intent=…` a map tried without saving one.
 
 ```
-packages/core       the scoped A2UI catalog and its checks, the model transport. No DOM.
+packages/core       the model transport. No DOM.
+packages/a2ui       our layer on the official A2UI v1.0 packages: an app's catalog, the
+                    send tool in Express, surface walks, one answer's surface. The only
+                    package that imports @a2ui/*.
 packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
 packages/definition what an app is (map + intent), its checks and its store: the contract
@@ -138,13 +141,12 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated:** 73/73 tests pass (`pnpm test`), 9/9 stubbed browser journeys pass
-(`pnpm e2e`, ~8 s, unchanged over 5 repeats), `pnpm typecheck` is clean, `pnpm build`
-succeeds. The map session is tested against a fake port; turns against a scripted model and
+**Automated** (2026-11-11, A2UI v1.0): 71/71 tests pass (`pnpm test`), 9/9 stubbed browser
+journeys pass (`pnpm e2e`, ~17 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
-against a fake `fetch`. Seven rules were checked by mutation — folding the layer filter into
-queries, refusing bindings to another turn's result, ingesting data before components, the
-runtime never importing the builder, an ungrouped statistic carrying no record count, the
+against a fake `fetch`. Before the move to A2UI v1.0, these rules were checked by mutation — folding the layer
+filter into queries, refusing bindings to another turn's result, the runtime never
+importing the builder, an ungrouped statistic carrying no record count, the
 builder's tools refusing with no map open, refusing an app on another portal, quoting a
 group's value in the where clause the session writes for `top`, and ordering by a field
 whose name is not an identifier — and each mutation fails a test.
@@ -192,6 +194,43 @@ The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 | Save, Open app, "哪种犯罪最多？" | header went Not saved yet → Saved; the app opened with no second sign-in; ROBBERY 59 first |
 | `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals |
 | Sign out | back to `/login?next=…` |
+
+**Same map, two intents** (2026-11-11): ChicagoCr opened unsaved with two intents — A,
+residents asking whether their area is safe and getting better or worse; B, a district
+commander placing patrols where cases are many and arrests few. The same five messages, in
+order, one conversation each:
+
+| Message | A (residents) | B (patrols) |
+| --- | --- | --- |
+| 这张地图能告诉我什么？ | case types, places, times, arrests; "records can't say whether a place is safe"; asks for a neighbourhood or address. No call; 14 s | by district and beat, by time of day and weekday, arrest share; suggests "which districts have most cases and fewest arrests". No call; 14 s |
+| 最近的情况怎么样？ | one statistic (the date range): the data ends 2015-06-06, so it declines to judge; 25 s | four queries: the range, the last 30 days against the 30 before (5 vs 2), those 5 with district and arrest; 6 requests / 92 s |
+| 哪里最需要关注？ | the top five community numbers over all years (8, 7, 7, 7, 5), "not a risk ranking"; 38 s | cases and arrest share per district, kept to the last 30 days of the turn before: five districts with one case each, "too few to rank"; 4 / 57 s |
+| 2015 年的抢劫案 | highlighted and zoomed: date, community, place type, description; 4 / 53 s | a filter (3 of 134 drawn), no highlight: date, case number, district, arrest, and a clear-filter button; 5 / 54 s |
+| 给我一个总结 | one statistic within `r3` by arrest: 3, 4-21 to 6-4, none arrested; 2 / 30 s | the three rows again with beat and place type; "too scattered to name a hotspot"; 3 / 28 s |
+
+The intent changed what was queried, how it was grouped, which columns were shown and how
+the map was used, in all four turns that touched data, not only the wording. Arrest share
+came from the service: `sum` and `avg` over `CASE WHEN Arrest = 'TRUE' …`.
+
+**The same run on A2UI v1.0** (2026-11-11, `send_ui` in Express; intents reworded in
+English, same five messages). Every one of the ten turns drew a surface accepted on the
+first `send_ui`, with no refusal; every value on screen was bound, none blank:
+
+| Message | A: requests / s | B: requests / s |
+| --- | --- | --- |
+| 这张地图能告诉我什么？ | 3 / 25 (one statistic, then a card with three `ask` buttons) | 3 / 21 |
+| 最近的情况怎么样？ | 5 / 45 | 6 / 37 (was 6 / 92) |
+| 哪里最需要关注？ | 3 / 25 | 4 / 27 |
+| 2015 年的抢劫案 | 4 / 21 (was 4 / 53) | 4 / 23 |
+| 给我一个总结 | 3 / 24 | 4 / 25 |
+
+The model wrote Express as asked: `Button(Text(…), action=Event(…))`, `IconButton` per row with
+a bound label, `$/results/<id>` and `$column` paths, `formatNumber` inside `formatString`.
+B's summary now counts (3 cases, 3 without arrest, a date range); A's still lists the rows,
+and adds a legend that types result values (`STREET`, `FALSE`) as text, which no check
+catches. "Where needs attention" again kept the previous turn's 30-day scope in both. A
+single statistic is shown through a one-row `List` template, the only way to bind a row
+without retyping it.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.

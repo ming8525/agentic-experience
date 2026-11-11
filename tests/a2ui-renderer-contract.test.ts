@@ -1,43 +1,37 @@
 /**
- * Pins behaviour of `@a2ui/web_core` 0.11.0 that this architecture depends on.
+ * Pins behaviour of `@a2ui/web_core` 0.15.0 and `@a2ui/agent` 0.1.0 (protocol
+ * v1.0) that this app depends on.
  *
  * These tests do not assert what the protocol should do; they record what the
- * installed renderer actually does, so a package upgrade that changes it shows
- * up as a failure here rather than as a mis-rendered surface.
+ * installed packages actually do, so an upgrade that changes it shows up as a
+ * failure here rather than as a mis-rendered surface.
  *
  * They are only as trustworthy as the tree they ran against — see the
- * reactivity test, which spent a day recording the opposite of the truth
+ * reactivity test, which once spent a day recording the opposite of the truth
  * because two package managers had both written `node_modules`.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { A2UI_PROTOCOL_VERSION as V } from "@agentic-ui-experience/ui-core";
-import type { SpecA2UIMessage } from "@agentic-ui-experience/ui-core";
-import { basicCatalog, createUIRuntime } from "@agentic-ui-experience/ui-runtime";
-import { getValue, NodeResolver } from "@a2ui/web_core/v0_9";
+import { getValue, MessageProcessor, NodeResolver } from "@a2ui/web_core/v1_0";
+import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 
+const V = "1.0" as const;
 const surfaceId = "s";
 
-function open(): ReturnType<typeof createUIRuntime> {
-  const runtime = createUIRuntime({ catalog: basicCatalog, normalizeMode: "strict" });
-  runtime.ingest([{ version: V, createSurface: { surfaceId, catalogId: basicCatalog.id } }]);
-  return runtime;
+function open(components: unknown[], dataModel?: Record<string, unknown>) {
+  const processor = new MessageProcessor([basicCatalog]);
+  const errors = processor.processMessagesWithErrors([
+    { version: V, createSurface: { surfaceId, catalogId: basicCatalog.id, components, ...(dataModel ? { dataModel } : {}) } },
+  ]).map(({ error }) => error.message);
+  return { processor, errors };
 }
 
-const components = (list: Record<string, unknown>[]): SpecA2UIMessage =>
-  ({ version: V, updateComponents: { surfaceId, components: list as never } });
-const data = (path: string, value: unknown): SpecA2UIMessage =>
-  ({ version: V, updateDataModel: { surfaceId, path, value } });
-
-const boundTree = [
-  { id: "root", component: "Column", children: ["label"] },
-  { id: "label", component: "Text", text: { path: "/x" } },
-];
-
-function render(runtime: ReturnType<typeof createUIRuntime>): Record<string, unknown> | undefined {
-  const surface = runtime.getState().surfaces[0]!;
+function render(processor: MessageProcessor): Record<string, unknown> | undefined {
+  const surface = processor.getSurface(surfaceId);
+  if (!surface) return undefined;
   const resolver = new NodeResolver(surface, basicCatalog);
   try {
     return getValue(resolver.rootNode)?.toJSON();
@@ -46,121 +40,75 @@ function render(runtime: ReturnType<typeof createUIRuntime>): Record<string, unk
   }
 }
 
-test("v0.9.1 wraps a Button action as { event: { name, context } }", () => {
-  const runtime = open();
-  const errors: string[] = [];
-  const strict = createUIRuntime({
-    catalog: basicCatalog,
-    normalizeMode: "strict",
-    onError: (error) => errors.push(error.message),
-  });
-  strict.ingest([
-    { version: V, createSurface: { surfaceId, catalogId: basicCatalog.id } },
-    // The bare `{ name, context }` form still published by @a2ui-sdk/types 0.4.0
-    // is rejected by the renderer; only the wrapped form validates.
-    components([
-      { id: "root", component: "Button", child: "t", action: { name: "go" } },
-      { id: "t", component: "Text", text: "go" },
-    ]),
-  ]);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0]!, /Button.*action/);
-
-  runtime.ingest([components([
-    { id: "root", component: "Button", child: "t", action: { event: { name: "go" } } },
-    { id: "t", component: "Text", text: "go" },
-  ])]);
-  assert.equal((render(runtime) as { type?: string }).type, "Button");
-  runtime.dispose();
-  strict.dispose();
+test("a Button action is { event: { name, context } } or a functionCall; a bare { name } is refused", () => {
+  const label = { id: "t", component: "Text", text: "go" };
+  const bare = open([{ id: "root", component: "Button", child: "t", action: { name: "go" } }, label]);
+  assert.match(bare.errors.join("\n"), /Button.*action/);
+  const wrapped = open([{ id: "root", component: "Button", child: "t", action: { event: { name: "go" } } }, label]);
+  assert.deepEqual(wrapped.errors, []);
+  assert.equal(render(wrapped.processor)?.["type"], "Button");
 });
 
-test("formatString interpolates relative, absolute and nested paths inside a template, despite its Zod signature", () => {
-  // The inferred type is `{ value: string }`, which reads like a coercion. The
-  // catalog's description is what says otherwise, and it is the description
-  // that is true.
-  const runtime = open();
-  runtime.ingest([
-    data("/items", [{ name: "Shu Flavor House", eta: 28, cents: 4200, share: 17.566828916197576 }]),
-    components([
-      { id: "root", component: "Column", children: { componentId: "row", path: "/items" } },
-      { id: "row", component: "Column", children: ["relative", "nested", "absolute"] },
-      {
-        id: "relative",
-        component: "Text",
-        text: { call: "formatString", args: { value: "about ${eta} min" }, returnType: "string" },
-      },
-      {
-        id: "nested",
-        component: "Text",
-        text: {
-          call: "formatString",
-          args: { value: "${name} · ${formatCurrency(value:${cents}, currency:'CNY')} · ${formatNumber(value:${share}, decimals:1)}%" },
-          returnType: "string",
-        },
-      },
-      {
-        id: "absolute",
-        component: "Text",
-        text: { call: "formatString", args: { value: "first up ${/items/0/name}" }, returnType: "string" },
-      },
-    ]),
-  ]);
-  const row = (render(runtime) as { children: { children: { text?: unknown }[] }[] }).children[0]!;
+test("a binding is { @path }; a v0.9 { path } is a literal object, not a binding", () => {
+  // The v1.0 migration trap: nothing refuses the old spelling, it just stops binding.
+  const { processor } = open([
+    { id: "root", component: "Column", children: ["bound", "literal"] },
+    { id: "bound", component: "Text", text: { "@path": "/x" } },
+    { id: "literal", component: "Text", text: { path: "/x" } },
+  ], { x: "X" });
+  const texts = (render(processor) as { children: { text?: unknown }[] }).children.map((child) => child.text);
+  assert.deepEqual(texts, ["X", { path: "/x" }]);
+});
+
+test("formatString interpolates relative, absolute and nested paths inside a template", () => {
+  const { processor, errors } = open([
+    { id: "root", component: "Column", children: { componentId: "row", path: "/items" } },
+    { id: "row", component: "Column", children: ["relative", "nested", "absolute"] },
+    { id: "relative", component: "Text", text: { "@call": "formatString", args: { value: "about ${eta} min" } } },
+    {
+      id: "nested",
+      component: "Text",
+      text: { "@call": "formatString", args: { value: "${name} · ${formatCurrency(value:${cents}, currency:'CNY')} · ${formatNumber(value:${share}, decimals:1)}%" } },
+    },
+    { id: "absolute", component: "Text", text: { "@call": "formatString", args: { value: "first up ${/items/0/name}" } } },
+  ], { items: [{ name: "Shu Flavor House", eta: 28, cents: 4200, share: 17.566828916197576 }] });
+  assert.deepEqual(errors, []);
+  const row = (render(processor) as { children: { children: { text?: unknown }[] }[] }).children[0]!;
   assert.deepEqual(row.children.map((child) => child.text), [
     "about 28 min",
     "Shu Flavor House · CN¥4,200.00 · 17.6%",
     "first up Shu Flavor House",
   ]);
-  runtime.dispose();
 });
 
-test("a binding is a JSON Pointer that cannot filter, and a node renders data written before or after it", () => {
-  // If the live-update half fails, look for two `@preact/signals-core`
-  // instances before blaming the renderer: the data model's signals and this
-  // resolver's effects must come from one copy. `@a2ui/web_core` is declared at
-  // the exact version `ui-runtime` pins so that it dedupes to one.
-  const pointer = open();
-  pointer.ingest([
-    data("/items", [{ name: "A", eta: 5 }, { name: "B", eta: 30 }]),
-    components([
-      { id: "root", component: "Column", children: ["index", "query"] },
-      { id: "index", component: "Text", text: { path: "/items/1/name" } },
-      { id: "query", component: "Text", text: { path: "/items[eta>20]/name" } },
-    ]),
-  ]);
-  assert.deepEqual((render(pointer) as { children: { text?: unknown }[] }).children.map((child) => child.text), ["B", undefined]);
-  pointer.dispose();
+test("a binding is a JSON Pointer that cannot filter, and a built node follows later data writes", () => {
+  const pointer = open([
+    { id: "root", component: "Column", children: ["index", "query"] },
+    { id: "index", component: "Text", text: { "@path": "/items/1/name" } },
+    { id: "query", component: "Text", text: { "@path": "/items[eta>20]/name" } },
+  ], { items: [{ name: "A", eta: 5 }, { name: "B", eta: 30 }] });
+  assert.deepEqual((render(pointer.processor) as { children: { text?: unknown }[] }).children.map((child) => child.text), ["B", undefined]);
 
-  const after = open();
-  after.ingest([components(boundTree), data("/x", "X")]);
-  assert.deepEqual(render(after), { id: "root", type: "Column", children: [{ id: "label", type: "Text", text: "X" }] });
-  after.dispose();
-
-  const runtime = open();
-  runtime.ingest([components(boundTree)]);
-  const surface = runtime.getState().surfaces[0]!;
-  const resolver = new NodeResolver(surface, basicCatalog);
-  assert.equal((getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text, undefined);
-  runtime.ingest([data("/x", "X")]);
-  assert.equal(
-    (getValue(resolver.rootNode)?.toJSON() as { children: { text?: unknown }[] }).children[0]!.text,
-    "X",
-    "a built node stopped tracking data writes — check for two copies of @preact/signals-core",
-  );
-  // A second turn: new data, then the components that bind it.
-  runtime.ingest([
-    data("/y", "Y"),
-    components([
-      { id: "root", component: "Column", children: ["other"] },
-      { id: "other", component: "Text", text: { path: "/y" } },
-    ]),
-  ]);
-  assert.deepEqual(getValue(resolver.rootNode)?.toJSON(), {
-    id: "root",
-    type: "Column",
-    children: [{ id: "other", type: "Text", text: "Y" }],
-  });
+  // If this half fails, look for two `@preact/signals-core` instances before
+  // blaming the renderer: the data model's signals and the resolver's effects
+  // must come from one copy (`tests/lockfile.test.ts`).
+  const { processor } = open([{ id: "root", component: "Text", text: { "@path": "/x" } }]);
+  const resolver = new NodeResolver(processor.getSurface(surfaceId)!, basicCatalog);
+  assert.equal(getValue(resolver.rootNode)?.toJSON()["text"], undefined);
+  processor.processMessages([{ version: V, updateDataModel: { surfaceId, path: "/x", value: "X" } }]);
+  assert.equal(getValue(resolver.rootNode)?.toJSON()["text"], "X", "a built node stopped tracking data writes");
   resolver.dispose();
-  runtime.dispose();
+});
+
+test("the renderer still draws an unknown function or a dangling child blank; only the compiler refuses them", () => {
+  // Why every surface goes through `createSendUi` before it reaches a renderer.
+  const unknownFunction = open([{ id: "root", component: "Text", text: { "@call": "sumOf", args: { a: 1 } } }]);
+  assert.deepEqual(unknownFunction.errors, []);
+  assert.equal(render(unknownFunction.processor)?.["text"], undefined);
+  const dangling = open([{ id: "root", component: "Column", children: ["gone"] }]);
+  assert.deepEqual(dangling.errors, []);
+
+  const sendUi = createSendUi(basicCatalog.derive({ catalogId: "c", components: ["Text", "Column"], functions: ["formatString"] }));
+  assert.throws(() => sendUi.parse({ ui: "root = Text(sumOf(1))" }, surfaceId), /Function 'sumOf' is not defined in the catalog/);
+  assert.throws(() => sendUi.parse({ ui: 'root = Column([a, gone])\na = Text("x")' }, surfaceId), /non-existent component 'gone'/);
 });
