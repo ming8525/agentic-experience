@@ -44,7 +44,7 @@ binds one.
 ```
 packages/core       the model transport. No DOM.
 packages/a2ui       our layer on the official A2UI v1.0 packages: catalogs composed of parts
-                    (ours: LAYOUT, FORMAT, IconButton), the send tool in Express, surface
+                    (ours: LAYOUT, FORMAT, IconButton, CHART), the send tool in Express, surface
                     walks, one answer's surface. The only package that imports @a2ui/*.
 packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
 packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
@@ -256,6 +256,16 @@ With `groupBy: [{ field, part }]` (year, month, day, hour, extracted by the serv
 month in 2015", "per year" and "robberies by hour" were one query and one surface each,
 accepted first time, 16–29 s; each row's locate button carries the period's ref. The hours
 all came back 0 — the dates carry no time — and the model said so rather than naming a peak.
+
+As an app that names `chart,format`: "cases by type, draw it", "the monthly trend in 2015",
+"how the arrest rate changed by year" and "how many cases in all", twice. Every chart bound
+its data to `$/results/<id>/rows` and named their columns — bars for the three types, a line
+over the five months returned, a line of `AVG(CASE …)` per year beside a row per year — and
+"how many in all" was a sentence, no chart. In the first run each of the three charts was
+refused once on the same miss, a `}` short at the end of the nested spec, which the compiler
+reports only as a line and column; with the refusal quoting the place, the second run had one
+such refusal, repaired in one. 7–54 s. The model said the months not returned are unknown,
+not zero.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.

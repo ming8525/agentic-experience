@@ -122,6 +122,9 @@ test("a DynamicValue property resolves bindings nested in an object; a plain obj
   const sendUi = createSendUi(composeCatalog("c", [{ components: [{ name: "Chart", schema: z.object({ spec: CommonSchemas.DynamicValue }) }], functions: ["formatString"] }]));
   const [message] = sendUi.parse({ ui: 'root = Chart({mark: "bar", data: {values: $/rows}, title: formatString("n=${/total}")})' }, surfaceId);
   assert.deepEqual((message as { createSurface: { components: { spec?: unknown }[] } }).createSurface.components[0]!.spec, spec);
+  // A brace short at the end of a nested spec, as found live: the refusal quotes where.
+  assert.throws(() => sendUi.parse({ ui: 'x = Text("a")\nroot = Chart({mark: "bar", data: {values: $/rows})' }, surfaceId),
+    /Syntax error at line 3:\d+.*That is line 2 of your ui, marked ⟨here⟩: …root = Chart\(\{mark: "bar", data: \{values: \$\/rows\}⟨here⟩\)…/s);
 });
 
 test("the renderer still draws an unknown function or a dangling child blank; only the compiler refuses them", () => {

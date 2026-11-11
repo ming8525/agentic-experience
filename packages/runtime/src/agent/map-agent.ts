@@ -12,6 +12,8 @@
  *   model, so a path to a result that does not exist would render blank;
  * - a binding into a result names something it has: a column its rows have,
  *   a row it kept;
+ * - a chart draws a result's rows, bound, and names their columns — a field
+ *   that is not there draws an empty chart, silently;
  * - the model does not write the data model: values are bound from what the
  *   queries returned, and the words about them are the model's;
  * - a button names an action something answers: a map action runs directly,
@@ -24,6 +26,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { Catalog, ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { specReads } from "@agentic-workspace/a2ui/chart.js";
 import { absolutePaths, componentsOf, dataWrites, eventNames, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -125,6 +128,34 @@ function unknownResultPaths(messages: readonly AgentToRendererMessage[], held: (
   return problems;
 }
 
+/**
+ * Every chart's data is a result's rows, bound, and every field it names is a
+ * column of them or one the spec makes. Data written out is values typed by
+ * the model; data from anywhere else is not the map's.
+ */
+function chartProblems(messages: readonly AgentToRendererMessage[], held: (id: string) => MapResult | undefined): string[] {
+  const problems: string[] = [];
+  for (const chart of componentsOf(messages).filter((component) => component.component === "VegaChart")) {
+    const reads = specReads(chart["spec"]);
+    const bound = reads.data.map((data) => {
+      const path = ((data as { values?: { "@path"?: unknown } } | null)?.values)?.["@path"];
+      return typeof path === "string" ? /^\/results\/([^/]+)\/rows$/.exec(path)?.[1] : undefined;
+    });
+    if (reads.data.length === 0 || bound.includes(undefined) || reads.elsewhere.length > 0) {
+      problems.push(`chart "${chart.id}" ${reads.elsewhere.length > 0 ? `names data by ${reads.elsewhere.join(", ")}` : "has data that is not a result's rows"};`
+        + " its data is {values: $/results/<id>/rows}");
+      continue;
+    }
+    const columns = new Set([...bound.flatMap((id) => held(id!)?.columns ?? []), ...reads.made]);
+    const unknown = reads.fields.filter((field) => !columns.has(field));
+    if (unknown.length > 0 && bound.every((id) => held(id!))) {
+      problems.push(`chart "${chart.id}" names ${unknown.map((field) => `"${field}"`).join(", ")}, which its rows do not have`
+        + ` (each row has: ${[...new Set(bound.flatMap((id) => held(id!)!.columns))].join(", ")})`);
+    }
+  }
+  return problems;
+}
+
 export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { catalog, session, intent, connection } = options;
   const sendUi = createSendUi(catalog);
@@ -184,6 +215,11 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           return refuse(submission, new Error(unknownPaths.join("; ")),
             "Inside a row template a path is relative to the row and must be one of its columns exactly, case included —"
             + ' the feature id is "objectId", whatever the layer calls its id field. One row\'s value is $/results/<id>/rows/<n>/<column>.');
+        }
+        const charts = chartProblems(messages, (id) => session.results.get(id));
+        if (charts.length > 0) {
+          return refuse(submission, new Error(charts.join("; ")),
+            "Bind a chart's data to the rows a query returned — data: {values: $/results/<id>/rows} — and name their columns exactly as fields; call queryFeatures for rows a chart needs.");
         }
         const unknownActions = eventNames(componentsOf(messages)).filter((name) => !CLICKABLE_ACTIONS.includes(name));
         if (unknownActions.length > 0) {

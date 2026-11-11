@@ -44,7 +44,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo"): ScriptStep {
   };
 }
 
-function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION) {
+function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog) {
   const map = createFakeMap();
   map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
@@ -59,12 +59,12 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     session,
     schema: createInlineSchemaIndex([CRIMES]),
     createSurface: () => {
-      const surface = createHeadlessSurface(catalog);
+      const surface = createHeadlessSurface(appCatalog);
       surfaces.push(surface);
       return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); } };
     },
     readConnection: () => connection,
-    createAgent: (_settings, hooks) => createMapAgent({ catalog, session, intent: "芝加哥案件", model, ...hooks }),
+    createAgent: (_settings, hooks) => createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks }),
   });
   return { map, model, runner, surfaces, ingested };
 }
@@ -205,4 +205,21 @@ test("a binding into a result that names nothing it has is refused at submission
     ["IconButton", "locate", "定位 2015-06-06"],
     ["IconButton", "locate", "定位 2015-05-02"],
   ]);
+});
+
+test("a chart draws a result's rows, bound, by their columns; rows written out or a column they lack is refused", async () => {
+  const chart = (data: string, field: string): ScriptStep => ({ calls: "send_ui", args: { ui: `root = VegaChart({mark: "bar", title: "按类型", data: {values: ${data}}, encoding: {x: {field: "${field}", type: "nominal"}, y: {aggregate: "count", type: "quantitative"}}})` } });
+  const { runner, model, surfaces } = setup([
+    ROBBERIES,
+    chart('[{Primary_Ty: "ROBBERY"}]', "Primary_Ty"),
+    chart("$/results/r1/rows", "Type"),
+    chart("$/results/r1/rows", "Primary_Ty"),
+    { says: "好。" },
+  ], CONNECTION, answerCatalog(["chart"]));
+  await runner.ask("按类型画出来");
+  assert.match(model.seen[2]!, /chart "root" has data that is not a result's rows; its data is \{values: \$\/results\/<id>\/rows\}/);
+  assert.match(model.seen[3]!, /chart "root" names "Type", which its rows do not have \(each row has: objectId, /);
+  assert.equal(surfaces.length, 1, "only the repaired chart is drawn");
+  const spec = surfaces[0]!.nodes().find((node) => node["type"] === "VegaChart")!["spec"] as { data: { values: { Primary_Ty: string }[] } };
+  assert.deepEqual(spec.data.values.map((row) => row.Primary_Ty), ["ROBBERY", "ROBBERY"]);
 });

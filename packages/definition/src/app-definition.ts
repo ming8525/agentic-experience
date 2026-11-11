@@ -32,7 +32,7 @@ export interface MapAppDefinition {
  * runtime has under that name; every map app already has the basic layout
  * and the map's own buttons.
  */
-export const APP_CATALOGS = ["format"] as const;
+export const APP_CATALOGS = ["chart", "format"] as const;
 export type AppCatalogName = (typeof APP_CATALOGS)[number];
 
 /** A saved app: its definition, and what storage needs to find and read it. */
