@@ -45,7 +45,8 @@ We are validating a pattern, not finishing a case.
   definition through a conversation whose tools share the save-time checks. It takes only
   the app's page from the runtime, so the preview is the app; **the runtime never imports
   the builder** (`tests/boundaries.test.ts`). Both conversations share `packages/chat`
-  (the transcript and `ChatView`).
+  (the transcript and `ChatView`). It chooses an app's catalogs from its intent, each told by
+  what it lets an answer do (`APP_CATALOG_USES`).
 - One document, one sign-in: every page is in-page navigation; the credential is kept in
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on

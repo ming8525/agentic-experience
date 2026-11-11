@@ -24,6 +24,7 @@ import {
   MAX_TITLE_CHARACTERS,
   parseDefinition,
   portalMismatch,
+  type AppCatalogName,
   type MapAppDefinition,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
@@ -60,14 +61,15 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [binding, setBinding] = useState<WebMapBinding | null>(existing?.map ?? null);
   const [title, setTitleState] = useState(existing?.title ?? "");
   const [intent, setIntentState] = useState(existing?.intent ?? "");
+  const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
   const [map, setMap] = useState<OpenedMapInfo | null>(null);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // The builder's tools read and write the definition between renders.
-  const current = useRef({ map, title, intent });
-  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent };
+  const current = useRef({ map, title, intent, catalogs });
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, catalogs };
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
@@ -80,6 +82,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         map: () => current.current.map,
         title: () => current.current.title,
         intent: () => current.current.intent,
+        catalogs: () => current.current.catalogs,
         setTitle: (next) => {
           current.current = { ...current.current, title: next };
           setTitleState(next);
@@ -88,11 +91,15 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           current.current = { ...current.current, intent: next };
           setIntentState(next);
         },
+        setCatalogs: (next) => {
+          current.current = { ...current.current, catalogs: next };
+          setCatalogsState(next);
+        },
       },
     }),
   }), []);
 
-  useEffect(() => setProblem(null), [binding, title, intent]);
+  useEffect(() => setProblem(null), [binding, title, intent, catalogs]);
 
   if (appId && !existing) {
     return (
@@ -110,14 +117,12 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const openedMap = current.current.map;
   const effectiveTitle = title.trim() || openedMap?.title || "";
-  // The builder does not choose catalogs yet; an app keeps the ones it was saved with.
-  const catalogs = existing?.catalogs;
-  const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...(catalogs ? { catalogs } : {}) } : null;
+  const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...(catalogs.length > 0 ? { catalogs } : {}) } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   const canSave = candidate !== null && intent.trim().length > 0 && dirty;
 
   const preview: MapAppDefinition | null = binding
-    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...(catalogs ? { catalogs } : {}) }
+    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...(catalogs.length > 0 ? { catalogs } : {}) }
     : null;
 
   function chooseMap(itemId: string) {
@@ -186,6 +191,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             <p className={intent.trim() ? "builder-summary-intent" : "builder-summary-intent subtle"}>
               {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
             </p>
+            {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
           </div>
           <ChatView
             source={conversation}
