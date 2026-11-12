@@ -16,7 +16,7 @@ import test from "node:test";
 
 import { getValue, MessageProcessor, NodeResolver } from "@a2ui/web_core/v1_0";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { CommonSchemas, composeCatalog, z } from "@agentic-workspace/a2ui/catalog.js";
+import { CommonSchemas, composeCatalog, inLocale, z } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 
 const V = "1.0" as const;
@@ -125,6 +125,24 @@ test("a DynamicValue property resolves bindings nested in an object; a plain obj
   // A brace short at the end of a nested spec, as found live: the refusal quotes where.
   assert.throws(() => sendUi.parse({ ui: 'x = Text("a")\nroot = Chart({mark: "bar", data: {values: $/rows})' }, surfaceId),
     /Syntax error at line 3:\d+.*That is line 2 of your ui, marked ⟨here⟩: …root = Chart\(\{mark: "bar", data: \{values: \$\/rows\}⟨here⟩\)…/s);
+});
+
+test("the basic formatting functions write en-US whatever the page; inLocale draws them in a locale, the catalog otherwise unchanged", () => {
+  const catalog = composeCatalog("c", [{ components: ["Text"], functions: ["formatDate"] }]);
+  const messages = createSendUi(catalog).parse({ ui: 'root = Text(formatDate("2015-06-06", "EEEE"))' }, surfaceId);
+  const draw = (drawn: typeof catalog) => {
+    const processor = new MessageProcessor([drawn]);
+    processor.processMessages(messages);
+    const resolver = new NodeResolver(processor.getSurface(surfaceId)!, drawn);
+    try {
+      return getValue(resolver.rootNode)?.toJSON()["text"];
+    } finally {
+      resolver.dispose();
+    }
+  };
+  assert.equal(draw(catalog), "Saturday");
+  assert.equal(draw(inLocale(catalog, "zh-CN")), "星期六");
+  assert.equal(inLocale(catalog, "zh-CN").id, catalog.id);
 });
 
 test("the renderer still draws an unknown function or a dangling child blank; only the compiler refuses them", () => {

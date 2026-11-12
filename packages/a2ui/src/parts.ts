@@ -14,5 +14,5 @@ export const LAYOUT: CatalogPart = {
 /** Dates, money and plurals. */
 export const FORMAT: CatalogPart = {
   functions: ["formatDate", "formatCurrency", "pluralize"],
-  instructions: "formatDate takes a date as written (\"2015-06-06\") or a timestamp, and a pattern such as 'MMM d' or 'EEEE'.",
+  instructions: "formatDate takes a date as written (\"2015-06-06\") or a timestamp, and a pattern in double quotes, such as \"MMM d\" or \"EEEE\".",
 };

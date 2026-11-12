@@ -248,9 +248,11 @@ The same map as an app that names the `format` catalog (`?catalogs=format`), fou
 that invite dates: 4 of 4 accepted first time, 9–31 s. `formatDate` was used where it fits —
 a weekday per row (`formatDate($Date, "yyyy-MM-dd EEEE")`) and a date range inside
 `formatString` — and the icon button, now ours in `packages/a2ui`, drew its icons. Weekday
-names come out in English in a Chinese answer: `formatDate` does not follow the user's
-language. "Cases per month" cannot group by an expression (`groupBy` takes fields), so the
-model asked for twelve `SUM(CASE …)` columns in one row and drew them through a one-row
+names came out in English in a Chinese answer — the basic functions write en-US whatever the
+page. Surfaces are now drawn in the page's language (`inLocale`): rerun in a zh-CN browser, a
+weekday per row read 星期二, 0 refusals, 8–25 s. An answer in another language than the
+browser's still names its weekdays in the browser's — left as is, not the common case.
+"Cases per month" cannot group by an expression (`groupBy` takes fields), so the model asked for twelve `SUM(CASE …)` columns in one row and drew them through a one-row
 `List` — the capability gap, not the catalog, shaped that answer.
 
 With `groupBy: [{ field, part }]` (year, month, day, hour, extracted by the service): "per

@@ -11,7 +11,7 @@
  * what the model is told, what is checked and what is drawn cannot differ.
  */
 
-import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { basicCatalog, createBasicCatalogFunctions } from "@a2ui/web_core/catalogs/basic/v1";
 import type { Catalog, ComponentApi, FunctionImplementation } from "@a2ui/web_core/v1_0";
 
 export { basicCatalog };
@@ -53,4 +53,18 @@ export function composeCatalog<T extends ComponentApi = ComponentApi>(id: string
     functions: entries("function", parts.flatMap((part) => part.functions ?? []), source.functions),
     ...(instructions ? { instructions } : {}),
   }) as unknown as Catalog<T>;
+}
+
+/**
+ * The same catalog, its basic formatting functions writing for `locale`: the
+ * basic ones write en-US whatever the page's language. The renderer's locale
+ * is the page's, as A2UI leaves it; an answer written in another language than
+ * the page's still names its months in the page's. Rendering only — the id, the
+ * entries and what the model was told are unchanged.
+ */
+export function inLocale<T extends ComponentApi>(catalog: Catalog<T>, locale: string): Catalog<T> {
+  const basic = (basicCatalog as unknown as Catalog<ComponentApi>).functions;
+  const localized = new Map(createBasicCatalogFunctions({ locale }).map((implementation) => [implementation.name, implementation]));
+  const functions = [...catalog.functions.values()].map((own) => (basic.get(own.name) === own ? localized.get(own.name) ?? own : own));
+  return catalog.derive({ catalogId: catalog.id, functions, ...(catalog.instructions ? { instructions: catalog.instructions } : {}) });
 }

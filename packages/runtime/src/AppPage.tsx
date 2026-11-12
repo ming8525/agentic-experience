@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
+import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
@@ -76,8 +77,10 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
     const catalog = answerCatalog<ReactCatalogComponent>(definition.catalogs, [iconButton(MAP_ICONS), vegaChart]);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
+    // Dates and plurals in the page's language; the basic functions alone write en-US.
+    const drawn = inLocale(catalog, navigator.language);
     function createRuntime(): SurfaceRuntime {
-      return createAnswerSurface(catalog, {
+      return createAnswerSurface(drawn, {
         // The same path the headless tests drive.
         onAction: (action) => void runner?.click(action.name, action.context),
         onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
