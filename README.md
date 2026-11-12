@@ -91,7 +91,7 @@ denied in `pnpm-workspace.yaml`.
 
 ## End-to-end
 
-`pnpm e2e` runs nine Playwright journeys in Chromium against a Vite server of its own on
+`pnpm e2e` runs ten Playwright journeys in Chromium against a Vite server of its own on
 `:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
 Nothing leaves the machine and no credential is needed:
 
@@ -142,8 +142,9 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-11, A2UI v1.0): 71/71 tests pass (`pnpm test`), 9/9 stubbed browser
-journeys pass (`pnpm e2e`, ~17 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested against a fake port; turns against a scripted model and
+**Automated** (2026-11-12, A2UI v1.0): 76/76 tests pass (`pnpm test`), 10/10 stubbed browser
+journeys pass (`pnpm e2e`, ~13 s), `pnpm typecheck` is clean, `pnpm build` succeeds. A chart
+is drawn by vega in the browser, a mark per bound row (checked by mutation: dropping the rows fails it). The map session is tested against a fake port; turns against a scripted model and
 a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
 against a fake `fetch`. Before the move to A2UI v1.0, these rules were checked by mutation — folding the layer
 filter into queries, refusing bindings to another turn's result, the runtime never

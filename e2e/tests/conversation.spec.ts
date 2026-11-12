@@ -10,10 +10,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { ITEM_ID, LAYER_ID } from "../fixtures/map.js";
 import { seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
-async function openMap(page: Page, options: StubOptions): Promise<Stubs> {
+async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
   const stubs = await stub(page, options);
   await seedCredential(page);
-  await page.goto(`/?webmap=${ITEM_ID}`);
+  await page.goto(`/?webmap=${ITEM_ID}${catalogs ? `&catalogs=${catalogs}` : ""}`);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
   return stubs;
 }
@@ -200,6 +200,32 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   await expect(page.getByText("Filtered.")).toBeVisible();
   expect(toolOutputs(stubs.modelRequests[6]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+});
+
+test("an app that names the chart catalog draws a result's rows as a chart, bound: a mark per row, labelled from the rows", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      {
+        call: "send_ui",
+        args: {
+          ui: 'root = VegaChart({title: "Cases per type", mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})',
+        },
+      },
+      { say: "Cases per type, charted." },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }, { Primary_Ty: "THEFT", count: 1 }],
+  }, "chart");
+  await ask(page, "Chart the cases by type.");
+
+  await expect(page.getByText("Cases per type, charted.")).toBeVisible();
+  expect(stubs.modelRequests[0]!.body.instructions ?? JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("VegaChart");
+  expect(toolOutputs(stubs.modelRequests[2]!)[1]).toMatch(/^Surface accepted/);
+  const chart = page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart`);
+  await expect(chart.locator("svg .mark-rect path")).toHaveCount(3);
+  for (const type of ["ROBBERY", "BATTERY", "THEFT"]) await expect(chart.locator("svg text", { hasText: type })).toHaveCount(1);
+  await expect(chart.locator(".a2ui-vega-chart-error")).toHaveCount(0);
+  expect(stubs.aborted, "the chart loaded nothing").toEqual([]);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
