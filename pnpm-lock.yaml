@@ -184,9 +184,15 @@ importers:
 
   apps/app:
     dependencies:
+      '@agentic-workspace/a2ui':
+        specifier: workspace:*
+        version: link:../../packages/a2ui
       '@agentic-workspace/builder':
         specifier: workspace:*
         version: link:../../packages/builder
+      '@agentic-workspace/chat':
+        specifier: workspace:*
+        version: link:../../packages/chat
       '@agentic-workspace/definition':
         specifier: workspace:*
         version: link:../../packages/definition
@@ -343,6 +349,9 @@ importers:
       '@agentic-workspace/web':
         specifier: workspace:*
         version: link:../web
+      '@esri/calcite-ui-icons':
+        specifier: 4.6.0
+        version: 4.6.0
       '@langchain/core':
         specifier: 1.3.4
         version: 1.3.4(openai@7.51.0(zod@4.6.7))

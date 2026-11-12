@@ -16,11 +16,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
-import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
-import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
-import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
@@ -32,8 +29,7 @@ import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/mo
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
-import { answerCatalog } from "./ui/answer-catalog.js";
-import { MAP_ICONS } from "./ui/map-icons.js";
+import { pageCatalog } from "./ui/page-catalog.js";
 import { OPENING_SURFACE_ID, openingSurface } from "./ui/opening.js";
 
 type MapState =
@@ -77,11 +73,9 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   readConnection.current = connection.read;
 
   return useMemo(() => {
-    const catalog = answerCatalog<ReactCatalogComponent>(definition.catalogs, [iconButton(MAP_ICONS), vegaChart]);
+    const { catalog, drawn } = pageCatalog(definition.catalogs);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
-    // Dates and plurals in the page's language; the basic functions alone write en-US.
-    const drawn = inLocale(catalog, navigator.language);
     function createRuntime(): SurfaceRuntime {
       return createAnswerSurface(drawn, {
         // The same path the headless tests drive.

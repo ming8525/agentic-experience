@@ -6,6 +6,7 @@
  *   /?app=id          a saved app
  *   /?webmap=…        a map tried without saving an app (`&intent=`, `&portal=`, `&title=`)
  *   /login?next=…     signing in; every other page is shown signed in
+ *   /dev/gallery      dev only: recorded answers, drawn (`dev/AnswerGallery.tsx`)
  *
  * The sign-in is made here, once, and handed to whichever page is showing, so
  * moving between the builder and an app keeps it; a reload takes it back from
@@ -14,7 +15,7 @@
  * sign-in, which sends you back.
  */
 
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
 import { AppsPage } from "@agentic-workspace/builder/AppsPage.js";
@@ -27,6 +28,11 @@ import { followLink, navigate, useAddress } from "@agentic-workspace/web/navigat
 import "@agentic-workspace/web/styles.css";
 
 const store = createAppStore(localStorage);
+
+// Dev only: the import is dropped from the build with the branch that uses it.
+const AnswerGallery = import.meta.env.DEV
+  ? lazy(() => import("./dev/AnswerGallery.js").then((module) => ({ default: module.AnswerGallery })))
+  : null;
 
 function SavedApp({ id, connection }: { readonly id: string; readonly connection: ModelConnection }) {
   const read = store.get(id);
@@ -65,15 +71,17 @@ function Shell() {
   const address = useAddress();
   const params = address.searchParams;
   const onLogin = address.pathname === "/login";
+  const gallery = AnswerGallery !== null && address.pathname === "/dev/gallery";
 
   useEffect(() => {
     if (onLogin && connection.ready) navigate(nextOf(params), { replace: true });
     // "exchanging" off the sign-in page is a reload refreshing its stored credential.
-    if (!onLogin && !connection.ready && connection.phase !== "exchanging") {
+    if (!onLogin && !gallery && !connection.ready && connection.phase !== "exchanging") {
       navigate(`/login?next=${encodeURIComponent(address.pathname + address.search)}`, { replace: true });
     }
   }, [onLogin, connection.ready, address.href]);
 
+  if (gallery) return <Suspense><AnswerGallery /></Suspense>;
   if (onLogin || !connection.ready) {
     return (
       <main className="map-app">

@@ -1,0 +1,20 @@
+/**
+ * An app's catalog as the page draws it: the React implementations by name,
+ * and dates and plurals in the page's language (the basic functions alone
+ * write en-US). The app's chat and the dev gallery draw with this, so the
+ * gallery shows answers as the app does.
+ */
+
+import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
+import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
+import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
+import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
+import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
+import type { AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import { answerCatalog } from "./answer-catalog.js";
+import { MAP_ICONS } from "./map-icons.js";
+
+export function pageCatalog(catalogs: readonly AppCatalogName[] = []) {
+  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, iconButton(MAP_ICONS), vegaChart]);
+  return { catalog, drawn: inLocale(catalog, navigator.language) };
+}

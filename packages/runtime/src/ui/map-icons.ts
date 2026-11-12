@@ -1,28 +1,64 @@
 /**
- * The icons a map app's buttons draw, and what each does on the map. Paths are
- * Material Icons (Apache 2.0): my_location, filter_alt, close, chat_bubble_outline.
+ * The icons a map app's answers draw: on its buttons, what each does on the
+ * map; as glyphs, what a value is. Paths are Calcite UI icons (24 px), the
+ * set the map's own ArcGIS interface draws with, so an answer and the map
+ * beside it look like one app.
  */
 
+import {
+  arrowDown24, arrowUp24, calendar24, checkCircle24, clock24, envelope24, exclamationMarkTriangle24, file24, filter24,
+  flag24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, map24,
+  measure24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
+  user24, users24, x24, xCircle24,
+} from "@esri/calcite-ui-icons";
+
+import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
 import type { IconSet } from "@agentic-workspace/a2ui/icon-button.js";
 
 export const MAP_ICONS = {
-  locate: {
-    meaning: "zoom to a feature",
-    path: "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z",
-  },
-  filter: {
-    meaning: "set a filter",
-    path: "M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z",
-  },
-  clearFilter: {
-    meaning: "clear a filter",
-    path: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
-  },
-  ask: {
-    meaning: "a follow-up question",
-    path: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z",
-  },
+  locate: { meaning: "zoom to a feature", path: gpsOn24 },
+  filter: { meaning: "set a filter", path: filter24 },
+  clearFilter: { meaning: "clear a filter", path: x24 },
+  ask: { meaning: "a follow-up question", path: speechBubble24 },
 } as const satisfies IconSet;
 
 export const MAP_ICON_INSTRUCTIONS = "IconButton is a compact icon button for a map action on a row or beside a result: locate a feature,"
   + " set or clear a filter, or ask a follow-up. Prefer it to Button for anything repeated per row.";
+
+/** What a Glyph may show, named for what it stands for; mostly not about maps at all. */
+export const GLYPHS: GlyphSet = {
+  date: calendar24,
+  time: clock24,
+  person: user24,
+  people: users24,
+  organization: organization24,
+  home: home24,
+  place: pin24,
+  area: polygon24,
+  distance: measure24,
+  mail: envelope24,
+  phone: phone24,
+  info: information24,
+  warning: exclamationMarkTriangle24,
+  success: checkCircle24,
+  failure: xCircle24,
+  flag: flag24,
+  star: star24,
+  category: tag24,
+  record: file24,
+  search: search24,
+  insight: lightbulb24,
+  up: arrowUp24,
+  down: arrowDown24,
+  barChart: graphBar24,
+  trend: graphTimeSeries24,
+  share: pieChart24,
+  table: table24,
+  list: list24,
+  layer: layer24,
+  map: map24,
+  filter: filter24,
+};
+
+export const GLYPH_INSTRUCTIONS = "Glyph is a small icon before a value — a date, a place, a state — as a hint, the way a form marks its"
+  + " fields: a few in an answer, not one on every row, and never instead of words.";

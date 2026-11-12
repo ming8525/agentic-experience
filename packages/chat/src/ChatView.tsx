@@ -1,5 +1,7 @@
 /**
  * A conversation on screen: the transcript, "Working…", and the composer.
+ * What the model called in a turn is folded to one line, so the answer is
+ * what the eye lands on.
  *
  * Shared by the app's chat and the builder's. It knows nothing about maps or
  * agents — only a source with a transcript to read and a way to ask — so the
@@ -8,7 +10,7 @@
  * never draws one needs none.
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ChatEntry, ChatSource } from "./transcript.js";
 
@@ -23,7 +25,78 @@ export interface ChatViewProps<S> {
   readonly renderSurface?: (view: S) => ReactNode;
 }
 
-function Entry<S>({ entry, renderSurface }: { readonly entry: ChatEntry<S>; readonly renderSurface?: (view: S) => ReactNode }) {
+type Step = Extract<ChatEntry, { kind: "step" }>;
+
+/** Consecutive steps — what one turn called — folded to one line that opens to show them. */
+function Steps({ steps }: { readonly steps: readonly Step[] }) {
+  const names = steps.map((step) => step.name).join(", ");
+  return (
+    <li className="chat-steps">
+      <details>
+        <summary>{steps.length === 1 ? "1 step" : `${steps.length} steps`}: {names}</summary>
+        <ol>{steps.map((step, index) => <li key={index}>{step.name}: {step.text}</li>)}</ol>
+      </details>
+    </li>
+  );
+}
+
+/** The entries, with each run of steps as one group. */
+function grouped<S>(entries: readonly ChatEntry<S>[]): (ChatEntry<S> | readonly Step[])[] {
+  const out: (ChatEntry<S> | Step[])[] = [];
+  for (const entry of entries) {
+    const last = out.at(-1);
+    if (entry.kind === "step" && Array.isArray(last)) last.push(entry);
+    else out.push(entry.kind === "step" ? [entry] : entry);
+  }
+  return out;
+}
+
+/**
+ * An answer's frame. A tall answer — a long list, a chart with a table under
+ * it — is folded to the frame's height (`--chat-fold`) with "Show all" under
+ * it, rather than scrolled inside a conversation that already scrolls. The
+ * height is the page's to decide, not the answer's: the model writes no
+ * height, and the same answer may sit in a narrower or taller place.
+ */
+function SurfaceFrame({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  const [open, setOpen] = useState(false);
+  // A chart draws after the first paint, so the height is watched, not read once.
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (!frame.current || !content.current) return;
+      const fold = parseFloat(getComputedStyle(frame.current).getPropertyValue("--chat-fold")) || Infinity;
+      setOverflows(content.current.offsetHeight > fold * 1.15);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (content.current) observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
+  const folded = overflows && !open;
+  return (
+    <div ref={frame} className={`chat-surface${folded ? " is-folded" : ""}`} data-surface={id}>
+      <div ref={content}>{children}</div>
+      {overflows && (
+        <button
+          type="button"
+          className="chat-fold"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            if (open) frame.current?.scrollIntoView({ block: "nearest" });
+          }}
+        >
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Entry<S>({ entry, renderSurface }: { readonly entry: Exclude<ChatEntry<S>, Step>; readonly renderSurface?: (view: S) => ReactNode }) {
   switch (entry.kind) {
     case "user":
       return <li className="chat-user">{entry.text}</li>;
@@ -35,9 +108,7 @@ function Entry<S>({ entry, renderSurface }: { readonly entry: ChatEntry<S>; read
       return (
         <li className="chat-assistant">
           {entry.surface && renderSurface && (
-            <div className="chat-surface" data-surface={entry.surface.id}>
-              {renderSurface(entry.surface.view)}
-            </div>
+            <SurfaceFrame id={entry.surface.id}>{renderSurface(entry.surface.view)}</SurfaceFrame>
           )}
           {entry.text && <p>{entry.text}</p>}
         </li>
@@ -57,7 +128,9 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
     <>
       <ol className="chat-log" data-testid="chat-log">
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
-        {state.entries.map((entry, index) => <Entry key={index} entry={entry} renderSurface={renderSurface} />)}
+        {grouped(state.entries).map((item, index) => ("kind" in item
+          ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} />
+          : <Steps key={index} steps={item} />))}
         {state.busy && <li className="chat-note chat-pending">Working…</li>}
         <li ref={end} aria-hidden="true" />
       </ol>
