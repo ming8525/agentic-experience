@@ -11,7 +11,7 @@
  * checks, examples — so nothing that composes them names a component.
  */
 
-import { composeCatalog, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
+import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
 import { DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
@@ -36,10 +36,6 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
   implementations: readonly ComponentApi[] = [],
 ): ComposedCatalog<T> {
   const names = [...new Set(catalogs)].sort();
-  const drawn = (part: CatalogPart): CatalogPart => ({
-    ...part,
-    components: part.components?.map((entry) => (typeof entry === "string" ? entry : implementations.find(({ name }) => name === entry.name) ?? entry)),
-  });
   return composeCatalog<T>([MAP_APP_CATALOG_ID, ...names].join("+"), [
     LAYOUT,
     DISPLAY,
@@ -48,5 +44,5 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),
-  ].map(drawn));
+  ].map(drawnWith(implementations)));
 }

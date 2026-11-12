@@ -49,8 +49,11 @@ We are validating a pattern, not finishing a case.
   (the transcript and `ChatView`). It chooses an app's catalogs from its intent, each told by
   what it lets an answer do (`APP_CATALOG_USES`), and writes the starters with the intent.
   Both open with a surface the Host draws: the app with its layers and starters, the builder
-  with its steps and a draft button (`builder-opening.ts`, the layout part only); the
-  preview's chat starts open, so the author sees what users first see.
+  with its steps and a draft button (`builder-opening.ts`, the layout and display parts). The
+  builder's names the open map from its data model, its first step opens the map picker (a
+  button the page answers), and its draft buttons stay disabled, by the Button's own checks,
+  until a map is open. It is a way in: once the author says anything it leaves the transcript,
+  the map is changed from the header, and what else an author needs is the conversation's. The preview's chat starts open, so the author sees what users first see.
 - One document, one sign-in: every page is in-page navigation; the credential is kept in
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on

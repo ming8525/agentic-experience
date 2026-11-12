@@ -55,6 +55,8 @@ export interface Transcript<S = unknown> {
   getState(): ChatState<S>;
   subscribe(listener: () => void): () => void;
   append(entry: ChatEntry<S>): void;
+  /** Takes an entry away, such as an opening once the conversation has started. */
+  remove(entry: ChatEntry<S>): void;
   /** A turn starts or ends; its activity ends with it. */
   setBusy(busy: boolean): void;
   setActivity(activity: ChatActivity): void;
@@ -92,6 +94,7 @@ export function createTranscript<S = unknown>(): Transcript<S> {
       return () => listeners.delete(listener);
     },
     append: (entry) => update({ entries: [...state.entries, entry] }),
+    remove: (entry) => update({ entries: state.entries.filter((each) => each !== entry) }),
     setBusy: (busy) => update({ busy, activity: undefined }),
     setActivity: (activity) => {
       if (state.busy) update({ activity });

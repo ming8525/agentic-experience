@@ -320,16 +320,26 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its draft button is the author's first message", async ({ page }) => {
-  const stubs = await stub(page, { model: [{ say: "Choose a web map first, with the Map button." }] });
+test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes", async ({ page }) => {
+  const stubs = await stub(page, { model: [{ say: "Here is a draft." }] });
   await seedCredential(page);
   await page.goto("/build");
 
   const opening = page.locator('[data-surface="builder-0"]');
-  await expect(opening.getByText(/^1\. Choose a web map/)).toBeVisible();
+  await expect(opening.getByText("None is open yet.")).toBeVisible();
+  const draft = opening.getByRole("button", { name: "Draft this app for me." });
+  await expect(draft).toBeDisabled();
   expect(stubs.modelRequests).toEqual([]);
 
-  await opening.getByRole("button", { name: "Draft this app for me." }).click();
-  await expect(page.getByText("Choose a web map first, with the Map button.")).toBeVisible();
+  await opening.getByRole("button", { name: "Choose", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a web map" });
+  await picker.getByLabel("Web map item id").fill(ITEM_ID);
+  await picker.getByRole("button", { name: "Open" }).click();
+  await expect(opening.getByText(/ is open\.$/)).toBeVisible();
+
+  await draft.click();
+  await expect(page.getByText("Here is a draft.")).toBeVisible();
+  // Started: the opening goes; the map is changed from the header.
+  await expect(opening).toHaveCount(0);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The author says: Draft this app for me.");
 });
