@@ -17,7 +17,9 @@ import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js"
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { OPENING_SURFACE_ID, openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -44,7 +46,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo"): ScriptStep {
   };
 }
 
-function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog) {
+function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[]) {
   const map = createFakeMap();
   map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
@@ -65,6 +67,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     },
     readConnection: () => connection,
     createAgent: (_settings, hooks) => createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks }),
+    ...(starters ? { opening: { id: OPENING_SURFACE_ID, messages: openingSurface(createSendUi(appCatalog), { layers: [CRIMES], starters }) } } : {}),
   });
   return { map, model, runner, surfaces, ingested };
 }
@@ -153,12 +156,22 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   assert.deepEqual(surfaces[1]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]).slice(0, 2), ["2015 年的抢劫案", "2015-06-06"]);
 });
 
-test("an ask button is the user's next message; a click nothing answers is reported; without a connection nothing is generated", async () => {
-  const { runner, model } = setup([{ says: "按年份统计如下。" }]);
-  await runner.click("ask", { text: "按年份统计" });
+test("the app opens with its map's layers and its starters, drawn without the model; a starter, like any ask button, is the user's next message; a click nothing answers is reported; without a connection nothing is generated", async () => {
+  const { runner, model, surfaces } = setup([{ says: "按年份统计如下。" }], CONNECTION, catalog, ["按年份统计", "哪种案件最多？"]);
+  assert.equal(model.calls, 0, "the opening is the Host's");
+  assert.deepEqual(entryKinds(runner), ["assistant"]);
+  assert.deepEqual(surfaces[0]!.errors, []);
+  const texts = surfaces[0]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
+  assert.deepEqual(texts, [`This map has one layer: ${CRIMES.title}.`, "Try asking", "按年份统计", "哪种案件最多？"]);
+
+  const [first] = surfaces[0]!.nodes().filter((node) => node.componentId === "starter");
+  await surfaces[0]!.click("starter", first!["dataPath"] as string);
+  const action = surfaces[0]!.actions.at(-1)!;
+  await runner.click(action.name, action.context);
   assert.equal(model.calls, 1);
-  assert.deepEqual(entryKinds(runner), ["user", "assistant"]);
+  assert.deepEqual(entryKinds(runner), ["assistant", "user", "assistant"]);
   assert.match(model.seen[0]!, /User: 按年份统计/);
+  assert.doesNotMatch(model.seen[0]!, /Earlier/, "the opening is not a sentence the turn carries");
 
   const offline = setup([], null);
   await offline.runner.click("showDetails", {});

@@ -47,6 +47,8 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   /** Built once, the first time a turn has a connection. */
   createAgent(connection: ConnectionSettings, hooks: { onCalled(name: string, summary: string): void }): MapAgent;
   readConnection(): ConnectionSettings | null;
+  /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
+  readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[] };
 }
 
 export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
@@ -62,6 +64,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { append } = transcript;
   let agent: MapAgent | undefined;
   let turns = 0;
+  if (options.opening) {
+    const view = options.createSurface();
+    view.ingest(options.opening.messages);
+    // No text, so it is not a sentence the next turn carries.
+    append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
+  }
 
   function agentFor(connection: ConnectionSettings): MapAgent {
     agent ??= options.createAgent(connection, {

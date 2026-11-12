@@ -6,7 +6,7 @@
  *    │          ├─────→ web ──↑
  *    ├──────────┼─────→ definition ─→ map, web
  *    ├──────────┼─────→ chat
- *    │          └─────→ a2ui
+ *    └──────────┴─────→ a2ui
  * ```
  *
  * `core` is what every program must agree on — the model transport — and has
@@ -53,7 +53,7 @@ const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   chat: [],
   a2ui: [],
   runtime: ["core", "web", "map", "definition", "chat", "a2ui"],
-  builder: ["core", "web", "map", "definition", "chat", "runtime"],
+  builder: ["core", "web", "map", "definition", "chat", "a2ui", "runtime"],
 };
 
 /**

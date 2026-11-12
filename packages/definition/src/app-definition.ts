@@ -1,6 +1,7 @@
 /**
- * What an app is: a web map, what the app is for, and which catalogs its
- * answers may draw with beyond the ones every map app has.
+ * What an app is: a web map, what the app is for, which catalogs its answers
+ * may draw with beyond the ones every map app has, and the questions it opens
+ * with.
  *
  * That is all an app stores. The map's layers and fields are read from the map
  * when the app opens, and the view and filters belong to a conversation — so
@@ -25,6 +26,11 @@ export interface MapAppDefinition {
   readonly intent: string;
   /** Catalogs added to what every answer may use, by name; absent means none. */
   readonly catalogs?: readonly AppCatalogName[];
+  /**
+   * Questions a user might ask first, shown when the app opens; clicking one
+   * asks it. Written for the user, in the app's language.
+   */
+  readonly starters?: readonly string[];
 }
 
 /**
@@ -53,6 +59,8 @@ export interface StoredApp {
 export const STORED_APP_VERSION = 1;
 export const MAX_INTENT_CHARACTERS = 2000;
 export const MAX_TITLE_CHARACTERS = 120;
+export const MAX_STARTERS = 4;
+export const MAX_STARTER_CHARACTERS = 160;
 export const DEFAULT_INTENT = "Answer questions about this map's data, and show the answers on the map.";
 
 /** A portal item id: 32 hexadecimal characters. */
@@ -88,12 +96,31 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const intent = checkIntent(value["intent"]);
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
+  const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
   return {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
     intent,
     ...(catalogs.length > 0 ? { catalogs } : {}),
+    ...(starters.length > 0 ? { starters } : {}),
   };
+}
+
+/** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */
+export function checkStarters(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new AppDefinitionError("starters must be a list of questions.");
+  if (value.length > MAX_STARTERS) throw new AppDefinitionError(`starters has ${value.length} questions; at most ${MAX_STARTERS}.`);
+  const starters = value.map((starter, index) => {
+    if (typeof starter !== "string" || !starter.trim()) throw new AppDefinitionError(`starters[${index}] is not a question.`);
+    const text = starter.trim();
+    if (text.length > MAX_STARTER_CHARACTERS) {
+      throw new AppDefinitionError(`starters[${index}] is ${text.length} characters; at most ${MAX_STARTER_CHARACTERS}.`);
+    }
+    return text;
+  });
+  const repeated = starters.filter((text, index) => starters.indexOf(text) !== index);
+  if (repeated.length > 0) throw new AppDefinitionError(`starters has ${JSON.stringify(repeated[0])} more than once.`);
+  return starters;
 }
 
 /** Catalog names as they will be saved: known, each once. */

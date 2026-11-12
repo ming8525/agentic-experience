@@ -1,6 +1,6 @@
 /**
  * One turn of the builder's conversation: the model reads the map and the
- * definition so far, and writes the definition with three tools.
+ * definition so far, and writes the definition with its tools.
  *
  * The harness is the app's (deepagents, the filesystem middleware narrowed to
  * `read_file`, the ArcGIS transport), not a hand-written loop. Two tools would
@@ -10,7 +10,7 @@
  * agent the app has.
  *
  * The tools are where the rules are kept: the limits are the ones a saved
- * definition is checked against (`checkIntent`, `checkTitle`, `checkCatalogs`), so nothing the
+ * definition is checked against (`checkIntent`, `checkTitle`, `checkCatalogs`, `checkStarters`), so nothing the
  * conversation writes can fail at save; and with no map open there is nothing
  * to write an intent about, so both refuse.
  */
@@ -22,7 +22,10 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText } from "@agentic-workspace/core/model/tool-loop.js";
-import { APP_CATALOGS, checkCatalogs, checkIntent, checkTitle, MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import {
+  APP_CATALOGS, checkCatalogs, checkIntent, checkStarters, checkTitle,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
+} from "@agentic-workspace/definition/app-definition.js";
 import { BUILDER_SYSTEM_PROMPT, buildBuilderTurnMessage, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
 
 /** Low enough that nothing a tool says is evicted to a file; these replies are a sentence. */
@@ -34,9 +37,11 @@ export interface BuilderDraft {
   title(): string;
   intent(): string;
   catalogs(): readonly AppCatalogName[];
+  starters(): readonly string[];
   setTitle(title: string): void;
   setIntent(intent: string): void;
   setCatalogs(catalogs: readonly AppCatalogName[]): void;
+  setStarters(starters: readonly string[]): void;
 }
 
 export interface BuilderAgentOptions {
@@ -54,7 +59,7 @@ export interface BuilderTurnOutcome {
 
 export interface BuilderAgent {
   readonly systemPrompt: string;
-  generate(turn: Omit<BuilderTurnContext, "map" | "title" | "intent" | "catalogs">, signal?: AbortSignal): Promise<BuilderTurnOutcome>;
+  generate(turn: Omit<BuilderTurnContext, "map" | "title" | "intent" | "catalogs" | "starters">, signal?: AbortSignal): Promise<BuilderTurnOutcome>;
 }
 
 const NO_MAP = "No web map is open, so there is nothing to describe yet. Tell the author to choose a web map with the Map button in the header; do not call this tool again until they have.";
@@ -115,6 +120,12 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           draft.setCatalogs(catalogs);
           return `The catalogs are now: ${catalogs.join(", ") || "none"}`;
         }, called),
+      tool("setStarters", `Writes the questions the app opens with, shown to its users as buttons. The whole list each time; at most ${MAX_STARTERS}, each at most ${MAX_STARTER_CHARACTERS} characters.`, "starters",
+        { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } }, (value) => {
+          const starters = checkStarters(value);
+          draft.setStarters(starters);
+          return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;
+        }, called),
     ];
     return createDeepAgent({
       model,
@@ -131,7 +142,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     systemPrompt: BUILDER_SYSTEM_PROMPT,
     async generate(turn, signal) {
       const called: string[] = [];
-      const message = buildBuilderTurnMessage({ ...turn, map: draft.map(), title: draft.title(), intent: draft.intent(), catalogs: draft.catalogs() });
+      const message = buildBuilderTurnMessage({ ...turn, map: draft.map(), title: draft.title(), intent: draft.intent(), catalogs: draft.catalogs(), starters: draft.starters() });
       const result = await buildAgent(called).invoke({ messages: [new HumanMessage(message)] }, signal ? { signal } : undefined);
       const text = lastText(result.messages as BaseMessage[]).trim();
       if (!text && called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");

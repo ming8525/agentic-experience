@@ -5,8 +5,8 @@
  * The header holds what belongs to the app as a whole — its title, its map,
  * whether it is saved. The body is the builder's conversation, which writes
  * the definition, beside the preview, which is the app itself — `MapApp`, the
- * component an app's own page renders — with its chat put away until the
- * author wants to try it.
+ * component an app's own page renders — with its chat open, so the author
+ * sees the app as its users first will.
  *
  * Maps are bound on the portal the author signed in to; the saved definition
  * still records that portal, so the app JSON is unchanged. What the builder
@@ -17,6 +17,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
+import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import {
   AppDefinitionError,
@@ -33,7 +36,8 @@ import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { createBuilderAgent } from "./agent/builder-agent.js";
-import { createBuilderRunner } from "./agent/builder-runner.js";
+import { BUILDER_OPENING_ID, builderCatalog, builderOpening } from "./agent/builder-opening.js";
+import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { MapPicker } from "./MapPicker.js";
 
 interface OpenedMapInfo {
@@ -43,9 +47,13 @@ interface OpenedMapInfo {
 }
 
 /** What decides "saved": the definition as it would be written, compared as text. */
-function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly title?: string; readonly catalogs?: readonly string[] }): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [] });
+function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly title?: string; readonly catalogs?: readonly string[]; readonly starters?: readonly string[] }): string {
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [] });
 }
+
+type BuilderSurface = AnswerSurface<ReactCatalogComponent>;
+
+const renderSurface = (view: BuilderSurface) => <SurfaceView answer={view} />;
 
 export interface BuilderPageProps {
   readonly connection: ModelConnection;
@@ -62,44 +70,61 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [title, setTitleState] = useState(existing?.title ?? "");
   const [intent, setIntentState] = useState(existing?.intent ?? "");
   const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
+  const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
   const [map, setMap] = useState<OpenedMapInfo | null>(null);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // The builder's tools read and write the definition between renders.
-  const current = useRef({ map, title, intent, catalogs });
-  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, catalogs };
+  const current = useRef({ map, title, intent, catalogs, starters });
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, catalogs, starters };
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
-  const conversation = useMemo(() => createBuilderRunner({
-    readConnection: () => readConnection.current(),
-    createAgent: (settings, hooks) => createBuilderAgent({
-      connection: settings,
-      ...hooks,
-      draft: {
-        map: () => current.current.map,
-        title: () => current.current.title,
-        intent: () => current.current.intent,
-        catalogs: () => current.current.catalogs,
-        setTitle: (next) => {
-          current.current = { ...current.current, title: next };
-          setTitleState(next);
-        },
-        setIntent: (next) => {
-          current.current = { ...current.current, intent: next };
-          setIntentState(next);
-        },
-        setCatalogs: (next) => {
-          current.current = { ...current.current, catalogs: next };
-          setCatalogsState(next);
-        },
+  const conversation = useMemo(() => {
+    const catalog = builderCatalog<ReactCatalogComponent>();
+    // The opening's buttons answer through the runner they belong to.
+    let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
+    runner = createBuilderRunner<BuilderSurface>({
+      opening: {
+        id: BUILDER_OPENING_ID,
+        messages: builderOpening(catalog),
+        createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
       },
-    }),
-  }), []);
+      readConnection: () => readConnection.current(),
+      createAgent: (settings, hooks) => createBuilderAgent({
+        connection: settings,
+        ...hooks,
+        draft: {
+          map: () => current.current.map,
+          title: () => current.current.title,
+          intent: () => current.current.intent,
+          catalogs: () => current.current.catalogs,
+          starters: () => current.current.starters,
+          setTitle: (next) => {
+            current.current = { ...current.current, title: next };
+            setTitleState(next);
+          },
+          setIntent: (next) => {
+            current.current = { ...current.current, intent: next };
+            setIntentState(next);
+          },
+          setCatalogs: (next) => {
+            current.current = { ...current.current, catalogs: next };
+            setCatalogsState(next);
+          },
+          setStarters: (next) => {
+            current.current = { ...current.current, starters: next };
+            setStartersState(next);
+          },
+        },
+      }),
+    });
+    return runner;
+  }, []);
 
-  useEffect(() => setProblem(null), [binding, title, intent, catalogs]);
+  useEffect(() => setProblem(null), [binding, title, intent, catalogs, starters]);
 
   if (appId && !existing) {
     return (
@@ -117,12 +142,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const openedMap = current.current.map;
   const effectiveTitle = title.trim() || openedMap?.title || "";
-  const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...(catalogs.length > 0 ? { catalogs } : {}) } : null;
+  const extras = { ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}) };
+  const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   const canSave = candidate !== null && intent.trim().length > 0 && dirty;
 
   const preview: MapAppDefinition | null = binding
-    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...(catalogs.length > 0 ? { catalogs } : {}) }
+    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
     : null;
 
   function chooseMap(itemId: string) {
@@ -192,14 +218,14 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
               {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
             </p>
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
+            {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
           </div>
           <ChatView
             source={conversation}
             ready={connection.ready}
-            emptyText={binding
-              ? "Who is this app for, and what will they want to find out from the map? Ask for a draft, or describe it."
-              : "Choose a web map with the Map button above, then tell me who the app is for."}
+            emptyText="Who is this app for, and what will they want to find out from the map?"
             composerLabel="Describe the app"
+            renderSurface={renderSurface}
           />
         </section>
         <section className="builder-preview" aria-label="Preview">

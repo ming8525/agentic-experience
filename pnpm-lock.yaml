@@ -255,6 +255,9 @@ importers:
 
   packages/builder:
     dependencies:
+      '@agentic-workspace/a2ui':
+        specifier: workspace:*
+        version: link:../a2ui
       '@agentic-workspace/chat':
         specifier: workspace:*
         version: link:../chat

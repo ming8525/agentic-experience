@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
@@ -33,6 +34,7 @@ import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { answerCatalog } from "./ui/answer-catalog.js";
 import { MAP_ICONS } from "./ui/map-icons.js";
+import { OPENING_SURFACE_ID, openingSurface } from "./ui/opening.js";
 
 type MapState =
   | { readonly phase: "loading" }
@@ -70,6 +72,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   const { intent } = definition;
   // By value: a preview passes a new definition object every render.
   const catalogs = (definition.catalogs ?? []).join(",");
+  const starters = JSON.stringify(definition.starters ?? []);
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
@@ -94,12 +97,16 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
         createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, connection: settings, ...hooks }),
+        opening: {
+          id: OPENING_SURFACE_ID,
+          messages: openingSurface(createSendUi(catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
+        },
       });
       return { runner, error: null };
     } catch (error) {
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [opened, intent, catalogs]);
+  }, [opened, intent, catalogs, starters]);
 }
 
 const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
@@ -125,8 +132,9 @@ export interface MapAppProps {
   readonly onOpened?: (map: OpenedMap) => void;
   /**
    * "open" (an app's own page): the chat is always beside the map.
-   * "collapsible" (the builder's preview): the chat starts hidden behind a
-   * "Try the app" button, and keeps its conversation while hidden.
+   * "collapsible" (the builder's preview): the chat starts open, showing the
+   * app as its users first see it, and can be put away to see more of the map;
+   * it keeps its conversation while hidden.
    */
   readonly chat?: "open" | "collapsible";
 }
@@ -140,7 +148,7 @@ export function MapApp({ definition, connection, onOpened, chat = "open" }: MapA
   useEffect(() => {
     if (opened) reportOpened.current?.(opened);
   }, [opened]);
-  const [shown, setShown] = useState(chat === "open");
+  const [shown, setShown] = useState(true);
   const collapsed = chat === "collapsible" && !shown;
 
   return (
@@ -151,7 +159,7 @@ export function MapApp({ definition, connection, onOpened, chat = "open" }: MapA
         {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
         {chat === "collapsible" && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
-            {shown ? "Hide the app's chat" : "Try the app"}
+            {shown ? "Hide the app's chat" : "Show the app's chat"}
           </button>
         )}
       </div>

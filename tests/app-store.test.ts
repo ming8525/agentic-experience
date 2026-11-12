@@ -70,6 +70,9 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, intent: "x".repeat(2001) }, /2001 characters; at most 2000/);
   refused({ ...CHICAGO, catalogs: ["format", "charts"] }, /names "charts", which there is no catalog for; there are: chart, format\./);
   refused({ ...CHICAGO, catalogs: ["format", "format"] }, /names format more than once/);
+  refused({ ...CHICAGO, starters: ["a", "b", "c", "d", "e"] }, /5 questions; at most 4/);
+  refused({ ...CHICAGO, starters: ["哪里最多？", " "] }, /starters\[1\] is not a question/);
+  refused({ ...CHICAGO, starters: ["哪里最多？", "哪里最多？ "] }, /more than once/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
 
   // A trailing slash, an upper-case id, surrounding space.
@@ -78,7 +81,8 @@ test("a definition that would have to be guessed about is refused before it is s
     map: { portal: "https://devext.arcgis.com/", itemId: "6FF29945E7264BB8A07BF2F6668A0588" },
     intent: "  帮助用户了解芝加哥的案件。\n",
     catalogs: [],
-  }), { map: CHICAGO.map, intent: CHICAGO.intent }, "no catalogs is the same as none named");
+    starters: [],
+  }), { map: CHICAGO.map, intent: CHICAGO.intent }, "no catalogs or starters is the same as none named");
 });
 
 test("a damaged record is listed with what is wrong, and does not hide the others", () => {
