@@ -34,7 +34,7 @@ const ROBBERIES: ScriptStep = {
 };
 
 /** A surface listing a result's rows, each with a zoom button. */
-function listSurface(resultId = "r1", actionName = "zoomTo"): ScriptStep {
+function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): ScriptStep {
   return {
     calls: "send_ui",
     args: {
@@ -43,6 +43,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo"): ScriptStep {
         "row = Row([Text($Date), zoom])",
         `root = Column([Text($/results/${resultId}/description), List(_template($/results/${resultId}/rows, row))])`,
       ].join("\n"),
+      ...(say ? { say } : {}),
     },
   };
 }
@@ -76,7 +77,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
 
 test("a turn lands its surface, its result and the components that bind it in one message, and a row's click runs on the map without the model", async () => {
-  const { runner, map, model, surfaces, ingested } = setup([ROBBERIES, listSurface(), { says: "找到 2 起。" }]);
+  const { runner, map, model, surfaces, ingested } = setup([ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。")]);
   await runner.ask("2015 年的抢劫案在哪？");
 
   assert.equal(ingested.length, 1);
@@ -112,8 +113,7 @@ test("binding a result the conversation does not hold, or anything but results, 
     ROBBERIES,
     { ...stale, args: { ui: stale.args.ui.replace("root = Column([", "root = Column([Text($/summary), ") } },
     listSurface("r1", "showDetails"),
-    listSurface(),
-    { says: "好了。" },
+    listSurface("r1", "zoomTo", "好了。"),
   ]);
   await runner.ask("2015 年的抢劫案");
   assert.match(model.seen[2]!, /it binds \/summary, which the data model does not have: it holds only results, at \/results\/<id>/);
@@ -141,8 +141,8 @@ test("a turn may answer in words alone, and each turn carries the schema and the
 
 test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said", async () => {
   const { runner, surfaces, model, ingested } = setup([
-    ROBBERIES, listSurface(), { says: "找到 2 起。" },
-    listSurface("r1"), { says: "还是这 2 起。" },
+    ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。"),
+    listSurface("r1", "zoomTo", "还是这 2 起。"),
   ]);
   await runner.ask("2015 年的抢劫案");
   await runner.ask("再列一次");
@@ -151,7 +151,7 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   assert.deepEqual(answers.map((entry) => entry.kind === "assistant" && entry.surface?.id), ["turn-1", "turn-2"]);
   assert.equal(surfaces.length, 2);
   assert.ok(surfaces[0]!.nodes().length > 0, "the first answer still renders");
-  const secondTurn = model.seen.slice(3).join("\n");
+  const secondTurn = model.seen.slice(2).join("\n");
   assert.match(secondTurn, /User: 2015 年的抢劫案\nYou: 找到 2 起。/);
   assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features/, "the earlier result is listed in the map state");
   const second = (ingested[1]![0] as unknown as { createSurface: { dataModel: { results: Record<string, unknown> } } }).createSurface;
@@ -206,7 +206,6 @@ test("a binding into a result that names nothing it has is refused at submission
     iconListSurface("locate", "FID"),
     { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count)])" } },
     iconListSurface(),
-    { says: "好。" },
   ]);
   await runner.ask("2015 年的抢劫案在哪？");
   assert.match(model.seen[2]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: objectId, /);
@@ -230,7 +229,6 @@ test("a chart draws a result's rows, bound, by their columns; rows written out o
     chart('[{Primary_Ty: "ROBBERY"}]', "Primary_Ty"),
     chart("$/results/r1/rows", "Type"),
     chart("$/results/r1/rows", "Primary_Ty"),
-    { says: "好。" },
   ], CONNECTION, answerCatalog(["chart"]));
   await runner.ask("按类型画出来");
   assert.match(model.seen[2]!, /chart "root" has data that is not rows bound from the data model\nWhat to do: A chart's data is rows in the data model, bound — data: \{values: \$<path of the rows>\}/);
@@ -253,7 +251,6 @@ test("a macro is expanded to primitives before the checks and the renderer see i
         ].join("\n"),
       },
     },
-    { says: "找到 2 起。" },
   ]);
   await runner.ask("2015 年的抢劫案在哪？");
 

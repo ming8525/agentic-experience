@@ -112,7 +112,7 @@ What the tools hold to, because a model is the reader:
 
 ```
 the app opens → turn-0, drawn by the Host: the map's layers, the starters as `ask` buttons
-user says something → agent: 0..N map tools, then optionally send_ui → a sentence
+user says something → agent: 0..N map tools, then a sentence, or send_ui with its sentence (`say`)
 user clicks a map action (zoomTo, setLayerFilter, clearLayerFilter) → runs on the map, no model
 user clicks `ask` → its text is the next message
 ```
@@ -123,6 +123,9 @@ user clicks `ask` → its text is the next message
   opening waits for a live run that shows the fixed one is not enough.
 - Every answer has its own surface (`turn-<n>`) and runtime, kept in the transcript; its
   buttons carry everything they need.
+- An accepted surface ends the turn (`endWhen`): its sentence came with it, so no model round
+  trip follows for one. Measured live, map queries take well under a second and each model
+  round two to seven; a drawn turn is the query round and the surface round.
 - One message per answer: the model's `createSurface` with its components, and the results it
   binds (this turn's, or earlier ones the session holds) put in as its data model by the Host.
   The Host names the surface, not the model.

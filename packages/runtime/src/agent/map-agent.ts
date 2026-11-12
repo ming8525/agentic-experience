@@ -19,10 +19,10 @@ import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
-import { createSendUi, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ContractTool, ANY_ARGUMENTS, lastText } from "@agentic-workspace/core/model/tool-loop.js";
+import { ContractTool, ANY_ARGUMENTS, endWhen, lastText } from "@agentic-workspace/core/model/tool-loop.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { knownActions } from "./actions.js";
@@ -70,6 +70,8 @@ export interface MapAgent {
 
 interface Submission {
   accepted: AgentToRendererMessage[] | null;
+  /** The sentence the accepted call said under its surface. */
+  said?: string;
   readonly rejections: string[];
   readonly results: MapResult[];
   readonly called: string[];
@@ -120,7 +122,9 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           return refuse(submission, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
         submission.accepted = messages;
-        return `Surface accepted and ready to show. Do not call ${sendUi.name} again; reply with one short sentence for the user.`;
+        submission.said = sentenceOf(args);
+        // The turn ends here (`endWhen`): the sentence came with the surface.
+        return "Surface accepted and shown.";
       },
     });
 
@@ -138,6 +142,8 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       tools: [send, ...tools],
       subagents: [],
       middleware: [
+        // A turn that drew is done: no model call for a sentence it already said.
+        endWhen(() => submission.accepted !== null),
         createFilesystemMiddleware({
           tools: ["read_file"],
           backend: new StateBackend(),
@@ -155,7 +161,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         { messages: [new HumanMessage(buildMapTurnMessage(turn))] },
         signal ? { signal } : undefined,
       );
-      const text = lastText(result.messages as BaseMessage[]).trim();
+      const text = submission.accepted ? submission.said ?? "" : lastText(result.messages as BaseMessage[]).trim();
       if (submission.accepted === null && submission.rejections.length >= MAX_SURFACE_ATTEMPTS) {
         throw new TurnError(`The model could not produce a surface this app accepts within ${MAX_SURFACE_ATTEMPTS} attempts.`, submission.rejections.at(-1));
       }

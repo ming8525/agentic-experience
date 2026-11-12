@@ -26,7 +26,7 @@ const TURN: MapTurnContext = { userText: "一共多少起？", history: [], sche
 
 const surface = (ui: string): ScriptStep => ({ calls: "send_ui", args: { ui } });
 
-const GOOD = surface('root = Text("134 起")');
+const GOOD: ScriptStep = { calls: "send_ui", args: { ui: 'root = Text("134 起")', say: "共 134 起。" } };
 const SLIDER = surface("root = Slider(3)");
 
 function agentRunning(script: readonly ScriptStep[]) {
@@ -35,12 +35,13 @@ function agentRunning(script: readonly ScriptStep[]) {
   return { agent, model };
 }
 
-test("a rejected surface is repaired inside the same turn, on the upstream wording, with no tool forced", async () => {
-  const { agent, model } = agentRunning([SLIDER, GOOD, { says: "共 134 起。" }]);
+test("a rejected surface is repaired inside the same turn, on the upstream wording, with no tool forced; an accepted one ends the turn with the sentence it said", async () => {
+  const { agent, model } = agentRunning([SLIDER, GOOD]);
   const result = await agent.generate(TURN);
 
   assert.equal(result.surface.length, 1, "only the accepted surface comes back");
-  assert.equal(model.calls, 3);
+  assert.equal(result.text, "共 134 起。");
+  assert.equal(model.calls, 2, "no model call after the surface was accepted");
   const refusal = model.seen.at(-1)!;
   assert.match(refusal, /was not accepted \(attempt 1 of 3\)/);
   // The compiler's refusal is addressed to the model. If a later version of
@@ -62,7 +63,6 @@ test("a label-shaped Button is told which properties Button takes", async () => 
   const { agent, model } = agentRunning([
     surface('root = Button(label="清除筛选", action=Event("clearLayerFilter", {layer: "crimes"}))'),
     GOOD,
-    { says: "好了。" },
   ]);
   await agent.generate(TURN);
   assert.match(model.seen[1]!, /Property 'label' is not a valid property of component 'Button'/);
@@ -73,7 +73,6 @@ test("a surface that writes the data model is refused with what to do; the surfa
   const { agent, model } = agentRunning([
     surface('$/results/r1 = {total: 134}\nroot = Text($/results/r1/total)'),
     surface('surface("elsewhere")\nroot = Text("134 起")'),
-    { says: "共 134 起。" },
   ]);
   const result = await agent.generate(TURN);
   assert.match(model.seen[1]!, /the surface writes the data model at \//);
@@ -96,12 +95,12 @@ test("repair attempts are capped, the cap is stated, and the turn fails rather t
 
 test("an app's catalogs decide what the model is told and what compiles; the surface names the merged catalog", async () => {
   const dated = surface('root = Text(formatDate("2015-06-06", "MMM d"))');
-  const plain = agentRunning([dated, GOOD, { says: "好。" }]);
+  const plain = agentRunning([dated, GOOD]);
   assert.doesNotMatch(plain.agent.systemPrompt, /• formatDate\(/);
   await plain.agent.generate(TURN);
   assert.match(plain.model.seen[1]!, /Function 'formatDate' is not defined in the catalog/);
 
-  const model = new ScriptedModel([dated, { says: "好。" }]);
+  const model = new ScriptedModel([dated]);
   const agent = createMapAgent({ catalog: answerCatalog(["format"]), session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
   assert.match(agent.systemPrompt, /• formatDate\(/);
   const result = await agent.generate(TURN);

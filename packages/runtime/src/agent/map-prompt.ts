@@ -66,7 +66,7 @@ const SURFACE_RULES: readonly string[] = [
   `A button's action is Event(name, {context}), and the name must be one of: ${CLICKABLE_ACTIONS.join(", ")}.`
   + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
   + " Map actions run on the map at once, without you.",
-  "Keep the closing sentence short and do not restate what the surface shows.",
+  "Keep the sentence a surface says short, and do not restate what the surface shows.",
 ];
 
 const SHAPE_NOTES: readonly string[] = [
@@ -92,8 +92,9 @@ export function buildMapSystemPrompt({ intent, sendTool, uiContract, shapes = []
     `What this app is for: ${intent}`,
     "",
     "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
-    + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and then say`
-    + ` one short sentence. If ${sendTool} refuses, read what it says, fix that, and call it again.`,
+    + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and, as its say,`
+    + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
+    + " and call it again.",
     "",
     "== Rules ==",
     ...RULES.map((rule, index) => `${index + 1}. ${rule}`),

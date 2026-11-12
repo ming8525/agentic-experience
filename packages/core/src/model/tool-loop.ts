@@ -73,6 +73,21 @@ export function forceTool(toolName: string, done: () => boolean): AgentMiddlewar
 }
 
 /**
+ * Ends the loop before the next model call once `done`: what that call would
+ * add — a sentence after a tool has already finished the turn — is a round
+ * trip the user waits for and the turn does not need.
+ */
+export function endWhen(done: () => boolean): AgentMiddleware {
+  return {
+    name: "EndWhenDone",
+    beforeModel: {
+      canJumpTo: ["end"],
+      hook: () => (done() ? { jumpTo: "end" } : undefined),
+    },
+  } as unknown as AgentMiddleware;
+}
+
+/**
  * The assistant's prose for this turn.
  *
  * Scans backwards for the last AI message that actually says something: the

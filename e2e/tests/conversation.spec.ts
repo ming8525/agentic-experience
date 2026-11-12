@@ -42,6 +42,11 @@ function expectConformingRequests(stubs: Stubs): void {
 }
 
 const SURFACE_ID = "turn-1";
+
+/** A send_ui step with the sentence it says under its surface; the turn ends when it is accepted. */
+function saying(step: Step, say: string): Step {
+  return "call" in step ? { ...step, args: { ...step.args, say } } : step;
+}
 /** A list of a result's rows, each with a locate button, as the model would send it. */
 const LIST: Step = {
   call: "send_ui",
@@ -58,8 +63,7 @@ test("a feature query is sent to the service, its rows are drawn bound, and a ro
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"] } },
-      LIST,
-      { say: "Here are the robberies of 2015." },
+      saying(LIST, "Here are the robberies of 2015."),
     ],
   });
   await ask(page, "Where were the robberies in 2015?");
@@ -73,16 +77,16 @@ test("a feature query is sent to the service, its rows are drawn bound, and a ro
   // Every fixture feature comes back (the stub does not evaluate SQL); each row is bound, not transcribed.
   for (const caseNumber of ["HY290547", "HY288269", "HY229982"]) await expect(surface.getByText(caseNumber)).toBeVisible();
 
-  expect(stubs.modelRequests).toHaveLength(3);
+  // Two rounds: the query, then the surface with its sentence; nothing after it was accepted.
+  expect(stubs.modelRequests).toHaveLength(2);
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(/^Result r1 — Robberies in 2015: 6 features\./);
-  expect(toolOutputs(stubs.modelRequests[2]!)[1]).toMatch(/^Surface accepted/);
   expectConformingRequests(stubs);
 
   const before = stubs.queries.length;
   await surface.getByRole("button", { name: "Locate HY288269" }).click();
   await expect(page.getByText('Zoomed to and highlighted 1 feature(s) on "ChicagoCr".')).toBeVisible();
   expect(stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
-  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.modelRequests).toHaveLength(2);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
 
@@ -191,9 +195,9 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
             'locate = IconButton("locate", formatString("Locate ${Primary_Ty}"), Event("zoomTo", {ref: $ref}))',
             "root = List(_template($/results/r1/rows, Row([Text($Primary_Ty), locate])))",
           ].join("\n"),
+          say: "Cases per type.",
         },
       },
-      { say: "Cases per type." },
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", highlight: false, zoom: false } },
       { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
@@ -213,18 +217,18 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   await expect(page.getByText('Zoomed to and highlighted the 6 feature(s) of "ChicagoCr" in row 2 of result r1 (Cases per type).')).toBeVisible();
   const clicked = stubs.queries.slice(before);
   expect(clicked.some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
-  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.modelRequests).toHaveLength(2);
 
   // The click left the row as the focus; the next turn is told so, and a query
   // with base sends the row's condition and the new one, not a retyped where.
   await ask(page, "Of these, which are from 2015?");
   await expect(page.getByText("Found them.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
   expect(stubs.queries.some((params) => params.get("where") === "((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)")).toBe(true);
 
   await ask(page, "Only 2015, near case 2.");
   await expect(page.getByText("Filtered.")).toBeVisible();
-  expect(toolOutputs(stubs.modelRequests[6]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
+  expect(toolOutputs(stubs.modelRequests[5]!)[0]).toMatch(/^Filter on "ChicagoCr" set to Year = 2015, and only features within 5 kilometers of \d+ features? of "ChicagoCr" where FID = 2: \d+ of \d+ features drawn\./);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
 
@@ -236,9 +240,9 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
         call: "send_ui",
         args: {
           ui: 'root = VegaChart({title: "Cases per type", mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})',
+          say: "Cases per type, charted.",
         },
       },
-      { say: "Cases per type, charted." },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }, { Primary_Ty: "THEFT", count: 1 }],
   }, "chart");
@@ -246,7 +250,6 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
 
   await expect(page.getByText("Cases per type, charted.")).toBeVisible();
   expect(stubs.modelRequests[0]!.body.instructions ?? JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("VegaChart");
-  expect(toolOutputs(stubs.modelRequests[2]!)[1]).toMatch(/^Surface accepted/);
   const chart = page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart`);
   await expect(chart.locator("svg .mark-rect path")).toHaveCount(3);
   for (const type of ["ROBBERY", "BATTERY", "THEFT"]) await expect(chart.locator("svg text", { hasText: type })).toHaveCount(1);
