@@ -142,19 +142,6 @@ export function isPermissionCode(code: unknown): boolean {
   return [403, "403", "insufficient_permissions", "permission_denied", "insufficient_scope"].includes(code as string | number);
 }
 
-/** Follow bounded SDK causes by class/code only, never by remote English text. */
-export function isCredentialRejection(error: unknown): boolean {
-  const seen = new Set<Error>();
-  try {
-    while (error instanceof Error && !seen.has(error) && seen.size < 32) {
-      if (error instanceof ArcGISResponsesError) return error.code === "authentication";
-      seen.add(error);
-      error = error.cause;
-    }
-  } catch { /* Unknown errors cannot revoke credentials. */ }
-  return false;
-}
-
 /**
  * The SDK accepts a refusal, an unfinished response and an unoffered tool as
  * ordinary output. None of those may ever become an AIMessage here, so the raw

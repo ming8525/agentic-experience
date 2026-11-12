@@ -37,7 +37,8 @@ We are validating a pattern, not finishing a case.
 | **Derived knowledge** | The map's layers, fields, types, values | read at runtime, never stored |
 
 - `MapAppDefinition { title?, map: { portal, itemId }, intent, catalogs? }`, stored as
-  `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the builder writes and the runtime reads).
+  `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the
+  builder writes and the runtime reads).
   Everything read back goes through `parseDefinition`, which refuses rather than guesses.
 - An app stores only the item id, not the fields it uses. View state (extent, filters,
   highlight) belongs to the session.
@@ -82,8 +83,8 @@ What the tools hold to, because a model is the reader:
 - A place no layer holds is found by the portal's geocoder: one name per request, unstored
   (`forStorage: false`), never a batch — the paid operations. It becomes `p1`… in memory
   only, each with how far it spans; it is a point, so near it takes a distance and "in" it is
-  refused. `zoomTo { place }`
-  moves there and marks it; features found near a place are zoomed to with it.
+  refused. `zoomTo { place }` moves there and marks it; features found near a place are
+  zoomed to with it.
 - **A result is a handle.** `queryFeatures` stores rows as `r1`, `r2`…, puts them in this
   turn's data model at `/results/<id>`, and tells the model a count, columns and a sample.
   A feature row's id is `objectId`; a statistics row's is `ref` (`r1/3`), standing for the
@@ -109,7 +110,8 @@ user clicks `ask` → its text is the next message
 - Every answer has its own surface (`turn-<n>`) and runtime, kept in the transcript; its
   buttons carry everything they need.
 - One message per answer: the model's `createSurface` with its components, and the results it
-  binds (this turn's, or earlier ones the session holds) put in as its data model by the Host. The Host names the surface, not the model.
+  binds (this turn's, or earlier ones the session holds) put in as its data model by the Host.
+  The Host names the surface, not the model.
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the
@@ -152,7 +154,8 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
 - An app's catalog (`packages/runtime/src/ui/answer-catalog.ts`) is what every map app has —
   `LAYOUT` and the icon button with the map's icons (`map-icons.ts`) — plus the catalogs its
   definition names (`APP_CATALOGS`: `chart`, `format`), with an id that lists them
-  (`map-app+chart+format`). The page passes React implementations by name. What an app did not name is not in its prompt and does not compile.
+  (`map-app+chart+format`). The page passes React implementations by name. What an app did
+  not name is not in its prompt and does not compile.
 - `express.ts` — the send tool. The model writes A2UI Express (`root = Column([...])`) as one
   string argument; `@a2ui/agent` compiles it and refuses with errors addressed to a model,
   returned as the tool result. The Express contract and the catalog's signatures go in the
