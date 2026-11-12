@@ -41,6 +41,12 @@ export interface SendUi {
 const SURFACE_LINE = /^\s*surface\s*\([^)]*\)\s*$/gm;
 const BLOCK_TAGS = /<\/?a2ui>/g;
 
+/** The sentence a call says under its surface, if it says one. */
+export function sentenceOf(args: unknown): string | undefined {
+  const say = (args as { say?: unknown } | null)?.say;
+  return typeof say === "string" && say.trim() ? say.trim() : undefined;
+}
+
 /** The Express text of a call, whether it came as `{ ui }` or as the string itself. */
 function readExpress(args: unknown): string {
   const raw = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
@@ -105,7 +111,10 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
       + "Send the statements only: no <a2ui> tags and no surface(...) line; this turn's surface is chosen for you.",
     parameters: {
       type: "object",
-      properties: { ui: { type: "string", description: "A2UI Express statements, ending with root = ..." } },
+      properties: {
+        ui: { type: "string", description: "A2UI Express statements, ending with root = ..." },
+        say: { type: "string", description: "One short sentence shown under the surface, in plain text: what it is, not what it shows." },
+      },
       required: ["ui"],
       additionalProperties: false,
     },
