@@ -114,6 +114,11 @@ user clicks `ask` → its text is the next message
   (`MapSession.describeState`).
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the
   headless tests drive too.
+- Map actions are events, not catalog functions. A function action's result is discarded
+  and never reaches `onAction`, so its outcome would miss the transcript; its generated
+  signature still needs prose; the official samples use events for app actions. If a live
+  run shows a click failing on its arguments, check each map event's context at submission
+  against the same session tool's schema instead.
 
 **Enforced:** the map changes only through tools and the three click actions; no HTML, JSX,
 CSS or JS — A2UI only, compiled and checked against the catalog before any renderer sees it;
