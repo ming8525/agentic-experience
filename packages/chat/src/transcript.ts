@@ -9,6 +9,15 @@
 /** Earlier sentences a turn carries. Older ones drop off; what matters beyond them is the runner's to carry. */
 export const HISTORY_LIMIT = 12;
 
+/** The button action whose text comes back as the user's next message, in any conversation. */
+export const ASK_ACTION = "ask";
+
+/** What a click asks, when it is an `ask` with words in it. */
+export function askedText(name: string, context: Readonly<Record<string, unknown>>): string | undefined {
+  const text = name === ASK_ACTION ? context["text"] : undefined;
+  return typeof text === "string" && text.trim() ? text.trim() : undefined;
+}
+
 /** One line of the conversation as a model is told it. Sentences only — never a tool result. */
 export interface DialogueMessage {
   readonly role: "user" | "assistant";

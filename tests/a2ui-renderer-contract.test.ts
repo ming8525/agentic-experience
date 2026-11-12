@@ -106,7 +106,7 @@ test("a DynamicValue property resolves bindings nested in an object; a plain obj
   // as the official VegaChart declares its spec.
   const spec = { mark: "bar", data: { values: { "@path": "/rows" } }, title: { "@call": "formatString", args: { value: "n=${/total}" } } };
   const draw = (schema: z.ZodTypeAny) => {
-    const catalog = composeCatalog("c", [{ components: [{ name: "Chart", schema: z.object({ spec: schema }) }], functions: ["formatString"] }]);
+    const catalog = composeCatalog("c", [{ components: [{ name: "Chart", schema: z.object({ spec: schema }) }], functions: ["formatString"] }]).catalog;
     const processor = new MessageProcessor([catalog]);
     processor.processMessages([{ version: V, createSurface: { surfaceId, catalogId: "c", components: [{ id: "root", component: "Chart", spec }], dataModel: { total: 2, rows: [{ a: 1 }, { a: 2 }] } } }]);
     const resolver = new NodeResolver(processor.getSurface(surfaceId)!, catalog);
@@ -119,7 +119,7 @@ test("a DynamicValue property resolves bindings nested in an object; a plain obj
   assert.deepEqual(draw(CommonSchemas.DynamicValue), { mark: "bar", data: { values: [{ a: 1 }, { a: 2 }] }, title: "n=2" });
   assert.deepEqual(draw(z.record(z.unknown())), spec);
   // Express writes the same spec with $ paths inside an object literal.
-  const sendUi = createSendUi(composeCatalog("c", [{ components: [{ name: "Chart", schema: z.object({ spec: CommonSchemas.DynamicValue }) }], functions: ["formatString"] }]));
+  const sendUi = createSendUi(composeCatalog("c", [{ components: [{ name: "Chart", schema: z.object({ spec: CommonSchemas.DynamicValue }) }], functions: ["formatString"] }]).catalog);
   const [message] = sendUi.parse({ ui: 'root = Chart({mark: "bar", data: {values: $/rows}, title: formatString("n=${/total}")})' }, surfaceId);
   assert.deepEqual((message as { createSurface: { components: { spec?: unknown }[] } }).createSurface.components[0]!.spec, spec);
   // A brace short at the end of a nested spec, as found live: the refusal quotes where.
@@ -128,7 +128,7 @@ test("a DynamicValue property resolves bindings nested in an object; a plain obj
 });
 
 test("the basic formatting functions write en-US whatever the page; inLocale draws them in a locale, the catalog otherwise unchanged", () => {
-  const catalog = composeCatalog("c", [{ components: ["Text"], functions: ["formatDate"] }]);
+  const { catalog } = composeCatalog("c", [{ components: ["Text"], functions: ["formatDate"] }]);
   const messages = createSendUi(catalog).parse({ ui: 'root = Text(formatDate("2015-06-06", "EEEE"))' }, surfaceId);
   const draw = (drawn: typeof catalog) => {
     const processor = new MessageProcessor([drawn]);

@@ -15,7 +15,6 @@ import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import type { ChatEntry, ChatSource } from "@agentic-workspace/chat/transcript.js";
 import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { ANSWER_MACROS } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { pageCatalog } from "@agentic-workspace/runtime/ui/page-catalog.js";
 
 import answers from "./answers.json";
@@ -65,7 +64,7 @@ function rewritten(turn: RecordedTurn, express: string): RecordedTurn {
   const created = turn.messages?.find((message) => "createSurface" in message) as { createSurface: { surfaceId: string; dataModel?: unknown } } | undefined;
   const { catalog } = pageCatalog(catalogsOf(turn.catalogId));
   try {
-    const messages = createSendUi(catalog, { macros: ANSWER_MACROS }).parse(express, created?.createSurface.surfaceId ?? "rewrite")
+    const messages = createSendUi(catalog.catalog, { macros: catalog.macros }).parse(express, created?.createSurface.surfaceId ?? "rewrite")
       .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel: created?.createSurface.dataModel } } : message));
     return { ...turn, messages: messages as AgentToRendererMessage[] };
   } catch (error) {

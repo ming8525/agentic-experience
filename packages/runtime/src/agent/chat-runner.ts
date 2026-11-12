@@ -18,25 +18,16 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { createTranscript, type ChatEntry, type ChatSource } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, type ChatEntry, type ChatSource } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { resultDataModel, type MapResult } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import { TurnError, type MapAgent } from "./map-agent.js";
-import { ASK_ACTION } from "./map-prompt.js";
+import { withResults } from "./result-bindings.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface TurnSurface {
   ingest(messages: readonly AgentToRendererMessage[]): void;
-}
-
-/** The surface with its results as its data model, at `/results/<id>`. */
-function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[]): AgentToRendererMessage[] {
-  const dataModel = { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
-  return surface.map((message) => ("createSurface" in message
-    ? { ...message, createSurface: { ...message.createSurface, dataModel } }
-    : message));
 }
 
 export interface ChatRunnerOptions<S extends TurnSurface> {
@@ -119,8 +110,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         append(outcome.ok ? { kind: "note", text: outcome.text } : { kind: "error", text: outcome.text });
         return;
       }
-      if (name === ASK_ACTION && typeof context["text"] === "string" && context["text"].trim()) {
-        await ask(context["text"].trim());
+      const asked = askedText(name, context);
+      if (asked !== undefined) {
+        await ask(asked);
         return;
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });

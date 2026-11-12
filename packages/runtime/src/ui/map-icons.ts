@@ -14,6 +14,7 @@ import {
 
 import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
 import type { IconSet } from "@agentic-workspace/a2ui/icon-button.js";
+import type { ClickableAction } from "../agent/actions.js";
 
 export const MAP_ICONS = {
   locate: { meaning: "zoom to a feature", path: gpsOn24 },
@@ -22,8 +23,19 @@ export const MAP_ICONS = {
   ask: { meaning: "a follow-up question", path: speechBubble24 },
 } as const satisfies IconSet;
 
-export const MAP_ICON_INSTRUCTIONS = "IconButton is a compact icon button for a map action on a row or beside a result: locate a feature,"
-  + " set or clear a filter, or ask a follow-up. Prefer it to Button for anything repeated per row.";
+/** The icon a button for each action shows. */
+const ACTION_ICONS = {
+  zoomTo: "locate",
+  setLayerFilter: "filter",
+  clearLayerFilter: "clearFilter",
+  ask: "ask",
+} as const satisfies Record<ClickableAction, keyof typeof MAP_ICONS>;
+
+export const MAP_ICON_INSTRUCTIONS = "IconButton(icon, label, action) is a compact icon button for a map action on a row or"
+  + " beside a result; prefer it to Button for anything repeated per row. Its icon goes with its action: "
+  + Object.entries(ACTION_ICONS).map(([action, icon]) => `"${icon}" for ${action}`).join(", ") + "."
+  + ' Its label is the tooltip; in a row template bind it, e.g. formatString("Zoom to ${<name field>}").'
+  + " Keep Button(Text(\"...\"), action=Event(...)) for a follow-up worth words: the second positional argument of Button is its variant, so name action.";
 
 /** What a Glyph may show, named for what it stands for; mostly not about maps at all. */
 export const GLYPHS: GlyphSet = {

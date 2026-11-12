@@ -32,9 +32,10 @@ const MAP_NAMES = [
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
   const session = createMapSession(createFakeMap([]));
   // Every catalog an app may name, so what any app's model reads is checked.
-  const sendUi = createSendUi(answerCatalog(APP_CATALOGS));
+  const every = answerCatalog(APP_CATALOGS);
+  const sendUi = createSendUi(every.catalog, every);
   const read = [
-    buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt }),
+    buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
     sendUi.description,
     JSON.stringify(sendUi.parameters),

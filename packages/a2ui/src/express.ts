@@ -16,6 +16,7 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, type AgentToRendererMessage } from "@a2ui/agent";
 import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
 
+import type { SurfaceCheck } from "./catalog.js";
 import { expandMacros, type Macro } from "./macro.js";
 
 export type { AgentToRendererMessage };
@@ -31,7 +32,8 @@ export interface SendUi {
   readonly prompt: string;
   /**
    * Compiles one call's argument into the messages for `surfaceId`. Throws an
-   * error whose message a model can act on.
+   * error whose message a model can act on: a `SurfaceRefusal` when a check
+   * refused it, with what to do.
    */
   parse(args: unknown, surfaceId: string): AgentToRendererMessage[];
 }
@@ -65,10 +67,20 @@ function withPlace(error: unknown, text: string): unknown {
     + " Check that every { [ ( opened before it is closed, in order.");
 }
 
+/** A surface that compiled but broke a rule (`SurfaceCheck`). */
+export class SurfaceRefusal extends Error {
+  constructor(reason: string, readonly advice?: string) {
+    super(reason);
+  }
+}
+
+/** A composed catalog (`composeCatalog`) is one: its macros and its parts' checks. */
 export interface SendUiOptions {
   readonly name?: string;
   /** Components of the catalog that are macros, expanded once compiled (`macro.ts`). */
   readonly macros?: readonly Macro[];
+  /** Rules on the expanded surface, in order; the first that fails refuses it. */
+  readonly checks?: readonly SurfaceCheck[];
 }
 
 /** The catalog as the model is told it: without what only a macro writes. */
@@ -114,7 +126,12 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
       }
       const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
       if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
-      return expandMacros(messages, options.macros ?? []);
+      const expanded = expandMacros(messages, options.macros ?? []);
+      for (const check of options.checks ?? []) {
+        const problem = check(expanded);
+        if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
+      }
+      return expanded;
     },
   };
 }

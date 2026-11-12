@@ -82,10 +82,11 @@ export function absolutePaths(components: readonly SurfaceComponent[]): string[]
   return [...new Set(paths.filter((path) => path.startsWith("/")))];
 }
 
-export interface TemplateScope {
-  /** The array the template repeats over. */
+/** What a surface reads from each item of an array: by a template over it, or by a component that binds it whole. */
+export interface ItemReads {
+  /** The array. */
   readonly path: string;
-  /** Each relative name a component inside the template binds, with the component. */
+  /** Each name read from an item, with the component that reads it. */
   readonly bindings: readonly { readonly componentId: string; readonly name: string }[];
 }
 
@@ -96,7 +97,7 @@ export interface TemplateScope {
  * names an item must have. A nested template starts its own scope and is
  * reported on its own.
  */
-export function templateScopes(components: readonly SurfaceComponent[], refs: ComponentRefMap): TemplateScope[] {
+export function templateScopes(components: readonly SurfaceComponent[], refs: ComponentRefMap): ItemReads[] {
   const byId = new Map(components.map((component) => [component.id, component]));
   const childIds = (component: SurfaceComponent): string[] => {
     const own = refs[component.component];
@@ -111,7 +112,7 @@ export function templateScopes(components: readonly SurfaceComponent[], refs: Co
     }
     return ids;
   };
-  const scopes: TemplateScope[] = [];
+  const scopes: ItemReads[] = [];
   for (const owner of components) {
     for (const property of refs[owner.component]?.listRefs ?? []) {
       const template = owner[property] as { componentId?: unknown; path?: unknown } | undefined;

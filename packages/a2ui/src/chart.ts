@@ -7,12 +7,15 @@
  * resolves (`tests/a2ui-renderer-contract.test.ts`): its data can be rows in
  * the data model, bound rather than written out.
  *
- * `specReads` says what a spec reads — its data and the fields it names — with
- * no rule in it; which data a chart may read is the app's to decide.
+ * `specReads` says what a spec reads — its data and the fields it names. The
+ * part holds a chart to data bound from the data model, and says which columns
+ * of those rows it reads; whether they are there is for whoever fills the data
+ * model to check.
  */
 
-import type { CatalogPart } from "./catalog.js";
+import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
+import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
 export const vegaChartApi = {
   name: "VegaChart" as const,
@@ -58,9 +61,45 @@ export function specReads(spec: unknown): SpecReads {
   return { data, fields: [...new Set(fields)], made, elsewhere: [...new Set(elsewhere)] };
 }
 
+/** The path each of a spec's data binds, or undefined where one is not `{values: <binding>}`. */
+function boundData(reads: SpecReads): (string | undefined)[] {
+  return reads.data.map((data) => {
+    const path = ((data as { values?: { "@path"?: unknown } } | null)?.values)?.["@path"];
+    return typeof path === "string" ? path : undefined;
+  });
+}
+
+/** Data written out is values typed by the model; data from anywhere else is not the app's. */
+const boundRows: SurfaceCheck = (messages) => {
+  const problems = componentsOf(messages).filter((component) => component.component === vegaChartApi.name).flatMap((chart) => {
+    const reads = specReads(chart["spec"]);
+    if (reads.elsewhere.length > 0) return [`chart "${chart.id}" names data by ${reads.elsewhere.join(", ")}`];
+    return reads.data.length === 0 || boundData(reads).includes(undefined) ? [`chart "${chart.id}" has data that is not rows bound from the data model`] : [];
+  });
+  return problems.length > 0
+    ? { reason: problems.join("; "), advice: "A chart's data is rows in the data model, bound — data: {values: $<path of the rows>} — and its fields are their columns, named exactly." }
+    : undefined;
+};
+
+/**
+ * The columns a chart reads from the rows it binds: every field it names that
+ * it does not make. Only for one set of rows; with several, which field is
+ * whose is the spec's layering, and nothing is claimed.
+ */
+function chartReads(component: SurfaceComponent): ItemReads[] {
+  if (component.component !== vegaChartApi.name) return [];
+  const reads = specReads(component["spec"]);
+  const paths = [...new Set(boundData(reads))];
+  if (paths.length !== 1 || paths[0] === undefined) return [];
+  const names = reads.fields.filter((field) => !reads.made.includes(field));
+  return [{ path: paths[0], bindings: names.map((name) => ({ componentId: component.id, name })) }];
+}
+
 /** Charts of rows. */
 export const CHART: CatalogPart = {
   components: [vegaChartApi],
+  checks: [boundRows],
+  reads: chartReads,
   instructions: [
     "VegaChart draws rows as a Vega-Lite spec, written as an object: VegaChart({mark: \"bar\", data: {values: $/rows}, encoding: {x: {field: \"<column>\", type: \"nominal\"}, y: {field: \"<column>\", type: \"quantitative\"}}}).",
     "Its data is rows in the data model, bound with $; never values written out. Its fields are those rows' columns.",

@@ -316,9 +316,6 @@ importers:
       '@agentic-workspace/map':
         specifier: workspace:*
         version: link:../map
-      '@agentic-workspace/web':
-        specifier: workspace:*
-        version: link:../web
 
   packages/map:
     dependencies:

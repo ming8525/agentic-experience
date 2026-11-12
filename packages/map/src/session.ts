@@ -1230,7 +1230,7 @@ export function createMapSession(port: MapPort): MapSession {
       if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
       const earlier = results.list();
       if (earlier.length > 0) {
-        lines.push("Results earlier in this conversation (a surface may bind them at $/results/<id>; each holds what it matched when it ran):");
+        lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran):`);
         for (const result of earlier.slice(-8)) {
           lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}`);
         }

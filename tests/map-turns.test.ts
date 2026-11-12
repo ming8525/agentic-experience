@@ -17,9 +17,9 @@ import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js"
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
-import { SURFACE_SHAPES } from "@agentic-workspace/runtime/agent/map-prompt.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { ANSWER_MACROS, answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
+import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { OPENING_SURFACE_ID, openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
@@ -62,13 +62,13 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     session,
     schema: createInlineSchemaIndex([CRIMES]),
     createSurface: () => {
-      const surface = createHeadlessSurface(appCatalog);
+      const surface = createHeadlessSurface(appCatalog.catalog);
       surfaces.push(surface);
       return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); } };
     },
     readConnection: () => connection,
     createAgent: (_settings, hooks) => createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks }),
-    ...(starters ? { opening: { id: OPENING_SURFACE_ID, messages: openingSurface(createSendUi(appCatalog), { layers: [CRIMES], starters }) } } : {}),
+    ...(starters ? { opening: { id: OPENING_SURFACE_ID, messages: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } } : {}),
   });
   return { map, model, runner, surfaces, ingested };
 }
@@ -106,15 +106,17 @@ test("a turn lands its surface, its result and the components that bind it in on
   assert.match(String((runner.getState().entries.at(-1) as { text: string }).text), /Zoomed to and highlighted 1 feature/);
 });
 
-test("binding a result the conversation does not hold, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
+test("binding a result the conversation does not hold, or anything but results, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
+  const stale = listSurface("r7") as { calls: string; args: { ui: string } };
   const { runner, surfaces, model } = setup([
     ROBBERIES,
-    listSurface("r7"),
+    { ...stale, args: { ui: stale.args.ui.replace("root = Column([", "root = Column([Text($/summary), ") } },
     listSurface("r1", "showDetails"),
     listSurface(),
     { says: "好了。" },
   ]);
   await runner.ask("2015 年的抢劫案");
+  assert.match(model.seen[2]!, /it binds \/summary, which the data model does not have: it holds only results, at \/results\/<id>/);
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
   assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
@@ -207,7 +209,7 @@ test("a binding into a result that names nothing it has is refused at submission
     { says: "好。" },
   ]);
   await runner.ask("2015 年的抢劫案在哪？");
-  assert.match(model.seen[2]!, /component "zoom" in the template over \/results\/r1\/rows binds "FID", which its rows do not have \(each row has: objectId, /);
+  assert.match(model.seen[2]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: objectId, /);
   assert.match(model.seen[2]!, /the feature id is "objectId"/);
   // A single row is bound by index; the row and the column must be there.
   assert.match(model.seen[3]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1/);
@@ -231,8 +233,8 @@ test("a chart draws a result's rows, bound, by their columns; rows written out o
     { says: "好。" },
   ], CONNECTION, answerCatalog(["chart"]));
   await runner.ask("按类型画出来");
-  assert.match(model.seen[2]!, /chart "root" has data that is not a result's rows; its data is \{values: \$\/results\/<id>\/rows\}/);
-  assert.match(model.seen[3]!, /chart "root" names "Type", which its rows do not have \(each row has: objectId, /);
+  assert.match(model.seen[2]!, /chart "root" has data that is not rows bound from the data model\nWhat to do: A chart's data is rows in the data model, bound — data: \{values: \$<path of the rows>\}/);
+  assert.match(model.seen[3]!, /component "root" reads "Type" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: objectId, /);
   assert.equal(surfaces.length, 1, "only the repaired chart is drawn");
   const spec = surfaces[0]!.nodes().find((node) => node["type"] === "VegaChart")!["spec"] as { data: { values: { Primary_Ty: string }[] } };
   assert.deepEqual(spec.data.values.map((row) => row.Primary_Ty), ["ROBBERY", "ROBBERY"]);
@@ -267,9 +269,11 @@ test("a macro is expanded to primitives before the checks and the renderer see i
   assert.deepEqual(surfaces[0]!.actions.at(-1)!.context, { layer: "crimes", objectId: 9 });
 });
 
-test("every shape the prompt shows compiles against every app's catalog, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph", () => {
-  const sendUi = createSendUi(catalog, { macros: ANSWER_MACROS });
-  for (const shape of SURFACE_SHAPES) assert.doesNotThrow(() => sendUi.parse(shape.express, "shape"), shape.when);
+test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph", () => {
+  const every = answerCatalog(APP_CATALOGS);
+  const sendUi = createSendUi(every.catalog, every);
+  assert.ok(every.examples.length > 0);
+  for (const shape of every.examples) assert.doesNotThrow(() => sendUi.parse(shape.express, "shape"), shape.when);
   // Icon is drawn, but only a Glyph writes it: the model neither picks a font's name nor draws a path.
   assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
 });

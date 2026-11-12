@@ -12,18 +12,64 @@
  */
 
 import { basicCatalog, createBasicCatalogFunctions } from "@a2ui/web_core/catalogs/basic/v1";
+import type { AgentToRendererMessage } from "@a2ui/agent";
 import type { Catalog, ComponentApi, FunctionImplementation } from "@a2ui/web_core/v1_0";
+
+import type { Macro } from "./macro.js";
+import type { ItemReads, SurfaceComponent } from "./tree.js";
 
 export { basicCatalog };
 export { CommonSchemas, type ComponentApi, type Catalog } from "@a2ui/web_core/v1_0";
 export { z } from "zod";
 
-/** A part of a composed catalog. A name is a basic entry; anything else is an entry of its own. */
+/** What is wrong with a surface, said to the model that wrote it. */
+export interface SurfaceProblem {
+  readonly reason: string;
+  /** What to do about it, when the reason alone does not say. */
+  readonly advice?: string;
+}
+
+/** A rule a surface must keep, checked once it compiled and its macros expanded. */
+export type SurfaceCheck = (messages: readonly AgentToRendererMessage[]) => SurfaceProblem | undefined;
+
+/** An answer shape that reads well, in Express: a preference to start from, not a template. */
+export interface CatalogExample {
+  readonly when: string;
+  readonly express: string;
+}
+
+/**
+ * A part of a composed catalog. A name is a basic entry; anything else is an
+ * entry of its own. A part carries what goes with its components, so whoever
+ * composes it never needs to know them by name.
+ */
 export interface CatalogPart {
   readonly components?: readonly (string | ComponentApi)[];
   readonly functions?: readonly (string | FunctionImplementation)[];
   /** Said to the model with the catalog's signatures. */
   readonly instructions?: string;
+  /** Components the model writes and `send_ui` expands (`macro.ts`); their schemas join the components. */
+  readonly macros?: readonly Macro[];
+  /** Rules on what this part's components carry, beyond their schemas. */
+  readonly checks?: readonly SurfaceCheck[];
+  /**
+   * What one of this part's components reads from the items of an array it
+   * binds, when the bindings alone do not say — a chart names columns inside
+   * its spec. Templates are read from the tree (`templateScopes`).
+   */
+  readonly reads?: (component: SurfaceComponent) => readonly ItemReads[];
+  /** Shapes that read well with this part, each compiled in tests. */
+  readonly examples?: readonly CatalogExample[];
+}
+
+/** A catalog with what its parts carry besides entries. */
+export interface ComposedCatalog<T extends ComponentApi = ComponentApi> {
+  readonly catalog: Catalog<T>;
+  readonly macros: readonly Macro[];
+  readonly checks: readonly SurfaceCheck[];
+  /** What the surface's components read from the items of arrays they bind, as their parts say. */
+  reads(components: readonly SurfaceComponent[]): ItemReads[];
+  readonly examples: readonly CatalogExample[];
 }
 
 const nameOf = (entry: string | { readonly name: string }) => (typeof entry === "string" ? entry : entry.name);
@@ -44,15 +90,22 @@ function entries<E extends { readonly name: string }>(kind: string, wanted: read
 }
 
 /** `T` is what the parts' own components are: schemas headless, React implementations in the page. */
-export function composeCatalog<T extends ComponentApi = ComponentApi>(id: string, parts: readonly CatalogPart[]): Catalog<T> {
+export function composeCatalog<T extends ComponentApi = ComponentApi>(id: string, parts: readonly CatalogPart[]): ComposedCatalog<T> {
   const source = basicCatalog as unknown as Catalog<ComponentApi>;
   const instructions = parts.flatMap((part) => part.instructions ?? []).join("\n");
-  return source.derive({
-    catalogId: id,
-    components: entries("component", parts.flatMap((part) => part.components ?? []), source.components),
-    functions: entries("function", parts.flatMap((part) => part.functions ?? []), source.functions),
-    ...(instructions ? { instructions } : {}),
-  }) as unknown as Catalog<T>;
+  const readers = parts.flatMap((part) => (part.reads ? [part.reads] : []));
+  return {
+    catalog: source.derive({
+      catalogId: id,
+      components: entries("component", parts.flatMap((part) => [...part.components ?? [], ...(part.macros ?? []).map((macro) => macro.api)]), source.components),
+      functions: entries("function", parts.flatMap((part) => part.functions ?? []), source.functions),
+      ...(instructions ? { instructions } : {}),
+    }) as unknown as Catalog<T>,
+    macros: parts.flatMap((part) => part.macros ?? []),
+    checks: parts.flatMap((part) => part.checks ?? []),
+    reads: (components) => components.flatMap((component) => readers.flatMap((read) => read(component))),
+    examples: parts.flatMap((part) => part.examples ?? []),
+  };
 }
 
 /**
