@@ -137,3 +137,22 @@ export function templateScopes(components: readonly SurfaceComponent[], refs: Co
   }
   return scopes;
 }
+
+/**
+ * Literal strings that hold `${...}`: only a formatString interpolates, so
+ * anywhere else the renderer draws it as written.
+ */
+export function literalTemplates(components: readonly SurfaceComponent[]): { readonly componentId: string; readonly text: string }[] {
+  const found: { componentId: string; text: string }[] = [];
+  const walk = (componentId: string, node: unknown): void => {
+    if (typeof node === "string") {
+      if (node.includes("${")) found.push({ componentId, text: node });
+    } else if (Array.isArray(node)) {
+      node.forEach((item) => walk(componentId, item));
+    } else if (node && typeof node === "object" && (node as Record<string, unknown>)["@call"] !== "formatString") {
+      Object.values(node).forEach((value) => walk(componentId, value));
+    }
+  };
+  for (const component of components) walk(component.id, component);
+  return found;
+}

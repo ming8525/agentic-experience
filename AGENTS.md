@@ -217,7 +217,8 @@ Limits, pinned in `tests/a2ui-renderer-contract.test.ts`:
 - A binding is `{ "@path": p }`; a v0.9 `{ path }` is a literal object and silently stops
   binding. Paths are JSON Pointer only and cannot filter; inside a template they resolve
   against the current item.
-- `formatString` interpolates `${path}` and nested calls.
+- `formatString` interpolates `${path}` and nested calls; any other string is drawn as written,
+  `${path}` included, so `send_ui` refuses a `${` outside a formatString, whatever the catalog.
 - A Button action is `{ event: { name, context } }` or a `functionCall`. In Express, Button's
   second positional argument is `variant`: write `action=Event(...)`.
 - The renderer still draws an unknown function or a dangling child blank; the compiler
