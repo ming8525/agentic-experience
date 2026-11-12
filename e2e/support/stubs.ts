@@ -30,8 +30,8 @@ import {
 /** The key and shape `packages/web/src/auth/pkce-session.ts` reads back. */
 export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
 export const STUB_TOKEN = "e2e-stub-token-not-a-credential";
-export const MODEL = "gpt-6-astra";
-export const MODEL_URL = "https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1/responses";
+export const MODEL = "gpt-6-sol";
+export const MODEL_URL = "https://aimodelsdev.arcgis.com/gpt-6-sol/openai/v1/responses";
 
 /** The page's origin, with credentials allowed: the SDK sends cookies to ArcGIS hosts. */
 const CORS = { "access-control-allow-origin": "http://127.0.0.1:5186", "access-control-allow-credentials": "true" };
@@ -60,6 +60,8 @@ export type Step =
   | { readonly say: string };
 
 export interface ModelRequest {
+  /** Which model's endpoint it went to. */
+  readonly url: string;
   readonly body: {
     readonly input: readonly Record<string, unknown>[];
     readonly tools?: readonly { name: string }[];
@@ -186,8 +188,9 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       }
     }
 
-    if (address === MODEL_URL) {
-      stubs.modelRequests.push({ body: request.postDataJSON(), headers: request.headers() });
+    // Every model profile's endpoint; the default's is MODEL_URL.
+    if (/^https:\/\/aimodelsdev\.arcgis\.com\/[^/]+\/openai\/v1\/responses$/.test(address)) {
+      stubs.modelRequests.push({ url: address, body: request.postDataJSON(), headers: request.headers() });
       const step = script.shift();
       if (!step) return route.fulfill({ status: 500, headers: CORS });
       return json(route, responseFor(step, stubs.modelRequests.length));

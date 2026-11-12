@@ -59,6 +59,8 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   const model = new ScriptedModel(script);
   const surfaces: HeadlessSurface[] = [];
   const ingested: AgentToRendererMessage[][] = [];
+  /** The model each agent was built for. */
+  const built: string[] = [];
   const runner = createChatRunner({
     session,
     schema: createInlineSchemaIndex([CRIMES]),
@@ -68,10 +70,13 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); } };
     },
     readConnection: () => connection,
-    createAgent: (_settings, hooks) => createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks }),
+    createAgent: (settings, hooks) => {
+      built.push(settings.model);
+      return createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
+    },
     ...(starters ? { opening: { id: OPENING_SURFACE_ID, messages: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } } : {}),
   });
-  return { map, model, runner, surfaces, ingested };
+  return { map, model, runner, surfaces, ingested, built };
 }
 
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
@@ -139,13 +144,17 @@ test("a turn may answer in words alone, and each turn carries the schema and the
   assert.ok(answer.kind === "assistant" && !answer.surface);
 });
 
-test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said", async () => {
-  const { runner, surfaces, model, ingested } = setup([
+test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said, after a switch of model too", async () => {
+  const connection = { ...CONNECTION };
+  const { runner, surfaces, model, ingested, built } = setup([
     ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。"),
     listSurface("r1", "zoomTo", "还是这 2 起。"),
-  ]);
+  ], connection);
   await runner.ask("2015 年的抢劫案");
+  // The user picks another model: the next turn is answered by it, with the conversation and the results as they were.
+  connection.model = "another";
   await runner.ask("再列一次");
+  assert.deepEqual(built, ["scripted", "another"]);
 
   const answers = runner.getState().entries.filter((entry) => entry.kind === "assistant");
   assert.deepEqual(answers.map((entry) => entry.kind === "assistant" && entry.surface?.id), ["turn-1", "turn-2"]);

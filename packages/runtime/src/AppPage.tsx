@@ -25,7 +25,7 @@ import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
@@ -115,6 +115,7 @@ function ChatPanel({ opened, definition, connection }: { readonly opened: Opened
       emptyText="Ask about this map's data."
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
+      composerTools={<ModelPicker connection={connection} />}
     />
   );
 }
