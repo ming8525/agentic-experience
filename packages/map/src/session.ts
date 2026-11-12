@@ -105,6 +105,8 @@ export const MAX_GROUPS = 60;
 
 /** Periods a date field groups by: the parts standardized SQL extracts on every service. */
 export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
+/** What a group of features with no value is shown as: no words, so no language. */
+export const NO_VALUE = "—";
 /** Features an action highlights at most — one service page; past it, the view still moves to them. */
 export const MAX_HIGHLIGHT = 1000;
 /** Queries a per-group run keeps in flight at once. */
@@ -731,7 +733,13 @@ export function createMapSession(port: MapPort): MapSession {
     }
 
     const id = results.nextId();
+    // A group of features with no value would be a row with no label, which a
+    // surface cannot word: a template has no condition. It is shown as NO_VALUE,
+    // and the reply says what that means; its ref still stands for those features.
+    const groupColumns = features ? [] : [...(areas ? [areas.labelField] : []), ...(groupBy ?? [])];
+    const blank = groupColumns.filter((column) => rows.some((row) => row[column] === null || row[column] === undefined));
     const presented = present(layer, rows, dateColumns, features)
+      .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const result = results.add({
       layerId: layer.id,
@@ -774,6 +782,7 @@ export function createMapSession(port: MapPort): MapSession {
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
+      ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
       `Rows are at ${path}/rows, each with: ${quoteList(result.columns)}.`
       + ` ${path}/total is the count and ${path}/description the description.`
       + (features ? "" : " A row's ref names its features: zoomTo and setLayerFilter take { ref }."),
@@ -1215,7 +1224,10 @@ export function createMapSession(port: MapPort): MapSession {
       for (const layer of port.layers) {
         const filter = port.filterOf(layer.id);
         if (!filter) {
-          lines.push(`Layer "${layer.id}": no filter, every feature drawn.`);
+          // A scope can keep few features or none, which the model cannot tell from the schema.
+          lines.push(layer.scope
+            ? `Layer "${layer.id}": no filter; the ${await port.count(layer.id, "1=1")} features the map keeps are drawn.`
+            : `Layer "${layer.id}": no filter, every feature drawn.`);
           continue;
         }
         const [matched, all] = await Promise.all([port.count(layer.id, filter.where, filter.spatial), port.count(layer.id, "1=1")]);

@@ -68,6 +68,9 @@ We are validating a pattern, not finishing a case.
   says so in the reply. A filter is a condition — a where clause and optionally a place
   (`definitionExpression` plus the layer view's `FeatureFilter`); a query inside a filter
   that keeps a place cannot add a second place, and is refused.
+- A definition expression the web map gives a layer is its author's, not a filter: it is the
+  layer's scope (`LayerInfo.scope`), put into every query, count and filter by the port and
+  named in the schema, so a conversation neither sees past it nor clears it.
 - Tools: `queryFeatures` (with statistics, `spatial`, `top`, `groupByArea`, `ignoreFilter`,
   `base`; a feature query highlights and zooms unless `highlight: false` / `zoom: false`), `getFieldValues`,
   `setLayerFilter` / `clearLayerFilter`, `zoomTo` (both take `ref` or `result` too), and
@@ -78,6 +81,9 @@ What the tools hold to, because a model is the reader:
 - A refusal names what exists (the layers, the fields, the columns), so the model can repair.
 - Values are checked before they are compared (`getFieldValues`); field names match
   case-insensitively.
+- A group with no value is shown as `NO_VALUE` ("—", no words, so no language), the reply says
+  what it means for the model to word, and its ref still stands for those features: a template
+  has no condition to label it otherwise.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging,
   no retyping values.
 - Place is named, never drawn: `spatial` takes a source and a relation said from the queried

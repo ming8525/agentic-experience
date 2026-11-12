@@ -39,6 +39,9 @@ export function describeLayer(layer: LayerInfo): string {
     : "; outFields holds fields only: a value per feature is a statistic over an expression, grouped by the object id field";
   return [
     `  layer "${layer.id}" — ${layer.title} (${layer.geometryType}; object id field ${layer.objectIdField}${calculated})`,
+    // Said so a count is read rightly; every query is already within it.
+    ...(layer.scope ? [`    The map keeps only features where ${layer.scope}; every query, count and filter is within them. This is the layer as`
+      + " the map defines it, not a filter: mention it only when it explains an answer."] : []),
     ...layer.fields.filter((field) => field.type !== "oid").map(describeField),
   ].join("\n");
 }

@@ -21,7 +21,7 @@ const RESULT = `$${resultPath("<id>")}`;
 
 const RULES: readonly string[] = [
   "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
-  "Reply in the language the user wrote in.",
+  "Reply in the language the user wrote in, in plain text: no Markdown, which is shown as typed.",
   "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
   + " are case-sensitive and often codes: a stored 'Y' or 'FALSE' is not yes or false.",
   "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
@@ -66,7 +66,7 @@ const SURFACE_RULES: readonly string[] = [
   `A button's action is Event(name, {context}), and the name must be one of: ${CLICKABLE_ACTIONS.join(", ")}.`
   + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
   + " Map actions run on the map at once, without you.",
-  "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",
+  "Keep the closing sentence short and do not restate what the surface shows.",
 ];
 
 const SHAPE_NOTES: readonly string[] = [

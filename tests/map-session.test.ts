@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
-import { createMapSession, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
+import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { CRIMES, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
@@ -101,9 +101,9 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.equal(produced.length, 0);
 });
 
-test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features", async () => {
+test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too", async () => {
   const { map, session, produced, call } = setup();
-  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59, first: JUNE_6_2015 }]];
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59, first: JUNE_6_2015 }, { Primary_Ty: null, count: 3, first: JUNE_6_2015 }]];
 
   const text = await call("queryFeatures", {
     layer: "crimes",
@@ -121,10 +121,13 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   ]);
   assert.deepEqual(query.orderBy, ["count DESC"]);
   assert.equal(produced[0]!.kind, "statistics");
-  assert.deepEqual(produced[0]!.rows, [{ ref: "r1/1", Primary_Ty: "ROBBERY", count: 59, first: "2015-06-06" }]);
+  // A group with no value has no label a surface could word, so it is shown as one, and its ref still stands for those features.
+  assert.deepEqual(produced[0]!.rows, [{ ref: "r1/1", Primary_Ty: "ROBBERY", count: 59, first: "2015-06-06" }, { ref: "r1/2", Primary_Ty: NO_VALUE, count: 3, first: "2015-06-06" }]);
+  assert.equal(produced[0]!.rowConditions![1]!.condition.where, "(1=1) AND (Primary_Ty IS NULL)");
+  assert.match(text, /A Primary_Ty of "—" is the group of features with no value there: word it for the user\./);
   assert.deepEqual(produced[0]!.columns, ["ref", "Primary_Ty", "count", "first"]);
   assert.ok(!methods(map).includes("highlight") && !methods(map).includes("goTo"));
-  assert.match(text, /1 group\./);
+  assert.match(text, /2 groups\./);
   assert.match(text, /A row's ref names its features: zoomTo and setLayerFilter take \{ ref \}/);
 
   // A click on the row: the session writes the group's condition, finds the
@@ -140,7 +143,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   await session.act("setLayerFilter", { ref: "r1/1" });
   assert.deepEqual(map.filterOf("crimes"), robbery);
 
-  assert.match((await session.act("zoomTo", { ref: "r1/2" })).text, /"r1\/2" is not a row of a statistics result.*statistics results so far: r1/);
+  assert.match((await session.act("zoomTo", { ref: "r1/3" })).text, /"r1\/3" is not a row of a statistics result.*statistics results so far: r1/);
   assert.match((await session.act("zoomTo", { ref: "r1/1", layer: "other" })).text, /is on layer "crimes", not "other"/);
 
   // What the row was filtered to is what "these" means next; clearing that
