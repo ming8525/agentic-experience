@@ -17,7 +17,7 @@ import test from "node:test";
 import { getValue, MessageProcessor, NodeResolver } from "@a2ui/web_core/v1_0";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { CommonSchemas, composeCatalog, inLocale, z } from "@agentic-workspace/a2ui/catalog.js";
-import { createSendUi } from "@agentic-workspace/a2ui/express.js";
+import { createSendUi, SurfaceRefusal } from "@agentic-workspace/a2ui/express.js";
 
 const V = "1.0" as const;
 const surfaceId = "s";
@@ -145,7 +145,7 @@ test("the basic formatting functions write en-US whatever the page; inLocale dra
   assert.equal(inLocale(catalog, "zh-CN").id, catalog.id);
 });
 
-test("the renderer still draws an unknown function or a dangling child blank; only the compiler refuses them", () => {
+test("the renderer still draws an unknown function or a dangling child blank, and a path outside formatString as written; only send_ui refuses them", () => {
   // Why every surface goes through `createSendUi` before it reaches a renderer.
   const unknownFunction = open([{ id: "root", component: "Text", text: { "@call": "sumOf", args: { a: 1 } } }]);
   assert.deepEqual(unknownFunction.errors, []);
@@ -156,4 +156,10 @@ test("the renderer still draws an unknown function or a dangling child blank; on
   const sendUi = createSendUi(basicCatalog.derive({ catalogId: "c", components: ["Text", "Column"], functions: ["formatString"] }));
   assert.throws(() => sendUi.parse({ ui: "root = Text(sumOf(1))" }, surfaceId), /Function 'sumOf' is not defined in the catalog/);
   assert.throws(() => sendUi.parse({ ui: 'root = Column([a, gone])\na = Text("x")' }, surfaceId), /non-existent component 'gone'/);
+
+  // A path in a plain string is drawn as written; found live as a total shown as its path.
+  const literal = open([{ id: "root", component: "Text", text: "Total ${/total}" }], { total: 3 });
+  assert.equal(render(literal.processor)?.["text"], "Total ${/total}");
+  assert.throws(() => sendUi.parse({ ui: 'root = Text("Total ${/total}")' }, surfaceId), (error: SurfaceRefusal) => /"root" has "Total \$\{\/total\}" as plain text/.test(error.message) && /formatString/.test(error.advice ?? ""));
+  assert.doesNotThrow(() => sendUi.parse({ ui: 'root = Text(formatString("Total ${/total}"))' }, surfaceId));
 });

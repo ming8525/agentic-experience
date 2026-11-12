@@ -18,6 +18,7 @@ import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
 
 import type { SurfaceCheck } from "./catalog.js";
 import { expandMacros, type Macro } from "./macro.js";
+import { componentsOf, literalTemplates } from "./tree.js";
 
 export type { AgentToRendererMessage };
 
@@ -80,6 +81,21 @@ export class SurfaceRefusal extends Error {
   }
 }
 
+/**
+ * Only formatString interpolates: a `${path}` in any other string is drawn as
+ * written, which the renderer does not report. Found live as a total shown as
+ * its path. Every surface is held to it, whatever its catalog.
+ */
+const interpolatedLiterals: SurfaceCheck = (messages) => {
+  const literals = literalTemplates(componentsOf(messages));
+  return literals.length > 0
+    ? {
+      reason: literals.map(({ componentId, text }) => `component "${componentId}" has ${JSON.stringify(text)} as plain text, which is drawn as written`).join("; "),
+      advice: 'Only formatString fills in ${...}: write formatString("... ${/path} ..."), or bind a lone value as $/path.',
+    }
+    : undefined;
+};
+
 /** A composed catalog (`composeCatalog`) is one: its macros and its parts' checks. */
 export interface SendUiOptions {
   readonly name?: string;
@@ -136,7 +152,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
       const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
       if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
       const expanded = expandMacros(messages, options.macros ?? []);
-      for (const check of options.checks ?? []) {
+      for (const check of [interpolatedLiterals, ...(options.checks ?? [])]) {
         const problem = check(expanded);
         if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
       }
