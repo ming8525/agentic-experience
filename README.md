@@ -12,10 +12,7 @@ The goal is that a user can get map work done by talking — ask about the data,
 locate features, filter what the map shows — and that each answer is drawn as UI rather than
 only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rules.
 
-## Current status
-
-Steps 1–3 of the map direction are done: a map app, its conversation, and a builder that
-binds one.
+## What it does
 
 - **Sign in first.** Everything is one page, and signing in is its own screen in front of
   it (`/login`); the sign-in then holds while you move between the builder and apps.
@@ -34,33 +31,18 @@ binds one.
   portal has a geocoder — and every answer that
   draws gets its own A2UI surface in the transcript. A query can be restricted by place
   (`spatial`: inside, through, near or bordering features of a layer, an earlier result, or
-  the view), ask for the top features of each group (`top`), count per area of another layer
-  (`groupByArea`), look past a filter without clearing it (`ignoreFilter`), or run within an
-  earlier result or row (`base`, for "of these").
+  the view), group by a date's year, month, day or hour, ask for the top features of each
+  group (`top`), count per area of another layer (`groupByArea`), look past a filter without
+  clearing it (`ignoreFilter`), or run within an earlier result or row (`base`, for "of
+  these"). Answers are drawn with layout and the map's buttons, plus the catalogs the app
+  names: `chart` (Vega-Lite charts of results) and `format` (dates, money, plurals).
 - **Buttons in an answer** zoom to a feature or a statistics row's features (`ref`), or
   set/clear a filter, directly on the map with no model call, or send a follow-up (`ask`).
 - **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
   app, `/?webmap=<item id>&intent=…` a map tried without saving one.
 
-```
-packages/core       the model transport. No DOM.
-packages/a2ui       our layer on the official A2UI v1.0 packages: catalogs composed of parts
-                    (ours: LAYOUT, FORMAT, IconButton, CHART), the send tool in Express, surface
-                    walks, one answer's surface. The only package that imports @a2ui/*.
-packages/web        sign-in, in-page navigation, the portal's web map search, page chrome
-packages/map        what a conversation can do to a map. Only src/arcgis/ touches the SDK.
-packages/definition what an app is (map + intent), its checks and its store: the contract
-                    the builder writes and the runtime reads
-packages/chat       a conversation as a transcript and on screen (ChatView), shared by
-                    the app's chat and the builder's
-packages/runtime    the app: map + chat, the turn runner, the map agent and its prompt
-packages/builder    the builder page and its conversation (setTitle, setIntent, setCatalogs), the map
-                    picker, the apps list. Takes only the app's page from the runtime;
-                    the runtime never imports it.
-apps/app            the one deployable: routes, and the sign-in shared by every page
-tests               node:test, no browser; a fake map port and a scripted model
-e2e                 Playwright in Chromium: sign-in, model and map services stubbed
-```
+Packages and what each may import: [`AGENTS.md`](AGENTS.md); the structure for review:
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Run
 
@@ -105,13 +87,12 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered: a stored sign-in survives a reload; no sign-in redirects to `/login?next=…`; a feature
+Covered: a stored sign-in survives a reload, and none redirects to `/login?next=…`; a feature
 query drawn as bound rows, whose locate button zooms with no model call; a SQL-expression
-statistic sent as `MAX(<expression>) DESC`; a calculated column sent as `<expr> AS <name>`, and
-refused to the model where the layer does not advertise it; a statistics row's button zooming
-by `ref`, a follow-up within it by `base`, and a filter that keeps a place; a named place
-found with one unstored geocode and used as a point with a distance; a layer lacking a
-baseline capability stops the map.
+statistic and a calculated column as sent, and refused where the layer does not advertise
+it; a statistics row's button zooming by `ref`, a follow-up within it by `base`, a filter
+that keeps a place; a named place found with one unstored geocode; a chart drawn by vega, a
+mark per bound row; a layer lacking a baseline capability stops the map.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup; it then
@@ -143,15 +124,10 @@ transport replays no reasoning.
 ## Verification
 
 **Automated** (2026-11-12, A2UI v1.0): 76/76 tests pass (`pnpm test`), 10/10 stubbed browser
-journeys pass (`pnpm e2e`, ~13 s), `pnpm typecheck` is clean, `pnpm build` succeeds. A chart
-is drawn by vega in the browser, a mark per bound row (checked by mutation: dropping the rows fails it). The map session is tested against a fake port; turns against a scripted model and
-a headless A2UI surface; the app store against an in-memory `Storage`; the web map search
-against a fake `fetch`. Before the move to A2UI v1.0, these rules were checked by mutation — folding the layer
-filter into queries, refusing bindings to another turn's result, the runtime never
-importing the builder, an ungrouped statistic carrying no record count, the
-builder's tools refusing with no map open, refusing an app on another portal, quoting a
-group's value in the where clause the session writes for `top`, and ordering by a field
-whose name is not an identifier — and each mutation fails a test.
+journeys pass (`pnpm e2e`, ~13 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
+session is tested against a fake port; turns against a scripted model and a headless A2UI
+surface; the app store against an in-memory `Storage`; the web map search against a fake
+`fetch`.
 
 **Live** (GPT-6 Astra on devext, driven through the real UI with Playwright after a human
 sign-in; one run each, so observations rather than rates; answers checked against the
@@ -194,6 +170,7 @@ The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 | pick ChicagoCr, same request | `setIntent` (Chinese, no field names) and `setTitle`; 13 s |
 | preview chat, "2015 年有多少起抢劫？" | 3; 23 s; the conversation survives hiding the preview |
 | Save, Open app, "哪种犯罪最多？" | header went Not saved yet → Saved; the app opened with no second sign-in; ROBBERY 59 first |
+| five new apps described (2026-11-12) | catalogs chosen with the intent: residents asking whether things improve → `chart, format`; duty officers who only locate one case → none, then "add charts" → `chart`; reporters needing weekdays and yearly change → `chart, format`; 5–18 s. `format` comes with every chart, unasked for |
 | `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals |
 | Sign out | back to `/login?next=…` |
 
@@ -214,68 +191,30 @@ The intent changed what was queried, how it was grouped, which columns were show
 the map was used, in all four turns that touched data, not only the wording. Arrest share
 came from the service: `sum` and `avg` over `CASE WHEN Arrest = 'TRUE' …`.
 
-**The same run on A2UI v1.0** (2026-11-11, `send_ui` in Express; intents reworded in
-English, same five messages). Every one of the ten turns drew a surface accepted on the
-first `send_ui`, with no refusal; every value on screen was bound, none blank:
+**On A2UI v1.0** (2026-11-11, `send_ui` in Express; the same messages plus "list every type",
+a 2016 filter and "show that breakdown again"): 15 surfaces in 16 turns, one refusal (a bound
+`count` where the rows have `case_count`, repaired), 22 s per turn on average; every value on
+screen bound, none blank. Single statistics bind `rows/0/<column>`; both summaries count with
+`base` instead of re-listing; "show that breakdown again" bound the earlier result without a
+query and said it predates the filter. Typed numbers that a tool output also holds: none
+but two date-range captions. A legend may still type result values (`STREET`, `FALSE`) as
+words, which no check catches.
 
-| Message | A: requests / s | B: requests / s |
-| --- | --- | --- |
-| 这张地图能告诉我什么？ | 3 / 25 (one statistic, then a card with three `ask` buttons) | 3 / 21 |
-| 最近的情况怎么样？ | 5 / 45 | 6 / 37 (was 6 / 92) |
-| 哪里最需要关注？ | 3 / 25 | 4 / 27 |
-| 2015 年的抢劫案 | 4 / 21 (was 4 / 53) | 4 / 23 |
-| 给我一个总结 | 3 / 24 | 4 / 25 |
+**Catalogs** (2026-11-11/12), apps on this map that name them:
 
-The model wrote Express as asked: `Button(Text(…), action=Event(…))`, `IconButton` per row with
-a bound label, `$/results/<id>` and `$column` paths, `formatNumber` inside `formatString`.
-B's summary now counts (3 cases, 3 without arrest, a date range); A's still lists the rows,
-and adds a legend that types result values (`STREET`, `FALSE`) as text, which no check
-catches. "Where needs attention" again kept the previous turn's 30-day scope in both. A
-single statistic is shown through a one-row `List` template; the prompt had not taught
-binding one row by index (`$/results/<id>/rows/0/<column>`), which the renderer supports.
-
-Rerun after "values are bound, the words about them are the model's", row-index paths and
-earlier results bindable (the same five requests plus: all types listed, a 2016 filter, "show
-that breakdown again"): 15 surfaces in 16 turns (A1 in words), one refusal (B8 bound `count`
-where the rows have `case_count`, repaired), 22 s per turn on average. Single statistics bind
-`rows/0/<column>`; no one-row `List`. Both summaries count with `base` (total, date range, per
-location or district) instead of re-listing. "Show that breakdown again" bound the earlier
-result without a query and said it predates the 2016 filter. Typed numbers that a tool output
-also holds: no counts or rates — but two period captions type a date range taken from a
-result (`2015年5月8日至6月6日`), and the rest are the layer id and years. A4 still glosses values (`STRONGARM - NO WEAPON：…`), now allowed as words about them.
-The map has three types, so no result passed the model's 10-row sample.
-
-The same map as an app that names the `format` catalog (`?catalogs=format`), four requests
-that invite dates: 4 of 4 accepted first time, 9–31 s. `formatDate` was used where it fits —
-a weekday per row (`formatDate($Date, "yyyy-MM-dd EEEE")`) and a date range inside
-`formatString` — and the icon button, now ours in `packages/a2ui`, drew its icons. Weekday
-names came out in English in a Chinese answer — the basic functions write en-US whatever the
-page. Surfaces are now drawn in the page's language (`inLocale`): rerun in a zh-CN browser, a
-weekday per row read 星期二, 0 refusals, 8–25 s. An answer in another language than the
-browser's still names its weekdays in the browser's — left as is, not the common case.
-"Cases per month" cannot group by an expression (`groupBy` takes fields), so the model asked for twelve `SUM(CASE …)` columns in one row and drew them through a one-row
-`List` — the capability gap, not the catalog, shaped that answer.
-
-With `groupBy: [{ field, part }]` (year, month, day, hour, extracted by the service): "per
-month in 2015", "per year" and "robberies by hour" were one query and one surface each,
-accepted first time, 16–29 s; each row's locate button carries the period's ref. The hours
-all came back 0 — the dates carry no time — and the model said so rather than naming a peak.
-
-As an app that names `chart,format`: "cases by type, draw it", "the monthly trend in 2015",
-"how the arrest rate changed by year" and "how many cases in all", twice. Every chart bound
-its data to `$/results/<id>/rows` and named their columns — bars for the three types, a line
-over the five months returned, a line of `AVG(CASE …)` per year beside a row per year — and
-"how many in all" was a sentence, no chart. In the first run each of the three charts was
-refused once on the same miss, a `}` short at the end of the nested spec, which the compiler
-reports only as a line and column; with the refusal quoting the place, the second run had one
-such refusal, repaired in one. 7–54 s. The model said the months not returned are unknown,
-not zero.
-
-The builder choosing catalogs, five new apps on this map: residents asking whether their
-area is getting safer → `chart, format`; duty officers who only locate one case → none, and
-"add charts" after it → `chart`; reporters needing dates with weekdays and yearly change →
-`chart, format`; the district commander's intent above → `chart, format`. Each in one turn
-beside the intent and title, 5–18 s. `format` came along with every chart, unasked for.
+- `format`: four requests that invite dates, 4 of 4 accepted first time; a weekday per row
+  (`formatDate($Date, "yyyy-MM-dd EEEE")`), a date range inside `formatString`. In a zh-CN
+  browser the weekday reads 星期二 (`inLocale`); an answer in another language than the
+  browser's names weekdays in the browser's.
+- `groupBy: [{ field, part }]`: "per month in 2015", "per year", "robberies by hour" were one
+  query and one surface each, 16–29 s. The hours all came back 0 — the dates carry no time —
+  and the model said so.
+- `chart,format`, twice: "cases by type, draw it", "the monthly trend in 2015", "how the
+  arrest rate changed by year", "how many cases in all". Every chart bound
+  `$/results/<id>/rows` and named their columns — bars for the types, a line over the months
+  returned, a line of `AVG(CASE …)` per year — and "how many in all" was a sentence. A brace
+  short at the end of a nested spec is the one recurring refusal; with the refusal quoting
+  the place, it is repaired in one. 7–54 s.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.
@@ -318,7 +257,7 @@ Open: number formatting is a prompt preference, so a model may still bind a raw 
 define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
 `@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The main chunk is ~3.03 MB (~860 kB gzipped); the ArcGIS SDK loads in its own lazy chunks.
+The main chunk is ~2.1 MB (~580 kB gzipped); the ArcGIS SDK and vega load in their own lazy chunks.
 Code splitting the agent harness is the obvious later fix.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,
