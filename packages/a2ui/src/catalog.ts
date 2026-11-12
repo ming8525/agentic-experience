@@ -89,6 +89,14 @@ function entries<E extends { readonly name: string }>(kind: string, wanted: read
   return [...seen.values()];
 }
 
+/** A part drawn with `implementations`: each replaces the component of its name; basic names stay. */
+export function drawnWith(implementations: readonly ComponentApi[]): (part: CatalogPart) => CatalogPart {
+  return (part) => ({
+    ...part,
+    components: part.components?.map((entry) => (typeof entry === "string" ? entry : implementations.find(({ name }) => name === entry.name) ?? entry)),
+  });
+}
+
 /** `T` is what the parts' own components are: schemas headless, React implementations in the page. */
 export function composeCatalog<T extends ComponentApi = ComponentApi>(id: string, parts: readonly CatalogPart[]): ComposedCatalog<T> {
   const source = basicCatalog as unknown as Catalog<ComponentApi>;

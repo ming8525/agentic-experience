@@ -17,6 +17,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
@@ -36,7 +37,7 @@ import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { createBuilderAgent } from "./agent/builder-agent.js";
-import { BUILDER_OPENING_ID, builderCatalog, builderOpening } from "./agent/builder-opening.js";
+import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { MapPicker } from "./MapPicker.js";
 
@@ -83,13 +84,15 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   readConnection.current = connection.read;
 
   const conversation = useMemo(() => {
-    const catalog = builderCatalog<ReactCatalogComponent>();
+    const composed = builderCatalog<ReactCatalogComponent>(DISPLAY_COMPONENTS);
+    const catalog = composed.catalog;
     // The opening's buttons answer through the runner they belong to.
     let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
     runner = createBuilderRunner<BuilderSurface>({
       opening: {
         id: BUILDER_OPENING_ID,
-        messages: builderOpening(catalog),
+        messages: builderOpening(composed),
+        actions: { [CHOOSE_MAP_ACTION]: () => setPicking(true) },
         createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
       },
       readConnection: () => readConnection.current(),
@@ -125,6 +128,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }, []);
 
   useEffect(() => setProblem(null), [binding, title, intent, catalogs, starters]);
+  // The opening names the open map and starts the conversation only once there is one.
+  const openTitle = map && map.itemId === binding?.itemId ? map.title : null;
+  useEffect(() => conversation.updateOpening(openingMapUpdate(openTitle)), [conversation, openTitle]);
 
   if (appId && !existing) {
     return (

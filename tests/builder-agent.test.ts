@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createBuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
-import { BUILDER_OPENING_ID, builderCatalog, builderOpening, DRAFT_REQUEST } from "@agentic-workspace/builder/agent/builder-opening.js";
+import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, DRAFT_REQUEST, openingMapUpdate } from "@agentic-workspace/builder/agent/builder-opening.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import { CRIMES } from "./support/fake-map.js";
@@ -102,25 +102,42 @@ test("an intent or title past the saved definition's limits, a catalog there is 
   assert.deepEqual(blind.state, { title: "", intent: "", catalogs: [], starters: [] });
 });
 
-test("the builder opens with the steps, drawn without the model, and its draft button is the author's first message", async () => {
+test("the builder opens with the steps, drawn without the model; it starts the conversation once a map is open, and its draft button is the author's first message", async () => {
   const model = new ScriptedModel([{ says: "已起草。" }]);
   const { access } = draft();
-  const catalog = builderCatalog();
+  const composed = builderCatalog();
+  const catalog = composed.catalog;
   let surface: HeadlessSurface | undefined;
+  let picked = 0;
   const runner = createBuilderRunner({
     readConnection: () => ({ baseURL: "https://models.example/v1", model: "scripted", token: "t" }),
     createAgent: (_settings, hooks) => createBuilderAgent({ draft: access, model, ...hooks }),
-    opening: { id: BUILDER_OPENING_ID, messages: builderOpening(catalog), createSurface: () => (surface = createHeadlessSurface(catalog)) },
+    opening: {
+      id: BUILDER_OPENING_ID,
+      messages: builderOpening(composed),
+      createSurface: () => (surface = createHeadlessSurface(catalog)),
+      actions: { [CHOOSE_MAP_ACTION]: () => (picked += 1) },
+    },
   });
   assert.equal(model.calls, 0);
   assert.deepEqual(surface!.errors, []);
-  assert.match(String(surface!.nodes().find((node) => node.componentId === "choose")?.["text"]), /Map button/);
+  const node = (id: string) => surface!.nodes().find((each) => each.componentId === id);
+  assert.equal(node("choose_subtitle")?.["text"], "None is open yet.");
+  assert.equal(node("draft")?.["isValid"], false, "nothing to draft for until a map is open");
 
-  await surface!.click("draft");
+  await surface!.click("pick");
+  const pick = surface!.actions.at(-1)!;
+  await runner.click(pick.name, pick.context);
+  assert.equal(picked, 1, "its first step opens the page's picker");
+  runner.updateOpening(openingMapUpdate("Hydrants"));
+  assert.equal(node("choose_subtitle")?.["text"], "Hydrants is open.");
+  assert.equal(node("draft")?.["isValid"], true);
+
+  await surface!.click("draft", node("draft")?.["dataPath"] as string);
   const action = surface!.actions.at(-1)!;
   await runner.click(action.name, action.context);
   assert.equal(model.calls, 1);
-  assert.deepEqual(runner.getState().entries.map((entry) => entry.kind), ["assistant", "user", "assistant"]);
+  assert.deepEqual(runner.getState().entries.map((entry) => entry.kind), ["user", "assistant"], "once the author has said something, the opening goes");
   assert.match(model.seen[0]!, new RegExp(`The author says: ${DRAFT_REQUEST}`));
   assert.doesNotMatch(model.seen[0]!, /Earlier in this conversation/, "the opening is not a sentence the turn carries");
 });

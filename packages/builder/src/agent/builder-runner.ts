@@ -8,7 +8,7 @@
  * transcript, as the app's are.
  */
 
-import { askedText, createTranscript, turnHooks, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { BuilderAgent } from "./builder-agent.js";
@@ -23,29 +23,46 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
   createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent;
   readConnection(): ConnectionSettings | null;
   /** What the builder shows before anyone asks, as the first answer. */
-  readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[]; createSurface(): S };
+  readonly opening?: {
+    readonly id: string;
+    readonly messages: readonly AgentToRendererMessage[];
+    createSurface(): S;
+    /** Its buttons the page answers, such as opening the map picker, by action name. */
+    readonly actions?: Readonly<Record<string, () => void>>;
+  };
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
   /** A button in the opening. */
   click(name: string, context: Record<string, unknown>): Promise<void>;
+  /** Messages for the opening's surface, such as a change to its data model. */
+  updateOpening(messages: readonly AgentToRendererMessage[]): void;
 }
 
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
   const transcript = createTranscript<S>();
   const { append } = transcript;
   let agent: { readonly model: string; readonly agent: BuilderAgent } | undefined;
+  let opening: S | undefined;
+  let openingEntry: ChatEntry<S> | undefined;
   if (options.opening) {
-    const view = options.opening.createSurface();
+    const view = opening = options.opening.createSurface();
     view.ingest(options.opening.messages);
     // No text, so it is not a sentence the next turn carries.
-    append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
+    openingEntry = { kind: "assistant", text: "", surface: { id: options.opening.id, view } };
+    append(openingEntry);
   }
 
   async function ask(text: string): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
+    // The opening is a way in: once the author says anything, it goes. The map is changed from the header after.
+    if (openingEntry) {
+      transcript.remove(openingEntry);
+      openingEntry = undefined;
+      opening = undefined;
+    }
     append({ kind: "user", text });
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in again." });
@@ -70,7 +87,13 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     getState: transcript.getState,
     subscribe: transcript.subscribe,
     ask,
+    updateOpening: (messages) => opening?.ingest(messages),
     async click(name, context) {
+      const pageAction = options.opening?.actions?.[name];
+      if (pageAction) {
+        pageAction();
+        return;
+      }
       const asked = askedText(name, context);
       if (asked !== undefined) {
         await ask(asked);

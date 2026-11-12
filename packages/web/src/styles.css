@@ -2,6 +2,7 @@
   font-family: "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: #122e45;
   background: #f1f5fa;
+  color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --ink: #122e45;
@@ -23,7 +24,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 }
 code { font-family: "SFMono-Regular", Consolas, monospace; font-size: .82em; overflow-wrap: anywhere; }
 p { line-height: 1.75; }
-h1, h2, h3, h4 { font-family: "Avenir Next", "PingFang SC", sans-serif; }
+h1, h2, h3, h4, h5, h6 { font-family: "Avenir Next", "PingFang SC", sans-serif; }
 .app-shell { max-width: 1320px; margin: auto; padding: 0 48px; }
 .masthead { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 92px; border-bottom: 1px solid var(--line); }
 .wordmark { display: inline-flex; align-items: center; gap: 11px; font-family: "Avenir Next", sans-serif; font-size: 18px; font-weight: 600; text-decoration: none; }
