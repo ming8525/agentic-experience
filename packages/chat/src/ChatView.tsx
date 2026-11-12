@@ -23,6 +23,8 @@ export interface ChatViewProps<S> {
   /** The composer's accessible name; its placeholder is this with an ellipsis. */
   readonly composerLabel: string;
   readonly renderSurface?: (view: S) => ReactNode;
+  /** Controls beside the composer, such as which model answers. */
+  readonly composerTools?: ReactNode;
 }
 
 type Step = Extract<ChatEntry, { kind: "step" }>;
@@ -116,7 +118,7 @@ function Entry<S>({ entry, renderSurface }: { readonly entry: Exclude<ChatEntry<
   }
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
@@ -146,15 +148,24 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
               void source.ask(text);
             }}
           >
-            <input
-              type="text"
-              aria-label={composerLabel}
-              placeholder={`${composerLabel}…`}
-              value={draft}
-              disabled={state.busy}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button type="submit" disabled={state.busy || !draft.trim()}>Send</button>
+            <div className="chat-composer-box">
+              <input
+                type="text"
+                aria-label={composerLabel}
+                placeholder={`${composerLabel}…`}
+                value={draft}
+                disabled={state.busy}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <div className="chat-composer-bar">
+                {composerTools}
+                <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={state.busy || !draft.trim()}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            </div>
           </form>
         )
         : <p className="chat-note">Not signed in.</p>}

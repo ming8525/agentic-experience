@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import { AUTH_LIMITS, authErrorMessage, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
 import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/web/auth/oauth-message.js";
 import { normalizePortal, pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
-import { DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
+import { DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
 
 const origin = "http://127.0.0.1:4174";
 const TOKEN = "SYNTHETIC-access-token-NOT-REAL";
@@ -117,7 +117,7 @@ test("the authorize URL is exact S256 PKCE, the token request is browser-direct,
   await until(() => h.auth.getSnapshot().phase === "connected");
   publicSnapshots.push(h.auth.getSnapshot());
   assert.equal(h.auth.readConnection()?.token, TOKEN);
-  assert.equal(h.auth.readConnection()?.baseURL, MODEL_PROFILES[0].baseURL);
+  assert.equal(h.auth.readConnection()?.baseURL, MODEL_PROFILES.find((profile) => profile.model === DEFAULT_MODEL)!.baseURL);
   assert.equal(h.timers.size, 1, "only expiry timer survives success");
   const publicJSON = JSON.stringify([h.auth, publicSnapshots, h.notices]);
   for (const secret of [TOKEN, REFRESH, CODE, body.get("code_verifier")!, url.searchParams.get("state")!]) assert.equal(publicJSON.includes(secret), false);

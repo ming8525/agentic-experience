@@ -8,7 +8,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { ITEM_ID, LAYER_ID, PORTAL } from "../fixtures/map.js";
-import { seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
+import { MODEL_URL, seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
   const stubs = await stub(page, options);
@@ -221,9 +221,14 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
 
   // The click left the row as the focus; the next turn is told so, and a query
   // with base sends the row's condition and the new one, not a retyped where.
+  // The user picks another model beside the composer: it answers from the next message on.
+  expect(stubs.modelRequests.every((request) => request.url === MODEL_URL)).toBe(true);
+  await page.getByRole("combobox", { name: "Model" }).selectOption({ label: "Advanced" });
   await ask(page, "Of these, which are from 2015?");
   await expect(page.getByText("Found them.")).toBeVisible();
   expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
+  expect(stubs.modelRequests[2]!.url).toBe("https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1/responses");
+  expect(stubs.modelRequests[2]!.body["model"]).toBe("gpt-6-astra");
   expect(stubs.queries.some((params) => params.get("where") === "((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)")).toBe(true);
 
   await ask(page, "Only 2015, near case 2.");

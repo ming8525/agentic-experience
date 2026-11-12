@@ -34,7 +34,7 @@ export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extend
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
   const transcript = createTranscript<S>();
   const { append } = transcript;
-  let agent: BuilderAgent | undefined;
+  let agent: { readonly model: string; readonly agent: BuilderAgent } | undefined;
   if (options.opening) {
     const view = options.opening.createSurface();
     view.ingest(options.opening.messages);
@@ -53,8 +53,11 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     }
     transcript.setBusy(true);
     try {
-      agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) });
-      const outcome = await agent.generate({ userText: text, history });
+      // The model chosen now; the conversation carries sentences, so a switch loses nothing.
+      if (agent?.model !== connection.model) {
+        agent = { model: connection.model, agent: options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) }) };
+      }
+      const outcome = await agent.agent.generate({ userText: text, history });
       if (outcome.text) append({ kind: "assistant", text: outcome.text });
     } catch (error) {
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}` });

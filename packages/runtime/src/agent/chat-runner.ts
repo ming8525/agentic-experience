@@ -53,7 +53,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { session, schema } = options;
   const transcript = createTranscript<S>();
   const { append } = transcript;
-  let agent: MapAgent | undefined;
+  let agent: { readonly model: string; readonly agent: MapAgent } | undefined;
   let turns = 0;
   if (options.opening) {
     const view = options.createSurface();
@@ -62,11 +62,15 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
   }
 
+  /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): MapAgent {
-    agent ??= options.createAgent(connection, {
-      onCalled: (name, summary) => append({ kind: "step", name, text: summary }),
-    });
-    return agent;
+    if (agent?.model !== connection.model) {
+      agent = {
+        model: connection.model,
+        agent: options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) }),
+      };
+    }
+    return agent.agent;
   }
 
   async function ask(text: string): Promise<void> {

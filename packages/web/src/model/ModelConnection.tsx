@@ -28,18 +28,36 @@ export function useModelConnection(onChange: (notice: string) => void) {
 export type ModelConnection = ReturnType<typeof useModelConnection>;
 
 /**
- * Who is signed in, in the masthead.
- *
- * The only trace the connection leaves on a working page. Signing out is here
- * because it is the one thing someone looks for and would otherwise have to
- * reload to find.
+ * Signing out, in the masthead. It is here because it is the one thing
+ * someone looks for and would otherwise have to reload to find.
  */
 export function ConnectionBadge({ connection }: { readonly connection: ModelConnection }) {
   return (
     <span className="connection-badge">
-      <span className="subtle">{MODEL_PROFILES.find((entry) => entry.model === connection.model)!.label}</span>
       <button type="button" className="link-button" onClick={connection.disconnect}>Sign out</button>
     </span>
+  );
+}
+
+/**
+ * Which model answers, beside the composer: a conversation may switch as it
+ * goes, and the next message is answered by the one chosen. The sign-in is
+ * the Portal's, so it holds across models.
+ */
+export function ModelPicker({ connection }: { readonly connection: ModelConnection }) {
+  const chosen = MODEL_PROFILES.find((entry) => entry.model === connection.model)!;
+  return (
+    <select
+      className="model-picker"
+      aria-label="Model"
+      title={chosen.label}
+      value={connection.model}
+      onChange={(event) => connection.changeModel(event.target.value)}
+    >
+      {MODEL_PROFILES.map((entry) => (
+        <option key={entry.model} value={entry.model} title={entry.label}>{entry.tier}</option>
+      ))}
+    </select>
   );
 }
 
@@ -62,7 +80,6 @@ export interface LoginPageProps {
 
 export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPageProps) {
   const busy = connection.phase === "authorizing" || connection.phase === "exchanging";
-  const profile = MODEL_PROFILES.find((entry) => entry.model === connection.model)!;
   const error = authErrorMessage(connection.error);
 
   return (
@@ -93,17 +110,6 @@ export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPagePro
               onChange={(event) => connection.changePortal(event.target.value)}
             />
           </label>
-          <label htmlFor="model-profile">Model
-            <select
-              id="model-profile"
-              value={connection.model}
-              onChange={(event) => connection.changeModel(event.target.value)}
-            >
-              {MODEL_PROFILES.map((entry) => (
-                <option key={entry.model} value={entry.model}>{entry.label}</option>
-              ))}
-            </select>
-          </label>
         </div>
 
         <div className="dialogue-actions connection-actions">
@@ -118,17 +124,13 @@ export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPagePro
 
         {error && <p className="dialogue-error connection-error" role="alert">{error}</p>}
 
-        <p className="connection-hint">
-          Target service: <code>{new URL(profile.baseURL).host}</code> · <code>{profile.model}</code> · Responses API
-        </p>
         <details className="login-detail">
           <summary>What signing in does, and does not do</summary>
           <p className="connection-hint" id="connection-hint">
             The authorization is kept in this tab's session storage, so a reload stays signed in, and
             it is refreshed before it expires while the Portal's refresh token lasts. The builder and
             every app share it; a new tab signs in for itself, and closing the tab forgets it. Changing the Portal clears the authorization;
-            changing the model cancels an unfinished sign-in but keeps a valid authorization for the same
-            Portal. Signing out ends this application's connection only; it does not sign you out of the
+            the model is chosen beside each conversation and changing it keeps the authorization. Signing out ends this application's connection only; it does not sign you out of the
             Portal web session.
           </p>
           <p className="connection-hint">

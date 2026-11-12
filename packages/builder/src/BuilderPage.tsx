@@ -33,7 +33,7 @@ import {
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
-import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { createBuilderAgent } from "./agent/builder-agent.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening } from "./agent/builder-opening.js";
@@ -226,6 +226,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             emptyText="Who is this app for, and what will they want to find out from the map?"
             composerLabel="Describe the app"
             renderSurface={renderSurface}
+            composerTools={<ModelPicker connection={connection} />}
           />
         </section>
         <section className="builder-preview" aria-label="Preview">
