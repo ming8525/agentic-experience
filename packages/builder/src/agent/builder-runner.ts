@@ -8,7 +8,7 @@
  * transcript, as the app's are.
  */
 
-import { askedText, createTranscript, type ChatSource } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { BuilderAgent } from "./builder-agent.js";
@@ -20,7 +20,7 @@ export interface BuilderSurface {
 
 export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** Built once, the first time a turn has a connection. */
-  createAgent(connection: ConnectionSettings, hooks: { onCalled(name: string, summary: string): void }): BuilderAgent;
+  createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent;
   readConnection(): ConnectionSettings | null;
   /** What the builder shows before anyone asks, as the first answer. */
   readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[]; createSurface(): S };
@@ -55,7 +55,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
       if (agent?.model !== connection.model) {
-        agent = { model: connection.model, agent: options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) }) };
+        agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
       }
       const outcome = await agent.agent.generate({ userText: text, history });
       if (outcome.text) append({ kind: "assistant", text: outcome.text });

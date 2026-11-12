@@ -129,7 +129,9 @@ user clicks `ask` → its text is the next message
 - One message per answer: the model's `createSurface` with its components, and the results it
   binds (this turn's, or earlier ones the session holds) put in as its data model by the Host.
   The Host names the surface, not the model.
-- A tool call is a `step` in the transcript, folded on screen to one line per turn.
+- A tool call is a `step` in the transcript, shown as it lands and folded to one line once the turn
+  ends; while a turn runs, the chat names what it is doing — the model or a tool — and for how long
+  (`reportActivity`, in both conversations).
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the

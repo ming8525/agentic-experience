@@ -81,9 +81,18 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
 
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
 
-test("a turn lands its surface, its result and the components that bind it in one message, and a row's click runs on the map without the model", async () => {
+test("a turn says what it is doing as it does it, lands its surface, its result and the components that bind it in one message, and a row's click runs on the map without the model", async () => {
   const { runner, map, model, surfaces, ingested } = setup([ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。")]);
+  const doing: string[] = [];
+  let last: unknown;
+  runner.subscribe(() => {
+    const { activity } = runner.getState();
+    if (activity && activity !== last) doing.push(activity.kind === "tool" ? activity.name : activity.kind);
+    last = activity;
+  });
   await runner.ask("2015 年的抢劫案在哪？");
+  assert.deepEqual(doing, ["model", "queryFeatures", "model", "send_ui"], "each round is reported as it starts");
+  assert.equal(runner.getState().activity, undefined, "and ends with the turn");
 
   assert.equal(ingested.length, 1);
   assert.equal(ingested[0]!.length, 1, "createSurface carries the components and the data model");

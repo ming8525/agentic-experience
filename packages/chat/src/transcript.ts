@@ -34,9 +34,14 @@ export type ChatEntry<S = unknown> =
   | { readonly kind: "note"; readonly text: string }
   | { readonly kind: "error"; readonly text: string };
 
+/** What a running turn is doing now: waiting on the model, or running one of its tools. */
+export type ChatActivity = { readonly kind: "model" } | { readonly kind: "tool"; readonly name: string };
+
 export interface ChatState<S = unknown> {
   readonly entries: readonly ChatEntry<S>[];
   readonly busy: boolean;
+  /** Set only while busy. */
+  readonly activity?: ChatActivity;
 }
 
 /** What a view needs: a transcript to read and a way to ask. */
@@ -50,9 +55,25 @@ export interface Transcript<S = unknown> {
   getState(): ChatState<S>;
   subscribe(listener: () => void): () => void;
   append(entry: ChatEntry<S>): void;
+  /** A turn starts or ends; its activity ends with it. */
   setBusy(busy: boolean): void;
+  setActivity(activity: ChatActivity): void;
   /** The last sentences, oldest first, for the next turn. */
   dialogue(): DialogueMessage[];
+}
+
+/** What an agent tells a running turn: each tool it called, and what it is doing now. */
+export interface TurnHooks {
+  onCalled(name: string, summary: string): void;
+  onActivity(activity: ChatActivity): void;
+}
+
+/** The hooks that write an agent's turn into `transcript`. */
+export function turnHooks(transcript: Pick<Transcript, "append" | "setActivity">): TurnHooks {
+  return {
+    onCalled: (name, summary) => transcript.append({ kind: "step", name, text: summary }),
+    onActivity: (activity) => transcript.setActivity(activity),
+  };
 }
 
 export function createTranscript<S = unknown>(): Transcript<S> {
@@ -71,7 +92,10 @@ export function createTranscript<S = unknown>(): Transcript<S> {
       return () => listeners.delete(listener);
     },
     append: (entry) => update({ entries: [...state.entries, entry] }),
-    setBusy: (busy) => update({ busy }),
+    setBusy: (busy) => update({ busy, activity: undefined }),
+    setActivity: (activity) => {
+      if (state.busy) update({ activity });
+    },
     dialogue: () => state.entries
       .flatMap((entry): DialogueMessage[] =>
         entry.kind === "user" || (entry.kind === "assistant" && entry.text) ? [{ role: entry.kind, text: entry.text }] : [])
