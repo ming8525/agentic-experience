@@ -370,6 +370,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-steps { color: var(--muted); font-size: 11px; }
 .chat-steps summary { cursor: pointer; width: fit-content; list-style-position: inside; }
 .chat-steps summary:hover { color: var(--ink); }
+.chat-elapsed { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.7; }
 .chat-steps ol { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .chat-error { padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
 /* One box: what you write on top, how it is sent underneath. */

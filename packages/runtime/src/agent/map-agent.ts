@@ -22,7 +22,7 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ContractTool, ANY_ARGUMENTS, endWhen, lastText } from "@agentic-workspace/core/model/tool-loop.js";
+import { ContractTool, ANY_ARGUMENTS, endWhen, lastText, reportActivity, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { knownActions } from "./actions.js";
@@ -52,6 +52,8 @@ export interface MapAgentOptions {
   readonly model?: BaseLanguageModel;
   /** Every tool call, with the first line of what the model was told. */
   onCalled?(name: string, summary: string): void;
+  /** Each model call and tool call as it starts. */
+  onActivity?(activity: TurnActivity): void;
 }
 
 export interface MapTurnOutcome {
@@ -144,6 +146,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       middleware: [
         // A turn that drew is done: no model call for a sentence it already said.
         endWhen(() => submission.accepted !== null),
+        reportActivity((activity) => options.onActivity?.(activity)),
         createFilesystemMiddleware({
           tools: ["read_file"],
           backend: new StateBackend(),

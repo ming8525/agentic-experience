@@ -1,7 +1,7 @@
 /**
- * A conversation on screen: the transcript, "Working…", and the composer.
- * What the model called in a turn is folded to one line, so the answer is
- * what the eye lands on.
+ * A conversation on screen: the transcript, what a running turn is doing, and
+ * the composer. What the model called in a turn shows as it is called, then
+ * folds to one line once the turn ends, so the answer is what the eye lands on.
  *
  * Shared by the app's chat and the builder's. It knows nothing about maps or
  * agents — only a source with a transcript to read and a way to ask — so the
@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import type { ChatEntry, ChatSource } from "./transcript.js";
+import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
 
 export interface ChatViewProps<S> {
   readonly source: ChatSource<S>;
@@ -29,15 +29,35 @@ export interface ChatViewProps<S> {
 
 type Step = Extract<ChatEntry, { kind: "step" }>;
 
-/** Consecutive steps — what one turn called — folded to one line that opens to show them. */
-function Steps({ steps }: { readonly steps: readonly Step[] }) {
+/** Consecutive steps — what one turn called — folded to one line that opens to show them; open while the turn runs. */
+function Steps({ steps, live }: { readonly steps: readonly Step[]; readonly live: boolean }) {
   const names = steps.map((step) => step.name).join(", ");
   return (
     <li className="chat-steps">
-      <details>
+      <details open={live}>
         <summary>{steps.length === 1 ? "1 step" : `${steps.length} steps`}: {names}</summary>
         <ol>{steps.map((step, index) => <li key={index}>{step.name}: {step.text}</li>)}</ol>
       </details>
+    </li>
+  );
+}
+
+/**
+ * What a running turn is doing, and for how long: a model round is most of a
+ * turn's time, so the wait is named rather than left as one word.
+ */
+function Pending({ activity }: { readonly activity?: ChatActivity }) {
+  const [started] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((count) => count + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.floor((Date.now() - started) / 1000);
+  const doing = !activity ? "Working" : activity.kind === "model" ? "Thinking" : `Running ${activity.name}`;
+  return (
+    <li className="chat-note chat-pending" data-testid="chat-pending">
+      {doing}…{seconds > 0 && <span className="chat-elapsed">{seconds}s</span>}
     </li>
   );
 }
@@ -125,15 +145,16 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
   useEffect(() => {
     void end.current?.scrollIntoView({ block: "end" });
   }, [state.entries.length, state.busy]);
+  const groups = grouped(state.entries);
 
   return (
     <>
       <ol className="chat-log" data-testid="chat-log">
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
-        {grouped(state.entries).map((item, index) => ("kind" in item
+        {groups.map((item, index) => ("kind" in item
           ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} />
-          : <Steps key={index} steps={item} />))}
-        {state.busy && <li className="chat-note chat-pending">Working…</li>}
+          : <Steps key={index} steps={item} live={state.busy && index === groups.length - 1} />))}
+        {state.busy && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>
       {ready

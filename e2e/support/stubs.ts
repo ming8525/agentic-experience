@@ -79,6 +79,8 @@ export interface StubOptions {
   readonly statistics?: (params: URLSearchParams) => readonly Record<string, unknown>[];
   /** A definition expression the web map gives its layer. */
   readonly scope?: string;
+  /** How long the model takes to answer, so a running turn can be seen. */
+  readonly modelDelayMs?: number;
 }
 
 export interface Stubs {
@@ -193,7 +195,9 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       stubs.modelRequests.push({ url: address, body: request.postDataJSON(), headers: request.headers() });
       const step = script.shift();
       if (!step) return route.fulfill({ status: 500, headers: CORS });
-      return json(route, responseFor(step, stubs.modelRequests.length));
+      const index = stubs.modelRequests.length;
+      if (options.modelDelayMs) await new Promise((resolve) => setTimeout(resolve, options.modelDelayMs));
+      return json(route, responseFor(step, index));
     }
 
     if (address === `${portal}/portals/self`) return json(route, PORTAL_SELF);

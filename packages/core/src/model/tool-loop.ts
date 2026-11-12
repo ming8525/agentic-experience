@@ -87,6 +87,28 @@ export function endWhen(done: () => boolean): AgentMiddleware {
   } as unknown as AgentMiddleware;
 }
 
+/** What a turn is doing now: waiting on the model, or running one of its tools. */
+export type TurnActivity = { readonly kind: "model" } | { readonly kind: "tool"; readonly name: string };
+
+/**
+ * Reports each model call and tool call as it starts. A model round is most
+ * of a turn's time, so the person waiting is told which round it is, not only
+ * that something is running.
+ */
+export function reportActivity(report: (activity: TurnActivity) => void): AgentMiddleware {
+  return {
+    name: "ReportActivity",
+    wrapModelCall: (request: ModelCall, handler) => {
+      report({ kind: "model" });
+      return handler(request);
+    },
+    wrapToolCall: (request, handler) => {
+      report({ kind: "tool", name: request.toolCall.name });
+      return handler(request);
+    },
+  };
+}
+
 /**
  * The assistant's prose for this turn.
  *

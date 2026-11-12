@@ -21,7 +21,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ANY_ARGUMENTS, ContractTool, lastText } from "@agentic-workspace/core/model/tool-loop.js";
+import { ANY_ARGUMENTS, ContractTool, lastText, reportActivity, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import {
   APP_CATALOGS, checkCatalogs, checkIntent, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
@@ -50,6 +50,8 @@ export interface BuilderAgentOptions {
   /** Overrides the transport. Tests pass a scripted model. */
   readonly model?: BaseLanguageModel;
   onCalled?(name: string, summary: string): void;
+  /** Each model call and tool call as it starts. */
+  onActivity?(activity: TurnActivity): void;
 }
 
 export interface BuilderTurnOutcome {
@@ -133,6 +135,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       tools,
       subagents: [],
       middleware: [
+        reportActivity((activity) => options.onActivity?.(activity)),
         createFilesystemMiddleware({ tools: ["read_file"], backend: new StateBackend(), toolTokenLimitBeforeEvict: TOOL_RESULT_TOKEN_LIMIT }),
       ],
     });

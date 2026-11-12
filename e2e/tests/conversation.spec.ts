@@ -59,16 +59,27 @@ const LIST: Step = {
   },
 };
 
-test("a feature query is sent to the service, its rows are drawn bound, and a row's locate runs on the map without the model", async ({ page }) => {
+test("a feature query is sent to the service, the turn shows its steps as they run, its rows are drawn bound, and a row's locate runs on the map without the model", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"] } },
       saying(LIST, "Here are the robberies of 2015."),
     ],
+    modelDelayMs: 1500,
   });
   await ask(page, "Where were the robberies in 2015?");
 
+  // While it runs: what it is doing, and each step as it lands, open; once answered, folded.
+  const pending = page.getByTestId("chat-pending");
+  await expect(pending).toHaveText(/^Thinking…/);
+  const step = page.getByText(/^queryFeatures: Result r1 — Robberies in 2015/);
+  await expect(step).toBeVisible();
+  await expect(pending).toHaveText(/^Thinking…\d+s$/);
+
   await expect(page.getByText("Here are the robberies of 2015.")).toBeVisible();
+  await expect(pending).toBeHidden();
+  await expect(step).toBeHidden();
+  await expect(page.getByText("1 step: queryFeatures")).toBeVisible();
   const query = sent(stubs, (params) => params.get("where") === "Year = 2015 AND Primary_Ty = 'ROBBERY'" && params.get("returnGeometry") === "false" && !params.has("returnCountOnly"));
   expect(query.get("outFields")).toBe("FID,Case_Numbe");
 

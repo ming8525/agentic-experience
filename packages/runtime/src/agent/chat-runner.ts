@@ -18,7 +18,7 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { askedText, createTranscript, type ChatEntry, type ChatSource } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
@@ -36,7 +36,7 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
   /** Built once, the first time a turn has a connection. */
-  createAgent(connection: ConnectionSettings, hooks: { onCalled(name: string, summary: string): void }): MapAgent;
+  createAgent(connection: ConnectionSettings, hooks: TurnHooks): MapAgent;
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
   readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[] };
@@ -65,10 +65,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): MapAgent {
     if (agent?.model !== connection.model) {
-      agent = {
-        model: connection.model,
-        agent: options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) }),
-      };
+      agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
     }
     return agent.agent;
   }
