@@ -155,7 +155,7 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
 - `tree.ts` — generic walks of a surface (components, bindings, data writes, events,
   template scopes, child properties from the catalog's `componentRefMap`). No rule in it.
 - `surface.ts`, `SurfaceView.tsx` — one answer's processor and surface, headless or drawn
-  light (`a2ui-light`).
+  light (`a2ui-light`); dates and plurals in the page's language (`inLocale`).
 
 Limits, pinned in `tests/a2ui-renderer-contract.test.ts`:
 
