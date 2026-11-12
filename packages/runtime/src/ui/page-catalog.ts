@@ -16,5 +16,5 @@ import { MAP_ICONS } from "./map-icons.js";
 
 export function pageCatalog(catalogs: readonly AppCatalogName[] = []) {
   const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, iconButton(MAP_ICONS), vegaChart]);
-  return { catalog, drawn: inLocale(catalog, navigator.language) };
+  return { catalog, drawn: inLocale(catalog.catalog, navigator.language) };
 }

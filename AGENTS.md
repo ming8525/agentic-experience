@@ -134,17 +134,21 @@ user clicks `ask` → its text is the next message
 **Enforced:** the map changes only through tools and the three click actions; no HTML, JSX,
 CSS or JS — A2UI only, compiled and checked against the catalog before any renderer sees it;
 `Text` has no Markdown renderer, so nothing a model writes becomes HTML.
-**Checked today, open to change** (`packages/runtime/src/agent/map-agent.ts`, one place each):
-the model writes no data; a surface binds results the session holds (the Host puts each it
-binds in its data model); a binding into a result names a part, row or column it has; a chart's
-data is a result's rows, bound, and its fields are their columns; a button names an action
-something answers. These are where the app stands, not principles — revise
+**Checked today, open to change** — `send_ui` checks, each kept by what it is about and listed
+in `packages/runtime/src/agent/map-agent.ts`: the data model is the Host's and holds only
+results — the model writes none, a surface binds results the session holds, by a part, row or
+column they have (`result-bindings.ts`, over `results.ts`'s paths); a chart's data is rows,
+bound (the chart part's own check), its fields their columns; a button names an action
+something answers (`actions.ts`). These are where the app stands, not principles — revise
 them from live runs.
 **Preferences** (`packages/runtime/src/agent/map-prompt.ts`): draw when there is something to
 look at or act on, a single number in words, values bound and the words about them the model's,
-a summary counts rather than re-lists, reply in the user's language. Shapes that read well
-(`SURFACE_SHAPES`) are Express to start from, not templates, with placeholder names; each
-compiles (`tests/map-turns.test.ts`).
+a summary counts rather than re-lists, reply in the user's language. Shapes that read well are
+the catalog's examples (`answer-shapes.ts`): Express to start from, not templates, with
+placeholder names; each compiles (`tests/map-turns.test.ts`).
+**One owner each:** a button's actions, what each carries and its icon follow `MAP_ACTIONS`
+through `actions.ts` and `map-icons.ts`, so an action without them does not compile; `ask` is
+the chat's (`ASK_ACTION`), shared by both conversations; `/results/<id>` is `results.ts`'s.
 
 ## A2UI: the official packages, through `packages/a2ui`
 
@@ -155,7 +159,9 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
   entries of any other catalog as they are, merged into the one catalog a surface names
   (`derive`, which also drops the basic examples). Refuses a missing basic name and an entry
   that shadows a basic one. The agent and the renderer get the same catalog; headless code
-  passes schemas, the page React implementations.
+  passes schemas, the page React implementations. A part carries what goes with its
+  components — macros, checks, what a component reads from rows it binds, examples — and the
+  composed catalog gathers them, so nothing that composes parts names a component.
 - `parts.ts`, `icon-button.ts` / `IconButton.tsx` — our common catalog: parts any app may use
   (`LAYOUT`, `FORMAT`) and an icon button whose icons, and what each means, the app passes.
 - `display.ts` / `DisplayComponents.tsx` — `DISPLAY`: Heading, Field, Stat, Badge, which v1.0's
@@ -171,7 +177,8 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
 - `chart.ts` / `VegaChart.tsx` — `CHART`: the official VegaChart's v1.0 API (unpublished, so
   drawn here with vega-embed, loaded on first draw). Its `spec` is a DynamicValue, so its data
   binds rows. A spec is a model's: the chart loads nothing (no URL, image or link) and runs
-  expressions in Vega's interpreter.
+  expressions in Vega's interpreter. The part refuses data not bound from the data model and
+  says which columns a chart reads.
 - An app's catalog (`packages/runtime/src/ui/answer-catalog.ts`) is what every map app has —
   `LAYOUT`, `DISPLAY`, and the icon button and glyphs with Calcite icons (`map-icons.ts`, the
   set the map's own interface draws with) — plus the catalogs its
@@ -180,7 +187,8 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
   not name is not in its prompt and does not compile.
 - `express.ts` — the send tool. The model writes A2UI Express (`root = Column([...])`) as one
   string argument; `@a2ui/agent` compiles it and refuses with errors addressed to a model,
-  returned as the tool result. The Express contract and the catalog's signatures go in the
+  returned as the tool result; then the macros expand and the checks it is given run, each
+  refusal with what to do (`SurfaceRefusal`). The Express contract and the catalog's signatures go in the
   system prompt, once.
 - `tree.ts` — generic walks of a surface (components, bindings, data writes, events,
   template scopes, child properties from the catalog's `componentRefMap`). No rule in it.

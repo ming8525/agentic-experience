@@ -13,9 +13,8 @@
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
+import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
-
-import { ASK_ACTION } from "../agent/map-prompt.js";
 
 export const OPENING_SURFACE_ID = "turn-0";
 

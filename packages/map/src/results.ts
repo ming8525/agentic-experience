@@ -47,9 +47,24 @@ export interface MapResult {
   readonly rows: readonly Row[];
 }
 
-/** Where a result sits in a surface's data model. */
-export function resultPath(id: string): string {
-  return `/results/${id}`;
+const RESULTS = "/results/";
+
+/** Where a result sits in a surface's data model, or a part of it: `resultPath("r1", "rows")`. */
+export function resultPath(id: string, ...parts: readonly (string | number)[]): string {
+  return [`${RESULTS}${id}`, ...parts].join("/");
+}
+
+/** A data-model path read back: which result, and the part, row and column it names. Undefined outside the results. */
+export function parseResultPath(path: string): { readonly id: string; readonly part?: string; readonly row?: string; readonly column?: string } | undefined {
+  if (!path.startsWith(RESULTS)) return undefined;
+  const [id, part, row, column] = path.slice(RESULTS.length).split("/");
+  if (!id) return undefined;
+  return { id, ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
+}
+
+/** The data model a surface is given: every result it binds, each at its path. */
+export function resultsDataModel(results: readonly MapResult[]): Record<string, unknown> {
+  return { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
 }
 
 /** What a surface binds: the rows, and enough to label them honestly. */

@@ -8,11 +8,10 @@
  * transcript, as the app's are.
  */
 
-import { createTranscript, type ChatSource } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, type ChatSource } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { BuilderAgent } from "./builder-agent.js";
-import { BUILDER_ASK_ACTION } from "./builder-opening.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
 export interface BuilderSurface {
@@ -69,8 +68,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     subscribe: transcript.subscribe,
     ask,
     async click(name, context) {
-      if (name === BUILDER_ASK_ACTION && typeof context["text"] === "string" && context["text"].trim()) {
-        await ask(context["text"].trim());
+      const asked = askedText(name, context);
+      if (asked !== undefined) {
+        await ask(asked);
         return;
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in the builder answers it.` });

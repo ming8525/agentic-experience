@@ -17,7 +17,6 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { DEFAULT_PORTAL } from "@agentic-workspace/web/model/connection-config.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -185,14 +184,15 @@ export function parseStoredApp(value: unknown): StoredApp {
 
 /**
  * An app bound in the address — `?webmap=<item id>&intent=…&portal=…&title=…&catalogs=a,b` —
- * for trying a map without saving an app. Null when the address binds nothing.
+ * for trying a map without saving an app. Without a portal, the map is on
+ * `portal`, the one signed in to. Null when the address binds nothing.
  */
-export function definitionFromAddress(search: string): MapAppDefinition | null {
+export function definitionFromAddress(search: string, portal: string): MapAppDefinition | null {
   const params = new URLSearchParams(search);
   const itemId = params.get("webmap");
   if (itemId === null) return null;
   return parseDefinition({
-    map: { portal: params.get("portal") ?? DEFAULT_PORTAL, itemId },
+    map: { portal: params.get("portal") ?? portal, itemId },
     intent: params.get("intent") ?? DEFAULT_INTENT,
     ...(params.get("title") ? { title: params.get("title") } : {}),
     ...(params.get("catalogs") ? { catalogs: params.get("catalogs")!.split(",").map((name) => name.trim()) } : {}),

@@ -16,8 +16,7 @@
 
 import type { CatalogPart } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
-import { listItem, listItemApi } from "./list-item.js";
-import type { Macro } from "./macro.js";
+import { listItem } from "./list-item.js";
 
 export const BADGE_TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 
@@ -57,10 +56,8 @@ export const DISPLAY_APIS = [headingApi, fieldApi, statApi, badgeApi];
 
 /** The four and the macros built on them, as a part any app's catalog may add (`composeCatalog`). */
 export const DISPLAY: CatalogPart = {
-  components: [...DISPLAY_APIS, listItemApi],
+  components: DISPLAY_APIS,
+  macros: [listItem],
   instructions: "Heading, Field, Stat and Badge show values: use them rather than writing a label and its value into one Text,"
     + " or a heading as plain Text. ListItem is one item of a list, for a List template.",
 };
-
-/** The macros among them, which `send_ui` expands (`macro.ts`). */
-export const DISPLAY_MACROS: readonly Macro[] = [listItem];

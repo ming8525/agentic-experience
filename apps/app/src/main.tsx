@@ -23,6 +23,7 @@ import { BuilderPage } from "@agentic-workspace/builder/BuilderPage.js";
 import { definitionFromAddress } from "@agentic-workspace/definition/app-definition.js";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
 import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
+import { DEFAULT_PORTAL } from "@agentic-workspace/web/model/connection-config.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
@@ -50,7 +51,7 @@ function SavedApp({ id, connection }: { readonly id: string; readonly connection
 
 function AddressApp({ search, connection }: { readonly search: string; readonly connection: ModelConnection }) {
   try {
-    const definition = definitionFromAddress(search)!;
+    const definition = definitionFromAddress(search, connection.portal ?? DEFAULT_PORTAL)!;
     return <AppPage key={search} definition={definition} connection={connection} />;
   } catch (error) {
     return <NoAppPage heading="This address does not bind a map"><p>{error instanceof Error ? error.message : String(error)}</p></NoAppPage>;

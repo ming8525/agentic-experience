@@ -93,7 +93,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
         createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, connection: settings, ...hooks }),
         opening: {
           id: OPENING_SURFACE_ID,
-          messages: openingSurface(createSendUi(catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
+          messages: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
         },
       });
       return { runner, error: null };
