@@ -33,6 +33,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import { ContractTool, ANY_ARGUMENTS, lastText } from "@agentic-workspace/core/model/tool-loop.js";
 import { resultDataModel, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
+import { ANSWER_MACROS } from "../ui/answer-catalog.js";
 import { ASK_ACTION, buildMapSystemPrompt, buildMapTurnMessage, CLICKABLE_ACTIONS, type MapTurnContext } from "./map-prompt.js";
 
 /** Submissions one turn may make: an attempt, a correction, and one more. */
@@ -158,7 +159,7 @@ function chartProblems(messages: readonly AgentToRendererMessage[], held: (id: s
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { catalog, session, intent, connection } = options;
-  const sendUi = createSendUi(catalog);
+  const sendUi = createSendUi(catalog, { macros: ANSWER_MACROS });
   const systemPrompt = buildMapSystemPrompt({ intent, sendTool: sendUi.name, uiContract: sendUi.prompt });
 
   const model = options.model ?? (() => {

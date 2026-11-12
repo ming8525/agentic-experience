@@ -1,0 +1,1291 @@
+[
+ {
+  "user": null,
+  "notes": [],
+  "text": "",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-0",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "about",
+       "component": "Text",
+       "text": {
+        "@path": "/about"
+       }
+      },
+      {
+       "id": "hint",
+       "component": "Text",
+       "text": "Ask about its data below.",
+       "variant": "caption"
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "about",
+        "hint"
+       ]
+      }
+     ],
+     "dataModel": {
+      "about": "This map has one layer: ChicagoCr.",
+      "starters": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "哪种犯罪最多？",
+  "notes": [],
+  "text": "可点击定位按钮查看这些案件的分布。",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-1",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "locate",
+       "component": "IconButton",
+       "icon": "locate",
+       "label": "在地图上查看抢劫案件",
+       "action": {
+        "event": {
+         "name": "zoomTo",
+         "context": {
+          "ref": {
+           "@path": "/results/r1/rows/0/ref"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "item",
+       "component": "Row",
+       "children": [
+        "item_main",
+        "item_value"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_main",
+       "component": "Column",
+       "children": [
+        "item_top",
+        "item_subtitle"
+       ],
+       "weight": 1
+      },
+      {
+       "id": "item_value",
+       "component": "Heading",
+       "text": {
+        "@call": "formatNumber",
+        "args": {
+         "value": {
+          "@path": "count"
+         },
+         "decimals": 0,
+         "grouping": true
+        }
+       },
+       "level": 2
+      },
+      {
+       "id": "item_top",
+       "component": "Row",
+       "children": [
+        "item_title"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_subtitle",
+       "component": "Text",
+       "text": "抢劫",
+       "variant": "caption"
+      },
+      {
+       "id": "item_title",
+       "component": "Heading",
+       "text": {
+        "@path": "Primary_Ty"
+       },
+       "level": 3
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "root_children_0",
+        "root_children_1",
+        "root_children_2",
+        "locate"
+       ]
+      },
+      {
+       "id": "root_children_0",
+       "component": "Heading",
+       "text": "案件数最多的犯罪类型"
+      },
+      {
+       "id": "root_children_1",
+       "component": "Text",
+       "text": "按图层全部案件统计，单位：起",
+       "variant": "caption"
+      },
+      {
+       "id": "root_children_2",
+       "component": "List",
+       "children": {
+        "path": "/results/r1/rows",
+        "componentId": "item"
+       }
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r1": {
+        "description": "按犯罪类型统计的案件数",
+        "total": 1,
+        "shown": 1,
+        "rows": [
+         {
+          "ref": "r1/1",
+          "count": 59,
+          "Primary_Ty": "ROBBERY"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "一共有多少起案件？",
+  "notes": [],
+  "text": "数据中一共有 134 起案件。"
+ },
+ {
+  "user": "已逮捕和未逮捕各多少？",
+  "notes": [],
+  "text": "以上按案件的逮捕记录统计，并非被逮捕人数。",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-3",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "yes",
+       "component": "Stat",
+       "value": {
+        "@call": "formatNumber",
+        "args": {
+         "value": {
+          "@path": "/results/r3/rows/1/count"
+         },
+         "decimals": 0,
+         "grouping": true
+        }
+       },
+       "label": "已逮捕案件"
+      },
+      {
+       "id": "no",
+       "component": "Stat",
+       "value": {
+        "@call": "formatNumber",
+        "args": {
+         "value": {
+          "@path": "/results/r3/rows/0/count"
+         },
+         "decimals": 0,
+         "grouping": true
+        }
+       },
+       "label": "未逮捕案件"
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "root_children_0",
+        "root_children_1"
+       ]
+      },
+      {
+       "id": "root_children_0",
+       "component": "Heading",
+       "text": "案件逮捕情况"
+      },
+      {
+       "id": "root_children_1",
+       "component": "Row",
+       "children": [
+        "yes",
+        "no"
+       ]
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r3": {
+        "description": "按逮捕状态统计的案件数",
+        "total": 2,
+        "shown": 2,
+        "rows": [
+         {
+          "ref": "r3/1",
+          "count": 105,
+          "Arrest": "FALSE"
+         },
+         {
+          "ref": "r3/2",
+          "count": 29,
+          "Arrest": "TRUE"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "列出最近的 5 起抢劫案",
+  "notes": [],
+  "text": "已在地图上高亮这 5 起案件，可点击定位按钮逐一查看。",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-4",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "zoom",
+       "component": "IconButton",
+       "icon": "locate",
+       "label": {
+        "@call": "formatString",
+        "args": {
+         "value": "定位案件 ${Case_Numbe}"
+        }
+       },
+       "action": {
+        "event": {
+         "name": "zoomTo",
+         "context": {
+          "layer": "ChicagoCr_6172",
+          "objectId": {
+           "@path": "objectId"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "item",
+       "component": "Row",
+       "children": [
+        "item_main",
+        "zoom"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_main",
+       "component": "Column",
+       "children": [
+        "item_top",
+        "item_subtitle"
+       ],
+       "weight": 1
+      },
+      {
+       "id": "item_top",
+       "component": "Row",
+       "children": [
+        "item_title"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_subtitle",
+       "component": "Text",
+       "text": {
+        "@call": "formatDate",
+        "args": {
+         "value": {
+          "@path": "Date"
+         },
+         "format": "yyyy-MM-dd"
+        }
+       },
+       "variant": "caption"
+      },
+      {
+       "id": "item_title",
+       "component": "Heading",
+       "text": {
+        "@path": "Case_Numbe"
+       },
+       "level": 3
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "root_children_0",
+        "root_children_1",
+        "root_children_2"
+       ]
+      },
+      {
+       "id": "root_children_0",
+       "component": "Heading",
+       "text": "最近的 5 起抢劫案"
+      },
+      {
+       "id": "root_children_1",
+       "component": "Text",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "按案件日期从新到旧排列 · 共 ${formatNumber(value:${/results/r4/total}, decimals:0)} 起抢劫案，列出最近 5 起"
+        }
+       },
+       "variant": "caption"
+      },
+      {
+       "id": "root_children_2",
+       "component": "List",
+       "children": {
+        "path": "/results/r4/rows",
+        "componentId": "item"
+       }
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r4": {
+        "description": "按案件日期从新到旧排列的最近5起抢劫案",
+        "total": 59,
+        "shown": 5,
+        "rows": [
+         {
+          "objectId": 2,
+          "Case_Numbe": "HY288269",
+          "Date": "2015-06-04",
+          "Location_D": "STREET",
+          "Descriptio": "STRONGARM - NO WEAPON"
+         },
+         {
+          "objectId": 4,
+          "Case_Numbe": "HY253087",
+          "Date": "2015-05-09",
+          "Location_D": "CTA TRAIN",
+          "Descriptio": "ARMED: OTHER DANGEROUS WEAPON"
+         },
+         {
+          "objectId": 6,
+          "Case_Numbe": "HY229982",
+          "Date": "2015-04-21",
+          "Location_D": "STREET",
+          "Descriptio": "STRONGARM - NO WEAPON"
+         },
+         {
+          "objectId": 12,
+          "Case_Numbe": "HX487358",
+          "Date": "2014-10-29",
+          "Location_D": "SIDEWALK",
+          "Descriptio": "STRONGARM - NO WEAPON"
+         },
+         {
+          "objectId": 15,
+          "Case_Numbe": "HX426502",
+          "Date": "2014-09-13",
+          "Location_D": "RESIDENTIAL YARD (FRONT/BACK)",
+          "Descriptio": "ARMED: HANDGUN"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "最近一起案件的详细信息",
+  "notes": [],
+  "text": "已在地图上高亮此案件，详情中的逮捕状态指案件记录，并非人数。",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-5",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "head",
+       "component": "Row",
+       "children": [
+        "head_children_0",
+        "head_children_1",
+        "head_children_2"
+       ]
+      },
+      {
+       "id": "when",
+       "component": "Field",
+       "label": "案件日期",
+       "value": {
+        "@call": "formatDate",
+        "args": {
+         "value": {
+          "@path": "/results/r5/rows/0/Date"
+         },
+         "format": "yyyy-MM-dd"
+        }
+       }
+      },
+      {
+       "id": "ids",
+       "component": "Row",
+       "children": [
+        "ids_children_0",
+        "ids_children_1"
+       ]
+      },
+      {
+       "id": "type",
+       "component": "Row",
+       "children": [
+        "type_children_0",
+        "type_children_1",
+        "type_children_2"
+       ]
+      },
+      {
+       "id": "details",
+       "component": "Field",
+       "label": "案情描述（原始记录）",
+       "value": {
+        "@path": "/results/r5/rows/0/Descriptio"
+       }
+      },
+      {
+       "id": "location",
+       "component": "Field",
+       "label": "场所类型（原始记录）",
+       "value": {
+        "@path": "/results/r5/rows/0/Location_D"
+       }
+      },
+      {
+       "id": "areas",
+       "component": "Row",
+       "children": [
+        "areas_children_0",
+        "areas_children_1",
+        "areas_children_2",
+        "areas_children_3"
+       ]
+      },
+      {
+       "id": "updated",
+       "component": "Field",
+       "label": "记录更新时间",
+       "value": {
+        "@path": "/results/r5/rows/0/Updated_On"
+       }
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "head",
+        "root_children_1",
+        "when",
+        "ids",
+        "root_children_4",
+        "type",
+        "details",
+        "location",
+        "areas",
+        "updated"
+       ]
+      },
+      {
+       "id": "head_children_0",
+       "component": "Heading",
+       "text": "最近一起案件"
+      },
+      {
+       "id": "head_children_1",
+       "component": "Badge",
+       "text": "未逮捕",
+       "tone": "warning"
+      },
+      {
+       "id": "head_children_2",
+       "component": "IconButton",
+       "icon": "locate",
+       "label": "定位此案件",
+       "action": {
+        "event": {
+         "name": "zoomTo",
+         "context": {
+          "layer": "ChicagoCr_6172",
+          "objectId": {
+           "@path": "/results/r5/rows/0/objectId"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "ids_children_0",
+       "component": "Field",
+       "label": "案件编号",
+       "value": {
+        "@path": "/results/r5/rows/0/Case_Numbe"
+       }
+      },
+      {
+       "id": "ids_children_1",
+       "component": "Field",
+       "label": "记录 ID",
+       "value": {
+        "@path": "/results/r5/rows/0/ID"
+       }
+      },
+      {
+       "id": "type_children_0",
+       "component": "Field",
+       "label": "犯罪类型（原始记录）",
+       "value": {
+        "@path": "/results/r5/rows/0/Primary_Ty"
+       }
+      },
+      {
+       "id": "type_children_1",
+       "component": "Field",
+       "label": "IUCR 代码",
+       "value": {
+        "@path": "/results/r5/rows/0/IUCR"
+       }
+      },
+      {
+       "id": "type_children_2",
+       "component": "Field",
+       "label": "FBI 代码",
+       "value": {
+        "@path": "/results/r5/rows/0/FBI_Code"
+       }
+      },
+      {
+       "id": "areas_children_0",
+       "component": "Field",
+       "label": "警区",
+       "value": {
+        "@path": "/results/r5/rows/0/District"
+       }
+      },
+      {
+       "id": "areas_children_1",
+       "component": "Field",
+       "label": "巡区",
+       "value": {
+        "@path": "/results/r5/rows/0/Beat"
+       }
+      },
+      {
+       "id": "areas_children_2",
+       "component": "Field",
+       "label": "选区",
+       "value": {
+        "@path": "/results/r5/rows/0/Ward"
+       }
+      },
+      {
+       "id": "areas_children_3",
+       "component": "Field",
+       "label": "社区编号",
+       "value": {
+        "@path": "/results/r5/rows/0/Community"
+       }
+      },
+      {
+       "id": "root_children_1",
+       "component": "Text",
+       "text": "从全部案件中按案件日期从新到旧选取一条；日期相同时按记录对象 ID 降序选取。",
+       "variant": "caption"
+      },
+      {
+       "id": "root_children_4",
+       "component": "Divider"
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r5": {
+        "description": "全部案件中按案件日期排序的最近一起案件",
+        "total": 134,
+        "shown": 1,
+        "rows": [
+         {
+          "objectId": 1,
+          "ID": 10101784,
+          "Case_Numbe": "HY290547",
+          "Date": "2015-06-06",
+          "IUCR": "520",
+          "Primary_Ty": "ASSAULT",
+          "Descriptio": "AGGRAVATED:KNIFE/CUTTING INSTR",
+          "Location_D": "APARTMENT",
+          "Arrest": "FALSE",
+          "Beat": 2222,
+          "District": 22,
+          "Ward": 21,
+          "Community": 73,
+          "FBI_Code": "04A",
+          "X_Coordina": 1169230,
+          "Y_Coordina": 1844028,
+          "Year": 2015,
+          "Updated_On": "6/13/2015 12:39",
+          "Latitude": 41.72752082,
+          "Longitude": -87.6556764,
+          "WeekDay": "Saturday"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "Compare the districts by case count and arrest rate.",
+  "notes": [],
+  "text": "Use each district’s locate button to view its cases on the map.",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-6",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "locate",
+       "component": "IconButton",
+       "icon": "locate",
+       "label": {
+        "@call": "formatString",
+        "args": {
+         "value": "Locate cases in District ${District}"
+        }
+       },
+       "action": {
+        "event": {
+         "name": "zoomTo",
+         "context": {
+          "ref": {
+           "@path": "ref"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "item",
+       "component": "Row",
+       "children": [
+        "item_main",
+        "item_value",
+        "locate"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_main",
+       "component": "Column",
+       "children": [
+        "item_top",
+        "item_subtitle"
+       ],
+       "weight": 1
+      },
+      {
+       "id": "item_value",
+       "component": "Heading",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "${formatNumber(value:${case_count}, decimals:0)} cases"
+        }
+       },
+       "level": 2
+      },
+      {
+       "id": "item_top",
+       "component": "Row",
+       "children": [
+        "item_title",
+        "item_badge"
+       ],
+       "align": "center"
+      },
+      {
+       "id": "item_subtitle",
+       "component": "Text",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "${formatNumber(value:${arrest_count}, decimals:0)} cases with an arrest"
+        }
+       },
+       "variant": "caption"
+      },
+      {
+       "id": "item_title",
+       "component": "Heading",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "District ${District}"
+        }
+       },
+       "level": 3
+      },
+      {
+       "id": "item_badge",
+       "component": "Badge",
+       "text": {
+        "@call": "formatString",
+        "args": {
+         "value": "${formatNumber(value:${arrest_rate}, decimals:1)}% arrest rate"
+        }
+       }
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "root_children_0",
+        "root_children_1",
+        "root_children_2",
+        "root_children_3"
+       ]
+      },
+      {
+       "id": "root_children_0",
+       "component": "Heading",
+       "text": "Cases and arrest rates by district"
+      },
+      {
+       "id": "root_children_1",
+       "component": "Text",
+       "text": "All recorded cases, ranked by case count. Arrest rate is the percentage of cases with an arrest recorded—not the number of people arrested.",
+       "variant": "caption"
+      },
+      {
+       "id": "root_children_2",
+       "component": "List",
+       "children": {
+        "path": "/results/r7/rows",
+        "componentId": "item"
+       }
+      },
+      {
+       "id": "root_children_3",
+       "component": "Text",
+       "text": "Small case counts can make arrest rates fluctuate sharply. Case counts are not adjusted for district population.",
+       "variant": "caption"
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r6": {
+        "description": "District comparison by total recorded case count and percentage of cases with an arrest recorded",
+        "total": 22,
+        "shown": 22,
+        "rows": [
+         {
+          "ref": "r6/1",
+          "case_count": 14,
+          "arrest_count": 2,
+          "arrest_rate": 14,
+          "District": 7
+         },
+         {
+          "ref": "r6/2",
+          "case_count": 12,
+          "arrest_count": 5,
+          "arrest_rate": 41,
+          "District": 3
+         },
+         {
+          "ref": "r6/3",
+          "case_count": 11,
+          "arrest_count": 1,
+          "arrest_rate": 9,
+          "District": 8
+         },
+         {
+          "ref": "r6/4",
+          "case_count": 10,
+          "arrest_count": 2,
+          "arrest_rate": 20,
+          "District": 22
+         },
+         {
+          "ref": "r6/5",
+          "case_count": 8,
+          "arrest_count": 1,
+          "arrest_rate": 12,
+          "District": 5
+         },
+         {
+          "ref": "r6/6",
+          "case_count": 8,
+          "arrest_count": 2,
+          "arrest_rate": 25,
+          "District": 10
+         },
+         {
+          "ref": "r6/7",
+          "case_count": 8,
+          "arrest_count": 1,
+          "arrest_rate": 12,
+          "District": 11
+         },
+         {
+          "ref": "r6/8",
+          "case_count": 7,
+          "arrest_count": 1,
+          "arrest_rate": 14,
+          "District": 9
+         },
+         {
+          "ref": "r6/9",
+          "case_count": 7,
+          "arrest_count": 1,
+          "arrest_rate": 14,
+          "District": 12
+         },
+         {
+          "ref": "r6/10",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33,
+          "District": 6
+         },
+         {
+          "ref": "r6/11",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33,
+          "District": 14
+         },
+         {
+          "ref": "r6/12",
+          "case_count": 6,
+          "arrest_count": 1,
+          "arrest_rate": 16,
+          "District": 15
+         },
+         {
+          "ref": "r6/13",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33,
+          "District": 19
+         },
+         {
+          "ref": "r6/14",
+          "case_count": 5,
+          "arrest_count": 2,
+          "arrest_rate": 40,
+          "District": 18
+         },
+         {
+          "ref": "r6/15",
+          "case_count": 5,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 25
+         },
+         {
+          "ref": "r6/16",
+          "case_count": 4,
+          "arrest_count": 2,
+          "arrest_rate": 50,
+          "District": 4
+         },
+         {
+          "ref": "r6/17",
+          "case_count": 4,
+          "arrest_count": 1,
+          "arrest_rate": 25,
+          "District": 24
+         },
+         {
+          "ref": "r6/18",
+          "case_count": 3,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 2
+         },
+         {
+          "ref": "r6/19",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 1
+         },
+         {
+          "ref": "r6/20",
+          "case_count": 1,
+          "arrest_count": 1,
+          "arrest_rate": 100,
+          "District": 16
+         },
+         {
+          "ref": "r6/21",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 17
+         },
+         {
+          "ref": "r6/22",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 20
+         }
+        ]
+       },
+       "r7": {
+        "description": "Districts ranked by recorded case count, with arrest counts and arrest rate (percentage of cases recording an arrest)",
+        "total": 22,
+        "shown": 22,
+        "rows": [
+         {
+          "ref": "r7/1",
+          "case_count": 14,
+          "arrest_count": 2,
+          "arrest_rate": 14.285714285714286,
+          "District": 7
+         },
+         {
+          "ref": "r7/2",
+          "case_count": 12,
+          "arrest_count": 5,
+          "arrest_rate": 41.666666666666664,
+          "District": 3
+         },
+         {
+          "ref": "r7/3",
+          "case_count": 11,
+          "arrest_count": 1,
+          "arrest_rate": 9.090909090909092,
+          "District": 8
+         },
+         {
+          "ref": "r7/4",
+          "case_count": 10,
+          "arrest_count": 2,
+          "arrest_rate": 20,
+          "District": 22
+         },
+         {
+          "ref": "r7/5",
+          "case_count": 8,
+          "arrest_count": 1,
+          "arrest_rate": 12.5,
+          "District": 5
+         },
+         {
+          "ref": "r7/6",
+          "case_count": 8,
+          "arrest_count": 2,
+          "arrest_rate": 25,
+          "District": 10
+         },
+         {
+          "ref": "r7/7",
+          "case_count": 8,
+          "arrest_count": 1,
+          "arrest_rate": 12.5,
+          "District": 11
+         },
+         {
+          "ref": "r7/8",
+          "case_count": 7,
+          "arrest_count": 1,
+          "arrest_rate": 14.285714285714286,
+          "District": 9
+         },
+         {
+          "ref": "r7/9",
+          "case_count": 7,
+          "arrest_count": 1,
+          "arrest_rate": 14.285714285714286,
+          "District": 12
+         },
+         {
+          "ref": "r7/10",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33.333333333333336,
+          "District": 6
+         },
+         {
+          "ref": "r7/11",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33.333333333333336,
+          "District": 14
+         },
+         {
+          "ref": "r7/12",
+          "case_count": 6,
+          "arrest_count": 1,
+          "arrest_rate": 16.666666666666668,
+          "District": 15
+         },
+         {
+          "ref": "r7/13",
+          "case_count": 6,
+          "arrest_count": 2,
+          "arrest_rate": 33.333333333333336,
+          "District": 19
+         },
+         {
+          "ref": "r7/14",
+          "case_count": 5,
+          "arrest_count": 2,
+          "arrest_rate": 40,
+          "District": 18
+         },
+         {
+          "ref": "r7/15",
+          "case_count": 5,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 25
+         },
+         {
+          "ref": "r7/16",
+          "case_count": 4,
+          "arrest_count": 2,
+          "arrest_rate": 50,
+          "District": 4
+         },
+         {
+          "ref": "r7/17",
+          "case_count": 4,
+          "arrest_count": 1,
+          "arrest_rate": 25,
+          "District": 24
+         },
+         {
+          "ref": "r7/18",
+          "case_count": 3,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 2
+         },
+         {
+          "ref": "r7/19",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 1
+         },
+         {
+          "ref": "r7/20",
+          "case_count": 1,
+          "arrest_count": 1,
+          "arrest_rate": 100,
+          "District": 16
+         },
+         {
+          "ref": "r7/21",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 17
+         },
+         {
+          "ref": "r7/22",
+          "case_count": 1,
+          "arrest_count": 0,
+          "arrest_rate": 0,
+          "District": 20
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "2015 年每月的案件数，画个图",
+  "notes": [],
+  "text": "已按月份绘制案件数柱状图。",
+  "catalogId": "map-app+chart+format",
+  "messages": [
+   {
+    "version": "1.0",
+    "createSurface": {
+     "surfaceId": "turn-7",
+     "catalogId": "map-app+chart+format",
+     "components": [
+      {
+       "id": "chart",
+       "component": "VegaChart",
+       "spec": {
+        "title": "2015 年每月案件数",
+        "data": {
+         "values": {
+          "@path": "/results/r8/rows"
+         }
+        },
+        "mark": {
+         "type": "bar",
+         "tooltip": true
+        },
+        "encoding": {
+         "x": {
+          "field": "Date_month",
+          "type": "ordinal",
+          "title": "月份",
+          "scale": {
+           "domain": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+           ]
+          }
+         },
+         "y": {
+          "field": "count",
+          "type": "quantitative",
+          "title": "案件数",
+          "axis": {
+           "tickMinStep": 1
+          }
+         },
+         "tooltip": [
+          {
+           "field": "Date_month",
+           "type": "ordinal",
+           "title": "月份"
+          },
+          {
+           "field": "count",
+           "type": "quantitative",
+           "title": "案件数",
+           "format": ",.0f"
+          }
+         ]
+        }
+       },
+       "height": 290
+      },
+      {
+       "id": "root",
+       "component": "Column",
+       "children": [
+        "chart",
+        "root_children_1"
+       ]
+      },
+      {
+       "id": "root_children_1",
+       "component": "Text",
+       "text": "按案件日期统计当前图层中的记录；无柱子的月份没有匹配记录，不代表全市当月没有犯罪。",
+       "variant": "caption"
+      }
+     ],
+     "dataModel": {
+      "results": {
+       "r8": {
+        "description": "2015 年按案件日期月份统计的案件数",
+        "total": 5,
+        "shown": 5,
+        "rows": [
+         {
+          "ref": "r8/1",
+          "count": 1,
+          "Date_month": 2
+         },
+         {
+          "ref": "r8/2",
+          "count": 1,
+          "Date_month": 3
+         },
+         {
+          "ref": "r8/3",
+          "count": 2,
+          "Date_month": 4
+         },
+         {
+          "ref": "r8/4",
+          "count": 3,
+          "Date_month": 5
+         },
+         {
+          "ref": "r8/5",
+          "count": 2,
+          "Date_month": 6
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "user": "只显示 2014 年的盗窃案",
+  "notes": [],
+  "text": "数据中没有“盗窃”类别，只有抢劫、殴打和袭击案件，因此无法显示 2014 年的盗窃案。地图保持不变。"
+ }
+]

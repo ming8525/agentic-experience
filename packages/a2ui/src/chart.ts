@@ -65,5 +65,6 @@ export const CHART: CatalogPart = {
     "VegaChart draws rows as a Vega-Lite spec, written as an object: VegaChart({mark: \"bar\", data: {values: $/rows}, encoding: {x: {field: \"<column>\", type: \"nominal\"}, y: {field: \"<column>\", type: \"quantitative\"}}}).",
     "Its data is rows in the data model, bound with $; never values written out. Its fields are those rows' columns.",
     "A bar compares groups; a line shows a trend over ordered periods. Give it a title; one series needs no legend.",
+    "Its title is the chart's heading: do not repeat it as a Heading or Text above the chart.",
   ].join(" "),
 };

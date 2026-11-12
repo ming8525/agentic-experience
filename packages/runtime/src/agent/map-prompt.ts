@@ -76,6 +76,51 @@ const SURFACE_RULES: readonly string[] = [
   "Keep the closing sentence short and do not restate what the surface shows. It is plain text: no Markdown.",
 ];
 
+/**
+ * Shapes of answer that read well, as Express a model can start from — not
+ * templates: an answer takes what fits and composes the rest from the
+ * primitives. Column names and ids are placeholders; nothing here names a map.
+ * Each compiles (`tests/map-turns.test.ts`), so the prompt never teaches a
+ * surface `send_ui` would refuse. When live runs show a shape done badly again
+ * and again, it becomes a macro (`ListItem` is one).
+ */
+export const SURFACE_SHAPES: readonly { readonly when: string; readonly express: string }[] = [
+  {
+    when: "Features, one per row: a ListItem with what tells them apart as the title, a caption of a detail or two, a"
+      + " category as a badge, locate at the end. Say above it how they were chosen and, if not all, how many of how many.",
+    express: `zoom = IconButton("locate", formatString("Zoom to \${name}"), Event("zoomTo", {layer: "<layer>", objectId: $objectId}))
+item = ListItem(title=$name, subtitle=formatString("\${date} · \${id}"), badge=$category, trailing=zoom)
+root = Column([Heading("<what these are>"), Text(formatString("<how chosen> · 5 of \${/results/r1/total}"), "caption"), List(_template($/results/r1/rows, item))])`,
+  },
+  {
+    when: "A ranking or breakdown: one ListItem per group, its figure as the value, a second measure as a badge.",
+    express: `zoom = IconButton("locate", formatString("Zoom to \${group}"), Event("zoomTo", {ref: $ref}))
+item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share}, decimals:1)}%"), value=formatNumber($count, 0, true), trailing=zoom)
+root = Column([Heading("<what is counted, by what>"), List(_template($/results/r2/rows, item))])`,
+  },
+  {
+    when: "A few headline figures: Stats side by side, a caption for what they count.",
+    express: `root = Column([Heading("<what is counted>"), Row([Stat(formatNumber($/results/r3/rows/0/count, 0, true), "<first>"), Stat(formatNumber($/results/r3/rows/1/count, 0, true), "<second>")]), Text("<what the figures mean>", "caption")])`,
+  },
+  {
+    when: "One feature in detail: a heading with its state as a badge and locate beside it, when and where under it,"
+      + " then its values as Fields, three or so to a Row rather than one per line.",
+    express: `head = Row([Heading($/results/r4/rows/0/name, 2), Badge("<its state, in words>", "warning"), IconButton("locate", "Zoom to it", Event("zoomTo", {layer: "<layer>", objectId: $/results/r4/rows/0/objectId}))], align="center")
+when = Row([Glyph("date"), Text($/results/r4/rows/0/date, "caption"), Glyph("place"), Text($/results/r4/rows/0/place, "caption")], align="center")
+first = Row([Field("<label>", $/results/r4/rows/0/id), Field("<label>", $/results/r4/rows/0/category), Field("<label>", $/results/r4/rows/0/type)])
+second = Row([Field("<label>", $/results/r4/rows/0/area), Field("<label>", $/results/r4/rows/0/code), Field("<label>", $/results/r4/rows/0/unit)])
+root = Column([head, when, Divider(), first, second])`,
+  },
+];
+
+const SHAPE_NOTES: readonly string[] = [
+  "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"
+  + " are in all, and offer a button that filters the map to all of them.",
+  "Write a heading as a Heading and a label beside its value as a Field or a ListItem, not as one line of Text.",
+  "A coded value — TRUE or FALSE, Y or N, a code — means something in words: say it as a Badge or a label you word,"
+  + " from the value you saw, rather than showing the code. A label names the value; it does not explain the code.",
+];
+
 export interface MapSystemPromptOptions {
   readonly intent: string;
   /** The send tool's name. */
@@ -98,6 +143,10 @@ export function buildMapSystemPrompt({ intent, sendTool, uiContract }: MapSystem
     "",
     "== Surfaces ==",
     ...SURFACE_RULES.map((rule, index) => `${index + 1}. ${rule}`),
+    "",
+    "== Shapes that read well (preferences, not templates: take what fits, compose the rest) ==",
+    ...SURFACE_SHAPES.flatMap((shape) => [`- ${shape.when}`, shape.express]),
+    ...SHAPE_NOTES.map((note) => `- ${note}`),
     "",
     `== How to write a surface (the ui argument of ${sendTool}) ==`,
     uiContract,

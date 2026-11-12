@@ -17,8 +17,9 @@ import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js"
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
+import { SURFACE_SHAPES } from "@agentic-workspace/runtime/agent/map-prompt.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { ANSWER_MACROS, answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { OPENING_SURFACE_ID, openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
@@ -86,7 +87,7 @@ test("a turn lands its surface, its result and the components that bind it in on
   assert.deepEqual(surfaces[0]!.errors, []);
   const texts = surfaces[0]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   assert.deepEqual(texts, ["2015 年的抢劫案", "2015-06-06", "定位", "2015-05-02", "定位"]);
-  assert.deepEqual(entryKinds(runner), ["user", "note", "assistant"]);
+  assert.deepEqual(entryKinds(runner), ["user", "step", "assistant"]);
   const answer = runner.getState().entries.at(-1)!;
   assert.equal(answer.kind === "assistant" && answer.text, "找到 2 起。");
 
@@ -235,4 +236,40 @@ test("a chart draws a result's rows, bound, by their columns; rows written out o
   assert.equal(surfaces.length, 1, "only the repaired chart is drawn");
   const spec = surfaces[0]!.nodes().find((node) => node["type"] === "VegaChart")!["spec"] as { data: { values: { Primary_Ty: string }[] } };
   assert.deepEqual(spec.data.values.map((row) => row.Primary_Ty), ["ROBBERY", "ROBBERY"]);
+});
+
+test("a macro is expanded to primitives before the checks and the renderer see it: in a template it binds the row, and the model's own component at its end still acts on that row", async () => {
+  const { runner, surfaces, ingested } = setup([
+    ROBBERIES,
+    {
+      calls: "send_ui",
+      args: {
+        ui: [
+          'zoom = IconButton("locate", formatString("定位 ${Date}"), Event("zoomTo", {layer: "crimes", objectId: $objectId}))',
+          "item = ListItem(leading=Glyph(\"date\"), title=$Primary_Ty, subtitle=$Date, badge=$Primary_Ty, trailing=zoom)",
+          "root = Column([Heading($/results/r1/description), List(_template($/results/r1/rows, item))])",
+        ].join("\n"),
+      },
+    },
+    { says: "找到 2 起。" },
+  ]);
+  await runner.ask("2015 年的抢劫案在哪？");
+
+  const components = (ingested[0]![0] as unknown as { createSurface: { components: { component: string }[] } }).createSurface.components;
+  assert.deepEqual(components.filter((component) => ["ListItem", "Glyph"].includes(component.component)), [], "no macro reaches the renderer");
+  const icon = components.find((component) => component.component === "Icon") as unknown as { name: { svgPath: string } };
+  assert.match(icon.name.svgPath, /^M/, "a glyph is the Host's path");
+  assert.deepEqual(surfaces[0]!.errors, []);
+  const titles = surfaces[0]!.nodes().filter((node) => node.componentId === "item_title").map((node) => node["text"]);
+  assert.deepEqual(titles, ["ROBBERY", "ROBBERY"]);
+  const zooms = surfaces[0]!.nodes().filter((node) => node.componentId === "zoom");
+  await surfaces[0]!.click("zoom", zooms[1]!["dataPath"] as string);
+  assert.deepEqual(surfaces[0]!.actions.at(-1)!.context, { layer: "crimes", objectId: 9 });
+});
+
+test("every shape the prompt shows compiles against every app's catalog, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph", () => {
+  const sendUi = createSendUi(catalog, { macros: ANSWER_MACROS });
+  for (const shape of SURFACE_SHAPES) assert.doesNotThrow(() => sendUi.parse(shape.express, "shape"), shape.when);
+  // Icon is drawn, but only a Glyph writes it: the model neither picks a font's name nor draws a path.
+  assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
 });

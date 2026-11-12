@@ -24,7 +24,7 @@ test("live: after a human sign-in, a question about the sample map is answered f
   await page.getByRole("button", { name: "Send" }).click();
   const log = page.getByTestId("chat-log");
   await expect(log.locator(".chat-assistant").first()).toBeVisible({ timeout: 120_000 });
-  await expect(log.locator(".chat-note", { hasText: /^queryFeatures: Result r\d+/ }).first()).toBeVisible();
+  await expect(log.locator(".chat-steps li", { hasText: /^queryFeatures: Result r\d+/ }).first()).toBeAttached();
   await expect(log.getByRole("alert")).toHaveCount(0);
   // The sample map's one layer has 134 features (README, checked against the service).
   await expect(log.locator(".chat-assistant").first()).toContainText("134");

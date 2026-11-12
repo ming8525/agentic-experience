@@ -4,7 +4,7 @@
  * The same transcript as the app's chat (`createTranscript`), so the same
  * `ChatView` shows it. It opens with the Host's surface (`builder-opening.ts`);
  * the model's answers are words only, for now — what a turn changed shows in
- * the definition beside the conversation, and each tool call is a note in the
+ * the definition beside the conversation, and each tool call is a step in the
  * transcript, as the app's are.
  */
 
@@ -54,7 +54,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     }
     transcript.setBusy(true);
     try {
-      agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "note", text: `${name}: ${summary}` }) });
+      agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "step", name, text: summary }) });
       const outcome = await agent.generate({ userText: text, history });
       if (outcome.text) append({ kind: "assistant", text: outcome.text });
     } catch (error) {

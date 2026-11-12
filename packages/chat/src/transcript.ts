@@ -19,7 +19,9 @@ export interface DialogueMessage {
 export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string }
   | { readonly kind: "assistant"; readonly text: string; readonly surface?: { readonly id: string; readonly view: S } }
-  /** What ran: a tool the model called, or an action a click ran. */
+  /** A tool the model called during a turn, and what it said. */
+  | { readonly kind: "step"; readonly name: string; readonly text: string }
+  /** Something to say outside a turn, such as what a click ran. */
   | { readonly kind: "note"; readonly text: string }
   | { readonly kind: "error"; readonly text: string };
 

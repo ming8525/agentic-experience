@@ -73,7 +73,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
 
   function agentFor(connection: ConnectionSettings): MapAgent {
     agent ??= options.createAgent(connection, {
-      onCalled: (name, summary) => append({ kind: "note", text: `${name}: ${summary}` }),
+      onCalled: (name, summary) => append({ kind: "step", name, text: summary }),
     });
     return agent;
   }

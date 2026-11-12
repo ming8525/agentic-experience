@@ -16,6 +16,8 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, type AgentToRendererMessage } from "@a2ui/agent";
 import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
 
+import { expandMacros, type Macro } from "./macro.js";
+
 export type { AgentToRendererMessage };
 
 export const SEND_UI_TOOL = "send_ui";
@@ -63,9 +65,26 @@ function withPlace(error: unknown, text: string): unknown {
     + " Check that every { [ ( opened before it is closed, in order.");
 }
 
-export function createSendUi(catalog: Catalog<ComponentApi>, options: { readonly name?: string } = {}): SendUi {
+export interface SendUiOptions {
+  readonly name?: string;
+  /** Components of the catalog that are macros, expanded once compiled (`macro.ts`). */
+  readonly macros?: readonly Macro[];
+}
+
+/** The catalog as the model is told it: without what only a macro writes. */
+function toldCatalog(catalog: Catalog<ComponentApi>, macros: readonly Macro[]): Catalog<ComponentApi> {
+  const hidden = new Set(macros.flatMap((macro) => macro.writes ?? []));
+  if (hidden.size === 0) return catalog;
+  return catalog.derive({
+    catalogId: catalog.id,
+    components: [...catalog.components.values()].filter((component) => !hidden.has(component.name)),
+    ...(catalog.instructions ? { instructions: catalog.instructions } : {}),
+  });
+}
+
+export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOptions = {}): SendUi {
   const name = options.name ?? SEND_UI_TOOL;
-  const processor = new A2uiGenerator([new CatalogConfig(catalog)], undefined, new ExpressFormatFactory())
+  const processor = new A2uiGenerator([new CatalogConfig(toldCatalog(catalog, options.macros ?? []))], undefined, new ExpressFormatFactory())
     .createProcessor({ supportedCatalogIds: [catalog.id] });
 
   return {
@@ -95,7 +114,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: { readonly
       }
       const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
       if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
-      return messages;
+      return expandMacros(messages, options.macros ?? []);
     },
   };
 }

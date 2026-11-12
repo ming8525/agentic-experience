@@ -28,12 +28,21 @@ export interface AnswerSurface<T extends ComponentApi = ComponentApi> {
   dispose(): void;
 }
 
+/**
+ * Where a page may collect what every surface ingests, by setting it to an
+ * array — the dev gallery's fixtures are recorded this way from live runs.
+ * Unset, nothing is kept.
+ */
+const RECORD = "__a2uiRecord";
+
 export function createAnswerSurface<T extends ComponentApi>(catalog: Catalog<T>, handlers: AnswerSurfaceHandlers = {}): AnswerSurface<T> {
   const processor = new MessageProcessor<T>([catalog], (action) => handlers.onAction?.(action));
   return {
     catalog,
     processor,
     ingest(messages) {
+      const record = (globalThis as Record<string, unknown>)[RECORD];
+      if (Array.isArray(record)) record.push({ catalogId: catalog.id, messages: structuredClone(messages) });
       for (const { error } of processor.processMessagesWithErrors(messages)) {
         handlers.onError?.(error.message);
       }

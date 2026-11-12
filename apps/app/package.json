@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentic-workspace/a2ui": "workspace:*",
     "@agentic-workspace/builder": "workspace:*",
+    "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/definition": "workspace:*",
     "@agentic-workspace/map": "workspace:*",
     "@agentic-workspace/runtime": "workspace:*",

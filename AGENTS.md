@@ -120,6 +120,7 @@ user clicks `ask` → its text is the next message
 - One message per answer: the model's `createSurface` with its components, and the results it
   binds (this turn's, or earlier ones the session holds) put in as its data model by the Host.
   The Host names the surface, not the model.
+- A tool call is a `step` in the transcript, folded on screen to one line per turn.
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the
@@ -141,7 +142,9 @@ something answers. These are where the app stands, not principles — revise
 them from live runs.
 **Preferences** (`packages/runtime/src/agent/map-prompt.ts`): draw when there is something to
 look at or act on, a single number in words, values bound and the words about them the model's,
-a summary counts rather than re-lists, reply in the user's language.
+a summary counts rather than re-lists, reply in the user's language. Shapes that read well
+(`SURFACE_SHAPES`) are Express to start from, not templates, with placeholder names; each
+compiles (`tests/map-turns.test.ts`).
 
 ## A2UI: the official packages, through `packages/a2ui`
 
@@ -155,12 +158,23 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
   passes schemas, the page React implementations.
 - `parts.ts`, `icon-button.ts` / `IconButton.tsx` — our common catalog: parts any app may use
   (`LAYOUT`, `FORMAT`) and an icon button whose icons, and what each means, the app passes.
+- `display.ts` / `DisplayComponents.tsx` — `DISPLAY`: Heading, Field, Stat, Badge, which v1.0's
+  two Text variants lack, so a label stays apart from its value and an answer has a hierarchy
+  (no Markdown headings: nothing a model writes becomes HTML).
+- `macro.ts` — a macro is a catalog component the model writes and `send_ui` expands to
+  primitives once compiled, so checks, renderer and transcript never see it (the Python SDK's
+  idea; the TS one lacks it). `ListItem` (`list-item.ts`) is one item of a list; `Glyph`
+  (`glyph.ts`) is a small icon from the app's set, expanded to the basic `Icon` with the Host's
+  path — what a macro `writes` is drawn but not told to the model, so it neither names a font's
+  icon nor draws a path. A pattern becomes a macro when live runs show it done badly again and
+  again; the primitives stay for the rest.
 - `chart.ts` / `VegaChart.tsx` — `CHART`: the official VegaChart's v1.0 API (unpublished, so
   drawn here with vega-embed, loaded on first draw). Its `spec` is a DynamicValue, so its data
   binds rows. A spec is a model's: the chart loads nothing (no URL, image or link) and runs
   expressions in Vega's interpreter.
 - An app's catalog (`packages/runtime/src/ui/answer-catalog.ts`) is what every map app has —
-  `LAYOUT` and the icon button with the map's icons (`map-icons.ts`) — plus the catalogs its
+  `LAYOUT`, `DISPLAY`, and the icon button and glyphs with Calcite icons (`map-icons.ts`, the
+  set the map's own interface draws with) — plus the catalogs its
   definition names (`APP_CATALOGS`: `chart`, `format`), with an id that lists them
   (`map-app+chart+format`). The page passes React implementations by name. What an app did
   not name is not in its prompt and does not compile.
@@ -172,6 +186,14 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
   template scopes, child properties from the catalog's `componentRefMap`). No rule in it.
 - `surface.ts`, `SurfaceView.tsx` — one answer's processor and surface, headless or drawn
   light (`a2ui-light`); dates and plurals in the page's language (`inLocale`).
+- Answers are themed only through the official `--a2ui-*` variables
+  (`packages/web/src/styles.css`), never by what the model writes. The chat draws one
+  frame per answer; a Card is flat inside it. A tall answer is folded to the frame's height
+  with "Show all" (`ChatView`), never scrolled inside the chat; an answer has no height of
+  its own. A chart takes its text and rule colours from the same variables. `/dev/gallery`
+  (dev only, not built) draws real answers recorded from live runs
+  (`apps/app/src/dev/answers.json`; a page that sets `globalThis.__a2uiRecord` collects
+  what each surface ingests) — work on looks there, then confirm live.
 
 Limits, pinned in `tests/a2ui-renderer-contract.test.ts`:
 

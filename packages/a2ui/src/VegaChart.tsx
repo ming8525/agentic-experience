@@ -30,6 +30,25 @@ const CONFIG = {
   area: { color: "#2a78d6", opacity: 0.85 },
 };
 
+/**
+ * The page's theme, where it sets one: text, captions and rules from the
+ * surface's `--a2ui-*` variables, so a chart reads as part of its answer.
+ * The series colours stay the chart's own.
+ */
+function themed(element: Element): typeof CONFIG {
+  const style = getComputedStyle(element);
+  const read = (name: string) => style.getPropertyValue(name).trim();
+  const text = read("--a2ui-color-on-surface") || CONFIG.title.color;
+  const muted = read("--a2ui-text-caption-color") || CONFIG.axis.labelColor;
+  const rule = read("--a2ui-color-border") || CONFIG.axis.gridColor;
+  return {
+    ...CONFIG,
+    axis: { ...CONFIG.axis, domainColor: rule, tickColor: rule, gridColor: rule, labelColor: muted, titleColor: muted },
+    legend: { ...CONFIG.legend, labelColor: muted, titleColor: muted },
+    title: { ...CONFIG.title, color: text },
+  };
+}
+
 /** A single view takes the container's width and the chart's height; a composed one sizes itself. */
 function sized(spec: Record<string, unknown>, height: number): Record<string, unknown> {
   if (["facet", "repeat", "concat", "hconcat", "vconcat"].some((key) => key in spec)) return spec;
@@ -54,7 +73,7 @@ export const vegaChart = createComponentImplementation(vegaChartApi, ({ props })
       const refuse = () => Promise.reject(new Error("a chart loads nothing"));
       loader.load = refuse;
       loader.sanitize = refuse;
-      const result = await embed(element, sized(spec, height) as never, { actions: false, renderer: "svg", ast: true, config: CONFIG as never, loader });
+      const result = await embed(element, sized(spec, height) as never, { actions: false, renderer: "svg", ast: true, config: themed(element) as never, loader });
       if (cancelled) result.finalize();
       else finalize = () => result.finalize();
     })().catch((reason: unknown) => {
