@@ -37,6 +37,12 @@ export interface LayerInfo {
    * (`supportsOutFieldSQLExpression`). True only when the service says so.
    */
   readonly outFieldExpressions?: boolean;
+  /**
+   * Which of the service's features the web map keeps in this layer — its
+   * author's definition expression. The layer is these features: every query,
+   * count and filter is within them, and nothing in a conversation clears it.
+   */
+  readonly scope?: string;
 }
 
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
@@ -150,9 +156,9 @@ export interface MapPort {
   /** Attribute rows; a feature row always carries the layer's object id field. */
   query(layerId: string, query: PortQuery): Promise<readonly Row[]>;
   count(layerId: string, where: string, spatial?: SpatialCondition): Promise<number>;
-  /** Sets or clears (null) what the layer draws: its where clause and its place. */
+  /** Sets or clears (null) what the layer draws, within its scope: a where clause and a place. */
   setFilter(layerId: string, filter: Condition | null): Promise<void>;
-  /** The layer's filter, including one the web map came with. */
+  /** The filter this conversation set. The web map's own expression is the layer's scope, not a filter. */
   filterOf(layerId: string): Condition | null;
   /** Replaces whatever is highlighted with these features. An empty list clears it. */
   highlight(layerId: string, objectIds: readonly number[]): Promise<void>;

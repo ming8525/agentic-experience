@@ -75,6 +75,8 @@ export interface StubOptions {
   readonly layer?: (layer: LayerJSON) => unknown;
   /** Rows for a statistics query, from its parameters. */
   readonly statistics?: (params: URLSearchParams) => readonly Record<string, unknown>[];
+  /** A definition expression the web map gives its layer. */
+  readonly scope?: string;
 }
 
 export interface Stubs {
@@ -193,7 +195,9 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
 
     if (address === `${portal}/portals/self`) return json(route, PORTAL_SELF);
     if (address === `${portal}/content/items/${ITEM_ID}`) return json(route, ITEM);
-    if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, ITEM_DATA);
+    if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, options.scope
+      ? { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({ ...layer, layerDefinition: { definitionExpression: options.scope } })) }
+      : ITEM_DATA);
     if (address === LAYER_URL) return json(route, options.layer ? options.layer(structuredClone(LAYER)) : LAYER);
     if (address === `${LAYER_URL}/query`) {
       const params = paramsOf(url, request.postData());

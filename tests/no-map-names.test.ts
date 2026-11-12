@@ -27,6 +27,9 @@ const MAP_NAMES = [
   "Has_Permit", "Parcel_ID", "Date_Created", "AGE_65_UP", "HSE_UNITS",
   "Colorado", "Nevada", "California", "Texas", "Denver", "Houston", "Atlanta", "Interstate", "I-80",
   "highway", "Highway", "parcel", "Parcel",
+  // Hydrants
+  "Hydrants", "hydrant", "hydrants", "FACILITYID", "LOCDESC", "INSTALLDATE", "LASTSERVICE", "MANUFACTURER", "OPERABLE",
+  "American Darling", "GPM",
 ];
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {

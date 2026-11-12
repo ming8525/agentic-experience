@@ -8,6 +8,11 @@
  * filter hid. So the port's queries ignore filters, and the session decides
  * when one applies — and tells the model it did.
  *
+ * What the web map's author wrote as a layer's definition expression is not a
+ * filter but the layer itself (`LayerInfo.scope`): read once when the map
+ * opens, and put into every query, count, shape and filter here, so the
+ * session never sees the features it leaves out and cannot clear it.
+ *
  * This is the one file that is checked only in a browser. Everything that
  * decides anything is in `session.ts`, against the interface.
  */
@@ -122,7 +127,7 @@ function advertises(layer: FeatureLayer, name: string): boolean {
   return Object.entries(capabilities).some(([key, value]) => key.toLowerCase() === name.toLowerCase() && value === true);
 }
 
-function layerInfo(layer: FeatureLayer): LayerInfo {
+function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
   return {
     id: layer.id,
     title: layer.title ?? layer.id,
@@ -130,7 +135,15 @@ function layerInfo(layer: FeatureLayer): LayerInfo {
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
+    ...(scope ? { scope } : {}),
   };
+}
+
+/** A where clause within a scope: both hold. */
+function within(scope: string, where: string): string {
+  const own = where.trim();
+  if (!scope) return own;
+  return !own || own === "1=1" ? scope : `(${scope}) AND (${own})`;
 }
 
 /**
@@ -212,9 +225,12 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     throw new Error(problem);
   }
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  /** Each layer's scope, as the web map came: its author's definition expression. */
+  const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
+  const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
   const highlights: { remove(): void }[] = [];
-  /** The place part of each layer's filter; the where part is the layer's definitionExpression. */
-  const places = new Map<string, SpatialCondition>();
+  /** This conversation's filter on each layer; what the layer draws is it within the scope. */
+  const filters = new Map<string, Condition>();
 
   function layerOf(id: string): FeatureLayer {
     const layer = byId.get(id);
@@ -236,7 +252,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         const layer = layerOf(source.layerId);
         const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
         if ("objectIds" in source) query.objectIds = [...source.objectIds];
-        else query.where = source.where;
+        else query.where = scoped(layer, source.where);
         const { features } = await executeQueryJSON(endpoint(layer), query);
         const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
         if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
@@ -252,8 +268,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
 
   /**
    * A filter's place is drawn by the layer view (a FeatureFilter, as the SDK's
-   * own feature effects do); its where clause stays the layer's
-   * definitionExpression, which the rest of the app already reads.
+   * own feature effects do); its where clause, within the scope, is the
+   * layer's definitionExpression.
    */
   async function placeFilter(spatial: SpatialCondition): Promise<FeatureFilter> {
     return new FeatureFilter({
@@ -276,7 +292,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
 
   async function buildQuery(layer: FeatureLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
     const query = new Query({
-      where: spec.where,
+      where: scoped(layer, spec.where),
       outFields: spec.statistics ? undefined : [
         ...uniqueFields([layer.objectIdField, ...spec.outFields]),
         ...(spec.calculated ?? []).map((column) => `${column.expression} AS ${column.as}`),
@@ -347,7 +363,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
-    layers: layers.map(layerInfo),
+    layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
       const rows = await fetchUpTo(spec.num, async (num) => {
@@ -361,21 +377,19 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     async count(layerId, where, spatial) {
       const layer = layerOf(layerId);
-      return executeForCount(endpoint(layer), await applySpatial(new Query({ where }), spatial));
+      return executeForCount(endpoint(layer), await applySpatial(new Query({ where: scoped(layer, where) }), spatial));
     },
     async setFilter(layerId, filter) {
       const layer = layerOf(layerId);
       const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;
-      layer.definitionExpression = filter && filter.where.trim() !== "1=1" ? filter.where : "";
-      if (filter?.spatial) places.set(layerId, filter.spatial);
-      else places.delete(layerId);
+      layer.definitionExpression = scoped(layer, filter?.where ?? "");
+      if (filter) filters.set(layerId, filter);
+      else filters.delete(layerId);
       (await view.whenLayerView(layer)).filter = filterView;
     },
     filterOf(layerId) {
-      const where = layerOf(layerId).definitionExpression || null;
-      const spatial = places.get(layerId);
-      if (!where && !spatial) return null;
-      return { where: where ?? "1=1", ...(spatial ? { spatial } : {}) } satisfies Condition;
+      layerOf(layerId);
+      return filters.get(layerId) ?? null;
     },
     async highlight(layerId, objectIds) {
       for (const handle of highlights.splice(0)) handle.remove();
@@ -387,7 +401,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const layer = layerOf(layerId);
       const query = "objectIds" in target
         ? new Query({ objectIds: [...target.objectIds] })
-        : await applySpatial(new Query({ where: target.where }), target.spatial);
+        : await applySpatial(new Query({ where: scoped(layer, target.where) }), target.spatial);
       const found = await extentOf(layer, query);
       if (!found) return;
       // Features near a found place are shown with it: the place asked for, or the one the condition is measured from.
