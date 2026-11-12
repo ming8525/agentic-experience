@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { ITEM_ID, LAYER_ID } from "../fixtures/map.js";
+import { ITEM_ID, LAYER_ID, PORTAL } from "../fixtures/map.js";
 import { seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
@@ -250,4 +250,41 @@ test("a named place is found with one unstored geocode, and features near it are
   expect([near.get("distance"), near.get("units")]).toEqual(["2", "esriSRUnit_Kilometer"]);
   expect(toolOutputs(stubs.modelRequests[3]!).at(-1)).toBe("Moved the view to Union Station (place p1) and marked it.");
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
+});
+
+test("a saved app opens with what its map holds and its starters, before any model call; a starter asks itself", async ({ page }) => {
+  const stubs = await stub(page, { model: [{ say: "Theft is the most common." }] });
+  await seedCredential(page);
+  const app = {
+    id: "opening",
+    version: 1,
+    savedAt: "2026-11-12T00:00:00Z",
+    definition: { map: { portal: PORTAL, itemId: ITEM_ID }, intent: "Help residents follow cases.", starters: ["Which type of case is most common?", "Where were the robberies?"] },
+  };
+  await page.addInitScript((stored) => localStorage.setItem(`agentic-workspace/app/${stored.id}`, JSON.stringify(stored)), app);
+  await page.goto(`/?app=${app.id}`);
+
+  const opening = page.locator('[data-surface="turn-0"]');
+  await expect(opening.getByText(/^This map has one layer: /)).toBeVisible();
+  await expect(opening.getByRole("button")).toHaveText(app.definition.starters);
+  expect(stubs.modelRequests, "the opening is the Host's").toEqual([]);
+
+  await opening.getByRole("button", { name: "Which type of case is most common?" }).click();
+  await expect(page.getByText("Theft is the most common.")).toBeVisible();
+  await expect(page.locator(".chat-user")).toHaveText("Which type of case is most common?");
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
+});
+
+test("the builder opens with its steps, before any model call; its draft button is the author's first message", async ({ page }) => {
+  const stubs = await stub(page, { model: [{ say: "Choose a web map first, with the Map button." }] });
+  await seedCredential(page);
+  await page.goto("/build");
+
+  const opening = page.locator('[data-surface="builder-0"]');
+  await expect(opening.getByText(/^1\. Choose a web map/)).toBeVisible();
+  expect(stubs.modelRequests).toEqual([]);
+
+  await opening.getByRole("button", { name: "Draft this app for me." }).click();
+  await expect(page.getByText("Choose a web map first, with the Map button.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The author says: Draft this app for me.");
 });

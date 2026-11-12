@@ -2,48 +2,78 @@
  * The builder's conversation, turn by turn, with no React in it.
  *
  * The same transcript as the app's chat (`createTranscript`), so the same
- * `ChatView` shows it. Its answers are words only, for now; what a turn
- * changed shows in the definition beside the conversation, and each tool call
- * is a note in the transcript, as the app's are.
+ * `ChatView` shows it. It opens with the Host's surface (`builder-opening.ts`);
+ * the model's answers are words only, for now — what a turn changed shows in
+ * the definition beside the conversation, and each tool call is a note in the
+ * transcript, as the app's are.
  */
 
 import { createTranscript, type ChatSource } from "@agentic-workspace/chat/transcript.js";
+import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { BuilderAgent } from "./builder-agent.js";
+import { BUILDER_ASK_ACTION } from "./builder-opening.js";
 
-export interface BuilderRunnerOptions {
+/** The renderer's runtime, as far as the runner needs it. */
+export interface BuilderSurface {
+  ingest(messages: readonly AgentToRendererMessage[]): void;
+}
+
+export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** Built once, the first time a turn has a connection. */
   createAgent(connection: ConnectionSettings, hooks: { onCalled(name: string, summary: string): void }): BuilderAgent;
   readConnection(): ConnectionSettings | null;
+  /** What the builder shows before anyone asks, as the first answer. */
+  readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[]; createSurface(): S };
 }
 
-export function createBuilderRunner(options: BuilderRunnerOptions): ChatSource {
-  const transcript = createTranscript();
+export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
+  /** A button in the opening. */
+  click(name: string, context: Record<string, unknown>): Promise<void>;
+}
+
+export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
+  const transcript = createTranscript<S>();
   const { append } = transcript;
   let agent: BuilderAgent | undefined;
+  if (options.opening) {
+    const view = options.opening.createSurface();
+    view.ingest(options.opening.messages);
+    // No text, so it is not a sentence the next turn carries.
+    append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
+  }
+
+  async function ask(text: string): Promise<void> {
+    if (transcript.getState().busy) return;
+    const connection = options.readConnection();
+    const history = transcript.dialogue();
+    append({ kind: "user", text });
+    if (!connection) {
+      append({ kind: "error", text: "There is no model connection. Sign in again." });
+      return;
+    }
+    transcript.setBusy(true);
+    try {
+      agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "note", text: `${name}: ${summary}` }) });
+      const outcome = await agent.generate({ userText: text, history });
+      if (outcome.text) append({ kind: "assistant", text: outcome.text });
+    } catch (error) {
+      append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}` });
+    } finally {
+      transcript.setBusy(false);
+    }
+  }
 
   return {
     getState: transcript.getState,
     subscribe: transcript.subscribe,
-    async ask(text) {
-      if (transcript.getState().busy) return;
-      const connection = options.readConnection();
-      const history = transcript.dialogue();
-      append({ kind: "user", text });
-      if (!connection) {
-        append({ kind: "error", text: "There is no model connection. Sign in again." });
+    ask,
+    async click(name, context) {
+      if (name === BUILDER_ASK_ACTION && typeof context["text"] === "string" && context["text"].trim()) {
+        await ask(context["text"].trim());
         return;
       }
-      transcript.setBusy(true);
-      try {
-        agent ??= options.createAgent(connection, { onCalled: (name, summary) => append({ kind: "note", text: `${name}: ${summary}` }) });
-        const outcome = await agent.generate({ userText: text, history });
-        if (outcome.text) append({ kind: "assistant", text: outcome.text });
-      } catch (error) {
-        append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}` });
-      } finally {
-        transcript.setBusy(false);
-      }
+      append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in the builder answers it.` });
     },
   };
 }

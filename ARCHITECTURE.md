@@ -21,7 +21,7 @@ app 只存 itemId，不记录它依赖哪些字段，也不在加载时校验。
 ```json
 { "id": "…", "version": 1, "savedAt": "…",
   "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 位十六进制>" },
-                  "intent": "…", "catalogs": ["chart", "format"] } }
+                  "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"] } }
 ```
 
 目前存在浏览器的 `localStorage`，每个 app 一个 key。要分享时，把同一份 JSON 存成 Portal item，格式不变。
@@ -41,9 +41,11 @@ a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Exp
 map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
 runtime     MapApp（主地图 + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
-builder     BuilderPage：左边 builder 对话（setTitle、setIntent、setCatalogs），右边预览即 app 本身；
+builder     BuilderPage：左边 builder 对话（setTitle、setIntent、setCatalogs、setStarters），右边预览即 app 本身；
             MapPicker、AppsPage。只从 runtime 取 app 的页面
 ```
+
+app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host 写，列出地图的图层，起手问题是 `ask` 按钮，不调用模型。
 
 一轮对话：
 
@@ -78,7 +80,7 @@ builder     BuilderPage：左边 builder 对话（setTitle、setIntent、setCata
 - **builder 每次改 intent 或 catalog，预览里 app 的对话都会重置**，因为 app 的 agent 按它们创建。
 - **登录只能续到 refresh token 过期**（devext 上一小时），之后回到登录页，页面上的对话会丢。
 - **schema 全量内联。** 大 WebMap 会直接拒绝，此时需要 embedding 检索。
-- **没有写操作和编辑**（需要先有确认卡片），没有开场轮，没有流式渲染。
+- **没有写操作和编辑**（需要先有确认卡片），开场是 Host 写的固定 surface（图层 + 起手问题），不由模型生成；没有流式渲染。
 - **测试用假实现。** 单元测试用假 port 和脚本化模型，e2e 用桩服务；只有 `arcgis/` 的行为和缩放比例要在真实浏览器里看。
 
 ## 6. 希望评审回答的问题

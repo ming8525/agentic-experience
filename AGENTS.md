@@ -36,7 +36,7 @@ We are validating a pattern, not finishing a case.
 | **Binding** | Which web map (`portal` + `itemId`) and what the app is for | the app definition |
 | **Derived knowledge** | The map's layers, fields, types, values | read at runtime, never stored |
 
-- `MapAppDefinition { title?, map: { portal, itemId }, intent, catalogs? }`, stored as
+- `MapAppDefinition { title?, map: { portal, itemId }, intent, catalogs?, starters? }`, stored as
   `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the
   builder writes and the runtime reads).
   Everything read back goes through `parseDefinition`, which refuses rather than guesses.
@@ -47,7 +47,10 @@ We are validating a pattern, not finishing a case.
   the app's page from the runtime, so the preview is the app; **the runtime never imports
   the builder** (`tests/boundaries.test.ts`). Both conversations share `packages/chat`
   (the transcript and `ChatView`). It chooses an app's catalogs from its intent, each told by
-  what it lets an answer do (`APP_CATALOG_USES`).
+  what it lets an answer do (`APP_CATALOG_USES`), and writes the starters with the intent.
+  Both open with a surface the Host draws: the app with its layers and starters, the builder
+  with its steps and a draft button (`builder-opening.ts`, the layout part only); the
+  preview's chat starts open, so the author sees what users first see.
 - One document, one sign-in: every page is in-page navigation; the credential is kept in
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on
@@ -102,11 +105,16 @@ What the tools hold to, because a model is the reader:
 ## One turn, one surface
 
 ```
+the app opens → turn-0, drawn by the Host: the map's layers, the starters as `ask` buttons
 user says something → agent: 0..N map tools, then optionally send_ui → a sentence
 user clicks a map action (zoomTo, setLayerFilter, clearLayerFilter) → runs on the map, no model
 user clicks `ask` → its text is the next message
 ```
 
+- The opening (`packages/runtime/src/ui/opening.ts`) is fixed Express, compiled by the same
+  `send_ui` compiler, with the layers and starters put in as its data model, so nothing an
+  author wrote is spliced into Express. It has no text, so no turn carries it. A generated
+  opening waits for a live run that shows the fixed one is not enough.
 - Every answer has its own surface (`turn-<n>`) and runtime, kept in the transcript; its
   buttons carry everything they need.
 - One message per answer: the model's `createSurface` with its components, and the results it
@@ -210,5 +218,5 @@ existing test to adding one.
 ## Scope of work
 
 Small vertical slices, not a platform. Keep docs proportional to code; live results go in
-`README.md`. Not done, deliberately: an opening turn, streaming, writes and edits (no
+`README.md`. Not done, deliberately: a generated opening turn, streaming, writes and edits (no
 confirmation card yet), A2UI outside the chat, code splitting the bundle.

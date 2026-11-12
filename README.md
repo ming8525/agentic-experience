@@ -18,14 +18,17 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   it (`/login`); the sign-in then holds while you move between the builder and apps.
 - **The builder** (`/build`): the header holds the app's title, its map (a picker listing
   your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
-  app. On the left, a conversation writes what the app is for and which catalogs its answers
-  may use (tools `setTitle`, `setIntent`, `setCatalogs`), with the current title, intent and
-  catalogs shown above it; on the right, the app itself as its
-  preview, its chat behind "Try the app". **An app is saved as**
-  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, catalogs? } }` —
+  app. On the left, a conversation writes what the app is for, which catalogs its answers
+  may use and the questions it opens with (tools `setTitle`, `setIntent`, `setCatalogs`,
+  `setStarters`), with the current definition shown above it; it opens with the three steps
+  and a "Draft this app for me" button, drawn by the Host. On the right, the app itself as
+  its preview, its chat open as its users will first see it. **An app is saved as**
+  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, catalogs?, starters? } }` —
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
+- **The app opens** with a first answer the Host draws, with no model call: the map's layers,
+  and the app's starters as buttons that ask themselves.
 - **The chat** beside it talks to a model with the map tools — `queryFeatures`,
   `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo`, and `findPlace` where the
   portal has a geocoder — and every answer that
@@ -73,7 +76,7 @@ denied in `pnpm-workspace.yaml`.
 
 ## End-to-end
 
-`pnpm e2e` runs ten Playwright journeys in Chromium against a Vite server of its own on
+`pnpm e2e` runs twelve Playwright journeys in Chromium against a Vite server of its own on
 `:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
 Nothing leaves the machine and no credential is needed:
 
@@ -92,7 +95,9 @@ query drawn as bound rows, whose locate button zooms with no model call; a SQL-e
 statistic and a calculated column as sent, and refused where the layer does not advertise
 it; a statistics row's button zooming by `ref`, a follow-up within it by `base`, a filter
 that keeps a place; a named place found with one unstored geocode; a chart drawn by vega, a
-mark per bound row; a layer lacking a baseline capability stops the map.
+mark per bound row; a saved app opening with its starters, no model call, and a starter
+asking itself; the builder opening with its steps, its draft button asking; a layer
+lacking a baseline capability stops the map.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup; it then
@@ -123,7 +128,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-12, A2UI v1.0): 76/76 tests pass (`pnpm test`), 10/10 stubbed browser
+**Automated** (2026-11-12, A2UI v1.0): 77/77 tests pass (`pnpm test`), 12/12 stubbed browser
 journeys pass (`pnpm e2e`, ~13 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
 session is tested against a fake port; turns against a scripted model and a headless A2UI
 surface; the app store against an in-memory `Storage`; the web map search against a fake
@@ -215,6 +220,16 @@ words, which no check catches.
   returned, a line of `AVG(CASE …)` per year — and "how many in all" was a sentence. A brace
   short at the end of a nested spec is the one recurring refusal; with the refusal quoting
   the place, it is repaired in one. 7–54 s.
+
+**Openings and starters** (2026-11-12): four new apps on this map, from the builder's draft
+button, a description in Chinese, one in English, and "change the starters to arrests". Each
+got four starters with its intent (14–18 s; the change, 5 s). In a first run, 2 of the 4
+first starters could not be answered as clicked ("我选的位置附近…", "这个案件…"): the model
+asked for the place or the case. The builder's prompt now says a starter must be answerable
+as written, naming a value the map holds rather than "my area" or "this record". After that,
+every starter of the four apps was clicked in the preview: 16 of 16 were answered by a
+query, 6–32 s — the date range, ROBBERY 59 / BATTERY 53 / ASSAULT 22, district 7 with 14
+cases and 14.3 % arrested, 29 arrested against 105 not, the most recent arrests listed.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.
