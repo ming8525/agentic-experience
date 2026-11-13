@@ -367,6 +367,14 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-fold { display: block; width: 100%; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; }
 .chat-fold:hover { text-decoration: underline; }
 .chat-note { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+/* A conversation before the app changed: read, not used (`inert`). */
+.chat-earlier { color: var(--muted); font-size: 11px; }
+.chat-earlier > details > summary { cursor: pointer; list-style-position: inside; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-earlier > details > summary:hover { color: var(--ink); }
+.chat-earlier-first { margin-left: 6px; }
+.chat-earlier > details > ol { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; opacity: 0.55; }
+.chat-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 11px; }
+.chat-divider::before, .chat-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 /* What the model called during a turn, folded to one line. */
 .chat-steps { color: var(--muted); font-size: 11px; }
 .chat-steps summary { cursor: pointer; width: fit-content; list-style-position: inside; }

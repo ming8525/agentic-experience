@@ -20,6 +20,7 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
+import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -72,7 +73,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
-  return useMemo(() => {
+  const chat = useMemo(() => {
     const { catalog, drawn } = pageCatalog(definition.catalogs);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
@@ -101,6 +102,23 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
   }, [opened, intent, catalogs, starters]);
+
+  // A changed app is a new conversation (the builder's preview, once the app
+  // is edited): the one before stays above it to read, and is never carried
+  // to the model; what it left on the map goes, so the new one starts as the
+  // app opens. A new map opens clean.
+  const [earlier, setEarlier] = useState<readonly (readonly ChatEntry<SurfaceRuntime>[])[]>([]);
+  const shown = useRef<{ readonly opened: OpenedMap; readonly runner: ChatRunner<SurfaceRuntime> | null } | null>(null);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = { opened, runner: chat.runner };
+    if (!before || before.runner === chat.runner) return;
+    const entries = before.runner?.getState().entries ?? [];
+    if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
+    if (before.opened === opened) void opened.port.reset();
+  }, [opened, chat.runner]);
+
+  return { ...chat, earlier };
 }
 
 const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
@@ -116,6 +134,7 @@ function ChatPanel({ opened, definition, connection }: { readonly opened: Opened
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
       composerTools={<ModelPicker connection={connection} />}
+      earlier={chat.earlier}
     />
   );
 }

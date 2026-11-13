@@ -204,6 +204,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const map = new WebMap({ portalItem: { id: binding.itemId } });
   const view = new MapView({ container, map });
   await view.when();
+  /** Where the web map opens, for a conversation that starts over. */
+  const start = view.viewpoint.clone();
   // Only the feature layers decide whether the map can be used. A basemap that
   // fails to load leaves the view without a background, not the conversation
   // without a map (`loadAll` rejected on one, found live).
@@ -362,6 +364,12 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.removeAll();
       view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
+    },
+    async reset() {
+      for (const handle of highlights.splice(0)) handle.remove();
+      view.graphics.removeAll();
+      await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
+      await view.goTo(start);
     },
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
     async query(layerId, spec) {

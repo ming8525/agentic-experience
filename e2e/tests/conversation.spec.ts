@@ -320,9 +320,14 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back", async ({ page }) => {
+test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back; the preview's conversation before that stays above a divider, inert, and what it left on the map goes", async ({ page }) => {
   const stubs = await stub(page, {
-    model: [{ call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } }],
+    model: [
+      { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
+      { say: "Only arrests are drawn now." },
+      { say: "Nothing is filtered." },
+    ],
   });
   await seedCredential(page);
   await page.goto("/build");
@@ -354,6 +359,13 @@ test("the builder opens with its steps, before any model call; its first step op
   await expect(page.locator(".builder-summary-intent")).toHaveText("Help officers find cases by type and place.");
   await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
 
+  // The applied app, tried in the preview: a filter on its map.
+  const preview = page.locator(".builder-preview");
+  const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
+  await tryApp.fill("Only arrests.");
+  await preview.getByRole("button", { name: "Send" }).click();
+  await expect(preview.getByText("Only arrests are drawn now.")).toBeVisible();
+
   const change = page.locator('[data-surface="builder-change-1"]');
   await expect(change.getByText(/^Applied: Case finder\./)).toBeVisible();
   await change.getByRole("button", { name: "Undo" }).click();
@@ -361,5 +373,21 @@ test("the builder opens with its steps, before any model call; its first step op
   await expect(page.locator(".builder-summary-intent")).toHaveText(/^No intent yet\./);
   await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
   await expect(card.getByRole("button", { name: "Apply" })).toBeEnabled();
-  expect(stubs.modelRequests, "Apply and Undo ask no model").toHaveLength(1);
+  expect(stubs.modelRequests, "Apply and Undo ask no model").toHaveLength(3);
+
+  // A changed app is a new conversation: the one before is folded above a divider, read when opened, not used, not carried.
+  const earlier = preview.locator(".chat-earlier");
+  const said = earlier.getByText("Only arrests are drawn now.");
+  await expect(said).toBeHidden();
+  await earlier.getByText("Before the app changed · 1 question").click();
+  await expect(said).toBeVisible();
+  await expect(earlier.locator(":scope > details > ol")).toHaveAttribute("inert", "");
+  await expect(preview.getByRole("separator")).toHaveText("The app changed. A new conversation starts here.");
+  await expect(preview.locator('.chat-log > .chat-assistant [data-surface="turn-0"]')).toBeVisible();
+  await tryApp.fill("Anything filtered?");
+  await preview.getByRole("button", { name: "Send" }).click();
+  await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
+  const told = JSON.stringify(stubs.modelRequests[3]!.body.input);
+  expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
+  expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 });
