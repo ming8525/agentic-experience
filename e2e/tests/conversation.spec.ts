@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { ITEM_ID, LAYER_ID, PORTAL } from "../fixtures/map.js";
+import { ITEM_ID, LAYER_ID, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { MODEL_URL, seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
@@ -320,13 +320,14 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back; the preview's conversation before that stays above a divider, inert, and what it left on the map goes", async ({ page }) => {
+test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back; the preview's conversation before that stays above a divider, inert, and what it left on the map goes; a changed map is a card that says what is not there, and the app is saved for it once the author keeps it or rewrites it, a rewrite in a new conversation", async ({ page }) => {
   const stubs = await stub(page, {
     model: [
       { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
       { say: "Nothing is filtered." },
+      { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "For this map." } },
     ],
   });
   await seedCredential(page);
@@ -390,4 +391,31 @@ test("the builder opens with its steps, before any model call; its first step op
   const told = JSON.stringify(stubs.modelRequests[3]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
+
+  // Another map, lacking a field the app's had: the Host asks, naming it; nothing is saved for a map until the author chooses.
+  await card.getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("button", { name: /^Map: / }).click();
+  await picker.getByLabel("Web map item id").fill(OTHER_ITEM_ID);
+  await picker.getByRole("button", { name: "Open" }).click();
+  const moved = page.locator('[data-surface="builder-map-1"]');
+  await expect(moved.getByText("“ChicagoCr”: no Arrest.")).toBeVisible();
+  await expect(page.locator(".builder-summary-elsewhere")).toBeVisible();
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await moved.getByRole("button", { name: "Keep it for this map" }).click();
+  await expect(moved.getByRole("button", { name: "Kept" })).toBeDisabled();
+  await expect(save).toBeEnabled();
+
+  // A rewrite is a new conversation: the one before is folded above a divider and not carried; the app is the other map's until a proposal is applied.
+  await moved.getByRole("button", { name: "Rewrite for this map" }).click();
+  const building = page.locator(".builder-conversation");
+  await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
+  await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
+  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 1 question");
+  await expect(save).toBeDisabled();
+  const rewrite = JSON.stringify(stubs.modelRequests[4]!.body.input);
+  expect(rewrite).toContain("The author says: Write this app again for this map.");
+  expect(rewrite, "the conversation before is not carried").not.toContain("Draft this app for me.");
+  await page.locator('[data-surface="builder-2"]').getByRole("button", { name: "Apply" }).click();
+  await expect(save).toBeEnabled();
 });

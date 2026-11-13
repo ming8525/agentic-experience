@@ -1036,7 +1036,7 @@ export function createMapSession(port: MapPort): MapSession {
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
       view: { type: "boolean", description: "Source: the current map view." },
-      place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." },
+      ...(port.geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
       relation: {
         type: "string",
         enum: [...SPATIAL_RELATIONS],
@@ -1192,12 +1192,12 @@ export function createMapSession(port: MapPort): MapSession {
           "zoomTo",
           "Highlight some features and move the view to them: by layer and objectIds, or the features of a statistics"
           + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`
-          + " Or move to a place findPlace found (place), and mark it.",
+          + (port.geocode ? " Or move to a place findPlace found (place), and mark it." : ""),
           {
             type: "object",
             properties: {
               layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
-              place: { type: "string", description: "A place's id from findPlace, e.g. p1." },
+              ...(port.geocode ? { place: { type: "string", description: "A place's id from findPlace, e.g. p1." } } : {}),
             },
           },
           action("zoomTo"),

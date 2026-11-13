@@ -61,7 +61,14 @@ We are validating a pattern, not finishing a case.
   kept as a handle (`p1`…) for the map that was open and drawn by the Host as a card; its
   Apply carries the handle and writes the draft with no model, disabled while a turn runs and
   on another map. Until the draft has an intent written for the open map (none yet, or one
-  for the map before) the one-part tools refuse; after, a part changes directly. Whatever
+  for the map before) the one-part tools refuse; after, a part changes directly.
+  A map opened that the app was not written for is drawn by the Host as a card
+  (`builder-map-change.ts`): Keep it for this map, or Rewrite. Code compares the layers and fields of
+  the map it was written for (remembered while it was open, never stored) with this one's: each layer
+  found here with its geometry and its fields by name, any case, and type keeps it at once, the card
+  saying so; otherwise the card lists what is not here, and Keep is the author's call. Values the
+  starters name are not checked. Save is refused until the app is written for the open map. A rewrite
+  is a new builder conversation, the one before folded and not carried, asking for a proposal. Whatever
   moved the draft — a turn's writes, an Apply — is drawn after it as a change card
   (`builder-changes.ts`): each part, what it was, and an Undo (`c1`…) that writes the before
   back with no model, enabled only while the app is still as that change left it. The builder's own `send_ui` (the builder catalog, no data
