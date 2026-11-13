@@ -129,6 +129,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
       proposals,
       draft,
+      catalog: composed,
       readConnection: () => readConnection.current(),
       createAgent: (settings, hooks) => createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed }),
     });
@@ -139,9 +140,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   // The opening names the open map and starts the conversation only once there is one.
   const openTitle = map && map.itemId === binding?.itemId ? map.title : null;
   useEffect(() => conversation.updateOpening(openingMapUpdate(openTitle)), [conversation, openTitle]);
-  // A proposal applies only on the map it was made for.
+  // A proposal applies only on the map it was made for; a change is undone only while the app is as it left it.
   const openItemId = openTitle === null ? null : binding?.itemId ?? null;
-  useEffect(() => conversation.mapChanged(), [conversation, openItemId]);
+  useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, catalogs, starters, writtenFor]);
 
   if (appId && !existing) {
     return (

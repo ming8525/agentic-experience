@@ -58,7 +58,10 @@ We are validating a pattern, not finishing a case.
   kept as a handle (`p1`…) for the map that was open and drawn by the Host as a card; its
   Apply carries the handle and writes the draft with no model, disabled while a turn runs and
   on another map. Until the draft has an intent written for the open map (none yet, or one
-  for the map before) the one-part tools refuse; after, a part changes directly. The builder's own `send_ui` (the builder catalog, no data
+  for the map before) the one-part tools refuse; after, a part changes directly. Whatever
+  moved the draft — a turn's writes, an Apply — is drawn after it as a change card
+  (`builder-changes.ts`): each part, what it was, and an Undo (`c1`…) that writes the before
+  back with no model, enabled only while the app is still as that change left it. The builder's own `send_ui` (the builder catalog, no data
   model, buttons that only `ask`) is for asking with choices; asking before proposing is
   the prompt's preference. Either surface ends the turn.
 - One document, one sign-in: every page is in-page navigation; the credential is kept in

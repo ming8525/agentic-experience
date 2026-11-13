@@ -320,7 +320,7 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, and Apply writes it", async ({ page }) => {
+test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back", async ({ page }) => {
   const stubs = await stub(page, {
     model: [{ call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } }],
   });
@@ -353,5 +353,13 @@ test("the builder opens with its steps, before any model call; its first step op
   await expect(card.getByRole("button", { name: "Applied" })).toBeDisabled();
   await expect(page.locator(".builder-summary-intent")).toHaveText("Help officers find cases by type and place.");
   await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
-  expect(stubs.modelRequests, "Apply asks no model").toHaveLength(1);
+
+  const change = page.locator('[data-surface="builder-change-1"]');
+  await expect(change.getByText(/^Applied: Case finder\./)).toBeVisible();
+  await change.getByRole("button", { name: "Undo" }).click();
+  await expect(change.getByRole("button", { name: "Undone" })).toBeDisabled();
+  await expect(page.locator(".builder-summary-intent")).toHaveText(/^No intent yet\./);
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "Apply" })).toBeEnabled();
+  expect(stubs.modelRequests, "Apply and Undo ask no model").toHaveLength(1);
 });

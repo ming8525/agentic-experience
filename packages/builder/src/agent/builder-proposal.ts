@@ -22,6 +22,7 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { shownParts } from "./builder-changes.js";
 import { checkCatalogs, checkIntent, checkStarters, checkTitle, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 
 /** The card's button; the builder answers it, not the model. */
@@ -56,7 +57,7 @@ export interface ProposalTarget {
   setCatalogs(catalogs: readonly AppCatalogName[]): void;
   setStarters(starters: readonly string[]): void;
   /** Records the map the intent was written for. */
-  setWrittenFor(itemId: string): void;
+  setWrittenFor(itemId: string | null): void;
 }
 
 /** Where a proposal's card stands, for its button. */
@@ -74,8 +75,10 @@ export interface Proposals {
   pending(itemId: string | undefined): { readonly id: string; readonly proposal: AppProposal } | undefined;
   /** Every card, against the map open now. */
   states(itemId: string | undefined): readonly ProposalState[];
-  /** Writes the proposal `context.id` names into `target`; says what happened. */
-  apply(context: Readonly<Record<string, unknown>>, target: ProposalTarget): { readonly ok: boolean; readonly text: string };
+  /** Writes the proposal `context.id` names into `target`; says what happened, and which proposal it was. */
+  apply(context: Readonly<Record<string, unknown>>, target: ProposalTarget): { readonly ok: boolean; readonly text: string; readonly applied?: { readonly id: string; readonly title: string } };
+  /** An applied proposal can be applied again: its apply was undone. */
+  reopen(id: string): void;
 }
 
 export function createProposals(): Proposals {
@@ -108,7 +111,11 @@ export function createProposals(): Proposals {
       target.setStarters(proposal.starters);
       target.setWrittenFor(entry.itemId);
       entry.applied = true;
-      return { ok: true, text: `Applied: ${proposal.title}. Try it in the preview, then Save.` };
+      return { ok: true, text: `Applied: ${proposal.title}. Try it in the preview, then Save.`, applied: { id: id as string, title: proposal.title } };
+    },
+    reopen(id) {
+      const entry = kept.get(id);
+      if (entry) entry.applied = false;
     },
   };
 }
@@ -119,7 +126,8 @@ purpose = Field("What it is for", $/proposal/intent)
 answers = Field("Answers can also use", $/proposal/catalogs)
 opens = Field("Opens with", $/proposal/starters)
 apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
-root = Column([label, title, purpose, answers, opens, apply])`;
+actions = Row([apply], justify="end")
+root = Column([label, title, purpose, answers, opens, actions])`;
 
 /** The card's button: Apply while it can be, and why not when it cannot. */
 const applyState = ({ applied, here, idle }: { applied: boolean; here: boolean; idle: boolean }) => ({
@@ -132,13 +140,7 @@ const applyState = ({ applied, here, idle }: { applied: boolean; here: boolean; 
 /** The card for proposal `id`, drawn on `surfaceId`. */
 export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string): AgentToRendererMessage[] {
   const dataModel = {
-    proposal: {
-      id,
-      title: proposal.title,
-      intent: proposal.intent,
-      catalogs: proposal.catalogs.join(", ") || "None",
-      starters: proposal.starters.map((text) => `“${text}”`).join(" · ") || "None",
-    },
+    proposal: { id, ...shownParts(proposal) },
     apply: applyState({ applied: false, here: true, idle: true }),
   };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
