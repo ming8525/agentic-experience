@@ -179,6 +179,11 @@ export interface MapPort {
   readonly geocode?: (text: string) => Promise<readonly PlaceCandidate[]>;
   /** Moves the view to a place and marks it there, replacing any earlier mark. */
   showPlace(place: PlaceCandidate): Promise<void>;
+  /**
+   * The map as it opened, for a new conversation: no filter, highlight or
+   * place mark, and the web map's own view. Each layer keeps its scope.
+   */
+  reset(): Promise<void>;
 }
 
 /** Which web map: all an app stores about its map. */

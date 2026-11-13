@@ -54,6 +54,9 @@ We are validating a pattern, not finishing a case.
   button the page answers), and its draft buttons stay disabled, by the Button's own checks,
   until a map is open. It is a way in: once the author says anything it leaves the transcript,
   the map is changed from the header, and what else an author needs is the conversation's. The preview's chat starts open, so the author sees what users first see.
+  A changed app is a new conversation in the preview: the one before is folded above a divider,
+  `inert` and never carried to the model, and what it left on the map goes (`MapPort.reset`:
+  no filter, highlight or place mark, the web map's own view).
 - An app is first written whole (`builder-proposal.ts`): `proposeApp` is checked like a save,
   kept as a handle (`p1`…) for the map that was open and drawn by the Host as a card; its
   Apply carries the handle and writes the draft with no model, disabled while a turn runs and

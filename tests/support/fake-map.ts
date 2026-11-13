@@ -99,6 +99,10 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async showPlace(place) {
       calls.push({ method: "showPlace", args: [place] });
     },
+    async reset() {
+      calls.push({ method: "reset", args: [] });
+      fake.filters.clear();
+    },
   };
   return fake;
 }

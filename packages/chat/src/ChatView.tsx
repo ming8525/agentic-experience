@@ -25,6 +25,12 @@ export interface ChatViewProps<S> {
   readonly renderSurface?: (view: S) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
   readonly composerTools?: ReactNode;
+  /**
+   * Conversations before this one, oldest first, each ended by a change to
+   * what answers (the builder's preview, once the app is edited). Shown above
+   * a divider to read, not to use: their buttons belong to an app that is gone.
+   */
+  readonly earlier?: readonly (readonly ChatEntry<S>[])[];
 }
 
 type Step = Extract<ChatEntry, { kind: "step" }>;
@@ -138,22 +144,64 @@ function Entry<S>({ entry, renderSurface }: { readonly entry: Exclude<ChatEntry<
   }
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools }: ChatViewProps<S>) {
+/** A transcript's entries, each run of steps folded; the last run is open while `live`. */
+function Entries<S>({ entries, live, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly live: boolean; readonly renderSurface?: (view: S) => ReactNode }) {
+  const groups = grouped(entries);
+  return groups.map((item, index) => ("kind" in item
+    ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} />
+    : <Steps key={index} steps={item} live={live && index === groups.length - 1} />));
+}
+
+/** A conversation before the app changed, folded to one line that says what it was; open, it is read, not used. */
+function Earlier<S>({ entries, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly renderSurface?: (view: S) => ReactNode }) {
+  const asked = entries.flatMap((entry) => (entry.kind === "user" ? [entry.text] : []));
+  return (
+    <li className="chat-earlier">
+      <details>
+        <summary>
+          Before the app changed · {asked.length === 1 ? "1 question" : `${asked.length} questions`}
+          {asked[0] && <span className="chat-earlier-first">“{asked[0]}”</span>}
+        </summary>
+        <ol inert><Entries entries={entries} live={false} renderSurface={renderSurface} /></ol>
+      </details>
+    </li>
+  );
+}
+
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, earlier = [] }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
+  const divider = useRef<HTMLLIElement>(null);
   useEffect(() => {
     void end.current?.scrollIntoView({ block: "end" });
   }, [state.entries.length, state.busy]);
-  const groups = grouped(state.entries);
+  // A new conversation is read from its top. The one before is drawn again above it, its answers
+  // growing as they draw, so the divider is kept at the top while they settle.
+  useEffect(() => {
+    const line = divider.current;
+    const before = line?.previousElementSibling;
+    if (!line || !before) return;
+    const pin = () => line.scrollIntoView({ block: "start" });
+    pin();
+    const observer = new ResizeObserver(pin);
+    observer.observe(before);
+    const settled = setTimeout(() => observer.disconnect(), 1500);
+    return () => {
+      clearTimeout(settled);
+      observer.disconnect();
+    };
+  }, [earlier.length]);
 
   return (
     <>
       <ol className="chat-log" data-testid="chat-log">
+        {earlier.map((entries, index) => [
+          <Earlier key={`earlier-${index}`} entries={entries} renderSurface={renderSurface} />,
+          <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">The app changed. A new conversation starts here.</li>,
+        ])}
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
-        {groups.map((item, index) => ("kind" in item
-          ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} />
-          : <Steps key={index} steps={item} live={state.busy && index === groups.length - 1} />))}
+        <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />
         {state.busy && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>
