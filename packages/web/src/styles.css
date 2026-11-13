@@ -423,6 +423,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-summary-intent { margin-top: 4px !important; max-height: 7.5em; overflow-y: auto; line-height: 1.5; white-space: pre-wrap; }
 .builder-summary-intent.subtle { color: var(--muted); }
 .builder-summary-catalogs, .builder-summary-starters { margin-top: 4px !important; color: var(--muted); font-size: 12px; }
+.builder-summary-elsewhere { margin-top: 4px !important; color: var(--accent); font-size: 12px; }
 .map-app-body.is-chat-collapsed { grid-template-columns: minmax(0, 1fr); }
 /* `hidden` alone loses to `.map-app-chat { display: flex }`. */
 .map-app-chat[hidden] { display: none; }

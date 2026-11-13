@@ -320,8 +320,10 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes", async ({ page }) => {
-  const stubs = await stub(page, { model: [{ say: "Here is a draft." }] });
+test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, and Apply writes it", async ({ page }) => {
+  const stubs = await stub(page, {
+    model: [{ call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } }],
+  });
   await seedCredential(page);
   await page.goto("/build");
 
@@ -342,4 +344,14 @@ test("the builder opens with its steps, before any model call; its first step op
   // Started: the opening goes; the map is changed from the header.
   await expect(opening).toHaveCount(0);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The author says: Draft this app for me.");
+
+  // Proposed, not written: the definition waits for the author.
+  const card = page.locator('[data-surface="builder-1"]');
+  await expect(card.getByText("Help officers find cases by type and place.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await card.getByRole("button", { name: "Apply" }).click();
+  await expect(card.getByRole("button", { name: "Applied" })).toBeDisabled();
+  await expect(page.locator(".builder-summary-intent")).toHaveText("Help officers find cases by type and place.");
+  await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(stubs.modelRequests, "Apply asks no model").toHaveLength(1);
 });

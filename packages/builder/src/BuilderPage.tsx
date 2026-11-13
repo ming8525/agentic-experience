@@ -36,8 +36,9 @@ import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
-import { createBuilderAgent } from "./agent/builder-agent.js";
+import { createBuilderAgent, type BuilderDraft } from "./agent/builder-agent.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
+import { createProposals } from "./agent/builder-proposal.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { MapPicker } from "./MapPicker.js";
 
@@ -72,57 +73,64 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [intent, setIntentState] = useState(existing?.intent ?? "");
   const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
   const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
+  // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
+  const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
   const [map, setMap] = useState<OpenedMapInfo | null>(null);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // The builder's tools read and write the definition between renders.
-  const current = useRef({ map, title, intent, catalogs, starters });
-  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, catalogs, starters };
+  const current = useRef({ map, title, intent, catalogs, starters, writtenFor });
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, catalogs, starters, writtenFor };
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
   const conversation = useMemo(() => {
     const composed = builderCatalog<ReactCatalogComponent>(DISPLAY_COMPONENTS);
     const catalog = composed.catalog;
-    // The opening's buttons answer through the runner they belong to.
+    const proposals = createProposals();
+    const draft: BuilderDraft = {
+      map: () => current.current.map,
+      title: () => current.current.title,
+      intent: () => current.current.intent,
+      catalogs: () => current.current.catalogs,
+      starters: () => current.current.starters,
+      writtenFor: () => current.current.writtenFor,
+      setTitle: (next) => {
+        current.current = { ...current.current, title: next };
+        setTitleState(next);
+      },
+      setIntent: (next) => {
+        current.current = { ...current.current, intent: next };
+        setIntentState(next);
+      },
+      setCatalogs: (next) => {
+        current.current = { ...current.current, catalogs: next };
+        setCatalogsState(next);
+      },
+      setStarters: (next) => {
+        current.current = { ...current.current, starters: next };
+        setStartersState(next);
+      },
+      setWrittenFor: (next) => {
+        current.current = { ...current.current, writtenFor: next };
+        setWrittenForState(next);
+      },
+    };
+    // A surface's buttons answer through the runner they belong to.
     let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
     runner = createBuilderRunner<BuilderSurface>({
       opening: {
         id: BUILDER_OPENING_ID,
         messages: builderOpening(composed),
         actions: { [CHOOSE_MAP_ACTION]: () => setPicking(true) },
-        createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
       },
+      createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
+      proposals,
+      draft,
       readConnection: () => readConnection.current(),
-      createAgent: (settings, hooks) => createBuilderAgent({
-        connection: settings,
-        ...hooks,
-        draft: {
-          map: () => current.current.map,
-          title: () => current.current.title,
-          intent: () => current.current.intent,
-          catalogs: () => current.current.catalogs,
-          starters: () => current.current.starters,
-          setTitle: (next) => {
-            current.current = { ...current.current, title: next };
-            setTitleState(next);
-          },
-          setIntent: (next) => {
-            current.current = { ...current.current, intent: next };
-            setIntentState(next);
-          },
-          setCatalogs: (next) => {
-            current.current = { ...current.current, catalogs: next };
-            setCatalogsState(next);
-          },
-          setStarters: (next) => {
-            current.current = { ...current.current, starters: next };
-            setStartersState(next);
-          },
-        },
-      }),
+      createAgent: (settings, hooks) => createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed }),
     });
     return runner;
   }, []);
@@ -131,6 +139,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   // The opening names the open map and starts the conversation only once there is one.
   const openTitle = map && map.itemId === binding?.itemId ? map.title : null;
   useEffect(() => conversation.updateOpening(openingMapUpdate(openTitle)), [conversation, openTitle]);
+  // A proposal applies only on the map it was made for.
+  const openItemId = openTitle === null ? null : binding?.itemId ?? null;
+  useEffect(() => conversation.mapChanged(), [conversation, openItemId]);
 
   if (appId && !existing) {
     return (
@@ -223,6 +234,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             <p className={intent.trim() ? "builder-summary-intent" : "builder-summary-intent subtle"}>
               {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
             </p>
+            {intent.trim() && openedMap && writtenFor !== openedMap.itemId
+              && <p className="builder-summary-elsewhere">Written for another map. Ask the builder to propose it again for this one.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
           </div>
