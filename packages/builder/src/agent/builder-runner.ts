@@ -2,16 +2,22 @@
  * The builder's conversation, turn by turn, with no React in it.
  *
  * The same transcript as the app's chat (`createTranscript`), so the same
- * `ChatView` shows it. It opens with the Host's surface (`builder-opening.ts`);
- * the model's answers are words only, for now — what a turn changed shows in
- * the definition beside the conversation, and each tool call is a step in the
- * transcript, as the app's are.
+ * `ChatView` shows it. It opens with the Host's surface (`builder-opening.ts`).
+ * Each answer that draws gets its own surface (`builder-<n>`): a question with
+ * choices the model wrote, or a proposal's card. Each tool call is a step in
+ * the transcript, as the app's are.
+ *
+ * A proposal's Apply runs here, without the model: the author has decided, and
+ * the proposal is the Host's to write (`builder-proposal.ts`). Its button is
+ * disabled while a turn runs and on a map it was not made for; the runner
+ * keeps every card's button to that.
  */
 
 import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { BuilderAgent } from "./builder-agent.js";
+import { APPLY_PROPOSAL_ACTION, proposalState, type Proposals, type ProposalTarget } from "./builder-proposal.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
 export interface BuilderSurface {
@@ -22,21 +28,27 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** Built once, the first time a turn has a connection. */
   createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent;
   readConnection(): ConnectionSettings | null;
+  /** A fresh surface runtime for one answer. */
+  createSurface(): S;
+  /** The proposals the agent made, and the draft one is applied to. */
+  readonly proposals: Proposals;
+  readonly draft: ProposalTarget;
   /** What the builder shows before anyone asks, as the first answer. */
   readonly opening?: {
     readonly id: string;
     readonly messages: readonly AgentToRendererMessage[];
-    createSurface(): S;
     /** Its buttons the page answers, such as opening the map picker, by action name. */
     readonly actions?: Readonly<Record<string, () => void>>;
   };
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
-  /** A button in the opening. */
+  /** A button in the opening or an answer. */
   click(name: string, context: Record<string, unknown>): Promise<void>;
   /** Messages for the opening's surface, such as a change to its data model. */
   updateOpening(messages: readonly AgentToRendererMessage[]): void;
+  /** The open map changed: proposals made for another map can no longer be applied. */
+  mapChanged(): void;
 }
 
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
@@ -45,12 +57,28 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   let agent: { readonly model: string; readonly agent: BuilderAgent } | undefined;
   let opening: S | undefined;
   let openingEntry: ChatEntry<S> | undefined;
+  let turns = 0;
+  /** Answers' surfaces by id, so a click can change the one it came from. */
+  const surfaces = new Map<string, S>();
   if (options.opening) {
-    const view = opening = options.opening.createSurface();
+    const view = opening = options.createSurface();
     view.ingest(options.opening.messages);
     // No text, so it is not a sentence the next turn carries.
     openingEntry = { kind: "assistant", text: "", surface: { id: options.opening.id, view } };
     append(openingEntry);
+  }
+
+  /** Every proposal card's button, as the map and the turn now stand. */
+  function refreshProposals(): void {
+    const idle = !transcript.getState().busy;
+    for (const state of options.proposals.states(options.draft.map()?.itemId)) {
+      surfaces.get(state.surfaceId)?.ingest(proposalState(state, idle));
+    }
+  }
+
+  function setBusy(busy: boolean): void {
+    transcript.setBusy(busy);
+    refreshProposals();
   }
 
   async function ask(text: string): Promise<void> {
@@ -68,18 +96,27 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       append({ kind: "error", text: "There is no model connection. Sign in again." });
       return;
     }
-    transcript.setBusy(true);
+    turns += 1;
+    const surfaceId = `builder-${turns}`;
+    setBusy(true);
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
       if (agent?.model !== connection.model) {
         agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
       }
-      const outcome = await agent.agent.generate({ userText: text, history });
-      if (outcome.text) append({ kind: "assistant", text: outcome.text });
+      const outcome = await agent.agent.generate({ userText: text, history, surfaceId });
+      let surface: { id: string; view: S } | undefined;
+      if (outcome.surface.length > 0) {
+        const view = options.createSurface();
+        view.ingest(outcome.surface);
+        surfaces.set(surfaceId, view);
+        surface = { id: surfaceId, view };
+      }
+      if (outcome.text || surface) append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });
     } catch (error) {
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
-      transcript.setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -88,10 +125,18 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     subscribe: transcript.subscribe,
     ask,
     updateOpening: (messages) => opening?.ingest(messages),
+    mapChanged: refreshProposals,
     async click(name, context) {
       const pageAction = options.opening?.actions?.[name];
       if (pageAction) {
         pageAction();
+        return;
+      }
+      if (name === APPLY_PROPOSAL_ACTION) {
+        if (transcript.getState().busy) return;
+        const outcome = options.proposals.apply(context, options.draft);
+        append({ kind: outcome.ok ? "note" : "error", text: outcome.text });
+        refreshProposals();
         return;
       }
       const asked = askedText(name, context);

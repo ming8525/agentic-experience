@@ -1,105 +1,185 @@
 /**
- * The builder's conversation: the tools that write the app's definition, held
- * to the limits a saved definition is checked against, and refused when there
- * is no map to describe; and the opening it starts with.
+ * The builder's conversation: an app first written whole, through a proposal
+ * the author applies, and again when its map changes; the tools that write the app's definition, held to the
+ * limits a saved definition is checked against, and refused when there is no
+ * map to describe; and the opening it starts with.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createBuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
+import { createBuilderAgent, type BuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, DRAFT_REQUEST, openingMapUpdate } from "@agentic-workspace/builder/agent/builder-opening.js";
+import { APPLY_PROPOSAL_ACTION, createProposals } from "@agentic-workspace/builder/agent/builder-proposal.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import { CRIMES } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
-function draft(withMap = true) {
-  const state = { title: "", intent: "", catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
+function draft(withMap = true, intent = "") {
+  const state = { title: "", intent, catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
+  /** The open map, by item id; a test changes it as the page's header does. */
+  const open = { itemId: withMap ? "crimes" : null as string | null, writtenFor: intent ? "crimes" : null as string | null };
   const access: BuilderDraft = {
-    map: () => (withMap ? { title: "ChicagoCr", layers: [CRIMES] } : null),
+    map: () => (open.itemId ? { itemId: open.itemId, title: "ChicagoCr", layers: [CRIMES] } : null),
     title: () => state.title,
     intent: () => state.intent,
     catalogs: () => state.catalogs,
     starters: () => state.starters,
+    writtenFor: () => open.writtenFor,
     setTitle: (title) => { state.title = title; },
     setIntent: (intent) => { state.intent = intent; },
     setCatalogs: (catalogs) => { state.catalogs = catalogs; },
     setStarters: (starters) => { state.starters = starters; },
+    setWrittenFor: (itemId) => { open.writtenFor = itemId; },
   };
-  return { state, access };
+  return { state, open, access };
 }
 
-function agentRunning(script: readonly ScriptStep[], withMap = true) {
+const CONNECTION = { baseURL: "https://models.example/v1", model: "scripted", token: "t" };
+
+/** A builder conversation with a scripted model, each surface drawn headless. */
+function builderRunning(script: readonly ScriptStep[], { withMap = true, intent = "" } = {}) {
   const model = new ScriptedModel(script);
-  const { state, access } = draft(withMap);
-  const notes: string[] = [];
-  const agent = createBuilderAgent({ draft: access, model, onCalled: (name, summary) => notes.push(`${name}: ${summary}`) });
-  return { agent, model, state, notes };
+  const { state, open, access } = draft(withMap, intent);
+  const proposals = createProposals();
+  const composed = builderCatalog();
+  const surfaces: HeadlessSurface[] = [];
+  let agent: BuilderAgent | undefined;
+  const runner = createBuilderRunner({
+    readConnection: () => CONNECTION,
+    createAgent: (_settings, hooks) => (agent = createBuilderAgent({ draft: access, proposals, model, ...hooks })),
+    createSurface: () => {
+      const surface = createHeadlessSurface(composed.catalog);
+      surfaces.push(surface);
+      return surface;
+    },
+    proposals,
+    draft: access,
+  });
+  /** Clicks a button on the latest surface and hands its action to the runner, as the page does. */
+  async function click(componentId: string) {
+    const surface = surfaces.at(-1)!;
+    await surface.click(componentId);
+    const action = surface.actions.at(-1)!;
+    await runner.click(action.name, action.context);
+  }
+  const node = (id: string) => surfaces.at(-1)!.nodes().find((each) => each.componentId === id);
+  /** The page's header changing the map. */
+  function openMap(itemId: string) {
+    open.itemId = itemId;
+    runner.mapChanged();
+  }
+  return { runner, model, state, open, surfaces, click, node, openMap, agent: () => agent! };
 }
 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
+const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
-test("setTitle, setIntent, setCatalogs and setStarters write the draft, from a turn told the map's schema, under a prompt that forbids listing fields", async () => {
-  const { agent, model, state, notes } = agentRunning([
-    { calls: "setIntent", args: { intent: `  ${INTENT}\n` } },
-    { calls: "setTitle", args: { title: "芝加哥案件" } },
-    { calls: "setCatalogs", args: { catalogs: ["chart"] } },
-    { calls: "setStarters", args: { starters: ["最近有哪些抢劫案？", " 哪种案件最多？"] } },
-    { says: "已写好用途和标题。" },
+test("an app is first written whole: the builder asks with buttons, proposes the app as a card the Host draws, and the author's Apply writes it, with no model; after that a part is written directly, until the map changes", async () => {
+  const { runner, model, state, open, surfaces, click, node, openMap, agent } = builderRunning([
+    { calls: "setIntent", args: { intent: INTENT } },
+    { calls: "send_ui", args: { ui: 'root = Button(Text("缩放"), action=Event("zoomTo", {}))' } },
+    { calls: "send_ui", args: { ui: "root = Text($/who)" } },
+    { calls: "send_ui", args: { ui: 'root = Column([police, public])\npolice = Button(Text("社区民警"), action=Event("ask", {text: "给社区民警用"}))\npublic = Button(Text("居民"), action=Event("ask", {text: "给居民用"}))', say: "谁会用这个 app？" } },
+    { calls: "proposeApp", args: { title: "芝加哥案件", intent: `  ${INTENT}\n`, catalogs: ["chart"], starters: STARTERS, say: "这是草案。" } },
+    { says: "好。" },
+    { calls: "proposeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS } },
+    { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
+    { says: "已改开场问题。" },
+    { calls: "setTitle", args: { title: "案件" } },
+    { says: "要为这张地图重新提议。" },
   ]);
-  const outcome = await agent.generate({ userText: "给社区民警用", history: [] });
 
-  assert.deepEqual([...model.boundTools].sort(), ["read_file", "setCatalogs", "setIntent", "setStarters", "setTitle", "task"]);
-  assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), [], "no tool is forced");
-  assert.equal(state.intent, INTENT);
+  await runner.ask("做一个案件地图 app");
+  assert.match(model.seen[1]!, /setIntent was refused: The app has no intent yet, so it is written whole first: call proposeApp/);
+  assert.match(model.seen[2]!, /send_ui was refused, and nothing was shown: a button's event is "zoomTo", which nothing in the builder answers/);
+  assert.match(model.seen[3]!, /send_ui was refused, and nothing was shown: the surface binds \/who/);
+  assert.equal(model.calls, 4, "a surface ends the turn: its sentence came with it");
+  assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)?.text, "谁会用这个 app？");
+  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.match(agent().systemPrompt, /== How to write a surface/);
+  assert.match(agent().systemPrompt, /Never list fields or field names in the intent/);
+  assert.match(agent().systemPrompt, /- chart: charts of query results/, "each catalog is told by what it lets an answer do");
+
+  await click("police");
+  assert.match(model.seen[4]!, /The author says: 给社区民警用/);
+  assert.match(model.seen[4]!, /Primary_Ty/, "the schema is what the app is written from");
+  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] }, "a proposal writes nothing");
+  assert.equal(surfaces.length, 2);
+  assert.deepEqual(surfaces[1]!.errors, []);
+  assert.equal(node("title")?.["text"], "芝加哥案件");
+  assert.equal(node("purpose")?.["value"], INTENT, "what is shown is what was checked: trimmed");
+  assert.equal(node("apply")?.["isValid"], true);
+
+  const turn = runner.ask("先等等");
+  assert.equal(node("apply")?.["isValid"], false, "no Apply while a turn runs");
+  await turn;
+  assert.equal(node("apply")?.["isValid"], true);
+  assert.match(model.seen[5]!, /Proposed as p1, not applied yet/);
+
+  openMap("hydrants");
+  assert.equal(node("apply")?.["isValid"], false, "a proposal applies only on the map it was made for");
+  assert.ok(surfaces[1]!.nodes().some((each) => each["text"] === "For another map"), "and says so");
+  await runner.click(APPLY_PROPOSAL_ACTION, { id: "p1" });
+  assert.equal(runner.getState().entries.at(-1)?.kind, "error");
+  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+
+  await runner.ask("就用这张图");
+  assert.doesNotMatch(model.seen[6]!, /not applied yet/, "a proposal for another map is not the one the author is looking at");
+  const calls = model.calls;
+  await click("apply");
+  assert.equal(model.calls, calls, "Apply is the author's decision; no model is asked");
+  assert.deepEqual(state, { title: "芝加哥案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS });
+  assert.equal(open.writtenFor, "hydrants");
+  assert.equal(runner.getState().entries.at(-1)?.kind, "note");
+  assert.equal(node("apply")?.["isValid"], false, "a proposal is applied once");
+
+  await runner.ask("只留一个开场问题");
+  assert.match(model.seen[7]!, /intent: 帮助社区民警/);
+  assert.doesNotMatch(model.seen[7]!, /not applied yet/);
+  assert.deepEqual(state.starters, ["哪种案件最多？"]);
+  assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)?.text, "已改开场问题。");
+
+  openMap("crimes");
+  await runner.ask("标题改短一点");
+  assert.match(model.seen[9]!, /written for another web map; propose it again for this one/);
+  assert.match(model.seen[10]!, /setTitle was refused: The app was written for another web map, so it is written whole again for this one: call proposeApp/);
   assert.equal(state.title, "芝加哥案件");
-  assert.deepEqual(state.catalogs, ["chart"]);
-  assert.deepEqual(state.starters, ["最近有哪些抢劫案？", "哪种案件最多？"]);
-  assert.equal(outcome.text, "已写好用途和标题。");
-  assert.deepEqual(outcome.called, ["setIntent", "setTitle", "setCatalogs", "setStarters"]);
-  assert.match(notes[0]!, /^setIntent: The intent is now \(\d+ characters\)/);
-
-  const asked = model.seen[0]!;
-  assert.match(asked, /Web map: ChicagoCr/);
-  assert.match(asked, /Primary_Ty/, "the schema is what the intent is written from");
-  assert.match(asked, /intent: \(none\)/);
-  assert.match(asked, /catalogs: \(none\)/);
-  assert.match(asked, /starters: \(none\)/);
-  assert.match(asked, /The author says: 给社区民警用/);
-  assert.match(agent.systemPrompt, /Never list fields or field names in the intent/);
-  assert.match(agent.systemPrompt, /- chart: charts of query results/, "each catalog is told by what it lets an answer do");
 });
 
 test("an intent or title past the saved definition's limits, a catalog there is none of, a starter twice, or any write with no map open, is refused and changes nothing", async () => {
-  const { agent, model, state } = agentRunning([
+  const { runner, model, state } = builderRunning([
     { calls: "setIntent", args: { intent: "x".repeat(MAX_INTENT_CHARACTERS + 1) } },
     { calls: "setIntent", args: { intent: "   " } },
     { calls: "setTitle", args: { title: "t".repeat(MAX_TITLE_CHARACTERS + 1) } },
     { calls: "setCatalogs", args: { catalogs: ["chart", "table"] } },
     { calls: "setStarters", args: { starters: ["哪种案件最多？", "哪种案件最多？"] } },
+    { calls: "proposeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: ["哪种案件最多？", "哪种案件最多？"] } },
     { says: "没写成。" },
-  ]);
-  await agent.generate({ userText: "写", history: [] });
+  ], { intent: INTENT });
+  await runner.ask("写");
 
   assert.match(model.seen[1]!, new RegExp(`setIntent was refused: intent is ${MAX_INTENT_CHARACTERS + 1} characters; at most ${MAX_INTENT_CHARACTERS}\\.`));
   assert.match(model.seen[2]!, /setIntent was refused: intent is missing or empty\./);
   assert.match(model.seen[3]!, new RegExp(`setTitle was refused: title must be text of at most ${MAX_TITLE_CHARACTERS} characters\\.`));
   assert.match(model.seen[4]!, /setCatalogs was refused: catalogs names "table", which there is no catalog for; there are: chart, format\./);
   assert.match(model.seen[5]!, /setStarters was refused: starters has "哪种案件最多？" more than once\./);
-  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.match(model.seen[6]!, /proposeApp was refused, and nothing was shown: starters has "哪种案件最多？" more than once/);
+  assert.deepEqual(state, { title: "", intent: INTENT, catalogs: [], starters: [] });
 
-  const blind = agentRunning([
-    { calls: "setIntent", args: { intent: INTENT } },
+  const blind = builderRunning([
+    { calls: "proposeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: [] } },
     { calls: "setTitle", args: { title: "芝加哥案件" } },
     { says: "请先选择地图。" },
-  ], false);
-  await blind.agent.generate({ userText: "给社区民警用", history: [] });
+  ], { withMap: false, intent: INTENT });
+  await blind.runner.ask("给社区民警用");
   assert.match(blind.model.seen[0]!, /No web map is open yet\./);
-  assert.match(blind.model.seen[1]!, /setIntent was refused: No web map is open.*Map button in the header/);
+  assert.match(blind.model.seen[1]!, /proposeApp was refused: No web map is open.*Map button in the header/);
   assert.match(blind.model.seen[2]!, /setTitle was refused: No web map is open/);
-  assert.deepEqual(blind.state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.equal(blind.surfaces.length, 0);
+  assert.deepEqual(blind.state, { title: "", intent: INTENT, catalogs: [], starters: [] });
 });
 
 test("the builder opens with the steps, drawn without the model; it starts the conversation once a map is open, and its draft button is the author's first message", async () => {
@@ -109,13 +189,16 @@ test("the builder opens with the steps, drawn without the model; it starts the c
   const catalog = composed.catalog;
   let surface: HeadlessSurface | undefined;
   let picked = 0;
+  const proposals = createProposals();
   const runner = createBuilderRunner({
-    readConnection: () => ({ baseURL: "https://models.example/v1", model: "scripted", token: "t" }),
-    createAgent: (_settings, hooks) => createBuilderAgent({ draft: access, model, ...hooks }),
+    readConnection: () => CONNECTION,
+    createAgent: (_settings, hooks) => createBuilderAgent({ draft: access, proposals, model, ...hooks }),
+    createSurface: () => (surface = createHeadlessSurface(catalog)),
+    proposals,
+    draft: access,
     opening: {
       id: BUILDER_OPENING_ID,
       messages: builderOpening(composed),
-      createSurface: () => (surface = createHeadlessSurface(catalog)),
       actions: { [CHOOSE_MAP_ACTION]: () => (picked += 1) },
     },
   });

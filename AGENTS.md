@@ -54,6 +54,13 @@ We are validating a pattern, not finishing a case.
   button the page answers), and its draft buttons stay disabled, by the Button's own checks,
   until a map is open. It is a way in: once the author says anything it leaves the transcript,
   the map is changed from the header, and what else an author needs is the conversation's. The preview's chat starts open, so the author sees what users first see.
+- An app is first written whole (`builder-proposal.ts`): `proposeApp` is checked like a save,
+  kept as a handle (`p1`…) for the map that was open and drawn by the Host as a card; its
+  Apply carries the handle and writes the draft with no model, disabled while a turn runs and
+  on another map. Until the draft has an intent written for the open map (none yet, or one
+  for the map before) the one-part tools refuse; after, a part changes directly. The builder's own `send_ui` (the builder catalog, no data
+  model, buttons that only `ask`) is for asking with choices; asking before proposing is
+  the prompt's preference. Either surface ends the turn.
 - One document, one sign-in: every page is in-page navigation; the credential is kept in
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on
