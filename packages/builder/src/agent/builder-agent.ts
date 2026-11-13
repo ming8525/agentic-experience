@@ -39,6 +39,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import { builderCatalog } from "./builder-opening.js";
 import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
+import type { ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
 /** Low enough that nothing a tool says is evicted to a file; these replies are a sentence. */
@@ -65,14 +66,8 @@ const noBindings: SurfaceCheck = (messages) => {
 };
 
 /** The definition being built, as the tools see it. */
-export interface BuilderDraft extends ProposalTarget {
+export interface BuilderDraft extends ProposalTarget, ChangeTarget {
   map(): BuilderMapContext | null;
-  title(): string;
-  intent(): string;
-  catalogs(): readonly AppCatalogName[];
-  starters(): readonly string[];
-  /** The map the intent was written for, by item id; null with no intent. */
-  writtenFor(): string | null;
 }
 
 export interface BuilderAgentOptions {

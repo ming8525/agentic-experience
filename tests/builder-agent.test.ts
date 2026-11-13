@@ -58,18 +58,18 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
     proposals,
     draft: access,
   });
-  /** Clicks a button on the latest surface and hands its action to the runner, as the page does. */
-  async function click(componentId: string) {
-    const surface = surfaces.at(-1)!;
+  /** Clicks a button on a surface, the latest by default, and hands its action to the runner, as the page does. */
+  async function click(componentId: string, on = surfaces.length - 1) {
+    const surface = surfaces[on]!;
     await surface.click(componentId);
     const action = surface.actions.at(-1)!;
     await runner.click(action.name, action.context);
   }
-  const node = (id: string) => surfaces.at(-1)!.nodes().find((each) => each.componentId === id);
+  const node = (id: string, on = surfaces.length - 1) => surfaces[on]!.nodes().find((each) => each.componentId === id);
   /** The page's header changing the map. */
   function openMap(itemId: string) {
     open.itemId = itemId;
-    runner.mapChanged();
+    runner.draftChanged();
   }
   return { runner, model, state, open, surfaces, click, node, openMap, agent: () => agent! };
 }
@@ -77,7 +77,7 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
 const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
-test("an app is first written whole: the builder asks with buttons, proposes the app as a card the Host draws, and the author's Apply writes it, with no model; after that a part is written directly, until the map changes", async () => {
+test("an app is first written whole: the builder asks with buttons, proposes the app as a card the Host draws, and the author's Apply writes it, with no model; after that a part is written directly, until the map changes; each change is drawn with an Undo that holds while the app is as it left it", async () => {
   const { runner, model, state, open, surfaces, click, node, openMap, agent } = builderRunning([
     { calls: "setIntent", args: { intent: INTENT } },
     { calls: "send_ui", args: { ui: 'root = Button(Text("缩放"), action=Event("zoomTo", {}))' } },
@@ -133,14 +133,32 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   assert.equal(model.calls, calls, "Apply is the author's decision; no model is asked");
   assert.deepEqual(state, { title: "芝加哥案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS });
   assert.equal(open.writtenFor, "hydrants");
-  assert.equal(runner.getState().entries.at(-1)?.kind, "note");
-  assert.equal(node("apply")?.["isValid"], false, "a proposal is applied once");
+  assert.equal(node("apply", 2)?.["isValid"], false, "a proposal is applied once");
+  assert.equal(surfaces.length, 4, "an apply is drawn as a change");
+  assert.ok(node("label")?.["text"]?.toString().startsWith("Applied: 芝加哥案件"));
+  assert.equal(node("undo")?.["isValid"], true);
 
   await runner.ask("只留一个开场问题");
   assert.match(model.seen[7]!, /intent: 帮助社区民警/);
   assert.doesNotMatch(model.seen[7]!, /not applied yet/);
   assert.deepEqual(state.starters, ["哪种案件最多？"]);
-  assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)?.text, "已改开场问题。");
+  const last = runner.getState().entries.at(-1);
+  assert.equal(last?.kind === "assistant" && last.text, "已改开场问题。");
+  assert.equal(last?.kind === "assistant" && last.surface?.id, "builder-change-2", "a turn's change goes with its words");
+  assert.ok(surfaces[4]!.nodes().some((each) => each["text"] === "Was: “最近有哪些抢劫案？” · “哪种案件最多？”"), "a change says what each part was");
+  assert.equal(node("undo", 3)?.["isValid"], false, "a change is undone only while the app is as it left it");
+
+  await click("undo");
+  assert.equal(model.calls, 9, "Undo asks no model");
+  assert.deepEqual(state.starters, STARTERS);
+  assert.equal(node("undo")?.["isValid"], false, "a change is undone once");
+  assert.equal(node("undo", 3)?.["isValid"], true, "and the one before it can be undone again");
+  await click("undo", 3);
+  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.equal(open.writtenFor, null);
+  assert.equal(node("apply", 2)?.["isValid"], true, "an undone apply can be applied again");
+  await click("apply", 2);
+  assert.equal(open.writtenFor, "hydrants");
 
   openMap("crimes");
   await runner.ask("标题改短一点");
