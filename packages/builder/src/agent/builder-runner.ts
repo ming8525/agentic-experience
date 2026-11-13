@@ -14,6 +14,12 @@
  *
  * Whatever moved the draft — a turn's tools, or an Apply — is drawn after it as
  * a change, with an Undo the runner also answers (`builder-changes.ts`).
+ *
+ * A map opened that the app was not written for is drawn as a card asking
+ * whether to keep the app for it or rewrite it (`builder-map-change.ts`); the
+ * runner remembers the layers of the map the app was written for while it is
+ * open, to compare. A rewrite starts a new conversation: the one before is
+ * kept to read (`earlier`) and not carried.
  */
 
 import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
@@ -22,7 +28,9 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import type { BuilderAgent, BuilderDraft } from "./builder-agent.js";
 import { changeCard, changeState, createChanges, readParts, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
+import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog } from "./builder-opening.js";
+import type { BuilderMapContext } from "./builder-prompt.js";
 import { APPLY_PROPOSAL_ACTION, proposalState, type Proposals } from "./builder-proposal.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
@@ -55,8 +63,10 @@ export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extend
   click(name: string, context: Record<string, unknown>): Promise<void>;
   /** Messages for the opening's surface, such as a change to its data model. */
   updateOpening(messages: readonly AgentToRendererMessage[]): void;
-  /** The open map or the definition changed outside a turn: a card's button may no longer hold. */
+  /** The open map or the definition changed outside a turn: a card's button may no longer hold, or the map is not the app's. */
   draftChanged(): void;
+  /** Conversations before this one, oldest first, each ended by a rewrite; the same array until one ends. */
+  earlier(): readonly (readonly ChatEntry<S>[])[];
 }
 
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
@@ -70,6 +80,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   const surfaces = new Map<string, S>();
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
+  const mapChanges = createMapChanges();
+  /** The map the app was written for, as it was when last open. */
+  let known: BuilderMapContext | undefined;
+  let earlier: readonly (readonly ChatEntry<S>[])[] = [];
   const { draft } = options;
   if (options.opening) {
     const view = opening = options.createSurface();
@@ -79,15 +93,52 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     append(openingEntry);
   }
 
+  /** The map open now, against the one the app was written for: remembered when they are one, a card when they are not. */
+  function noticeMap(): void {
+    const map = draft.map();
+    const from = draft.writtenFor();
+    if (!map || from === null || !draft.intent()) return;
+    if (map.itemId === from) {
+      known = map;
+      return;
+    }
+    if (mapChanges.find(from, map.itemId)) return;
+    const differences = known?.itemId === from ? mapDifferences(known.layers, map.layers) : null;
+    const change = mapChanges.add(from, map.itemId);
+    const { surfaceId } = change;
+    const view = options.createSurface();
+    view.ingest(mapChangeCard(catalog, change.id, differences, surfaceId));
+    surfaces.set(surfaceId, view);
+    append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
+    if (differences?.length === 0) {
+      draft.setWrittenFor(map.itemId);
+      change.kept = true;
+      known = map;
+    }
+  }
+
   /** Every card's button, as the map, the draft and the turn now stand. */
   function refreshCards(): void {
     const idle = !transcript.getState().busy;
+    if (idle) noticeMap();
     for (const state of options.proposals.states(draft.map()?.itemId)) {
       surfaces.get(state.surfaceId)?.ingest(proposalState(state, idle));
     }
     for (const state of changes.states(readParts(draft))) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
+    for (const state of mapChanges.states(draft.map()?.itemId, draft.writtenFor())) {
+      surfaces.get(state.surfaceId)?.ingest(mapChangeState(state, idle));
+    }
+  }
+
+  /** A new conversation: the one before is kept to read, if anything was said in it, and never carried. */
+  function startOver(): void {
+    const entries = transcript.getState().entries;
+    if (entries.some((entry) => entry.kind === "user")) earlier = [...earlier, entries];
+    openingEntry = undefined;
+    opening = undefined;
+    transcript.clear();
   }
 
   function setBusy(busy: boolean): void {
@@ -161,6 +212,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     ask,
     updateOpening: (messages) => opening?.ingest(messages),
     draftChanged: refreshCards,
+    earlier: () => earlier,
     async click(name, context) {
       const pageAction = options.opening?.actions?.[name];
       if (pageAction) {
@@ -185,6 +237,31 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         const outcome = changes.undo(context, draft);
         append({ kind: outcome.ok ? "note" : "error", text: outcome.text });
         refreshCards();
+        return;
+      }
+      if (name === KEEP_FOR_MAP_ACTION) {
+        if (transcript.getState().busy) return;
+        const change = mapChanges.get(context);
+        if (change && draft.map()?.itemId === change.to && draft.writtenFor() === change.from) {
+          draft.setWrittenFor(change.to);
+          change.kept = true;
+        } else {
+          append({ kind: "error", text: "That map is not open, or the app is no longer written for the map before it." });
+        }
+        refreshCards();
+        return;
+      }
+      if (name === REWRITE_FOR_MAP_ACTION) {
+        if (transcript.getState().busy) return;
+        const change = mapChanges.get(context);
+        if (!change || draft.map()?.itemId !== change.to) {
+          append({ kind: "error", text: "That map is not open." });
+          return;
+        }
+        // Written whole again, by a proposal the author applies: until then it is the other map's.
+        if (draft.intent()) draft.setWrittenFor(change.from);
+        startOver();
+        await ask(REWRITE_REQUEST);
         return;
       }
       const asked = askedText(name, context);

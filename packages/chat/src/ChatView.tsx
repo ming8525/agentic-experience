@@ -31,6 +31,8 @@ export interface ChatViewProps<S> {
    * a divider to read, not to use: their buttons belong to an app that is gone.
    */
   readonly earlier?: readonly (readonly ChatEntry<S>[])[];
+  /** What ended each earlier conversation, as the divider says it. */
+  readonly changed?: string;
 }
 
 type Step = Extract<ChatEntry, { kind: "step" }>;
@@ -153,13 +155,13 @@ function Entries<S>({ entries, live, renderSurface }: { readonly entries: readon
 }
 
 /** A conversation before the app changed, folded to one line that says what it was; open, it is read, not used. */
-function Earlier<S>({ entries, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly renderSurface?: (view: S) => ReactNode }) {
+function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly changed: string; readonly renderSurface?: (view: S) => ReactNode }) {
   const asked = entries.flatMap((entry) => (entry.kind === "user" ? [entry.text] : []));
   return (
     <li className="chat-earlier">
       <details>
         <summary>
-          Before the app changed · {asked.length === 1 ? "1 question" : `${asked.length} questions`}
+          Before {changed} · {asked.length === 1 ? "1 question" : `${asked.length} questions`}
           {asked[0] && <span className="chat-earlier-first">“{asked[0]}”</span>}
         </summary>
         <ol inert><Entries entries={entries} live={false} renderSurface={renderSurface} /></ol>
@@ -168,7 +170,7 @@ function Earlier<S>({ entries, renderSurface }: { readonly entries: readonly Cha
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, earlier = [] }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
@@ -197,8 +199,8 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
     <>
       <ol className="chat-log" data-testid="chat-log">
         {earlier.map((entries, index) => [
-          <Earlier key={`earlier-${index}`} entries={entries} renderSurface={renderSurface} />,
-          <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">The app changed. A new conversation starts here.</li>,
+          <Earlier key={`earlier-${index}`} entries={entries} changed={changed} renderSurface={renderSurface} />,
+          <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">{changed[0]!.toUpperCase() + changed.slice(1)}. A new conversation starts here.</li>,
         ])}
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
         <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />

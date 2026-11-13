@@ -1,6 +1,6 @@
 /**
  * The builder's conversation: an app first written whole, through a proposal
- * the author applies, and again when its map changes; the tools that write the app's definition, held to the
+ * the author applies; kept for a new map or rewritten for it, when its map changes; the tools that write the app's definition, held to the
  * limits a saved definition is checked against, and refused when there is no
  * map to describe; and the opening it starts with.
  */
@@ -11,9 +11,18 @@ import test from "node:test";
 import { createBuilderAgent, type BuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, DRAFT_REQUEST, openingMapUpdate } from "@agentic-workspace/builder/agent/builder-opening.js";
 import { APPLY_PROPOSAL_ACTION, createProposals } from "@agentic-workspace/builder/agent/builder-proposal.js";
+import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { CRIMES } from "./support/fake-map.js";
+
+/** Another map's layer: a point layer, as the crimes are, without their fields. */
+const HYDRANTS: LayerInfo = { id: "hydrants", title: "Hydrants", geometryType: "point", objectIdField: "OBJECTID", fields: [{ name: "OBJECTID", type: "oid" }, { name: "Status", type: "string" }] };
+/** The crimes again, as another map holds them: the object id and the names' case its own, a field more. */
+const CRIMES_AGAIN: LayerInfo = { ...CRIMES, id: "crimes-2024", title: "Crimes 2024", objectIdField: "OBJECTID",
+  fields: [{ name: "OBJECTID", type: "oid" }, ...CRIMES.fields.filter((field) => field.type !== "oid").map((field) => ({ ...field, name: field.name.toUpperCase() })), { name: "Beat", type: "string" }] };
+const LAYERS: Readonly<Record<string, readonly LayerInfo[]>> = { crimes: [CRIMES], hydrants: [HYDRANTS], crimes2024: [CRIMES_AGAIN] };
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
@@ -22,7 +31,7 @@ function draft(withMap = true, intent = "") {
   /** The open map, by item id; a test changes it as the page's header does. */
   const open = { itemId: withMap ? "crimes" : null as string | null, writtenFor: intent ? "crimes" : null as string | null };
   const access: BuilderDraft = {
-    map: () => (open.itemId ? { itemId: open.itemId, title: "ChicagoCr", layers: [CRIMES] } : null),
+    map: () => (open.itemId ? { itemId: open.itemId, title: open.itemId, layers: LAYERS[open.itemId]! } : null),
     title: () => state.title,
     intent: () => state.intent,
     catalogs: () => state.catalogs,
@@ -71,14 +80,15 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
     open.itemId = itemId;
     runner.draftChanged();
   }
-  return { runner, model, state, open, surfaces, click, node, openMap, agent: () => agent! };
+  const texts = (on = surfaces.length - 1) => surfaces[on]!.nodes().map((each) => each["text"]).filter((text) => typeof text === "string");
+  return { runner, model, state, open, surfaces, click, node, texts, openMap, agent: () => agent! };
 }
 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
 const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
-test("an app is first written whole: the builder asks with buttons, proposes the app as a card the Host draws, and the author's Apply writes it, with no model; after that a part is written directly, until the map changes; each change is drawn with an Undo that holds while the app is as it left it", async () => {
-  const { runner, model, state, open, surfaces, click, node, openMap, agent } = builderRunning([
+test("an app is first written whole: the builder asks with buttons, proposes the app as a card the Host draws, and the author's Apply writes it, with no model; after that a part is written directly, until the map changes; each change is drawn with an Undo that holds while the app is as it left it; a changed map is drawn as a card, kept at once when it has the layers and fields the app was written for, kept by the author or rewritten in a new conversation otherwise", async () => {
+  const { runner, model, state, open, surfaces, click, node, texts, openMap, agent } = builderRunning([
     { calls: "setIntent", args: { intent: INTENT } },
     { calls: "send_ui", args: { ui: 'root = Button(Text("缩放"), action=Event("zoomTo", {}))' } },
     { calls: "send_ui", args: { ui: "root = Text($/who)" } },
@@ -90,6 +100,7 @@ test("an app is first written whole: the builder asks with buttons, proposes the
     { says: "已改开场问题。" },
     { calls: "setTitle", args: { title: "案件" } },
     { says: "要为这张地图重新提议。" },
+    { calls: "proposeApp", args: { title: "2024 案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS } },
   ]);
 
   await runner.ask("做一个案件地图 app");
@@ -161,10 +172,46 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   assert.equal(open.writtenFor, "hydrants");
 
   openMap("crimes");
+  assert.deepEqual(texts().slice(1, 3), ["This map differs from the one the app was written for:", "“Hydrants” (closest here: “ChicagoCr”): no Status."],
+    "a map change is drawn by the Host, with what of the map before is not here");
+  assert.equal(node("keep")?.["isValid"], true);
+  assert.equal(open.writtenFor, "hydrants", "nothing is kept until the author says");
   await runner.ask("标题改短一点");
-  assert.match(model.seen[9]!, /written for another web map; propose it again for this one/);
-  assert.match(model.seen[10]!, /setTitle was refused: The app was written for another web map, so it is written whole again for this one: call proposeApp/);
+  assert.match(model.seen[9]!, /written for another web map; until the author keeps it for this one, propose it again/);
+  assert.match(model.seen[10]!, /setTitle was refused: The app was written for another web map\. The author may keep it for this one.*otherwise it is written whole again: call proposeApp/);
   assert.equal(state.title, "芝加哥案件");
+
+  const mapCard = surfaces.findIndex((surface) => surface.nodes().some((each) => each["text"] === "The map changed"));
+  await click("keep", mapCard);
+  assert.equal(model.calls, 11, "Keep asks no model");
+  assert.equal(open.writtenFor, "crimes");
+  assert.equal(node("keep", mapCard)?.["isValid"], false, "kept once");
+  assert.ok(texts(mapCard).includes("Kept"));
+
+  const asked = runner.getState().entries.length;
+  openMap("crimes2024");
+  assert.equal(open.writtenFor, "crimes2024", "every layer has its geometry and fields here, in any case, the object id its own: kept at once");
+  assert.ok(texts().includes("This map has the layers and fields the app was written for, so the app is kept for it."));
+  const keptCard = surfaces.length - 1;
+  assert.equal(node("rewrite")?.["isValid"], true, "and a rewrite is still offered");
+  openMap("crimes");
+  assert.equal(node("rewrite", keptCard)?.["isValid"], false, "only on its map");
+  openMap("crimes2024");
+  openMap("crimes");
+  assert.equal(runner.getState().entries.length, asked + 2, "a move is asked about once");
+  openMap("crimes2024");
+
+  const before = runner.getState().entries;
+  await click("rewrite", keptCard);
+  assert.deepEqual(runner.earlier(), [before], "a rewrite starts a new conversation; the one before is kept to read");
+  assert.equal(model.calls, 12);
+  assert.match(model.seen[11]!, new RegExp(`The author says: ${REWRITE_REQUEST}`));
+  assert.doesNotMatch(model.seen[11]!, /Earlier in this conversation/, "and is not carried: its words are about other maps");
+  assert.match(model.seen[11]!, /written for another web map/, "it is the other map's until a proposal is applied");
+  assert.deepEqual(runner.getState().entries.map((entry) => entry.kind), ["user", "step", "assistant"]);
+  await click("apply");
+  assert.equal(state.title, "2024 案件");
+  assert.equal(open.writtenFor, "crimes2024");
 });
 
 test("an intent or title past the saved definition's limits, a catalog there is none of, a starter twice, or any write with no map open, is refused and changes nothing", async () => {

@@ -15,7 +15,7 @@
  * app opens.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
@@ -136,6 +136,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     return runner;
   }, []);
 
+  const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
   useEffect(() => setProblem(null), [binding, title, intent, catalogs, starters]);
   // The opening names the open map and starts the conversation only once there is one.
   const openTitle = map && map.itemId === binding?.itemId ? map.title : null;
@@ -163,7 +164,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const extras = { ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
-  const canSave = candidate !== null && intent.trim().length > 0 && dirty;
+  // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
+  const elsewhere = binding !== null && intent.trim().length > 0 && writtenFor !== binding.itemId;
+  const canSave = candidate !== null && intent.trim().length > 0 && dirty && !elsewhere;
 
   const preview: MapAppDefinition | null = binding
     ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
@@ -178,7 +181,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }
 
   function save() {
-    if (!candidate) return;
+    if (!candidate || elsewhere) return;
     try {
       const definition = parseDefinition(candidate);
       const app = store.save(definition, appId ?? undefined);
@@ -217,7 +220,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           type="button"
           className="primary-button"
           disabled={!canSave}
-          title={binding && !intent.trim() ? "Describe the app in the conversation first; it writes the intent." : undefined}
+          title={binding && !intent.trim()
+            ? "Describe the app in the conversation first; it writes the intent."
+            : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
           onClick={save}
         >
           Save
@@ -235,8 +240,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             <p className={intent.trim() ? "builder-summary-intent" : "builder-summary-intent subtle"}>
               {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
             </p>
-            {intent.trim() && openedMap && writtenFor !== openedMap.itemId
-              && <p className="builder-summary-elsewhere">Written for another map. Ask the builder to propose it again for this one.</p>}
+            {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
           </div>
@@ -247,6 +251,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             composerLabel="Describe the app"
             renderSurface={renderSurface}
             composerTools={<ModelPicker connection={connection} />}
+            earlier={earlier}
+            changed="the map changed"
           />
         </section>
         <section className="builder-preview" aria-label="Preview">

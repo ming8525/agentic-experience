@@ -180,6 +180,16 @@ The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
 | `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals |
 | Sign out | back to `/login?next=…` |
 
+Map-change flow (2026-11-13, real model and services, one run): an app proposed and
+applied on Hydrants moved to Hydrants Map (`cef3e4174113435b84dcc67230e8e05c`).
+The Host found matching layers and fields, kept the definition automatically, and Save
+stayed enabled. Moving next to ChicagoCr listed the missing fields and disabled Save;
+Keep enabled it without rewriting. Rewrite then started a new builder conversation and
+disabled Save until a new proposal was applied; the applied definition and preview
+opening were about crimes, not hydrants. This checked the flow and Save availability,
+not saving to storage or answering the resulting app's starters. The second map had to
+be shared publicly before it opened; the earlier private-map attempts stayed loading.
+
 **Same map, two intents** (2026-11-11): ChicagoCr opened unsaved with two intents — A,
 residents asking whether their area is safe and getting better or worse; B, a district
 commander placing patrols where cases are many and arrests few. The same five messages, in

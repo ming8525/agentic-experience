@@ -101,7 +101,7 @@ export interface BuilderAgent {
 
 const NO_MAP = "No web map is open, so there is nothing to describe yet. Tell the author to choose a web map with the Map button in the header; do not call this tool again until they have.";
 const NO_DRAFT = `The app has no intent yet, so it is written whole first: call ${PROPOSE_TOOL} with the title, intent, catalogs and starters; the author applies it.`;
-const OTHER_MAP = `The app was written for another web map, so it is written whole again for this one: call ${PROPOSE_TOOL} with the title, intent, catalogs and starters, keeping what still fits; the author applies it.`;
+const OTHER_MAP = `The app was written for another web map. The author may keep it for this one, with the card the map change drew; otherwise it is written whole again: call ${PROPOSE_TOOL} with the title, intent, catalogs and starters, keeping what still fits; the author applies it.`;
 
 interface Submission {
   surface: AgentToRendererMessage[] | null;

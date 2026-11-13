@@ -63,6 +63,17 @@ export const ITEM_DATA = {
   authoringAppVersion: "1",
 };
 
+/**
+ * A second web map: the same features in another layer of the service, whose
+ * description lacks a field the first has (Arrest), so an app moved to it is
+ * asked about.
+ */
+export const OTHER_ITEM_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+export const OTHER_LAYER_URL = LAYER_URL.replace(/0$/, "1");
+export const OTHER_LAYER: LayerJSON = { ...layer, fields: layer.fields.filter((field) => field.name !== "Arrest") };
+export const OTHER_ITEM = { ...ITEM, id: OTHER_ITEM_ID, title: "ChicagoCr without arrests" };
+export const OTHER_ITEM_DATA = { ...ITEM_DATA, operationalLayers: [{ ...ITEM_DATA.operationalLayers[0]!, id: "ChicagoCr_other", url: OTHER_LAYER_URL }] };
+
 export interface Feature {
   readonly attributes: Record<string, string | number>;
   readonly geometry: { readonly x: number; readonly y: number };

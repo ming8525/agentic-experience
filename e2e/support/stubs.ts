@@ -7,8 +7,9 @@
  * - The model: `POST {baseURL}/responses` is answered from a script, in the
  *   Responses wire format the transport validates, and every request is kept
  *   for the test to read.
- * - The map: the portal's item and data, the layer's `?f=json` and its
- *   `/query` are answered from `fixtures/map.ts`; every query is kept.
+ * - The maps: the portal's items and data (two web maps), each layer's
+ *   `?f=json` and `/query` are answered from `fixtures/map.ts`; every query
+ *   is kept.
  * - The portal's geocoder: `findAddressCandidates` answers one landmark;
  *   every request is kept, and nothing else of the geocoder is answered.
  * - The ArcGIS SDK's assets (workers, wasm), which it loads from its CDN, are
@@ -24,7 +25,8 @@ import { fileURLToPath } from "node:url";
 import type { Page, Route } from "@playwright/test";
 
 import {
-  FEATURES, GEOCODED, GEOCODER_URL, ITEM, ITEM_DATA, ITEM_ID, LAYER, LAYER_URL, PORTAL, PORTAL_SELF, type Feature, type LayerJSON,
+  FEATURES, GEOCODED, GEOCODER_URL, ITEM, ITEM_DATA, ITEM_ID, LAYER, LAYER_URL, OTHER_ITEM, OTHER_ITEM_DATA, OTHER_ITEM_ID, OTHER_LAYER, OTHER_LAYER_URL,
+  PORTAL, PORTAL_SELF, type Feature, type LayerJSON,
 } from "../fixtures/map.js";
 
 /** The key and shape `packages/web/src/auth/pkce-session.ts` reads back. */
@@ -206,7 +208,10 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       ? { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({ ...layer, layerDefinition: { definitionExpression: options.scope } })) }
       : ITEM_DATA);
     if (address === LAYER_URL) return json(route, options.layer ? options.layer(structuredClone(LAYER)) : LAYER);
-    if (address === `${LAYER_URL}/query`) {
+    if (address === `${portal}/content/items/${OTHER_ITEM_ID}`) return json(route, OTHER_ITEM);
+    if (address === `${portal}/content/items/${OTHER_ITEM_ID}/data`) return json(route, OTHER_ITEM_DATA);
+    if (address === OTHER_LAYER_URL) return json(route, OTHER_LAYER);
+    if (address === `${LAYER_URL}/query` || address === `${OTHER_LAYER_URL}/query`) {
       const params = paramsOf(url, request.postData());
       stubs.queries.push(params);
       return json(route, answerQuery(params, options));

@@ -97,7 +97,7 @@ export function buildBuilderTurnMessage(turn: BuilderTurnContext): string {
       : "No web map is open yet.",
     "",
     turn.elsewhere
-      ? `The app's definition now, written for another web map; propose it again for this one with ${PROPOSE_TOOL} before changing a part:`
+      ? `The app's definition now, written for another web map; until the author keeps it for this one, propose it again with ${PROPOSE_TOOL} before changing a part:`
       : "The app's definition now:",
     `title: ${turn.title || "(none)"}`,
     `intent: ${turn.intent || "(none)"}`,

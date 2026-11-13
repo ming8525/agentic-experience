@@ -488,7 +488,9 @@ test("a filter may keep a place; queries run inside it, and a second place is re
 });
 
 test("a place the geocoder found is a point: near it takes a distance, in it is refused, and the tool needs a geocoder", async () => {
-  assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "findPlace"), "no geocoder, no tool");
+  const blind = createMapSession(createFakeMap()).tools();
+  assert.ok(!blind.some((tool) => tool.name === "findPlace"), "no geocoder, no tool");
+  assert.doesNotMatch(JSON.stringify(blind.map((tool) => [tool.description, tool.schema])), /findPlace|"place"/, "nor a place to name");
   // The second is inside the first's extent under its name — the same station again — and is not
   // offered; the third is inside it under another name, an alternative, and is.
   const entrance = { ...STATION, point: { ...STATION.point, x: -87.641 } };
