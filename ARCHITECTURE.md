@@ -76,7 +76,7 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 
 - **上下文带偏。** 有歧义的请求会沿用上一轮的条件，例如"哪里最需要关注"沿用了上一轮的 30 天范围。
 - **app 只存在本浏览器**（`localStorage`），换浏览器或分享都打不开。需要 Portal item 存储。
-- **主地图不带登录加载。** 地图选择器能列出私有 Web Map，但它们可能打不开：让 SDK 带 token 会把 token 放进请求 URL，和"token 不进 URL"冲突，还没解决。
+- **私有图层服务尚不支持。** SDK 拦截器用现有登录读取 Portal JSON，通过 fetch 认证头发送且拒绝所有重定向，498 复用 PKCE 刷新后最多重试一次；不注册 SDK token，不把凭据放进 URL 或 SDK 请求选项。图层服务和非 JSON 资源仍匿名加载。加载失败或超时会结束并提供 Retry，换图/登出会取消旧加载。
 - **builder 每次改 intent 或 catalog，预览里 app 的对话都会重置**，因为 app 的 agent 按它们创建。
 - **登录只能续到 refresh token 过期**（devext 上一小时），之后回到登录页，页面上的对话会丢。
 - **schema 全量内联。** 大 WebMap 会直接拒绝，此时需要 embedding 检索。

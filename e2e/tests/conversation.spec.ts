@@ -61,6 +61,7 @@ const LIST: Step = {
 
 test("a feature query is sent to the service, the turn shows its steps as they run, its rows are drawn bound, and a row's locate runs on the map without the model", async ({ page }) => {
   const stubs = await openMap(page, {
+    privateMap: true,
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"] } },
       saying(LIST, "Here are the robberies of 2015."),
@@ -99,6 +100,13 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   expect(stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+  for (const request of stubs.requests) {
+    expect(request.url).not.toContain(STUB_TOKEN);
+    if (!request.url.startsWith(`${PORTAL}/sharing/rest/`) && !request.url.startsWith(MODEL_URL)) {
+      expect(request.headers["authorization"] ?? request.headers["x-esri-authorization"]).toBeUndefined();
+    }
+  }
+  expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);
 });
 
 test("a statistic over a SQL expression goes to the service as the expression, and its order as MAX(<expression>) DESC", async ({ page }) => {

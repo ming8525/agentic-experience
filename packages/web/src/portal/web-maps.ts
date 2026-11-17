@@ -16,7 +16,7 @@ export interface WebMapSummary {
   readonly owner: string;
   /** Epoch milliseconds. */
   readonly modified: number;
-  /** "private", "shared", "org" or "public". The main map loads without the sign-in, so only public maps are sure to open. */
+  /** "private", "shared", "org" or "public". The web map uses the sign-in; its layer services are loaded anonymously. */
   readonly access: string;
 }
 

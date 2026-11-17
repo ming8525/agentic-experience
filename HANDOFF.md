@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-13
+# HANDOFF — 2026-11-17
 
-`develop` holds everything through PR #27 (map-change flow). Rules are in `AGENTS.md`,
+`develop` holds everything through PR #28 (tracked handoff). Rules are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the core idea,
 the remaining plan and the decisions that shaped it, briefly. Tracked at the author's request.
 
@@ -51,26 +51,46 @@ carries only preferences, and every rule is general — no map's names anywhere 
   an applied proposal before Save. See `AGENTS.md` for the enforced behavior.
 - Definition fields (slice 3): abilities were evaluated and shelved as YAGNI until writes
   and edits arrive. `places` already follows geocoder availability; no geocoder means no
-  place parameters. The audience/scenario field remains undecided: revisit after evaluating
-  the rewrite experience. Do not add a locked-view field; the author deferred it.
-- Next planned slice: persisted versions and rollback (slice 4); layer scope is also pending.
+  place parameters. The audience/scenario field and locked-view field are deferred.
+- Persisted versions/rollback and author-configured layer scope are also shelved, by the
+  author's decision on 2026-11-16. Do not treat them as the next tasks.
 - Shelved abilities implementation is in the local git stash named
   `app abilities (shelved until edits)`. It is not part of this branch or available from a
   fresh clone. If revived, use per-ability defaults rather than “absent means all” for future
   write capabilities.
-- Other candidates, not current work: storing apps as Portal items; loading private web maps
-  without putting credentials in URLs; schema retrieval for large maps; streaming.
+- Current work (`feat/private-map`): private WebMap items with public layers,
+  using the existing sign-in only for Portal REST requests; failure, timeout, cancellation
+  and Retry. Authenticated Portal JSON reads alone use fetch with redirects refused:
+  review found that SDK header injection could follow a same-origin redirect outside the
+  REST root. A 498 reuses existing PKCE refresh, with one retry. No general SDK transport,
+  new auth package or PKCE refactor. Browser contracts and the private-item journey are
+  checked with stubs; an org-only WebMap was verified live on 2026-11-17. Owner-only
+  private sharing and private layer services have not been verified live.
+- Private layer services are a separate next slice, starting with a real service and its
+  identity requirements rather than a general federation framework.
+- Other candidates, not current work: storing apps as Portal items; schema retrieval for
+  large maps; streaming.
 
 ## Latest verification
 
+- Private-map slice (2026-11-17): unit tests 79/79, stubbed browser tests 16/16,
+  typecheck and build passed. The refusal/Retry UI was inspected in a screenshot with
+  synthetic credentials. Build still reports large chunks.
+- Live on 2026-11-17: US Major Cities (`504e67e205ca4351989f3806a71a971f`, `access: org`)
+  refused anonymous access, loaded with the existing sign-in, and reopened after reload.
+  Public layer queries carried no credential: 3,557 cities and the first three by name
+  matched independent REST queries; a locate click used OBJECTID 2975 without the model.
+  Basemap requests timed out, but feature rendering and operations worked. This was not a
+  live test of 498 refresh, redirects, owner-only sharing or private layer authentication.
 - For #27: unit tests 79/79, stubbed browser journeys 13/13, typecheck and production build
   passed. Build reports a large-chunk warning.
 - Real UI, model and services: Hydrants → Hydrants Map automatically kept the app;
   moving to ChicagoCr listed missing fields and blocked Save. Keep enabled Save. Rewrite
   started a new conversation; applying its proposal updated the definition and preview.
   This checked Save availability, not saving to storage or executing the new starters.
-- Hydrants Map had to be shared publicly before it opened. Private-map attempts remained
-  on Loading without a useful error; private-map loading and failure feedback remain open.
+- Before this slice, Hydrants Map had to be shared publicly before it opened; private-map
+  attempts remained on Loading. This is the original live observation, not a verification
+  of the new implementation.
 
 ## Working conventions
 
@@ -83,6 +103,7 @@ carries only preferences, and every rule is general — no map's names anywhere 
 
 ## Live runs
 
-Scratch scripts, not committed: `e2e/zz-live-intents.mjs` (`LIVE_SET=format|time|chart`,
-`LIVE_LOCALE=zh-CN`) and `e2e/zz-live-builder.mjs` (writes starters, clicks each in the preview). Both need `pnpm dev` on :5175 and a human
-sign-in in the window they open; reports go to `/tmp/a2ui-live-*`.
+The old `e2e/zz-live-*` scratch scripts were deleted at the author's request. The supported
+live smoke entry is `E2E_LIVE=1 pnpm e2e`, using :5175 and a human sign-in. New private-map
+validation needs an authorized private WebMap whose layer services are public; public
+map results cannot stand in for it. Never change sharing permissions just to pass a run.

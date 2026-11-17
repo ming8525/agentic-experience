@@ -77,13 +77,14 @@ export function MapPicker({ connection, current, onChoose, onClose }: MapPickerP
                   <strong>{map.title}</strong>
                   <span className="subtle">
                     {map.modified ? new Date(map.modified).toLocaleDateString() : ""}
-                    {map.access !== "public" && ` · ${map.access}: the map loads without your sign-in, so it may not open`}
+                    {map.access !== "public" && ` · ${map.access}`}
                   </span>
                 </button>
               </li>
             ))}
           </ul>
         ))}
+      <p className="subtle">The web map uses your sign-in. Layer services must allow public access.</p>
       <form
         className="map-picker-id"
         onSubmit={(event) => {

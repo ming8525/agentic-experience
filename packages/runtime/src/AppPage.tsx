@@ -38,28 +38,39 @@ type MapState =
   | { readonly phase: "ready"; readonly opened: OpenedMap }
   | { readonly phase: "failed"; readonly error: string };
 
-function useWebMap(binding: WebMapBinding) {
+function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
   const container = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<MapState>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const currentConnection = useRef(connection);
+  currentConnection.current = connection;
   useEffect(() => {
     let opened: OpenedMap | undefined;
-    let cancelled = false;
+    const abort = new AbortController();
     setState({ phase: "loading" });
-    openWebMap(container.current!, binding)
+    openWebMap(container.current!, binding, {
+      signal: abort.signal,
+      readCredential: () => {
+        const current = currentConnection.current;
+        const settings = current.portal === binding.portal ? current.read() : null;
+        if (!settings?.getToken || !settings.onCredentialRejected) throw new Error("The authorization is no longer available.");
+        return { getToken: settings.getToken, onCredentialRejected: settings.onCredentialRejected };
+      },
+    })
       .then((map) => {
         opened = map;
-        if (cancelled) map.destroy();
+        if (abort.signal.aborted) map.destroy();
         else setState({ phase: "ready", opened: map });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
+        if (!abort.signal.aborted) setState({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
       });
     return () => {
-      cancelled = true;
+      abort.abort();
       opened?.destroy();
     };
-  }, [binding.portal, binding.itemId]);
-  return { container, state };
+  }, [binding.portal, binding.itemId, attempt]);
+  return { container, state, retry: () => setAttempt((value) => value + 1) };
 }
 
 /** One answer's renderer: its own surface, its own data model. */
@@ -144,6 +155,8 @@ export interface MapAppProps {
   readonly connection: ModelConnection;
   /** Called with the loaded map, e.g. for the builder to read its layers. */
   readonly onOpened?: (map: OpenedMap) => void;
+  /** The builder must not keep saying Loading, or use a map that failed. */
+  readonly onLoadState?: (phase: MapState["phase"]) => void;
   /**
    * "open" (an app's own page): the chat is always beside the map.
    * "collapsible" (the builder's preview): the chat starts open, showing the
@@ -154,14 +167,17 @@ export interface MapAppProps {
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ definition, connection, onOpened, chat = "open" }: MapAppProps) {
-  const { container, state } = useWebMap(definition.map);
+export function MapApp({ definition, connection, onOpened, onLoadState, chat = "open" }: MapAppProps) {
+  const { container, state, retry } = useWebMap(definition.map, connection);
   const opened = state.phase === "ready" ? state.opened : null;
   const reportOpened = useRef(onOpened);
   reportOpened.current = onOpened;
+  const reportLoadState = useRef(onLoadState);
+  reportLoadState.current = onLoadState;
   useEffect(() => {
+    reportLoadState.current?.(state.phase);
     if (opened) reportOpened.current?.(opened);
-  }, [opened]);
+  }, [opened, state.phase]);
   const [shown, setShown] = useState(true);
   const collapsed = chat === "collapsible" && !shown;
 
@@ -170,8 +186,12 @@ export function MapApp({ definition, connection, onOpened, chat = "open" }: MapA
       <div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />
         {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
-        {state.phase === "failed" && <p className="map-app-status dialogue-error" role="alert">The map did not load: {state.error}</p>}
-        {chat === "collapsible" && (
+        {state.phase === "failed" && (
+          <p className="map-app-status dialogue-error" role="alert">
+            The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
+          </p>
+        )}
+        {chat === "collapsible" && opened && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide the app's chat" : "Show the app's chat"}
           </button>

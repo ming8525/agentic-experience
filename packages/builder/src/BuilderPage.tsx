@@ -76,6 +76,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
   const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
   const [map, setMap] = useState<OpenedMapInfo | null>(null);
+  const [mapFailed, setMapFailed] = useState(false);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -166,7 +167,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
   const elsewhere = binding !== null && intent.trim().length > 0 && writtenFor !== binding.itemId;
-  const canSave = candidate !== null && intent.trim().length > 0 && dirty && !elsewhere;
+  const canSave = candidate !== null && openedMap !== null && intent.trim().length > 0 && dirty && !elsewhere;
 
   const preview: MapAppDefinition | null = binding
     ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
@@ -177,11 +178,12 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     if (!connection.portal) return;
     if (binding?.itemId === itemId) return;
     setMap(null);
+    setMapFailed(false);
     setBinding({ portal: connection.portal, itemId });
   }
 
   function save() {
-    if (!candidate || elsewhere) return;
+    if (!candidate || !openedMap || elsewhere) return;
     try {
       const definition = parseDefinition(candidate);
       const app = store.save(definition, appId ?? undefined);
@@ -211,7 +213,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         />
         <div className="builder-map">
           <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(!picking)}>
-            Map: {openedMap?.title ?? (binding ? "Loading…" : "Choose a map")} ▾
+            Map: {openedMap?.title ?? (mapFailed ? "Could not load" : binding ? "Loading…" : "Choose a map")} ▾
           </button>
           {picking && <MapPicker connection={connection} current={binding?.itemId ?? null} onChoose={chooseMap} onClose={() => setPicking(false)} />}
         </div>
@@ -220,9 +222,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           type="button"
           className="primary-button"
           disabled={!canSave}
-          title={binding && !intent.trim()
-            ? "Describe the app in the conversation first; it writes the intent."
-            : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
+          title={binding && !openedMap ? "The map must load before the app can be saved."
+            : binding && !intent.trim() ? "Describe the app in the conversation first; it writes the intent."
+              : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
           onClick={save}
         >
           Save
@@ -262,6 +264,10 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
                 definition={preview}
                 connection={connection}
                 chat="collapsible"
+                onLoadState={(phase) => {
+                  if (phase !== "ready") setMap(null);
+                  setMapFailed(phase === "failed");
+                }}
                 onOpened={(opened) => setMap({ itemId: preview.map.itemId, title: opened.title, layers: opened.port.layers })}
               />
             )

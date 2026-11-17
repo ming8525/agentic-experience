@@ -30,6 +30,9 @@ const MAP_NAMES = [
   // Hydrants
   "Hydrants", "hydrant", "hydrants", "FACILITYID", "LOCDESC", "INSTALLDATE", "LASTSERVICE", "MANUFACTURER", "OPERABLE",
   "American Darling", "GPM",
+  // US Major Cities
+  "USA_Major_Cities", "NAME", "ST", "STFIPS", "PLACEFIP", "AreaClass", "AREALAND", "AREAWATER", "POP_CLASS", "POP2007",
+  "Abbeville", "Aberdeen",
 ];
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {

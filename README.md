@@ -26,7 +26,11 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, catalogs?, starters? } }` —
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
-- **The main map** loads the app's web map (`@arcgis/core` 5.2.0).
+- **The main map** loads the app's web map (`@arcgis/core` 5.2.0), using the existing
+  sign-in for its Portal JSON reads, including private WebMap items. Authenticated reads
+  refuse redirects and refresh on 498 for one retry. Layer services and non-JSON resources
+  still load anonymously; private layer authorization is not supported yet. Failed or timed-out
+  loads offer Retry, and changing maps or signing out cancels an unfinished load.
 - **The app opens** with a first answer the Host draws, with no model call: the map's layers,
   and the app's starters as buttons that ask themselves.
 - **The chat** beside it talks to a model with the map tools — `queryFeatures`,
@@ -129,11 +133,26 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-12, A2UI v1.0): 77/77 tests pass (`pnpm test`), 12/12 stubbed browser
-journeys pass (`pnpm e2e`, ~13 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
+**Automated** (2026-11-17, A2UI v1.0): 79/79 tests pass (`pnpm test`), 16/16 stubbed browser
+journeys pass (`pnpm e2e`, ~15 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
 session is tested against a fake port; turns against a scripted model and a headless A2UI
 surface; the app store against an in-memory `Storage`; the web map search against a fake
-`fetch`.
+`fetch`. Private-WebMap loading is currently checked with the real SDK and stubbed
+services: Portal-only authorization headers, same-origin and cross-origin redirects
+refused, one refresh/retry on 498, redacted errors, deadlines and cancellation.
+
+**Live — non-public WebMap** (2026-11-17, GPT-6 Sol, Playwright after a human sign-in):
+`504e67e205ca4351989f3806a71a971f` (US Major Cities) has `access: org`, not owner-only
+`private`; anonymous access returned 403 before and after the run. Signed in, its item
+and data loaded with Portal authorization headers, while its feature service requests
+remained anonymous and no observed Portal/service URL contained a token parameter.
+The app counted 3,557 cities and listed Abbeville (LA), Aberdeen (WA), Aberdeen (MD),
+matching independent anonymous REST queries; two tools, three model requests. Clicking
+Abbeville's locate queried OBJECTID 2975, highlighted/located one feature and made no
+model request. Reload reopened the map without another sign-in or model call. The
+basemap server timed out, so the background was absent, but features, queries and locate
+worked. This did not exercise a live 498, a redirect, owner-only sharing or private layer
+authorization; those should not be inferred from this run.
 
 **Live** (GPT-6 Astra on devext, driven through the real UI with Playwright after a human
 sign-in; one run each, so observations rather than rates; answers checked against the
