@@ -78,6 +78,13 @@ We are validating a pattern, not finishing a case.
   the tab's `sessionStorage` (one key, validated on read) so a reload stays signed in, and
   refreshed before expiry and once on a refusal; never in a URL or log. Maps are bound on
   the signed-in portal; an app on another portal is refused (`portalMismatch`).
+  WebMap JSON reads use that sign-in via a Portal-only SDK interceptor
+  (`map/arcgis/portal-request.ts`): fetch sends the header with redirects refused, so even
+  a same-origin redirect cannot carry it outside the REST root. Credentials never enter
+  SDK options; errors are sanitized, and 498 reuses PKCE refresh for at most one retry.
+  SDK-owned sign-in prompts are disabled. Layer services and non-JSON resources remain
+  anonymous: private layer authorization is a later slice. A map load has a deadline, is cancelled on map
+  changes/unmount, and cleans up failed views; failure offers Retry and cannot enable Save.
 
 ## The map package
 

@@ -48,12 +48,12 @@ const PREFLIGHT = {
  * A credential that is there when the page first loads, once per tab: a
  * reload then finds whatever the app itself left in storage, not a new seed.
  */
-export async function seedCredential(page: Page): Promise<void> {
-  await page.addInitScript(({ key, token, portal, model }) => {
+export async function seedCredential(page: Page, refreshToken?: string): Promise<void> {
+  await page.addInitScript(({ key, token, portal, model, refreshToken }) => {
     if (sessionStorage.getItem("e2e/seeded")) return;
     sessionStorage.setItem("e2e/seeded", "1");
-    sessionStorage.setItem(key, JSON.stringify({ portal, model, accessToken: token, expiresAt: Date.now() + 3_600_000 }));
-  }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, model: MODEL });
+    sessionStorage.setItem(key, JSON.stringify({ portal, model, accessToken: token, expiresAt: Date.now() + 3_600_000, ...(refreshToken ? { refreshToken } : {}) }));
+  }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, model: MODEL, refreshToken });
 }
 
 /** One model response: a tool call, or the final sentence. */
@@ -73,6 +73,8 @@ export interface ModelRequest {
 }
 
 export interface StubOptions {
+  /** Item and data refuse requests without the current Portal header. Layer services stay public. */
+  readonly privateMap?: boolean;
   /** The model's responses, in order. A request past the end is answered 500. */
   readonly model?: readonly Step[];
   /** Changes the layer's `?f=json`, e.g. to take a capability away. */
@@ -86,6 +88,8 @@ export interface StubOptions {
 }
 
 export interface Stubs {
+  /** Outgoing HTTPS requests, including redirects: only synthetic credentials in this tier. */
+  readonly requests: { readonly url: string; readonly headers: Record<string, string> }[];
   /** Every request to the model, in order. */
   readonly modelRequests: ModelRequest[];
   /** Every `/query` to the layer, as its parameters, in order. */
@@ -173,7 +177,10 @@ function responseFor(step: Step, n: number): unknown {
 export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs> {
   const assets = await sdkAssets();
   const script = [...(options.model ?? [])];
-  const stubs: Stubs = { modelRequests: [], queries: [], geocodes: [], aborted: [] };
+  const stubs: Stubs = { requests: [], modelRequests: [], queries: [], geocodes: [], aborted: [] };
+  page.context().on("request", (request) => {
+    if (request.url().startsWith("https://")) stubs.requests.push({ url: request.url(), headers: request.headers() });
+  });
   const portal = `${PORTAL}/sharing/rest`;
 
   await page.context().route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, async (route) => {
@@ -203,7 +210,10 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
     }
 
     if (address === `${portal}/portals/self`) return json(route, PORTAL_SELF);
-    if (address === `${portal}/content/items/${ITEM_ID}`) return json(route, ITEM);
+    if (options.privateMap && address.startsWith(`${portal}/content/items/`) && request.headers()["authorization"] !== `Bearer ${STUB_TOKEN}`) {
+      return json(route, { error: { code: 499, message: "A Portal credential is required." } });
+    }
+    if (address === `${portal}/content/items/${ITEM_ID}`) return json(route, { ...ITEM, ...(options.privateMap ? { access: "private" } : {}) });
     if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, options.scope
       ? { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({ ...layer, layerDefinition: { definitionExpression: options.scope } })) }
       : ITEM_DATA);

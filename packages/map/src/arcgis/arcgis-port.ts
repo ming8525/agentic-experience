@@ -18,6 +18,7 @@
  */
 
 import esriConfig from "@arcgis/core/config.js";
+import EsriError from "@arcgis/core/core/Error.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
@@ -42,6 +43,7 @@ import type {
   Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
+import { authorizePortal, type PortalCredential } from "./portal-request.js";
 
 export interface OpenedMap {
   readonly view: MapView;
@@ -198,34 +200,85 @@ function endpoint(layer: FeatureLayer): string {
   return layer.layerId === undefined || layer.layerId === null ? layer.url! : `${layer.url}/${layer.layerId}`;
 }
 
+export interface OpenMapOptions {
+  readonly readCredential: () => PortalCredential;
+  readonly signal: AbortSignal;
+}
+
+/** A failed load owns its half-open map too; it must not survive a retry or a map switch. */
+async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions) {
+  const lifetime = new AbortController();
+  const signal = AbortSignal.any([options.signal, lifetime.signal]);
+  const removeAuth = authorizePortal(binding.portal, options.readCredential, signal);
+  const map = new WebMap({ portalItem: { id: binding.itemId, portal: { url: binding.portal, authMode: "anonymous" } } });
+  let view: MapView | undefined;
+  let disposed = false;
+  let timedOut = false;
+  const destroy = () => {
+    if (disposed) return;
+    disposed = true;
+    lifetime.abort();
+    removeAuth();
+    view?.destroy();
+    map.destroy();
+  };
+  let aborted!: () => void;
+  const cancellation = new Promise<never>((_resolve, reject) => {
+    aborted = () => { destroy(); reject(new DOMException("Map loading cancelled.", "AbortError")); };
+    signal.addEventListener("abort", aborted, { once: true });
+  });
+  const timer = setTimeout(() => { timedOut = true; destroy(); }, esriConfig.request.timeout || 62_000);
+  try {
+    const loaded = (async () => {
+      signal.throwIfAborted();
+      await map.load({ signal });
+      signal.throwIfAborted();
+      const layers = map.allLayers.filter((layer): layer is FeatureLayer => layer.type === "feature").toArray();
+      await Promise.all(layers.map(async (layer) => {
+        try { await layer.load({ signal }); }
+        catch {
+          signal.throwIfAborted();
+          throw new Error(`Layer “${layer.title ?? layer.id}” could not load. Check its service and connection; private layer services are not supported yet.`);
+        }
+      }));
+      signal.throwIfAborted();
+      const problem = baselineProblem(layers.map((layer) => ({
+        title: layer.title ?? layer.id,
+        supports: {
+          query: layer.capabilities?.operations?.supportsQuery === true,
+          statistics: layer.capabilities?.query?.supportsStatistics === true,
+          orderBy: layer.capabilities?.query?.supportsOrderBy === true,
+          sqlExpressions: layer.capabilities?.query?.supportsSqlExpression === true,
+        },
+      })));
+      if (problem) throw new Error(problem);
+      // Do not require loadAll: a failed basemap need not stop a usable feature layer.
+      view = new MapView({ container, map });
+      await view.when();
+      signal.throwIfAborted();
+      return { map, view, layers, destroy };
+    })();
+    return await Promise.race([loaded, cancellation]);
+  } catch (error) {
+    destroy();
+    if (options.signal.aborted) throw new DOMException("Map loading cancelled.", "AbortError");
+    if (timedOut) throw new Error("The map took too long to load. Check the connection and retry.");
+    // Portal errors were sanitized by our interceptor; raw SDK errors are not shown.
+    if (error instanceof Error) throw error;
+    const cause = error instanceof EsriError ? error.details?.error ?? error : error;
+    if (cause instanceof EsriError && cause.name === "portal:request") throw new Error(cause.message);
+    throw new Error("The web map could not load. Check your access and connection, then retry.");
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", aborted);
+  }
+}
+
 /** Loads a web map into a container and returns the port over its feature layers. */
-export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding): Promise<OpenedMap> {
-  esriConfig.portalUrl = binding.portal;
-  const map = new WebMap({ portalItem: { id: binding.itemId } });
-  const view = new MapView({ container, map });
-  await view.when();
+export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
+  const { map, view, layers, destroy } = await loadWebMap(container, binding, options);
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
-  // Only the feature layers decide whether the map can be used. A basemap that
-  // fails to load leaves the view without a background, not the conversation
-  // without a map (`loadAll` rejected on one, found live).
-  const layers = map.allLayers
-    .filter((layer): layer is FeatureLayer => layer.type === "feature")
-    .toArray();
-  await Promise.all(layers.map((layer) => layer.load()));
-  const problem = baselineProblem(layers.map((layer) => ({
-    title: layer.title ?? layer.id,
-    supports: {
-      query: layer.capabilities?.operations?.supportsQuery === true,
-      statistics: layer.capabilities?.query?.supportsStatistics === true,
-      orderBy: layer.capabilities?.query?.supportsOrderBy === true,
-      sqlExpressions: layer.capabilities?.query?.supportsSqlExpression === true,
-    },
-  })));
-  if (problem) {
-    view.destroy();
-    throw new Error(problem);
-  }
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   /** Each layer's scope, as the web map came: its author's definition expression. */
   const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
@@ -444,6 +497,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     view,
     port,
     title: map.portalItem?.title ?? binding.itemId,
-    destroy: () => view.destroy(),
+    destroy,
   };
 }
