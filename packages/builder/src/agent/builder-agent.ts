@@ -34,12 +34,12 @@ import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-respo
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, endWhen, lastText, reportActivity, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import {
-  APP_CATALOGS, checkCatalogs, checkIntent, checkStarters, checkTitle,
+  APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
 } from "@agentic-workspace/definition/app-definition.js";
 import { builderCatalog } from "./builder-opening.js";
 import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
-import type { ChangeTarget } from "./builder-changes.js";
+import { changedParts, readParts, type ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
 /** Low enough that nothing a tool says is evicted to a file; these replies are a sentence. */
@@ -92,7 +92,7 @@ export interface BuilderTurnOutcome {
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
-export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "elsewhere" | "catalogs" | "starters" | "proposal"> & { readonly surfaceId: string };
+export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "proposal"> & { readonly surfaceId: string };
 
 export interface BuilderAgent {
   readonly systemPrompt: string;
@@ -181,19 +181,23 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return "Surface accepted and shown.";
       },
     });
+    const sourceMap = draft.map()?.itemId;
+    const before = readParts(draft);
+    const revising = !!turn.example && !!before.intent && sourceMap === before.writtenFor;
     const propose = new ContractTool({
       name: PROPOSE_TOOL,
-      description: "Shows the author the whole app, as a card they apply; nothing is written until they do. Each part as setIntent, setTitle, setCatalogs and setStarters take it.",
+      description: revising ? "Propose a change from the selected answer. Pass only changed parts. The author sees a card before it is applied." : "Shows the author the whole app, as a card they apply; nothing is written until they do. Each part as setIntent, setGuidance, setTitle, setCatalogs and setStarters take it.",
       schema: {
         type: "object",
         properties: {
           title: { type: "string", maxLength: MAX_TITLE_CHARACTERS },
+          guidance: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
           intent: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
           catalogs: { type: "array", items: { type: "string", enum: [...APP_CATALOGS] } },
           starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } },
           say: { type: "string", description: "One short sentence shown with the card, in the author's language." },
         },
-        required: ["title", "intent", "catalogs", "starters"],
+        required: revising ? [] : ["title", "intent", "catalogs", "starters"],
         additionalProperties: false,
       } as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
@@ -204,9 +208,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           text = `${PROPOSE_TOOL} was refused: ${NO_MAP}`;
         } else {
           try {
-            const proposal = checkProposal(args);
-            const id = proposals.add(proposal, turn.surfaceId, map.itemId);
-            submission.surface = proposalCard(catalog, id, proposal, turn.surfaceId);
+            if (sourceMap !== map.itemId) throw new Error("The open map changed while considering this request.");
+            const proposal = checkProposal(revising ? { ...before, ...(args as Record<string, unknown>) } : args);
+            if (revising && !changedParts(before, proposal).length) throw new Error("Nothing in this suggestion changes the app.");
+            const id = proposals.add(proposal, turn.surfaceId, map.itemId, turn.example ? before : undefined);
+            submission.surface = proposalCard(catalog, id, proposal, turn.surfaceId, revising ? before : undefined);
             submission.said = sentenceOf(args);
             text = `Proposed as ${id}: ${proposal.title}. The author sees it and may apply it.`;
           } catch (error) {
@@ -224,6 +230,12 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         const intent = checkIntent(value);
         draft.setIntent(intent);
         return `The intent is now (${intent.length} characters): ${intent}`;
+      }, submission),
+      tool("setGuidance", "Replaces the app’s lasting answer preference, leaving the purpose unchanged.", "guidance", { type: "string", maxLength: MAX_INTENT_CHARACTERS }, (value) => {
+        if (value === undefined) throw new Error("guidance is missing; pass an empty string to remove it.");
+        const guidance = checkGuidance(value);
+        draft.setGuidance(guidance);
+        return `The answer preference is now: ${guidance}`;
       }, submission),
       tool("setTitle", `Writes the app's title. At most ${MAX_TITLE_CHARACTERS} characters.`, "title", { type: "string", maxLength: MAX_TITLE_CHARACTERS }, (value) => {
         const title = checkTitle(value);
@@ -247,7 +259,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     return createDeepAgent({
       model,
       systemPrompt,
-      tools,
+      tools: turn.example ? [propose] : tools,
       subagents: [],
       middleware: [
         // A turn that drew is done: its sentence came with the surface.
@@ -265,7 +277,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const map = draft.map();
       const pending = proposals.pending(map?.itemId);
       const message = buildBuilderTurnMessage({
-        ...turn, map, title: draft.title(), intent: draft.intent(), catalogs: draft.catalogs(), starters: draft.starters(),
+        ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(),
         elsewhere: map !== null && draft.intent() !== "" && draft.writtenFor() !== map.itemId,
         ...(pending ? { proposal: pending } : {}),
       });

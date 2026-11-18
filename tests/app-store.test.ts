@@ -68,6 +68,7 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, map: { ...CHICAGO.map, portal: "http://devext.arcgis.com" } }, /not https/);
   refused({ ...CHICAGO, intent: "  " }, /intent is missing or empty/);
   refused({ ...CHICAGO, intent: "x".repeat(2001) }, /2001 characters; at most 2000/);
+  refused({ ...CHICAGO, guidance: null }, /guidance must be text/);
   refused({ ...CHICAGO, catalogs: ["format", "charts"] }, /names "charts", which there is no catalog for; there are: chart, format\./);
   refused({ ...CHICAGO, catalogs: ["format", "format"] }, /names format more than once/);
   refused({ ...CHICAGO, starters: ["a", "b", "c", "d", "e"] }, /5 questions; at most 4/);

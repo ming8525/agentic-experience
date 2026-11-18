@@ -427,3 +427,88 @@ test("the builder opens with its steps, before any model call; its first step op
   await page.locator('[data-surface="builder-2"]').getByRole("button", { name: "Apply" }).click();
   await expect(save).toBeEnabled();
 });
+
+test("an author changes an app from one selected answer, retries its question and keeps the preference after editing its purpose and reopening", async ({ page }) => {
+  const title = "Record desk", intent = "Help a colleague look up records.", nextIntent = "Help the next shift check its records.";
+  const question = "Which records should I look at?", guidance = "For review questions, offer a locate button for each record.";
+  const key = "agentic-workspace/app/review";
+  const listRecords: Step = { call: "queryFeatures", args: { layer: LAYER_ID, description: "Records to check", outFields: ["Case_Numbe"] } };
+  const stubs = await stub(page, { model: [
+    { say: "A previous, unrelated preview answer." },
+    listRecords, saying(LIST, "These records can be located."),
+    { call: "proposeApp", args: { guidance, say: "Use this format for review questions." } },
+    listRecords, saying(LIST, "Review these records."),
+    { call: "setIntent", args: { intent: nextIntent } }, { say: "Changed the purpose." },
+    { say: "Opened again." },
+  ] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, title, intent, map }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "review", savedAt: new Date().toISOString(), version: 1, definition: { title, intent, map },
+    }));
+  }, { key, title, intent, map: { portal: PORTAL, itemId: ITEM_ID } });
+  await page.goto("/build?app=review");
+  const preview = page.locator(".builder-preview"), builder = page.locator(".builder-conversation");
+  const previewAsk = preview.getByRole("textbox", { name: "Ask about this map" });
+  await previewAsk.fill("Unrelated question."); await previewAsk.press("Enter");
+  await expect(preview.getByText("A previous, unrelated preview answer.")).toBeVisible();
+  await previewAsk.fill(question); await previewAsk.press("Enter");
+  await expect(preview.getByText("These records can be located.")).toBeVisible();
+  const quote = "Reference this Q&A in Builder";
+  const firstTurn = preview.getByRole("group", { name: "Q&A: Unrelated question.", exact: true });
+  await firstTurn.getByRole("button", { name: quote }).click();
+  const reference = builder.getByRole("group", { name: "From preview" });
+  await expect(reference).toContainText("A previous, unrelated preview answer.");
+  const turn = preview.getByRole("group", { name: "Q&A: " + question, exact: true });
+  await expect(turn).toContainText("These records can be located.");
+  const select = turn.getByRole("button", { name: quote });
+  await select.click();
+  const feedback = builder.getByRole("textbox", { name: "What should the app do differently?" });
+  await expect(feedback).toBeFocused();
+  expect(stubs.modelRequests).toHaveLength(3);
+  await feedback.fill("Keep that presentation for future review questions.");
+  await expect(reference).toContainText(question);
+  await expect(reference).toContainText("These records can be located.");
+  await reference.getByRole("button", { name: "Remove reference" }).click();
+  await expect(reference).toHaveCount(0);
+  const draftInput = builder.getByRole("textbox", { name: "Describe the app" });
+  await expect(draftInput).toBeFocused();
+  await expect(draftInput).toHaveValue("Keep that presentation for future review questions.");
+  await select.click();
+  const editTitle = page.getByRole("textbox", { name: "App title" });
+  await editTitle.fill("Different draft");
+  await expect(builder.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await editTitle.fill(title);
+  await feedback.press("Enter");
+  const proposal = builder.locator('[data-surface="builder-1"]');
+  await expect(proposal.getByText(guidance)).toBeVisible();
+  const selected = stubs.modelRequests[3]!;
+  const input = JSON.stringify(selected.body.input);
+  for (const included of [question, "These records can be located.", "queryFeatures: Result r1", "IconButton", "zoomTo"]) expect(input).toContain(included);
+  for (const omitted of ["Unrelated question.", "A previous, unrelated preview answer.", "HY288269"]) expect(input).not.toContain(omitted);
+  expect(selected.body.tools?.map(tool => tool.name)).not.toContain("setGuidance");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  await editTitle.fill("Different draft");
+  await expect(proposal.getByRole("button", { name: "Draft changed" })).toBeDisabled();
+  await editTitle.fill(title);
+  await proposal.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(builder.locator(".builder-summary-intent")).toHaveText(intent);
+  await expect(previewAsk).toHaveValue("");
+  await previewAsk.fill(question); await previewAsk.press("Enter");
+  await expect(preview.getByText("Review these records.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).toContain(guidance);
+  expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).not.toContain("These records can be located.");
+  const compose = builder.getByRole("textbox", { name: "Describe the app" });
+  await compose.fill("Only change who the app is for."); await compose.press("Enter");
+  await expect(builder.getByText("Changed the purpose.")).toBeVisible();
+  await save.click();
+  await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
+  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).definition, key);
+  expect(stored).toEqual({ title, intent: nextIntent, guidance, map: { portal: PORTAL, itemId: ITEM_ID } });
+  await ask(page, "What is this app for?");
+  await expect(page.getByText("Opened again.")).toBeVisible();
+  const reopened = JSON.stringify(stubs.modelRequests[8]!.body.input);
+  expect(reopened).toContain(nextIntent); expect(reopened).toContain(guidance);
+  await expect(page.getByRole("button", { name: quote })).toHaveCount(0);
+});

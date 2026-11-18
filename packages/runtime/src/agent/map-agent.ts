@@ -47,6 +47,7 @@ export interface MapAgentOptions {
   readonly session: MapSession;
   /** What the app is for: the binding's intent, written by the builder. */
   readonly intent: string;
+  readonly guidance?: string;
   readonly connection?: ConnectionSettings;
   /** Overrides the transport. Tests pass a scripted model. */
   readonly model?: BaseLanguageModel;
@@ -85,7 +86,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     macros: catalog.macros,
     checks: [...resultBindingChecks(session.results, catalog), ...catalog.checks, knownActions],
   });
-  const systemPrompt = buildMapSystemPrompt({ intent, sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples });
+  const systemPrompt = buildMapSystemPrompt({ intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples });
 
   const model = options.model ?? (() => {
     if (!connection) throw new Error("a map agent needs a connection or an explicit model");

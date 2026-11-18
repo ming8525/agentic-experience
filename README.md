@@ -19,11 +19,11 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **The builder** (`/build`): the header holds the app's title, its map (a picker listing
   your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
   app. On the left, a conversation writes what the app is for, which catalogs its answers
-  may use and the questions it opens with (tools `setTitle`, `setIntent`, `setCatalogs`,
+  may use and the questions it opens with (tools `setTitle`, `setIntent`, `setGuidance`, `setCatalogs`,
   `setStarters`), with the current definition shown above it; it opens with the three steps
   and a "Draft this app for me" button, drawn by the Host. On the right, the app itself as
-  its preview, its chat open as its users will first see it. **An app is saved as**
-  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, catalogs?, starters? } }` —
+  its preview, its chat open as its users will first see it. The **Reference this Q&A in Builder** icon below a completed exchange attaches its question and answer to the builder composer. Hovering or keyboard-focusing the icon outlines the whole exchange. The chip shows the original question and the answer sentence; × removes it without discarding typed feedback. Sending shares that example with the builder so it can propose a change for review. **An app is saved as**
+  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, guidance?, catalogs?, starters? } }` —
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
 - **The main map** loads the app's web map (`@arcgis/core` 5.2.0), using the existing
@@ -81,7 +81,7 @@ denied in `pnpm-workspace.yaml`.
 
 ## End-to-end
 
-`pnpm e2e` runs twelve Playwright journeys in Chromium against a Vite server of its own on
+`pnpm e2e` runs the stubbed Playwright journeys in Chromium against a Vite server of its own on
 `:5186` (a `pnpm dev` on :5175 is left alone). First time: `pnpm --filter @agentic-workspace/e2e exec playwright install chromium`.
 Nothing leaves the machine and no credential is needed:
 
@@ -108,6 +108,8 @@ lacking a baseline capability stops the map.
 :5175 (the registered callback; started if not running). You sign in in the popup; it then
 asks the real model about ChicagoCr and expects 134. Traces, videos and screenshots are off,
 no storage state is saved, and `e2e/test-results/` is ignored by git.
+For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
+it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
 
 ## Model connection
 
@@ -133,13 +135,34 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-17, A2UI v1.0): 79/79 tests pass (`pnpm test`), 16/16 stubbed browser
+**Automated** (2026-11-18, A2UI v1.0): 79/79 tests pass (`pnpm test`), 17/17 stubbed browser
 journeys pass (`pnpm e2e`, ~15 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
 session is tested against a fake port; turns against a scripted model and a headless A2UI
 surface; the app store against an in-memory `Storage`; the web map search against a fake
 `fetch`. Private-WebMap loading is currently checked with the real SDK and stubbed
 services: Portal-only authorization headers, same-origin and cross-origin redirects
 refused, one refresh/retry on 498, redacted errors, deadlines and cancellation.
+
+**Live — builder feedback** (2026-11-18, US Major Cities, signed-in Chromium with the real
+model and services). The default preview requested 10 rows ordered by name. Using that answer,
+the author asked for three locatable cities by default and a number for totals. After Apply,
+retry sent `NAME ASC` with limit 3; clicking the first row targeted OBJECTID 2975. Changing
+only the purpose, saving and reloading preserved the preference: the same query still
+requested 3, and a separate total question showed 3,557 without action buttons. One full
+scripted author journey passed. An earlier run failed a displayed-text assertion; its stage
+was not recorded. This checks an end-to-end example, not reliability or human usability.
+
+**Live — transfer to a different question** (2026-11-18, US Major Cities, signed-in Chromium, real model
+and services). The default preview answered “人口最多的是哪些城市？” with 10 rows ordered by
+`POP2007 DESC`. Only a later answer about **name** order was referenced. The author asked for
+three items by default, each locatable, and just the number for totals. The builder proposed
+“列出城市时默认只给前三项，并为每项提供可点击的地图定位操作；用户只问总数时，只回答数字，不列城市或添加说明。”
+It did not restrict the preference to name rankings. After Apply, retry, a purpose-only edit,
+Save and a reload, the **first** question was the original population question with no reminder.
+The service still received `POP2007 DESC`, now with limit 3. New York, Los Angeles and Chicago
+were shown in that order; clicking their controls targeted object IDs 2210, 1509 and 894
+respectively. The independent total question showed “3557座。” with no buttons. This run
+checks transfer between two list tasks on this map, not all questions or model runs.
 
 **Live — non-public WebMap** (2026-11-17, GPT-6 Sol, Playwright after a human sign-in):
 `504e67e205ca4351989f3806a71a971f` (US Major Cities) has `access: org`, not owner-only

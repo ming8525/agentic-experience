@@ -22,8 +22,8 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { shownParts } from "./builder-changes.js";
-import { checkCatalogs, checkIntent, checkStarters, checkTitle, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import { changedParts, readParts, sameParts, shownParts, type ChangeTarget, type DraftParts } from "./builder-changes.js";
+import { checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const APPLY_PROPOSAL_ACTION = "applyProposal";
@@ -31,6 +31,7 @@ export const APPLY_PROPOSAL_ACTION = "applyProposal";
 export interface AppProposal {
   readonly title: string;
   readonly intent: string;
+  readonly guidance: string;
   readonly catalogs: readonly AppCatalogName[];
   readonly starters: readonly string[];
 }
@@ -43,6 +44,7 @@ export function checkProposal(value: unknown): AppProposal {
   return {
     title,
     intent: checkIntent(args["intent"]),
+    guidance: checkGuidance(args["guidance"]),
     catalogs: checkCatalogs(args["catalogs"] ?? []),
     starters: checkStarters(args["starters"] ?? []),
   };
@@ -54,6 +56,7 @@ export interface ProposalTarget {
   map(): { readonly itemId: string } | null;
   setTitle(title: string): void;
   setIntent(intent: string): void;
+  setGuidance(next: string): void;
   setCatalogs(catalogs: readonly AppCatalogName[]): void;
   setStarters(starters: readonly string[]): void;
   /** Records the map the intent was written for. */
@@ -66,28 +69,29 @@ export interface ProposalState {
   readonly applied: boolean;
   /** Made for the map open now. */
   readonly here: boolean;
+  readonly current: boolean;
 }
 
 export interface Proposals {
   /** Keeps a checked proposal made for map `itemId`, drawn on `surfaceId`; returns its handle. */
-  add(proposal: AppProposal, surfaceId: string, itemId: string): string;
+  add(proposal: AppProposal, surfaceId: string, itemId: string, beforeReview?: DraftParts): string;
   /** The last one, while it is not applied and made for map `itemId`: what the author is looking at. */
   pending(itemId: string | undefined): { readonly id: string; readonly proposal: AppProposal } | undefined;
   /** Every card, against the map open now. */
-  states(itemId: string | undefined): readonly ProposalState[];
+  states(itemId: string | undefined, parts: DraftParts): readonly ProposalState[];
   /** Writes the proposal `context.id` names into `target`; says what happened, and which proposal it was. */
-  apply(context: Readonly<Record<string, unknown>>, target: ProposalTarget): { readonly ok: boolean; readonly text: string; readonly applied?: { readonly id: string; readonly title: string } };
+  apply(context: Readonly<Record<string, unknown>>, target: ProposalTarget & ChangeTarget): { readonly ok: boolean; readonly text: string; readonly applied?: { readonly id: string; readonly title: string } };
   /** An applied proposal can be applied again: its apply was undone. */
   reopen(id: string): void;
 }
 
 export function createProposals(): Proposals {
-  const kept = new Map<string, { proposal: AppProposal; surfaceId: string; itemId: string; applied: boolean }>();
+  const kept = new Map<string, { proposal: AppProposal; surfaceId: string; itemId: string; applied: boolean; beforeReview?: DraftParts }>();
   let last: string | undefined;
   return {
-    add(proposal, surfaceId, itemId) {
+    add(proposal, surfaceId, itemId, beforeReview) {
       const id = `p${kept.size + 1}`;
-      kept.set(id, { proposal, surfaceId, itemId, applied: false });
+      kept.set(id, { proposal, surfaceId, itemId, beforeReview, applied: false });
       last = id;
       return id;
     },
@@ -95,8 +99,8 @@ export function createProposals(): Proposals {
       const entry = last === undefined ? undefined : kept.get(last);
       return entry && !entry.applied && entry.itemId === itemId ? { id: last!, proposal: entry.proposal } : undefined;
     },
-    states(itemId) {
-      return [...kept.values()].map(({ surfaceId, applied, itemId: madeFor }) => ({ surfaceId, applied, here: madeFor === itemId }));
+    states(itemId, parts) {
+      return [...kept.values()].map(({ surfaceId, applied, itemId: madeFor, beforeReview }) => ({ surfaceId, applied, here: madeFor === itemId, current: !beforeReview || sameParts(parts, beforeReview) }));
     },
     apply(context, target) {
       const id = context["id"];
@@ -104,9 +108,11 @@ export function createProposals(): Proposals {
       if (!entry) return { ok: false, text: "That proposal is no longer here." };
       if (entry.applied) return { ok: false, text: "That proposal is already applied." };
       if (entry.itemId !== target.map()?.itemId) return { ok: false, text: "That proposal was made for another map. Ask the builder for one for this map." };
+      if (entry.beforeReview && !sameParts(readParts(target), entry.beforeReview)) return { ok: false, text: "The draft has changed since this suggestion." };
       const { proposal } = entry;
       target.setTitle(proposal.title);
       target.setIntent(proposal.intent);
+      target.setGuidance(proposal.guidance);
       target.setCatalogs(proposal.catalogs);
       target.setStarters(proposal.starters);
       target.setWrittenFor(entry.itemId);
@@ -120,34 +126,44 @@ export function createProposals(): Proposals {
   };
 }
 
+const APPLY = `apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/current, message: "The draft has changed since this suggestion."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
+actions = Row([apply], justify="end")`;
+
 const CARD = `label = Text("Proposed app", "caption")
 title = Heading($/proposal/title, 2)
 purpose = Field("What it is for", $/proposal/intent)
+preference = Field("Answer preference", $/proposal/guidance)
 answers = Field("Answers can also use", $/proposal/catalogs)
 opens = Field("Opens with", $/proposal/starters)
-apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
-actions = Row([apply], justify="end")
-root = Column([label, title, purpose, answers, opens, actions])`;
+${APPLY}
+root = Column([label, title, purpose, preference, answers, opens, actions])`;
 
 /** The card's button: Apply while it can be, and why not when it cannot. */
-const applyState = ({ applied, here, idle }: { applied: boolean; here: boolean; idle: boolean }) => ({
-  fresh: !applied,
+const applyState = ({ applied, here, idle, current }: { applied: boolean; here: boolean; idle: boolean; current: boolean }) => ({
+  fresh: !applied, current,
   here,
   idle,
-  label: applied ? "Applied" : here ? "Apply" : "For another map",
+  label: applied ? "Applied" : !here ? "For another map" : current ? "Apply" : "Draft changed",
 });
 
+const REVIEW_CARD = `label = Heading("Suggested change", 2)
+part = Column([Field($label, $value), Text($was, "caption")])
+parts = Column(_template($/parts, part))
+${APPLY}
+root = Column([label, parts, actions])`;
+
 /** The card for proposal `id`, drawn on `surfaceId`. */
-export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string): AgentToRendererMessage[] {
+export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string, before?: DraftParts): AgentToRendererMessage[] {
   const dataModel = {
     proposal: { id, ...shownParts(proposal) },
-    apply: applyState({ applied: false, here: true, idle: true }),
+    ...(before ? { parts: changedParts(before, proposal) } : {}),
+    apply: applyState({ applied: false, here: true, current: true, idle: true }),
   };
-  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
+  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(before ? REVIEW_CARD : CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
 
 /** What a card's button shows, once its proposal is applied, the map changed, or a turn started or ended. */
-export function proposalState({ surfaceId, applied, here }: ProposalState, idle: boolean): AgentToRendererMessage[] {
-  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/apply", value: applyState({ applied, here, idle }) } }];
+export function proposalState({ surfaceId, ...state }: ProposalState, idle: boolean): AgentToRendererMessage[] {
+  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/apply", value: applyState({ ...state, idle }) } }];
 }

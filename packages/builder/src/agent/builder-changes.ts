@@ -25,6 +25,7 @@ export const UNDO_CHANGE_ACTION = "undoChange";
 export interface DraftParts {
   readonly title: string;
   readonly intent: string;
+  readonly guidance: string;
   readonly catalogs: readonly AppCatalogName[];
   readonly starters: readonly string[];
   readonly writtenFor: string | null;
@@ -34,6 +35,8 @@ export interface DraftParts {
 export interface ChangeTarget {
   title(): string;
   intent(): string;
+  guidance(): string;
+  setGuidance(next: string): void;
   catalogs(): readonly AppCatalogName[];
   starters(): readonly string[];
   /** The map the intent was written for, by item id; null with no intent. */
@@ -46,12 +49,13 @@ export interface ChangeTarget {
 }
 
 export function readParts(draft: ChangeTarget): DraftParts {
-  return { title: draft.title(), intent: draft.intent(), catalogs: draft.catalogs(), starters: draft.starters(), writtenFor: draft.writtenFor() };
+  return { title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), writtenFor: draft.writtenFor() };
 }
 
 function writeParts(draft: ChangeTarget, parts: DraftParts): void {
   draft.setTitle(parts.title);
   draft.setIntent(parts.intent);
+  draft.setGuidance(parts.guidance);
   draft.setCatalogs(parts.catalogs);
   draft.setStarters(parts.starters);
   draft.setWrittenFor(parts.writtenFor);
@@ -60,16 +64,17 @@ function writeParts(draft: ChangeTarget, parts: DraftParts): void {
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each part as the author reads it, by the names the proposal card uses. */
-export function shownParts(parts: Omit<DraftParts, "writtenFor">): Readonly<Record<"title" | "intent" | "catalogs" | "starters", string>> {
+export function shownParts(parts: Omit<DraftParts, "writtenFor">): Readonly<Record<"title" | "intent" | "guidance" | "catalogs" | "starters", string>> {
   return {
     title: parts.title,
     intent: parts.intent,
+    guidance: parts.guidance,
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
   };
 }
 
-const PART_LABELS = { title: "Title", intent: "What it is for", catalogs: "Answers can also use", starters: "Opens with" } as const;
+const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Answer preference", catalogs: "Answers can also use", starters: "Opens with" } as const;
 
 /** Where a change's card stands, for its button. */
 export interface ChangeState {
@@ -138,14 +143,19 @@ export interface ChangeCard {
   readonly onlyReplaced?: boolean;
 }
 
-/** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. */
-export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after, onlyReplaced = false }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
+/** Used by both the proposal an author reviews and the change they can undo. */
+export function changedParts(before: Omit<DraftParts, "writtenFor">, after: Omit<DraftParts, "writtenFor">, onlyReplaced = false) {
   const was = shownParts(before);
   const now = shownParts(after);
-  const empty = { title: before.title === "", intent: before.intent === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0 };
-  const parts = (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
+  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0 };
+  return (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
     .filter((part) => was[part] !== now[part] && !(onlyReplaced && empty[part]))
     .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "Was: none" : `Was: ${was[part]}` }));
+}
+
+/** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. */
+export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after, onlyReplaced = false }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
+  const parts = changedParts(before, after, onlyReplaced);
   const dataModel = { change: { id, label }, parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
