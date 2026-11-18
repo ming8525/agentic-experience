@@ -27,13 +27,15 @@ import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 function draft(withMap = true, intent = "") {
-  const state = { title: "", intent, catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
+  const state = { title: "", intent, guidance: "", catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
   /** The open map, by item id; a test changes it as the page's header does. */
   const open = { itemId: withMap ? "crimes" : null as string | null, writtenFor: intent ? "crimes" : null as string | null };
   const access: BuilderDraft = {
     map: () => (open.itemId ? { itemId: open.itemId, title: open.itemId, layers: LAYERS[open.itemId]! } : null),
     title: () => state.title,
     intent: () => state.intent,
+    guidance: () => state.guidance,
+    setGuidance: (guidance) => { state.guidance = guidance; },
     catalogs: () => state.catalogs,
     starters: () => state.starters,
     writtenFor: () => open.writtenFor,
@@ -109,7 +111,7 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   assert.match(model.seen[3]!, /send_ui was refused, and nothing was shown: the surface binds \/who/);
   assert.equal(model.calls, 4, "a surface ends the turn: its sentence came with it");
   assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)?.text, "谁会用这个 app？");
-  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.deepEqual(state, { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
   assert.match(agent().systemPrompt, /== How to write a surface/);
   assert.match(agent().systemPrompt, /Never list fields or field names in the intent/);
   assert.match(agent().systemPrompt, /- chart: charts of query results/, "each catalog is told by what it lets an answer do");
@@ -117,7 +119,7 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   await click("police");
   assert.match(model.seen[4]!, /The author says: 给社区民警用/);
   assert.match(model.seen[4]!, /Primary_Ty/, "the schema is what the app is written from");
-  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] }, "a proposal writes nothing");
+  assert.deepEqual(state, { title: "", intent: "", guidance: "", catalogs: [], starters: [] }, "a proposal writes nothing");
   assert.equal(surfaces.length, 2);
   assert.deepEqual(surfaces[1]!.errors, []);
   assert.equal(node("title")?.["text"], "芝加哥案件");
@@ -135,14 +137,14 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   assert.ok(surfaces[1]!.nodes().some((each) => each["text"] === "For another map"), "and says so");
   await runner.click(APPLY_PROPOSAL_ACTION, { id: "p1" });
   assert.equal(runner.getState().entries.at(-1)?.kind, "error");
-  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.deepEqual(state, { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
 
   await runner.ask("就用这张图");
   assert.doesNotMatch(model.seen[6]!, /not applied yet/, "a proposal for another map is not the one the author is looking at");
   const calls = model.calls;
   await click("apply");
   assert.equal(model.calls, calls, "Apply is the author's decision; no model is asked");
-  assert.deepEqual(state, { title: "芝加哥案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS });
+  assert.deepEqual(state, { title: "芝加哥案件", intent: INTENT, guidance: "", catalogs: ["chart"], starters: STARTERS });
   assert.equal(open.writtenFor, "hydrants");
   assert.equal(node("apply", 2)?.["isValid"], false, "a proposal is applied once");
   assert.equal(surfaces.length, 4, "an apply is drawn as a change");
@@ -165,7 +167,7 @@ test("an app is first written whole: the builder asks with buttons, proposes the
   assert.equal(node("undo")?.["isValid"], false, "a change is undone once");
   assert.equal(node("undo", 3)?.["isValid"], true, "and the one before it can be undone again");
   await click("undo", 3);
-  assert.deepEqual(state, { title: "", intent: "", catalogs: [], starters: [] });
+  assert.deepEqual(state, { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
   assert.equal(open.writtenFor, null);
   assert.equal(node("apply", 2)?.["isValid"], true, "an undone apply can be applied again");
   await click("apply", 2);
@@ -232,7 +234,7 @@ test("an intent or title past the saved definition's limits, a catalog there is 
   assert.match(model.seen[4]!, /setCatalogs was refused: catalogs names "table", which there is no catalog for; there are: chart, format\./);
   assert.match(model.seen[5]!, /setStarters was refused: starters has "哪种案件最多？" more than once\./);
   assert.match(model.seen[6]!, /proposeApp was refused, and nothing was shown: starters has "哪种案件最多？" more than once/);
-  assert.deepEqual(state, { title: "", intent: INTENT, catalogs: [], starters: [] });
+  assert.deepEqual(state, { title: "", intent: INTENT, guidance: "", catalogs: [], starters: [] });
 
   const blind = builderRunning([
     { calls: "proposeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: [] } },
@@ -244,7 +246,7 @@ test("an intent or title past the saved definition's limits, a catalog there is 
   assert.match(blind.model.seen[1]!, /proposeApp was refused: No web map is open.*Map button in the header/);
   assert.match(blind.model.seen[2]!, /setTitle was refused: No web map is open/);
   assert.equal(blind.surfaces.length, 0);
-  assert.deepEqual(blind.state, { title: "", intent: INTENT, catalogs: [], starters: [] });
+  assert.deepEqual(blind.state, { title: "", intent: INTENT, guidance: "", catalogs: [], starters: [] });
 });
 
 test("the builder opens with the steps, drawn without the model; it starts the conversation once a map is open, and its draft button is the author's first message", async () => {

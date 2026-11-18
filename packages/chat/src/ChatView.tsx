@@ -10,9 +10,9 @@
  * never draws one needs none.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
-import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
+import type { AnswerExample, ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
 
 export interface ChatViewProps<S> {
   readonly source: ChatSource<S>;
@@ -25,6 +25,11 @@ export interface ChatViewProps<S> {
   readonly renderSurface?: (view: S) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
   readonly composerTools?: ReactNode;
+  readonly composerContext?: ReactNode;
+  readonly inputRef?: Ref<HTMLInputElement>;
+  readonly onSend?: (text: string) => void;
+  readonly canSend?: boolean;
+  readonly turnAction?: (example: AnswerExample) => ReactNode;
   /**
    * Conversations before this one, oldest first, each ended by a change to
    * what answers (the builder's preview, once the app is edited). Shown above
@@ -147,11 +152,41 @@ function Entry<S>({ entry, renderSurface }: { readonly entry: Exclude<ChatEntry<
 }
 
 /** A transcript's entries, each run of steps folded; the last run is open while `live`. */
-function Entries<S>({ entries, live, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly live: boolean; readonly renderSurface?: (view: S) => ReactNode }) {
+type EntriesProps<S> = Pick<ChatViewProps<S>, "renderSurface"> & { readonly entries: readonly ChatEntry<S>[]; readonly live: boolean };
+
+function Entries<S>({ entries, live, renderSurface }: EntriesProps<S>) {
   const groups = grouped(entries);
   return groups.map((item, index) => ("kind" in item
     ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} />
     : <Steps key={index} steps={item} live={live && index === groups.length - 1} />));
+}
+
+/** A reference belongs to the exchange. Openings and notes after an answer are outside it. */
+function TurnEntries<S>({ entries, live, renderSurface, turnAction }: EntriesProps<S> & { turnAction: NonNullable<ChatViewProps<S>["turnAction"]> }) {
+  const blocks: ReactNode[] = [];
+  for (let start = 0; start < entries.length;) {
+    const first = entries[start]!;
+    let end = start + 1;
+    let example: AnswerExample | undefined;
+    while (end < entries.length && entries[end]!.kind !== "user") {
+      const entry = entries[end++]!;
+      if (first.kind === "user" && entry.kind === "assistant" && entry.example) {
+        example = entry.example;
+        break;
+      }
+    }
+    const items = <Entries key={start} entries={entries.slice(start, end)} live={live && end === entries.length} renderSurface={renderSurface} />;
+    blocks.push(first.kind !== "user" ? items : (
+      <li key={start}>
+        <div className="chat-exchange" role="group" aria-label={`Q&A: ${first.text}`}>
+          <ol className="chat-exchange-entries">{items}</ol>
+          {example && <div className="chat-exchange-actions">{turnAction(example)}</div>}
+        </div>
+      </li>
+    ));
+    start = end;
+  }
+  return blocks;
 }
 
 /** A conversation before the app changed, folded to one line that says what it was; open, it is read, not used. */
@@ -170,7 +205,7 @@ function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: rea
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, composerContext, inputRef, onSend, canSend = true, turnAction, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
@@ -203,7 +238,9 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
           <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">{changed[0]!.toUpperCase() + changed.slice(1)}. A new conversation starts here.</li>,
         ])}
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
-        <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />
+        {turnAction
+          ? <TurnEntries entries={state.entries} live={state.busy} renderSurface={renderSurface} turnAction={turnAction} />
+          : <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />}
         {state.busy && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>
@@ -214,13 +251,16 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
             onSubmit={(event) => {
               event.preventDefault();
               const text = draft.trim();
-              if (!text || state.busy) return;
+              if (!text || state.busy || !canSend) return;
               setDraft("");
-              void source.ask(text);
+              if (onSend) onSend(text);
+              else void source.ask(text);
             }}
           >
             <div className="chat-composer-box">
+              {composerContext}
               <input
+                ref={inputRef}
                 type="text"
                 aria-label={composerLabel}
                 placeholder={`${composerLabel}…`}
@@ -230,7 +270,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
               />
               <div className="chat-composer-bar">
                 {composerTools}
-                <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={state.busy || !draft.trim()}>
+                <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={state.busy || !draft.trim() || !canSend}>
                   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                     <path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>

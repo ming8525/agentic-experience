@@ -6,13 +6,14 @@
  */
 import { defineConfig, devices } from "@playwright/test";
 
-const live = process.env["E2E_LIVE"] === "1";
+const feedback = process.env["E2E_LIVE"] === "builder";
+const live = feedback || process.env["E2E_LIVE"] === "1";
 const port = live ? 5175 : 5186;
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: live ? "live.spec.ts" : "*.spec.ts",
-  testIgnore: live ? [] : ["live.spec.ts"],
+  testMatch: feedback ? "live-feedback.spec.ts" : live ? "live.spec.ts" : "*.spec.ts",
+  testIgnore: live ? [] : ["live*.spec.ts"],
   fullyParallel: true,
   forbidOnly: !!process.env["CI"],
   retries: 0,

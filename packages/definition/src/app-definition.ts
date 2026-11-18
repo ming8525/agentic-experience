@@ -23,6 +23,8 @@ export interface MapAppDefinition {
   readonly map: WebMapBinding;
   /** What the app is for, addressed to the model; it goes into the system prompt. */
   readonly intent: string;
+  /** An optional lasting answer preference, separate from the app’s purpose. */
+  readonly guidance?: string;
   /** Catalogs added to what every answer may use, by name; absent means none. */
   readonly catalogs?: readonly AppCatalogName[];
   /**
@@ -93,6 +95,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
     throw new AppDefinitionError(`map.itemId ${JSON.stringify(itemId)} is not a portal item id (32 hexadecimal characters).`);
   }
   const intent = checkIntent(value["intent"]);
+  const guidance = checkGuidance(value["guidance"]);
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
@@ -100,6 +103,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
     intent,
+    ...(guidance ? { guidance } : {}),
     ...(catalogs.length > 0 ? { catalogs } : {}),
     ...(starters.length > 0 ? { starters } : {}),
   };
@@ -135,7 +139,13 @@ export function checkCatalogs(value: unknown): AppCatalogName[] {
   return value as AppCatalogName[];
 }
 
-/** An intent as it will be saved: trimmed, non-empty, within the limit. The builder's tools share it. */
+/** Absent or empty means no preference. A malformed present value is refused. */
+export function checkGuidance(value: unknown): string {
+  if (value === undefined) return "";
+  if (typeof value !== "string" || value.length > MAX_INTENT_CHARACTERS) throw new AppDefinitionError(`guidance must be text of at most ${MAX_INTENT_CHARACTERS} characters.`);
+  return value.trim();
+}
+
 export function checkIntent(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) throw new AppDefinitionError("intent is missing or empty.");
   const intent = value.trim();

@@ -24,10 +24,19 @@ export interface DialogueMessage {
   readonly text: string;
 }
 
+/** One completed answer an author can refer to, without the rest of the session or its result rows. */
+export interface AnswerExample {
+  readonly question: string;
+  readonly answer: string;
+  readonly operations: readonly string[];
+  readonly components: readonly string[];
+  readonly actions: readonly string[];
+}
+
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string }
-  | { readonly kind: "assistant"; readonly text: string; readonly surface?: { readonly id: string; readonly view: S } }
+  | { readonly kind: "assistant"; readonly text: string; readonly example?: AnswerExample; readonly surface?: { readonly id: string; readonly view: S } }
   /** A tool the model called during a turn, and what it said. */
   | { readonly kind: "step"; readonly name: string; readonly text: string }
   /** Something to say outside a turn, such as what a click ran. */

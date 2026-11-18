@@ -22,7 +22,7 @@
  * kept to read (`earlier`) and not carried.
  */
 
-import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type AnswerExample, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
@@ -42,6 +42,7 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** Built once, the first time a turn has a connection. */
   createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent;
   readConnection(): ConnectionSettings | null;
+  onApplied?(): void;
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
   /** The proposals the agent made, and the draft one is applied to. */
@@ -59,6 +60,7 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
+  ask(text: string, example?: AnswerExample): Promise<void>;
   /** A button in the opening or an answer. */
   click(name: string, context: Record<string, unknown>): Promise<void>;
   /** Messages for the opening's surface, such as a change to its data model. */
@@ -121,7 +123,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   function refreshCards(): void {
     const idle = !transcript.getState().busy;
     if (idle) noticeMap();
-    for (const state of options.proposals.states(draft.map()?.itemId)) {
+    for (const state of options.proposals.states(draft.map()?.itemId, readParts(draft))) {
       surfaces.get(state.surfaceId)?.ingest(proposalState(state, idle));
     }
     for (const state of changes.states(readParts(draft))) {
@@ -159,7 +161,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     return { id: surfaceId, view };
   }
 
-  async function ask(text: string): Promise<void> {
+  async function ask(text: string, example?: AnswerExample): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
@@ -183,7 +185,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       if (agent?.model !== connection.model) {
         agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
       }
-      const outcome = await agent.agent.generate({ userText: text, history, surfaceId });
+      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, example });
       let surface: { id: string; view: S } | undefined;
       if (outcome.surface.length > 0) {
         const view = options.createSurface();
@@ -224,6 +226,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         const before = readParts(draft);
         const outcome = options.proposals.apply(context, draft);
         const { applied } = outcome;
+        if (applied) options.onApplied?.();
         // What it wrote is on the proposal's card; this one says what it replaced.
         const changed = applied
           ? changeSurface({ label: outcome.text, before, after: readParts(draft), onlyReplaced: true }, () => options.proposals.reopen(applied.id))

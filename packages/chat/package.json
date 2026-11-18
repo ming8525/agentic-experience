@@ -6,6 +6,7 @@
   "description": "A conversation as a transcript, and on screen. Knows nothing about maps or agents: the app's chat and the builder's share it.",
   "exports": {
     "./ChatView.js": "./src/ChatView.tsx",
+    "./MessageReference.js": "./src/MessageReference.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

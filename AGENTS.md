@@ -36,10 +36,13 @@ We are validating a pattern, not finishing a case.
 | **Binding** | Which web map (`portal` + `itemId`) and what the app is for | the app definition |
 | **Derived knowledge** | The map's layers, fields, types, values | read at runtime, never stored |
 
-- `MapAppDefinition { title?, map: { portal, itemId }, intent, catalogs?, starters? }`, stored as
+- `MapAppDefinition { title?, map: { portal, itemId }, intent, guidance?, catalogs?, starters? }`, stored as
   `StoredApp { id, version: 1, savedAt, definition }` (`packages/definition`: the contract the
   builder writes and the runtime reads).
   Everything read back goes through `parseDefinition`, which refuses rather than guesses.
+- Optional `guidance` records a lasting answer preference. A selected preview example travels only with
+  the author's feedback turn (question, sentence, tool summaries, component and action names). That turn
+  can propose but cannot write directly. Apply is scoped to the source map and draft; the updated preview opens with its ordinary composer. Neither the example nor its result rows are saved.
 - An app stores only the item id, not the fields it uses. View state (extent, filters,
   highlight) belongs to the session.
 - The builder (`packages/builder`) previews the app itself (`MapApp`) and writes the

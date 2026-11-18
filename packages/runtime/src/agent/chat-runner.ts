@@ -18,6 +18,7 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -33,6 +34,7 @@ export interface TurnSurface {
 export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly session: MapSession;
   readonly schema: SchemaIndex;
+  readonly captureExamples?: boolean;
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
   /** Built once, the first time a turn has a connection. */
@@ -82,6 +84,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     turns += 1;
     const surfaceId = `turn-${turns}`;
     transcript.setBusy(true);
+    const start = transcript.getState().entries.length;
     try {
       const [schemaText, mapState] = await Promise.all([schema.describe(text), session.describeState()]);
       const outcome = await agentFor(connection).generate({ userText: text, history, schema: schemaText, mapState, surfaceId });
@@ -91,7 +94,15 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         view.ingest(withResults(outcome.surface, outcome.results));
         surface = { id: surfaceId, view };
       }
-      append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });
+      const components = options.captureExamples ? componentsOf(outcome.surface) : [];
+      const example = options.captureExamples ? {
+        question: text, answer: outcome.text,
+        operations: transcript.getState().entries.slice(start).flatMap(entry =>
+          entry.kind === "step" ? [`${entry.name}: ${entry.text.slice(0, 300)}`] : []).slice(0, 12),
+        components: [...new Set(components.map(c => c.component))],
+        actions: [...new Set(eventNames(components))],
+      } : undefined;
+      append({ kind: "assistant", text: outcome.text, ...(example ? { example } : {}), ...(surface ? { surface } : {}) });
     } catch (error) {
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });

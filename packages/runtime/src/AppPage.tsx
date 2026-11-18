@@ -13,14 +13,15 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
-import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
+import { ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
+import type { AnswerExample, ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -76,8 +77,8 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
 /** One answer's renderer: its own surface, its own data model. */
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
-function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: ModelConnection) {
-  const { intent } = definition;
+function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: ModelConnection, captureExamples: boolean) {
+  const { intent, guidance } = definition;
   // By value: a preview passes a new definition object every render.
   const catalogs = (definition.catalogs ?? []).join(",");
   const starters = JSON.stringify(definition.starters ?? []);
@@ -99,10 +100,10 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
       const schema = createInlineSchemaIndex(opened.port.layers);
       runner = createChatRunner({
         session,
-        schema,
+        schema, captureExamples,
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
-        createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, connection: settings, ...hooks }),
+        createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
         opening: {
           id: OPENING_SURFACE_ID,
           messages: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
@@ -112,7 +113,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
     } catch (error) {
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [opened, intent, catalogs, starters]);
+  }, [opened, intent, guidance, catalogs, starters, captureExamples]);
 
   // A changed app is a new conversation (the builder's preview, once the app
   // is edited): the one before stays above it to read, and is never carried
@@ -120,22 +121,39 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   // app opens. A new map opens clean.
   const [earlier, setEarlier] = useState<readonly (readonly ChatEntry<SurfaceRuntime>[])[]>([]);
   const shown = useRef<{ readonly opened: OpenedMap; readonly runner: ChatRunner<SurfaceRuntime> | null } | null>(null);
-  useEffect(() => {
+  const resetting = useRef(Promise.resolve());
+  const [resetState, setResetState] = useState<"ready" | "waiting" | "failed">("ready");
+  useLayoutEffect(() => {
     const before = shown.current;
     shown.current = { opened, runner: chat.runner };
     if (!before || before.runner === chat.runner) return;
     const entries = before.runner?.getState().entries ?? [];
     if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
-    if (before.opened === opened) void opened.port.reset();
+    if (before.opened !== opened) { setResetState("ready"); return; }
+    // A previous turn can still be applying a filter. Let it finish before resetting the shared map.
+    const previous = before.runner;
+    const idle = previous?.getState().busy ? new Promise<void>(resolve => {
+      const unsubscribe = previous.subscribe(() => {
+        if (!previous.getState().busy) { unsubscribe(); resolve(); }
+      });
+    }) : Promise.resolve();
+    let current = true;
+    setResetState("waiting");
+    resetting.current = Promise.all([resetting.current, idle]).then(async () => {
+      if (current) await opened.port.reset();
+    }).then(() => { if (current) setResetState("ready"); }, () => { if (current) setResetState("failed"); });
+    return () => { current = false; };
   }, [opened, chat.runner]);
 
-  return { ...chat, earlier };
+  return { ...chat, earlier, resetState };
 }
 
 const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
 
-function ChatPanel({ opened, definition, connection }: { readonly opened: OpenedMap; readonly definition: MapAppDefinition; readonly connection: ModelConnection }) {
-  const chat = useChat(opened, definition, connection);
+function ChatPanel({ opened, definition, connection, review }: Pick<MapAppProps, "definition" | "connection" | "review"> & { readonly opened: OpenedMap }) {
+  const chat = useChat(opened, definition, connection, !!review);
+  if (chat.resetState === "waiting") return <p className="chat-note" role="status">Preparing the updated preview…</p>;
+  if (chat.resetState === "failed") return <p className="dialogue-error" role="alert">Could not reset the preview map. Reopen the map to try again.</p>;
   if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
   return (
     <ChatView
@@ -145,12 +163,20 @@ function ChatPanel({ opened, definition, connection }: { readonly opened: Opened
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
       composerTools={<ModelPicker connection={connection} />}
+      turnAction={review && (example => (
+        <ReferenceButton label="Reference this Q&A in Builder" disabled={review.disabled || chat.runner!.getState().busy} onClick={() => review.select(example)} />
+      ))}
       earlier={chat.earlier}
     />
   );
 }
 
 export interface MapAppProps {
+  /** Optional authoring controls. A standalone app never records or offers examples. */
+  readonly review?: {
+    readonly select: (answer: AnswerExample) => void;
+    readonly disabled: boolean;
+  };
   readonly definition: MapAppDefinition;
   readonly connection: ModelConnection;
   /** Called with the loaded map, e.g. for the builder to read its layers. */
@@ -167,7 +193,7 @@ export interface MapAppProps {
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ definition, connection, onOpened, onLoadState, chat = "open" }: MapAppProps) {
+export function MapApp({ definition, connection, onOpened, onLoadState, review, chat = "open" }: MapAppProps) {
   const { container, state, retry } = useWebMap(definition.map, connection);
   const opened = state.phase === "ready" ? state.opened : null;
   const reportOpened = useRef(onOpened);
@@ -200,7 +226,7 @@ export function MapApp({ definition, connection, onOpened, onLoadState, chat = "
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
       <aside className="map-app-chat" hidden={collapsed}>
         {opened
-          ? <ChatPanel opened={opened} definition={definition} connection={connection} />
+          ? <ChatPanel review={review} opened={opened} definition={definition} connection={connection} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>
     </div>

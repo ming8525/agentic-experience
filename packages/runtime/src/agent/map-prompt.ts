@@ -78,6 +78,7 @@ const SHAPE_NOTES: readonly string[] = [
 
 export interface MapSystemPromptOptions {
   readonly intent: string;
+  readonly guidance?: string;
   /** The send tool's name. */
   readonly sendTool: string;
   /** The Express contract and the catalog's signatures (`SendUi.prompt`). */
@@ -86,10 +87,11 @@ export interface MapSystemPromptOptions {
   readonly shapes?: readonly CatalogExample[];
 }
 
-export function buildMapSystemPrompt({ intent, sendTool, uiContract, shapes = [] }: MapSystemPromptOptions): string {
+export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, shapes = [] }: MapSystemPromptOptions): string {
   return [
     "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
     `What this app is for: ${intent}`,
+    ...(guidance ? [`Answer preference: ${guidance}`] : []),
     "",
     "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
     + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and, as its say,`
