@@ -12,12 +12,34 @@
 
 import type { ComposedCatalog, SurfaceCheck, SurfaceProblem } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { absolutePaths, componentsOf, dataWrites, templateScopes } from "@agentic-workspace/a2ui/tree.js";
+import { absolutePaths, componentsOf, dataWrites, eventsOf, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import { parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {
   return [...new Set(absolutePaths(componentsOf(messages)).flatMap((path) => parseResultPath(path)?.id ?? []))];
+}
+
+/** What a reply can refer to: presented results, individual statistics rows, and literal map-button targets. */
+export function surfaceTargets(messages: readonly AgentToRendererMessage[], store: ResultStore): string[] {
+  const components = componentsOf(messages);
+  const bindings = absolutePaths(components).flatMap(path => {
+    const named = parseResultPath(path);
+    if (!named) return [];
+    const result = store.get(named.id);
+    const ref = result?.kind === "statistics" && named.part === "rows" && named.row !== undefined
+      ? result.rows[Number(named.row)]?.ref : undefined;
+    return typeof ref === "string" ? ref : named.id;
+  });
+  const actions = eventsOf(components).flatMap(({ name, context }) => {
+    if (name !== "zoomTo" && name !== "setLayerFilter") return [];
+    const handle = context?.ref ?? context?.result;
+    if (typeof handle !== "string") return [];
+    const match = /^(r\d+)(?:\/([1-9]\d*))?$/.exec(handle.trim());
+    const result = match && store.get(match[1]!);
+    return result && (!match[2] || result.rowConditions?.[Number(match[2]) - 1]) ? [handle.trim()] : [];
+  });
+  return [...new Set([...bindings, ...actions])];
 }
 
 /** The surface with its results as its data model. */

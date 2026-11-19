@@ -19,10 +19,11 @@
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
-import { askedText, createTranscript, turnHooks, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
+import type { OpeningSurface } from "../ui/opening.js";
 import { TurnError, type MapAgent } from "./map-agent.js";
 import { withResults } from "./result-bindings.js";
 
@@ -41,10 +42,11 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   createAgent(connection: ConnectionSettings, hooks: TurnHooks): MapAgent;
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
-  readonly opening?: { readonly id: string; readonly messages: readonly AgentToRendererMessage[] };
+  readonly opening?: OpeningSurface;
 }
 
 export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
+  ask(text: string, replyTo?: AnswerQuote): Promise<void>;
   /** Something the page saw that belongs in the transcript, such as a render error. */
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
   /** A button in a generated surface. */
@@ -55,10 +57,14 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { session, schema } = options;
   const transcript = createTranscript<S>();
   const { append } = transcript;
+  // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
+  const references = new WeakMap<AnswerQuote, readonly string[]>();
   let agent: { readonly model: string; readonly agent: MapAgent } | undefined;
   let turns = 0;
+  let openingView: S | undefined;
   if (options.opening) {
     const view = options.createSurface();
+    openingView = view;
     view.ingest(options.opening.messages);
     // No text, so it is not a sentence the next turn carries.
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
@@ -72,11 +78,20 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     return agent.agent;
   }
 
-  async function ask(text: string): Promise<void> {
+  async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
     if (transcript.getState().busy) return;
+    const targets = replyTo && references.get(replyTo);
+    if (replyTo && !targets) {
+      append({ kind: "error", text: "That answer belongs to another conversation. Choose an answer from this one." });
+      return;
+    }
     const connection = options.readConnection();
     const history = transcript.dialogue();
-    append({ kind: "user", text });
+    if (openingView && options.opening) {
+      openingView.ingest(options.opening.afterFirstQuestion);
+      openingView = undefined;
+    }
+    append({ kind: "user", text, ...(replyTo ? { replyTo } : {}) });
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in to talk to this map." });
       return;
@@ -86,15 +101,24 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     transcript.setBusy(true);
     const start = transcript.getState().entries.length;
     try {
-      const [schemaText, mapState] = await Promise.all([schema.describe(text), session.describeState()]);
-      const outcome = await agentFor(connection).generate({ userText: text, history, schema: schemaText, mapState, surfaceId });
+      const [schemaText, mapState] = await Promise.all([
+        schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
+      ]);
+      const outcome = await agentFor(connection).generate({
+        userText: text, history, schema: schemaText, mapState, surfaceId,
+        ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
+      });
       let surface: { id: string; view: S } | undefined;
       if (outcome.surface.length > 0) {
         const view = options.createSurface();
         view.ingest(withResults(outcome.surface, outcome.results));
         surface = { id: surfaceId, view };
       }
-      const components = options.captureExamples ? componentsOf(outcome.surface) : [];
+      const components = componentsOf(outcome.surface);
+      // Some drawn answers have no accompanying sentence. Retain their authored words, not rendered result rows.
+      const quote = { question: text, answer: outcome.text || components.flatMap(c =>
+        (c.component === "Text" || c.component === "Heading") && typeof c.text === "string" ? [c.text] : []).join(" ") };
+      references.set(quote, outcome.targets);
       const example = options.captureExamples ? {
         question: text, answer: outcome.text,
         operations: transcript.getState().entries.slice(start).flatMap(entry =>
@@ -102,7 +126,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         components: [...new Set(components.map(c => c.component))],
         actions: [...new Set(eventNames(components))],
       } : undefined;
-      append({ kind: "assistant", text: outcome.text, ...(example ? { example } : {}), ...(surface ? { surface } : {}) });
+      append({ kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(surface ? { surface } : {}) });
     } catch (error) {
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });

@@ -22,7 +22,11 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   may use and the questions it opens with (tools `setTitle`, `setIntent`, `setGuidance`, `setCatalogs`,
   `setStarters`), with the current definition shown above it; it opens with the three steps
   and a "Draft this app for me" button, drawn by the Host. On the right, the app itself as
-  its preview, its chat open as its users will first see it. The **Reference this Q&A in Builder** icon below a completed exchange attaches its question and answer to the builder composer. Hovering or keyboard-focusing the icon outlines the whole exchange. The chip shows the original question and the answer sentence; × removes it without discarding typed feedback. Sending shares that example with the builder so it can propose a change for review. **An app is saved as**
+  its preview, its chat open as its users will first see it. The chat bubble with a plus at the lower
+  right of a completed exchange attaches its question and answer to the builder composer. Hovering
+  or keyboard-focusing the icon shows **Reference in Builder** and outlines the whole exchange. The chip shows the original question and
+  the answer sentence; × removes it without discarding typed feedback. Sending shares that example
+  with the builder so it can propose a change for review. **An app is saved as**
   `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, guidance?, catalogs?, starters? } }` —
   nothing about the map's contents — in this browser's `localStorage`. An app whose portal
   is not the signed-in one is refused with both named, not loaded.
@@ -32,7 +36,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   still load anonymously; private layer authorization is not supported yet. Failed or timed-out
   loads offer Retry, and changing maps or signing out cancels an unfinished load.
 - **The app opens** with a first answer the Host draws, with no model call: the map's layers,
-  and the app's starters as buttons that ask themselves.
+  and the app's starters as buttons that ask themselves. Sending the first question hides the
+  starters and their prompt; the layer description stays.
 - **The chat** beside it talks to a model with the map tools — `queryFeatures`,
   `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo`, and `findPlace` where the
   portal has a geocoder — and every answer that
@@ -45,6 +50,13 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   names: `chart` (Vega-Lite charts of results) and `format` (dates, money, plurals).
 - **Buttons in an answer** zoom to a feature or a statistics row's features (`ref`), or
   set/clear a filter, directly on the map with no model call, or send a follow-up (`ask`).
+- Hover over a completed answer or focus it with the keyboard to reveal its toolbar; on touchscreens
+  the toolbar is visible. **Copy answer** copies the answer as plain text, including displayed list rows.
+  **Quote this answer** (quotation marks) attaches the answer to the app composer.
+  For example, after two different rankings, reply to the first with “Locate
+  them” to refer to its features. The question, answer and its session result handles travel
+  with that message; selecting an answer makes no model call or map change. The same toolbar
+  in the builder preview replies to the app. Only the preview also offers **Reference in Builder** outside the bubble.
 - **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
   app, `/?webmap=<item id>&intent=…` a map tried without saving one.
 
@@ -135,8 +147,10 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-18, A2UI v1.0): 79/79 tests pass (`pnpm test`), 17/17 stubbed browser
-journeys pass (`pnpm e2e`, ~15 s), `pnpm typecheck` is clean, `pnpm build` succeeds. The map
+**Automated** (2026-11-19, A2UI v1.0): 80/80 tests pass (`pnpm test`), 18/18 stubbed browser
+journeys pass (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. One browser
+journey replies to a three-feature answer after a five-feature answer: the wrong result handle
+is refused and the service receives the three original feature IDs. The map
 session is tested against a fake port; turns against a scripted model and a headless A2UI
 surface; the app store against an in-memory `Storage`; the web map search against a fake
 `fetch`. Private-WebMap loading is currently checked with the real SDK and stubbed

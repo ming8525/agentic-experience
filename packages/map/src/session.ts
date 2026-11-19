@@ -23,7 +23,7 @@ import type {
   Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
@@ -124,6 +124,8 @@ export interface ActionOutcome {
 export interface MapSessionHooks {
   /** A query produced a result; the turn's surface needs it in its data model. */
   onResult?(result: MapResult): void;
+  /** A successful operation targeted a result or statistics row. */
+  onTarget?(handle: string): void;
   /** Any tool ran, in order. The text is what the model was told. */
   onCalled?(name: string, text: string): void;
 }
@@ -132,11 +134,11 @@ export interface MapSession {
   readonly port: MapPort;
   readonly results: ResultStore;
   /** The model's tools. Built per turn, so a turn's hooks never outlive it. */
-  tools(hooks?: MapSessionHooks): ContractTool[];
+  tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
   /** Runs a click. */
   act(name: MapActionName, args: Record<string, unknown>): Promise<ActionOutcome>;
   /** The map as a turn should know it: the view, the filters, what is highlighted, the results so far. */
-  describeState(): Promise<string>;
+  describeState(selected?: readonly string[]): Promise<string>;
 }
 
 // --- reading a model's arguments ------------------------------------------
@@ -1008,10 +1010,11 @@ export function createMapSession(port: MapPort): MapSession {
   }
 
   /** Runs an operation and turns a refusal into text, which is how a model and a log both receive it. */
-  async function guarded(name: string, run: () => Promise<Outcome>): Promise<{ ok: boolean; text: string }> {
+  async function guarded(name: string, run: () => Promise<Outcome>, onTarget?: (handle: string) => void): Promise<{ ok: boolean; text: string }> {
     try {
       const outcome = await run();
       if (outcome.focus !== undefined) focus = outcome.focus;
+      if (outcome.focus) onTarget?.(outcome.focus.id);
       return { ok: true, text: outcome.text };
     } catch (error) {
       if (error instanceof Refusal) return { ok: false, text: `${name} was refused: ${error.message}` };
@@ -1053,7 +1056,7 @@ export function createMapSession(port: MapPort): MapSession {
   return {
     port,
     results,
-    tools(hooks = {}) {
+    tools(hooks = {}, scope) {
       const tool = (
         name: string,
         description: string,
@@ -1064,7 +1067,15 @@ export function createMapSession(port: MapPort): MapSession {
         description,
         schema: schema as unknown as typeof ANY_ARGUMENTS,
         func: async (args: unknown) => {
-          const { text } = await guarded(name, () => run(record(args)));
+          const input = record(args);
+          const { text } = await guarded(name, () => {
+            if (scope) {
+              for (const handle of [input.base, input.result, input.ref, record(input.spatial).result]) {
+                if (typeof handle === "string" && !scope.allows(handle.trim())) throw new Refusal(scope.refusal(handle));
+              }
+            }
+            return run(input);
+          }, hooks.onTarget);
           hooks.onCalled?.(name, text);
           return text;
         },
@@ -1216,7 +1227,7 @@ export function createMapSession(port: MapPort): MapSession {
     async act(name, args) {
       return guarded(name, () => ACTIONS[name](args));
     },
-    async describeState() {
+    async describeState(selected) {
       const view = port.viewState();
       const lines = [
         `Map view: extent [${view.extent.map((value) => value.toFixed(3)).join(", ")}] (WGS84 xmin, ymin, xmax, ymax), scale 1:${Math.round(view.scale)}.`,
@@ -1239,12 +1250,14 @@ export function createMapSession(port: MapPort): MapSession {
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
-      if (focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
-      const earlier = results.list();
+      if (!selected && focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
+      const earlier = selected
+        ? results.list().filter(result => selected.some(handle => handle.split("/")[0] === result.id))
+        : results.list().slice(-8);
       if (earlier.length > 0) {
         lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran):`);
-        for (const result of earlier.slice(-8)) {
-          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}`);
+        for (const result of earlier) {
+          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}${selected ? `; layer "${result.layerId}", kept ${result.rows.length} rows, columns: ${result.columns.join(", ")}` : ""}`);
         }
       }
       return lines.join("\n");

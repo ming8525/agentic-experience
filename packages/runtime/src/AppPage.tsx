@@ -20,8 +20,8 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
-import { ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
-import type { AnswerExample, ChatEntry } from "@agentic-workspace/chat/transcript.js";
+import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
+import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -32,7 +32,7 @@ import { followLink } from "@agentic-workspace/web/navigation.js";
 import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { pageCatalog } from "./ui/page-catalog.js";
-import { OPENING_SURFACE_ID, openingSurface } from "./ui/opening.js";
+import { openingSurface } from "./ui/opening.js";
 
 type MapState =
   | { readonly phase: "loading" }
@@ -104,10 +104,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
         createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
-        opening: {
-          id: OPENING_SURFACE_ID,
-          messages: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
-        },
+        opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
       });
       return { runner, error: null };
     } catch (error) {
@@ -155,24 +152,38 @@ function ChatPanel({ opened, definition, connection, review }: Pick<MapAppProps,
   if (chat.resetState === "waiting") return <p className="chat-note" role="status">Preparing the updated preview…</p>;
   if (chat.resetState === "failed") return <p className="dialogue-error" role="alert">Could not reset the preview map. Reopen the map to try again.</p>;
   if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
+  return <AppConversation runner={chat.runner} earlier={chat.earlier} connection={connection} review={review} />;
+}
+
+function AppConversation({ runner, earlier, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  runner: ChatRunner<SurfaceRuntime>; earlier: readonly (readonly ChatEntry<SurfaceRuntime>[])[];
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
+  const selected = attachment?.runner === runner ? attachment.quote : undefined;
+  const select = (quote?: AnswerQuote) => { setAttachment(quote && { runner, quote }); input.current?.focus(); };
   return (
     <ChatView
-      source={chat.runner}
+      source={runner}
       ready={connection.ready}
       emptyText="Ask about this map's data."
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
       composerTools={<ModelPicker connection={connection} />}
-      turnAction={review && (example => (
-        <ReferenceButton label="Reference this Q&A in Builder" disabled={review.disabled || chat.runner!.getState().busy} onClick={() => review.select(example)} />
-      ))}
-      earlier={chat.earlier}
+      inputRef={input}
+      composerContext={selected && <MessageReference label="Replying to" message={selected} onRemove={() => select()} />}
+      onSend={text => { void runner.ask(text, selected); setAttachment(undefined); }}
+      turnActions={({ quote, example }) => ({
+        answer: quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />,
+        exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example)} />,
+      })}
+      earlier={earlier}
     />
   );
 }
 
 export interface MapAppProps {
-  /** Optional authoring controls. A standalone app never records or offers examples. */
+  /** Optional authoring controls, separate from replying within the app conversation. */
   readonly review?: {
     readonly select: (answer: AnswerExample) => void;
     readonly disabled: boolean;
