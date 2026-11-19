@@ -126,8 +126,9 @@ export function createProposals(): Proposals {
   };
 }
 
-const APPLY = `apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/current, message: "The draft has changed since this suggestion."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
-actions = Row([apply], justify="end")`;
+// Keep Apply beside the fixed heading: the shared answer frame can fold the details below it.
+const HEADER = `apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/current, message: "The draft has changed since this suggestion."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
+header = Row([label, apply], justify="spaceBetween", align="center")`;
 
 const CARD = `label = Text("Proposed app", "caption")
 title = Heading($/proposal/title, 2)
@@ -135,8 +136,8 @@ purpose = Field("What it is for", $/proposal/intent)
 preference = Field("Answer preference", $/proposal/guidance)
 answers = Field("Answers can also use", $/proposal/catalogs)
 opens = Field("Opens with", $/proposal/starters)
-${APPLY}
-root = Column([label, title, purpose, preference, answers, opens, actions])`;
+${HEADER}
+root = Column([header, title, purpose, preference, answers, opens])`;
 
 /** The card's button: Apply while it can be, and why not when it cannot. */
 const applyState = ({ applied, here, idle, current }: { applied: boolean; here: boolean; idle: boolean; current: boolean }) => ({
@@ -149,8 +150,8 @@ const applyState = ({ applied, here, idle, current }: { applied: boolean; here: 
 const REVIEW_CARD = `label = Heading("Suggested change", 2)
 part = Column([Field($label, $value), Text($was, "caption")])
 parts = Column(_template($/parts, part))
-${APPLY}
-root = Column([label, parts, actions])`;
+${HEADER}
+root = Column([header, parts])`;
 
 /** The card for proposal `id`, drawn on `surfaceId`. */
 export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string, before?: DraftParts): AgentToRendererMessage[] {

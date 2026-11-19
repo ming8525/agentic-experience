@@ -124,7 +124,9 @@ function objectIdsOf(params: URLSearchParams): number[] | null {
 }
 
 function answerQuery(params: URLSearchParams, options: StubOptions): unknown {
-  const ids = objectIdsOf(params);
+  // A capped feature result is located by a WHERE on exactly its retained object IDs.
+  const kept = /^FID IN \(([\d, ]+)\)$/.exec(params.get("where") ?? "");
+  const ids = objectIdsOf(params) ?? (kept ? kept[1]!.split(",").map(Number) : null);
   const rows: readonly Feature[] = ids ? FEATURES.filter((feature) => ids.includes(feature.attributes["FID"] as number)) : FEATURES;
   // Asked with returnCountOnly too: the extent is what decides.
   if (params.get("returnExtentOnly") === "true") {

@@ -45,14 +45,18 @@ function visit(node: unknown, onRecord: (record: Record<string, unknown>) => voi
   Object.values(record).forEach((value) => visit(value, onRecord));
 }
 
-/** Every `action.event.name`. */
-export function eventNames(components: readonly SurfaceComponent[]): string[] {
-  const names: string[] = [];
+/** Events as written in the surface, before any bound context is resolved on click. */
+export function eventsOf(components: readonly SurfaceComponent[]) {
+  const events: { name: string; context?: Record<string, unknown> }[] = [];
   visit(components, (record) => {
-    const event = (record["action"] as { event?: { name?: unknown } } | undefined)?.event;
-    if (typeof event?.name === "string") names.push(event.name);
+    const event = (record["action"] as { event?: { name?: unknown; context?: Record<string, unknown> } } | undefined)?.event;
+    if (typeof event?.name === "string") events.push({ name: event.name, context: event.context });
   });
-  return names;
+  return events;
+}
+
+export function eventNames(components: readonly SurfaceComponent[]): string[] {
+  return eventsOf(components).map(event => event.name);
 }
 
 /** `${...}` paths inside a formatString template, absolute or relative; calls and `@` system functions excluded. */

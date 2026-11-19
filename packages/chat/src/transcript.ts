@@ -22,12 +22,17 @@ export function askedText(name: string, context: Readonly<Record<string, unknown
 export interface DialogueMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
+  readonly replyingTo?: string;
 }
 
-/** One completed answer an author can refer to, without the rest of the session or its result rows. */
-export interface AnswerExample {
+/** The visible part of a reference. Its source conversation owns any attached data. */
+export interface AnswerQuote {
   readonly question: string;
   readonly answer: string;
+}
+
+/** One completed answer an author can refer to when editing the app. */
+export interface AnswerExample extends AnswerQuote {
   readonly operations: readonly string[];
   readonly components: readonly string[];
   readonly actions: readonly string[];
@@ -35,8 +40,8 @@ export interface AnswerExample {
 
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
-  | { readonly kind: "user"; readonly text: string }
-  | { readonly kind: "assistant"; readonly text: string; readonly example?: AnswerExample; readonly surface?: { readonly id: string; readonly view: S } }
+  | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote }
+  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample; readonly surface?: { readonly id: string; readonly view: S } }
   /** A tool the model called during a turn, and what it said. */
   | { readonly kind: "step"; readonly name: string; readonly text: string }
   /** Something to say outside a turn, such as what a click ran. */
@@ -113,7 +118,8 @@ export function createTranscript<S = unknown>(): Transcript<S> {
     },
     dialogue: () => state.entries
       .flatMap((entry): DialogueMessage[] =>
-        entry.kind === "user" || (entry.kind === "assistant" && entry.text) ? [{ role: entry.kind, text: entry.text }] : [])
+        entry.kind === "user" ? [{ role: entry.kind, text: entry.text, ...(entry.replyTo ? { replyingTo: entry.replyTo.question } : {}) }]
+        : entry.kind === "assistant" && entry.text ? [{ role: entry.kind, text: entry.text }] : [])
       .slice(-HISTORY_LIMIT),
   };
 }

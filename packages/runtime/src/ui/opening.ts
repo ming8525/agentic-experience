@@ -16,7 +16,7 @@ import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/exp
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 
-export const OPENING_SURFACE_ID = "turn-0";
+const OPENING_SURFACE_ID = "turn-0";
 
 const WITH_STARTERS = `about = Text($/about)
 heading = Text("Try asking", "caption")
@@ -34,7 +34,13 @@ export interface OpeningContent {
   readonly starters?: readonly string[];
 }
 
-export function openingSurface(sendUi: SendUi, { layers, starters = [] }: OpeningContent): AgentToRendererMessage[] {
+export interface OpeningSurface {
+  readonly id: string;
+  readonly messages: readonly AgentToRendererMessage[];
+  readonly afterFirstQuestion: readonly AgentToRendererMessage[];
+}
+
+export function openingSurface(sendUi: SendUi, { layers, starters = [] }: OpeningContent): OpeningSurface {
   const titles = new Intl.ListFormat("en", { type: "conjunction" }).format(layers.map((layer) => layer.title));
   const dataModel = {
     about: layers.length === 0 ? "This map has no layers to ask about."
@@ -43,7 +49,13 @@ export function openingSurface(sendUi: SendUi, { layers, starters = [] }: Openin
     starters: starters.map((text) => ({ text })),
   };
   const messages = sendUi.parse(starters.length > 0 ? WITH_STARTERS : WITHOUT_STARTERS, OPENING_SURFACE_ID);
-  return messages.map((message) => ("createSurface" in message
-    ? { ...message, createSurface: { ...message.createSurface, dataModel } }
-    : message));
+  return {
+    id: OPENING_SURFACE_ID,
+    messages: messages.map(message => "createSurface" in message
+      ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message),
+    // Keep what the map holds, but its invitations are only for starting a conversation.
+    afterFirstQuestion: [{ version: "1.0", updateComponents: {
+      surfaceId: OPENING_SURFACE_ID, components: [{ id: "root", component: "Column", children: ["about"] }],
+    } }],
+  };
 }

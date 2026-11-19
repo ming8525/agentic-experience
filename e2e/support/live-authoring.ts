@@ -52,7 +52,7 @@ export async function tryAuthoring(page: Page) {
   console.log("Trying the name question in the default preview.");
   await send(preview, question);
   const byName = preview.getByRole("group", { name: "Q&A: " + question, exact: true });
-  await byName.getByRole("button", { name: "Reference this Q&A in Builder" }).click(wait);
+  await byName.getByRole("button", { name: "Reference in Builder" }).click(wait);
   console.log("Selected the preview answer; requesting a proposal.");
   await send(builder, "给查阅城市的同事做个草案。列表太长了。默认给三项，每项都能点到地图上；只问总数就给数字。");
   await builder.getByRole("button", { name: "Apply", exact: true }).click(wait);
@@ -104,6 +104,6 @@ export async function tryAuthoring(page: Page) {
   await send(app, "这张图里总共有多少座城市？");
   const count = await finishAnswer(app, 2);
   await expect(count).toContainText(/3[,，\s]?557/, wait);
-  await expect(count.getByRole("button")).toHaveCount(0);
+  await expect(controls(count)).toHaveCount(0);
   console.log("Count control:", await count.innerText());
 }

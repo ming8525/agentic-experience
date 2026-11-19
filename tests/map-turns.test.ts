@@ -20,7 +20,7 @@ import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
-import { OPENING_SURFACE_ID, openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
+import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -74,7 +74,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       built.push(settings.model);
       return createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
-    ...(starters ? { opening: { id: OPENING_SURFACE_ID, messages: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } } : {}),
+    ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
   });
   return { map, model, runner, surfaces, ingested, built };
 }
@@ -175,6 +175,37 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   const second = (ingested[1]![0] as unknown as { createSurface: { dataModel: { results: Record<string, unknown> } } }).createSurface;
   assert.deepEqual(Object.keys(second.dataModel.results), ["r1"], "the Host puts the earlier result it binds in its data model");
   assert.deepEqual(surfaces[1]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]).slice(0, 2), ["2015 年的抢劫案", "2015-06-06"]);
+});
+
+test("an answer reference belongs to its session and names the displayed result rather than intermediate queries or unrelated focus", async () => {
+  const { runner, model } = setup([
+    ROBBERIES, { says: "Found two." },
+    ROBBERIES, listSurface("r1", "zoomTo", "The earlier list."),
+    { says: "I can explain the map." },
+    listSurface("r2"), listSurface("r1"), // only the latter can be drawn in this reply
+    { says: "What would you like explained?" },
+  ]);
+  async function askForQuote(text: string) {
+    await runner.ask(text);
+    const last = runner.getState().entries.at(-1);
+    assert.ok(last?.kind === "assistant" && last.quote);
+    return last.quote;
+  }
+  await askForQuote("Find two records.");
+  const drawn = await askForQuote("Run another query but show the earlier list.");
+  const words = await askForQuote("Can you explain this map?");
+  await runner.ask("Show those again.", drawn);
+  assert.match(model.seen[5]!, /Selected map handles: r1\./);
+  assert.match(model.seen[6]!, /"r2" is not from the selected answer/);
+  await runner.ask("Explain.", words);
+  assert.match(model.seen[7]!, /Selected map handles: none\./);
+  assert.doesNotMatch(model.seen[7]!, /Focus \("these"/);
+
+  const other = setup([ROBBERIES, { says: "Different records, also r1." }]);
+  await other.runner.ask("Find records.");
+  await other.runner.ask("Use this answer from another session.", drawn);
+  assert.equal(other.model.calls, 2, "a recycled result id cannot carry an old reference into a new session");
+  assert.equal(other.runner.getState().entries.at(-1)?.kind, "error");
 });
 
 test("the app opens with its map's layers and its starters, drawn without the model; a starter, like any ask button, is the user's next message; a click nothing answers is reported; without a connection nothing is generated", async () => {

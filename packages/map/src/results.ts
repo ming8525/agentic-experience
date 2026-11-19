@@ -85,6 +85,20 @@ export interface ResultStore {
   list(): readonly MapResult[];
 }
 
+/** A reply can use the selected answer's handles and any results it creates itself.
+ * The session's other results and its actual map focus are left alone. */
+export function replyScope(store: ResultStore, targets: readonly string[]) {
+  const earlier = new Set(store.list().map(result => result.id));
+  const allowed = new Set(targets);
+  const root = (handle: string) => handle.split("/")[0]!;
+  const allows = (handle: string) => !earlier.has(root(handle)) || allowed.has(root(handle)) || allowed.has(handle);
+  return {
+    allows,
+    refusal: (handle: string) => `"${handle}" is not from the selected answer or this turn. Selected handles: ${targets.join(", ") || "none"}. Use those for the referenced features, or clarify what the user means.`,
+  };
+}
+export type ReplyScope = ReturnType<typeof replyScope>;
+
 export function createResultStore(): ResultStore {
   const results: MapResult[] = [];
   const nextId = () => `r${results.length + 1}`;

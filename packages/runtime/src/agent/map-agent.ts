@@ -23,11 +23,11 @@ import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage }
 import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, endWhen, lastText, reportActivity, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
-import type { MapResult } from "@agentic-workspace/map/results.js";
+import { replyScope, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { knownActions } from "./actions.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
-import { boundResults, resultBindingChecks } from "./result-bindings.js";
+import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
 
 /** Submissions one turn may make: an attempt, a correction, and one more. */
 export const MAX_SURFACE_ATTEMPTS = 3;
@@ -63,6 +63,8 @@ export interface MapTurnOutcome {
   readonly surface: readonly AgentToRendererMessage[];
   /** What the surface's data model holds: this turn's results, in order, then any earlier one it binds. */
   readonly results: readonly MapResult[];
+  /** What this answer presents, or the successful operations behind a text answer. Never the incidental map focus. */
+  readonly targets: readonly string[];
   readonly called: readonly string[];
 }
 
@@ -77,6 +79,7 @@ interface Submission {
   said?: string;
   readonly rejections: string[];
   readonly results: MapResult[];
+  readonly targets: Set<string>;
   readonly called: string[];
 }
 
@@ -113,6 +116,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   }
 
   function buildAgent(turn: MapTurnContext, submission: Submission) {
+    const scope = turn.reply && replyScope(session.results, turn.reply.targets);
     const send = new ContractTool({
       name: sendUi.name,
       description: sendUi.description,
@@ -121,6 +125,10 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         let messages: AgentToRendererMessage[];
         try {
           messages = sendUi.parse(args, turn.surfaceId);
+          if (scope) {
+            const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));
+            if (outside) throw new Error(scope.refusal(outside));
+          }
         } catch (error) {
           return refuse(submission, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
@@ -133,11 +141,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
 
     const tools = session.tools({
       onResult: (result) => submission.results.push(result),
+      onTarget: handle => submission.targets.add(handle),
       onCalled: (name, text) => {
         submission.called.push(name);
         options.onCalled?.(name, text.split("\n")[0] ?? "");
       },
-    });
+    }, scope);
 
     return createDeepAgent({
       model,
@@ -160,7 +169,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   return {
     systemPrompt,
     async generate(turn, signal) {
-      const submission: Submission = { accepted: null, rejections: [], results: [], called: [] };
+      const submission: Submission = { accepted: null, rejections: [], results: [], targets: new Set(), called: [] };
       const result = await buildAgent(turn, submission).invoke(
         { messages: [new HumanMessage(buildMapTurnMessage(turn))] },
         signal ? { signal } : undefined,
@@ -173,12 +182,14 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         throw new TurnError("The turn ended with neither an answer nor a surface.");
       }
       const bound = submission.accepted ? boundResults(submission.accepted) : [];
+      const displayed = submission.accepted ? surfaceTargets(submission.accepted, session.results) : [];
       const earlier = bound.filter((id) => !submission.results.some((result) => result.id === id))
         .map((id) => session.results.get(id)).filter((result): result is MapResult => result !== undefined);
       return {
         text,
         surface: submission.accepted ?? [],
         results: [...submission.results, ...earlier],
+        targets: displayed.length ? displayed : [...submission.targets],
         called: submission.called,
       };
     },

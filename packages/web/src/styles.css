@@ -528,24 +528,51 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-badge-warning { background: #fbf0dc; color: #7a5200; }
 .a2ui-badge-danger { background: #fbe9e9; color: #a3261d; }
 
-/* Highlight the question and its answer together when the author targets the reference action. */
+/* Reply targets the answer bubble; the Builder action below it targets the whole exchange. */
 .chat-exchange { margin: 0 -6px; padding: 6px; border-radius: 12px; }
 .chat-exchange-entries { list-style: none; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; }
-.chat-exchange-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 3px; }
-.chat-exchange:has(.chat-exchange-actions button:is(:hover, :focus-visible):not(:disabled)) {
+.chat-exchange-actions { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.chat-answer-bubble {
+  display: flex; flex-direction: column; min-width: 0; max-width: 100%; gap: 4px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper); overflow-wrap: anywhere;
+}
+.chat-answer-bubble:has(> .chat-surface) { padding: 14px 16px 12px; }
+.chat-answer-bubble > .chat-surface { padding: 0; background: transparent; border-radius: 0; box-shadow: none; }
+.chat-answer-bubble > p { margin: 0; }
+.chat-answer-actions {
+  align-self: flex-end; display: inline-flex; align-items: center; gap: 2px;
+  margin-inline: 8px; padding: 1px 3px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--paper); box-shadow: 0 1px 3px rgb(18 46 69 / 8%);
+}
+.chat-copy-status { order: -1; color: var(--muted); font-size: 11px; }
+.chat-copy-status:not(:empty) { padding: 0 5px; }
+@media (hover: hover) and (pointer: fine) {
+  .chat-assistant:not(:hover):not(:focus-within) > .chat-answer-actions { opacity: 0; pointer-events: none; }
+}
+.chat-exchange:has([data-reference="builder"]:is(:hover, :focus-visible):not(:disabled)),
+.chat-assistant:has([data-reference="reply"]:is(:hover, :focus-visible):not(:disabled)) > .chat-answer-bubble {
   background: color-mix(in srgb, var(--accent) 5%, var(--chat-bg));
   outline: 1px solid var(--accent);
 }
-.chat-exchange .chat-assistant:not(:has(.chat-surface)) > p {
-  align-self: flex-start; margin: 0; padding: 8px 12px; overflow-wrap: anywhere;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--paper);
-}
+.chat-reply-source { display: block; border-inline-start: 2px solid currentColor; padding-inline-start: 6px; margin-bottom: 4px; font-size: 11px; }
 .chat-reference-button {
   display: inline-grid; place-items: center; flex: none;
   width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted);
 }
 .chat-reference-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.chat-reference-button[data-reference="builder"] { position: relative; color: var(--accent); }
+.chat-builder-action-label {
+  position: absolute; inset-inline-end: 100%; padding-inline-end: 5px; white-space: nowrap;
+  font-size: 12px; pointer-events: none; visibility: hidden;
+}
+.chat-reference-button:focus-visible .chat-builder-action-label { visibility: visible; }
+@media (hover: hover) {
+  .chat-reference-button:hover:not(:disabled) .chat-builder-action-label { visibility: visible; }
+}
+@media (pointer: coarse) {
+  .chat-reference-button[data-reference], .chat-answer-actions .chat-reference-button { min-width: 44px; min-height: 44px; }
+}
 .chat-reference-button:hover:not(:disabled), .chat-reference-button:focus-visible { background: #e6f2f3; color: var(--accent); }
 .chat-reference-button:disabled { opacity: .45; cursor: default; }
 .chat-reference {
@@ -554,9 +581,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   background: var(--chat-bg); color: var(--ink);
 }
 .chat-reference-label { color: var(--muted); font-size: 11px; font-weight: 600; }
-.chat-reference-line { display: flex; align-items: center; gap: 4px; }
-.chat-reference-line .chat-reference-button { width: 24px; height: 24px; }
-.chat-reference-line svg { width: 14px; height: 14px; }
+.chat-reference-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-reference-header .chat-reference-button { width: 24px; height: 24px; }
+.chat-reference-header svg { width: 14px; height: 14px; }
 .chat-reference-question, .chat-reference-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; }
 .chat-reference-question { font-weight: 600; }
 .chat-reference-excerpt { margin-top: 2px; color: var(--muted); }

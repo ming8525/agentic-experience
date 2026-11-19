@@ -167,6 +167,10 @@ user clicks `ask` → its text is the next message
   (`reportActivity`, in both conversations).
 - The conversation remembers sentences, not tool results; each turn carries the map's state
   (`MapSession.describeState`).
+- Replying to a completed app answer attaches its question, answer and session-local targets.
+  Handles come from the answer's surface or the operations behind a text answer, never from
+  an unrelated subsequent focus. A referenced turn may use those handles and newly queried
+  results. Replying in the preview is separate from attaching an example to Builder.
 - Clicks come from the processor's action handler (`createAnswerSurface`), the path the
   headless tests drive too.
 - Map actions are events, not catalog functions. A function action's result is discarded

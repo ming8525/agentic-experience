@@ -109,6 +109,64 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);
 });
 
+test("replying to an older answer locates its three features after another result became the focus", async ({ page }) => {
+  const first = "List three records.", second = "Now show five.";
+  const list = (limit: number): Step => ({ call: "queryFeatures", args: {
+    layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, highlight: false, zoom: false,
+  } });
+  const stubs = await openMap(page, { model: [
+    list(3), saying(LIST, "Here are three records."), list(5), { say: "Found five." },
+    { call: "zoomTo", args: { result: "r2" } }, { call: "zoomTo", args: { result: "r1" } }, { say: "Located the original three." },
+  ] });
+  const replyButton = "Quote this answer";
+  await expect(page.getByRole("button", { name: replyButton })).toHaveCount(0);
+  await ask(page, first);
+  const answer = page.getByRole("group", { name: "Q&A: " + first, exact: true });
+  const toolbar = answer.getByRole("group", { name: "Answer actions" });
+  const reply = toolbar.getByRole("button", { name: replyButton });
+  await expect(reply).toBeEnabled();
+  // Capture the browser write without changing the operating system clipboard.
+  await page.evaluate(() => {
+    let text = "";
+    Object.defineProperty(navigator, "clipboard", {value: {
+      writeText: async (value: string) => { text = value; }, readText: async () => text,
+    }});
+  });
+  await answer.locator(".chat-answer-bubble").hover();
+  await toolbar.getByRole("button", { name: "Copy answer" }).click();
+  await expect(toolbar.getByRole("status")).toHaveText("Copied");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replace(/\s+/g, " ").trim()).toBe("First 3 records HY290547 HY288269 HY262239 Here are three records.");
+  expect(stubs.modelRequests).toHaveLength(2);
+  await ask(page, second);
+  await expect(page.getByText("Found five.")).toBeVisible();
+  const input = page.getByRole("textbox", { name: "Ask about this map" });
+  const message = "Locate them on the map.";
+  await input.fill(message);
+  await answer.locator(".chat-answer-bubble").hover();
+  await reply.click();
+  const chip = page.getByRole("group", { name: "Replying to", exact: true });
+  await expect(chip).toContainText(first);
+  await expect(chip).toContainText("Here are three records.");
+  await chip.getByRole("button", { name: "Remove reference" }).click();
+  await expect(input).toHaveValue(message);
+  await answer.locator(".chat-answer-bubble").hover();
+  await reply.click();
+  await expect(input).toBeFocused();
+  expect(stubs.modelRequests).toHaveLength(4);
+  const mark = stubs.queries.length;
+  await input.press("Enter");
+  await expect(page.getByText("Located the original three.")).toBeVisible();
+  await expect(chip).toHaveCount(0);
+  await expect(page.locator(".chat-user").last()).toContainText(first);
+  const sentTurn = JSON.stringify(stubs.modelRequests[4]!.body.input);
+  expect(sentTurn).toContain("Selected map handles: r1.");
+  expect(sentTurn).not.toContain("HY290547"); // a row visible in the selected answer
+  expect(toolOutputs(stubs.modelRequests[5]!).at(-1)).toContain('"r2" is not from the selected answer');
+  expect(toolOutputs(stubs.modelRequests[6]!).at(-1)).toContain("the 3 feature(s)");
+  expect(stubs.queries.slice(mark).filter(p => p.get("returnExtentOnly") === "true").map(p => p.get("where"))).toEqual(["FID IN (1, 2, 3)"]);
+});
+
 test("a statistic over a SQL expression goes to the service as the expression, and its order as MAX(<expression>) DESC", async ({ page }) => {
   const expression = "CAST(Year AS FLOAT) / 2";
   const stubs = await openMap(page, {
@@ -323,15 +381,19 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(stubs.modelRequests, "the opening is the Host's").toEqual([]);
 
   await opening.getByRole("button", { name: "Which type of case is most common?" }).click();
+  await expect(opening.getByRole("button")).toHaveCount(0);
+  await expect(opening.getByText("Try asking")).toHaveCount(0);
+  await expect(opening.getByText(/^This map has one layer:/)).toBeVisible();
   await expect(page.getByText("Theft is the most common.")).toBeVisible();
   await expect(page.locator(".chat-user")).toHaveText("Which type of case is most common?");
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
 test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back; the preview's conversation before that stays above a divider, inert, and what it left on the map goes; a changed map is a card that says what is not there, and the app is saved for it once the author keeps it or rewrites it, a rewrite in a new conversation", async ({ page }) => {
+  const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const stubs = await stub(page, {
     model: [
-      { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
+      { call: "proposeApp", args: { title: "Case finder", intent: longPurpose, catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
       { say: "Nothing is filtered." },
@@ -361,18 +423,26 @@ test("the builder opens with its steps, before any model call; its first step op
 
   // Proposed, not written: the definition waits for the author.
   const card = page.locator('[data-surface="builder-1"]');
-  await expect(card.getByText("Help officers find cases by type and place.")).toBeVisible();
+  const fold = card.getByRole("button", { name: "Show all" });
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  const apply = card.getByRole("button", { name: "Apply", exact: true });
+  // isVisible alone is true even for an action clipped below the fold.
+  const bounds = await apply.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThan((await fold.boundingBox())!.y);
   await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await card.getByRole("button", { name: "Apply" }).click();
+  await apply.click();
   await expect(card.getByRole("button", { name: "Applied" })).toBeDisabled();
-  await expect(page.locator(".builder-summary-intent")).toHaveText("Help officers find cases by type and place.");
+  await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
   await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
 
   // The applied app, tried in the preview: a filter on its map.
   const preview = page.locator(".builder-preview");
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
+  const starter = preview.getByRole("button", { name: "Which type of case is most common?" });
+  await expect(starter).toBeVisible();
   await tryApp.fill("Only arrests.");
   await preview.getByRole("button", { name: "Send" }).click();
+  await expect(starter).toHaveCount(0);
   await expect(preview.getByText("Only arrests are drawn now.")).toBeVisible();
 
   const change = page.locator('[data-surface="builder-change-1"]');
@@ -454,14 +524,23 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(preview.getByText("A previous, unrelated preview answer.")).toBeVisible();
   await previewAsk.fill(question); await previewAsk.press("Enter");
   await expect(preview.getByText("These records can be located.")).toBeVisible();
-  const quote = "Reference this Q&A in Builder";
+  const quote = "Reference in Builder";
   const firstTurn = preview.getByRole("group", { name: "Q&A: Unrelated question.", exact: true });
+  const bubble = firstTurn.locator(".chat-assistant");
+  await expect(bubble.getByRole("button", { name: quote })).toHaveCount(0);
+  await bubble.hover();
+  await bubble.getByRole("button", { name: "Quote this answer" }).click();
+  await expect(previewAsk).toBeFocused();
+  const appReply = preview.getByRole("group", { name: "Replying to", exact: true });
+  await expect(appReply).toContainText("A previous, unrelated preview answer.");
+  await expect(builder.getByRole("group", { name: "From preview" })).toHaveCount(0);
   await firstTurn.getByRole("button", { name: quote }).click();
   const reference = builder.getByRole("group", { name: "From preview" });
   await expect(reference).toContainText("A previous, unrelated preview answer.");
   const turn = preview.getByRole("group", { name: "Q&A: " + question, exact: true });
   await expect(turn).toContainText("These records can be located.");
   const select = turn.getByRole("button", { name: quote });
+  await expect(select).toHaveText(quote);
   await select.click();
   const feedback = builder.getByRole("textbox", { name: "What should the app do differently?" });
   await expect(feedback).toBeFocused();
@@ -495,6 +574,8 @@ test("an author changes an app from one selected answer, retries its question an
   await proposal.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(builder.locator(".builder-summary-intent")).toHaveText(intent);
   await expect(previewAsk).toHaveValue("");
+  await expect(appReply).toHaveCount(0);
+  await expect(preview.getByRole("button", { name: "Quote this answer" })).toHaveCount(0);
   await previewAsk.fill(question); await previewAsk.press("Enter");
   await expect(preview.getByText("Review these records.")).toBeVisible();
   expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).toContain(guidance);
