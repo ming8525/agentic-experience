@@ -25,6 +25,9 @@ import type {
 import {
   MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
+import {
+  DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, toolContracts, type MapToolName,
+} from "./session-tools.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
 
@@ -87,10 +90,6 @@ export function isMapAction(name: string): name is MapActionName {
   return (MAP_ACTIONS as readonly string[]).includes(name);
 }
 
-const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
-const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
-const DISTANCE_UNITS: readonly DistanceUnit[] = ["meters", "kilometers", "feet", "miles"];
-
 const RELATION_TEXT: Record<SpatialRelation, string> = {
   intersects: "intersecting",
   inside: "inside",
@@ -100,15 +99,9 @@ const RELATION_TEXT: Record<SpatialRelation, string> = {
 
 /** Source features a spatial condition may combine into one shape: one service page. */
 export const MAX_SPATIAL_SOURCE = 1000;
-/** Groups a top-per-group or per-area query runs one query each for. */
-export const MAX_GROUPS = 60;
 
-/** Periods a date field groups by: the parts standardized SQL extracts on every service. */
-export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** What a group of features with no value is shown as: no words, so no language. */
 export const NO_VALUE = "—";
-/** Features an action highlights at most — one service page; past it, the view still moves to them. */
-export const MAX_HIGHLIGHT = 1000;
 /** Queries a per-group run keeps in flight at once. */
 const PARALLEL = 6;
 
@@ -1028,31 +1021,6 @@ export function createMapSession(port: MapPort): MapSession {
     clearLayerFilter: clearFilter,
   };
 
-  const LAYER = { type: "string", description: "The layer's id, as listed in the schema." } as const;
-  const SPATIAL = {
-    type: "object",
-    description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
-      + " filter does not apply), an earlier feature result, or the current view. For questions of in, through,"
-      + " near, bordering, or in view.",
-    properties: {
-      layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
-      where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
-      result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
-      view: { type: "boolean", description: "Source: the current map view." },
-      ...(port.geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
-      relation: {
-        type: "string",
-        enum: [...SPATIAL_RELATIONS],
-        description: "From the queried features' side: intersects (overlap or cross — the default), inside (within"
-          + " the source), contains (enclose the source), touches (share a boundary only — neighbours, excluding the source itself).",
-      },
-      distance: { type: "number", description: "With intersects: features within this distance of the source." },
-      units: { type: "string", enum: [...DISTANCE_UNITS] },
-    },
-  } as const;
-  const REF = { type: "string", description: "A statistics row's ref, copied from its ref column, never composed: the features that row counted." } as const;
-  const RESULT = { type: "string", description: "An earlier result's id, as a reply or the map state gave it: the features of the rows it kept." } as const;
-
   return {
     port,
     results,
@@ -1082,147 +1050,15 @@ export function createMapSession(port: MapPort): MapSession {
       });
       const action = (name: MapActionName) => (args: Record<string, unknown>) => ACTIONS[name](args);
 
-      return [
-        tool(
-          "queryFeatures",
-          "Query a layer. Without statistics it returns features (rows of attributes), highlights them on the map and"
-          + " moves the view to them. With statistics it returns aggregate rows, one per group when groupBy is given."
-          + " The result is kept under an id, and its rows are put in this turn's surface data model for you to bind.",
-          {
-            type: "object",
-            properties: {
-              layer: LAYER,
-              description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition and the field it was on, so it can be reused later without the query.' },
-              where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are case-sensitive: check them with getFieldValues first." },
-              outFields: {
-                type: "array",
-                items: { type: "string" },
-                description: "Feature queries only: the fields each row carries. Defaults to every field. Only where the schema"
-                  + ' says outFields may hold SQL expressions, an entry may be "<expression> AS <name>" for a value per feature that'
-                  + " no field holds; orderBy may name it. Elsewhere, use a statistic over the expression, grouped by the object id field.",
-              },
-              statistics: {
-                type: "array",
-                description: "Aggregate instead of listing features.",
-                items: {
-                  type: "object",
-                  properties: {
-                    type: { type: "string", enum: [...STATISTIC_TYPES] },
-                    field: {
-                      type: "string",
-                      description: "The field to aggregate, or a SQL expression over fields for a value per feature that no field"
-                        + " holds, e.g. a share: CAST(<part> AS FLOAT) / <whole>. Integers divide as integers. For count, omit it.",
-                    },
-                    as: { type: "string", description: "The output column name, e.g. count or avg_age." },
-                  },
-                  required: ["type", "as"],
-                },
-              },
-              groupBy: {
-                type: "array",
-                items: {
-                  anyOf: [
-                    { type: "string" },
-                    {
-                      type: "object",
-                      properties: { field: { type: "string" }, part: { type: "string", enum: [...DATE_PARTS] } },
-                      required: ["field", "part"],
-                    },
-                  ],
-                },
-                description: "With statistics: one row per distinct combination of these fields. A date field's period groups by"
-                  + ' { field, part }: "per month" is { field: "<date field>", part: "month" }, a column named <field>_month (1–12);'
-                  + " add the year as a second entry to keep years apart.",
-              },
-              orderBy: {
-                type: "array",
-                items: { type: "string" },
-                description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With statistics,'
-                  + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic and order by its name.',
-              },
-              limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
-              spatial: SPATIAL,
-              top: {
-                type: "object",
-                description: "Feature queries: the first `count` features by orderBy within each group of groupBy values. Needs"
-                  + " orderBy. Do not page through statistics to do this yourself.",
-                properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
-                required: ["groupBy"],
-              },
-              groupByArea: {
-                type: "object",
-                description: `With statistics: one row per feature of another layer (at most ${MAX_GROUPS}), aggregating this layer's`
-                  + " features that intersect it — for counts per area when no field of this layer names the area. The row is labelled with labelField.",
-                properties: {
-                  layer: { type: "string" },
-                  labelField: { type: "string", description: "A field of that layer naming each area." },
-                  where: { type: "string", description: "Which of its features make the rows. Omit for all." },
-                },
-                required: ["layer", "labelField"],
-              },
-              base: {
-                type: "string",
-                description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
-                  + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
-                  + " query the whole layer.",
-              },
-              ignoreFilter: {
-                type: "boolean",
-                description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
-                  + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
-              },
-              highlight: { type: "boolean", description: "Feature queries highlight their features unless this is false, e.g. when the user asked not to mark them." },
-              zoom: { type: "boolean", description: "Feature queries move the view to their features unless this is false, e.g. when the user asked to keep the view." },
-            },
-            required: ["layer", "description"],
-          },
-          (args) => query(args, hooks),
-        ),
-        tool(
-          "getFieldValues",
-          "The distinct values of one field across the whole layer, with how many features have each. Use it before"
-          + " writing a where clause on a string field whose exact values you have not seen.",
-          { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
-          async (args) => ({ text: await fieldValues(args) }),
-        ),
-        tool(
-          "setLayerFilter",
-          "Make the map draw only some features of a layer, and move the view to them: those of a statistics row (ref),"
-          + " of an earlier result (result), or those matching where and/or spatial on layer. Replaces any filter the"
-          + " layer had. Later queries on the layer run inside it.",
-          { type: "object", properties: { layer: LAYER, where: { type: "string" }, spatial: SPATIAL, ref: REF, result: RESULT } },
-          action("setLayerFilter"),
-        ),
-        tool(
-          "clearLayerFilter",
-          "Draw every feature of the layer again.",
-          { type: "object", properties: { layer: LAYER }, required: ["layer"] },
-          action("clearLayerFilter"),
-        ),
-        tool(
-          "zoomTo",
-          "Highlight some features and move the view to them: by layer and objectIds, or the features of a statistics"
-          + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`
-          + (port.geocode ? " Or move to a place findPlace found (place), and mark it." : ""),
-          {
-            type: "object",
-            properties: {
-              layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
-              ...(port.geocode ? { place: { type: "string", description: "A place's id from findPlace, e.g. p1." } } : {}),
-            },
-          },
-          action("zoomTo"),
-        ),
-        // Offered only where the portal names a geocoder.
-        ...(port.geocode ? [tool(
-          "findPlace",
-          "Find a place the user names that no layer holds — an address, a landmark, a neighbourhood — with the"
-          + " portal's geocoder, weighted toward the current view. One name per call. Returns places as ids (p1…) with"
-          + " the geocoder's name for each; it does not move the map.",
-          { type: "object", properties: { text: { type: "string", description: "The name or address, as the user said it." } }, required: ["text"] },
-          findPlace,
-        )] : []),
-      ];
+      const run: Record<MapToolName, (args: Record<string, unknown>) => Promise<Outcome>> = {
+        queryFeatures: (args) => query(args, hooks),
+        getFieldValues: async (args) => ({ text: await fieldValues(args) }),
+        setLayerFilter: action("setLayerFilter"),
+        clearLayerFilter: action("clearLayerFilter"),
+        zoomTo: action("zoomTo"),
+        findPlace,
+      };
+      return toolContracts(port.geocode !== undefined).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
     },
     async act(name, args) {
       return guarded(name, () => ACTIONS[name](args));

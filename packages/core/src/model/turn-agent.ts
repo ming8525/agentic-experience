@@ -1,0 +1,75 @@
+/**
+ * The harness both conversations run a turn in: the app's and the builder's.
+ *
+ * A turn is deepagents with the filesystem narrowed to `read_file` (an empty
+ * tool list is not tool-free), ended as soon as a tool has drawn its answer,
+ * and reporting each round to the person waiting. A tool that submits
+ * something the Host checks — a surface, a proposal — is refused with what to
+ * fix, a limited number of times per turn, in the same words in both.
+ */
+
+import { createDeepAgent, createFilesystemMiddleware, StateBackend, type CreateDeepAgentParams } from "deepagents/browser";
+import type { BaseLanguageModel } from "@langchain/core/language_models/base";
+
+import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
+import type { ConnectionSettings } from "./dialogue-safety.js";
+import { endWhen, reportActivity, type TurnActivity } from "./tool-loop.js";
+
+/** Refused submissions a turn may make: an attempt, a correction, and one more. */
+export const MAX_ATTEMPTS = 3;
+
+/** Low enough that an oversized tool result is evicted to a file, not inlined. */
+const TOOL_RESULT_TOKEN_LIMIT = 1500;
+
+/** The model a conversation was given, or the transport for its connection. */
+export function modelFor<M extends BaseLanguageModel>(model: M | undefined, connection: ConnectionSettings | undefined, who: string): M | ArcGISResponsesModel {
+  if (model) return model;
+  if (!connection) throw new Error(`${who} needs a connection or an explicit model`);
+  return ArcGISResponsesModel.fromConnection(connection);
+}
+
+/** One turn's refused submissions, and what the model is told after each. */
+export class Attempts {
+  readonly reasons: string[] = [];
+
+  get exhausted(): boolean {
+    return this.reasons.length >= MAX_ATTEMPTS;
+  }
+
+  refuse(tool: string, error: unknown, advice?: string): string {
+    const reason = error instanceof Error ? error.message : String(error);
+    this.reasons.push(reason);
+    const remaining = MAX_ATTEMPTS - this.reasons.length;
+    return [
+      `${tool} was not accepted (attempt ${this.reasons.length} of ${MAX_ATTEMPTS}), and nothing was shown.`,
+      `What is wrong: ${reason}`,
+      ...(advice ? [`What to do: ${advice}`] : []),
+      remaining > 0
+        ? `Call ${tool} again, corrected, changing only what this message names. ${remaining} attempt${remaining === 1 ? "" : "s"} left.`
+        : `No attempts are left. Do not call ${tool} again; answer in words.`,
+    ].join("\n");
+  }
+}
+
+export interface TurnAgentOptions {
+  readonly model: CreateDeepAgentParams["model"];
+  readonly systemPrompt: string;
+  readonly tools: NonNullable<CreateDeepAgentParams["tools"]>;
+  /** A turn that drew is done: its sentence came with what it drew. */
+  done(): boolean;
+  onActivity?(activity: TurnActivity): void;
+}
+
+export function createTurnAgent({ model, systemPrompt, tools, done, onActivity }: TurnAgentOptions) {
+  return createDeepAgent({
+    model,
+    systemPrompt,
+    tools,
+    subagents: [],
+    middleware: [
+      endWhen(done),
+      reportActivity((activity) => onActivity?.(activity)),
+      createFilesystemMiddleware({ tools: ["read_file"], backend: new StateBackend(), toolTokenLimitBeforeEvict: TOOL_RESULT_TOKEN_LIMIT }),
+    ],
+  });
+}

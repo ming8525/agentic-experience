@@ -22,7 +22,6 @@
  * draws. Either surface ends it (`endWhen`): its sentence came with it.
  */
 
-import { createDeepAgent, createFilesystemMiddleware, StateBackend } from "deepagents/browser";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 
@@ -30,9 +29,9 @@ import type { ComponentApi, ComposedCatalog, SurfaceCheck } from "@agentic-works
 import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { absolutePaths, componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
-import { ArcGISResponsesModel } from "@agentic-workspace/core/model/arcgis-responses-model.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { ANY_ARGUMENTS, ContractTool, endWhen, lastText, reportActivity, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
+import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
+import { Attempts, createTurnAgent, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
@@ -44,11 +43,15 @@ import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, VALUES
 import { changedParts, readParts, type ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
-/** Low enough that nothing a tool says is evicted to a file; these replies are a sentence. */
-const TOOL_RESULT_TOKEN_LIMIT = 1500;
-
-/** Refused surfaces and proposals a turn may send before it is told to answer in words. */
-const MAX_ATTEMPTS = 3;
+/** Each part of an app as the tools that write it, and a proposal, take it. */
+const PART_SCHEMAS = {
+  title: { type: "string", maxLength: MAX_TITLE_CHARACTERS },
+  intent: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
+  guidance: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
+  catalogs: { type: "array", items: { type: "string", enum: [...APP_CATALOGS] } },
+  starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } },
+} as const;
+type Part = keyof typeof PART_SCHEMAS;
 
 /** A builder surface's buttons ask: there is nothing else in the builder for them to do. */
 const onlyAsks: SurfaceCheck = (messages) => {
@@ -111,7 +114,7 @@ const OTHER_MAP = `The app was written for another web map. The author may keep 
 interface Submission {
   surface: AgentToRendererMessage[] | null;
   said?: string;
-  rejections: number;
+  readonly attempts: Attempts;
   readonly called: string[];
 }
 
@@ -120,19 +123,20 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const catalog = options.catalog ?? builderCatalog();
   const sendUi = createSendUi(builderQuestions.catalog, { macros: builderQuestions.macros, checks: [...builderQuestions.checks, onlyAsks, noBindings] });
   const systemPrompt = buildBuilderSystemPrompt({ sendTool: sendUi.name, uiContract: sendUi.prompt });
-  const model = options.model ?? (() => {
-    const { connection } = options;
-    if (!connection) throw new Error("a builder agent needs a connection or an explicit model");
-    return ArcGISResponsesModel.fromConnection(connection);
-  })();
+  const model = modelFor(options.model, options.connection, "a builder agent");
 
-  function tool(name: string, description: string, property: string, propertySchema: object, write: (value: unknown) => string, { called }: Submission) {
+  /** What the author's activity line shows of a tool's reply: its first line. */
+  function report(name: string, text: string): void {
+    options.onCalled?.(name, text.split("\n")[0] ?? "");
+  }
+
+  function tool(name: string, description: string, property: Part, write: (value: unknown) => string, { called }: Submission) {
     return new ContractTool({
       name,
       description,
       schema: {
         type: "object",
-        properties: { [property]: propertySchema },
+        properties: { [property]: PART_SCHEMAS[property] },
         required: [property],
         additionalProperties: false,
       } as unknown as typeof ANY_ARGUMENTS,
@@ -153,19 +157,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             text = `${name} was refused: ${error instanceof Error ? error.message : String(error)} Call ${name} again with a corrected ${property}.`;
           }
         }
-        options.onCalled?.(name, text.split("\n")[0] ?? "");
+        report(name, text);
         return text;
       },
     });
-  }
-
-  function refuse(submission: Submission, name: string, error: unknown): string {
-    submission.rejections += 1;
-    const reason = error instanceof Error ? error.message : String(error);
-    const advice = error instanceof SurfaceRefusal && error.advice ? ` ${error.advice}` : "";
-    return submission.rejections < MAX_ATTEMPTS
-      ? `${name} was refused, and nothing was shown: ${reason}.${advice} Call ${name} again, corrected.`
-      : `${name} was refused, and nothing was shown: ${reason}. No attempts are left: answer the author in words.`;
   }
 
   function buildAgent(turn: BuilderTurn, submission: Submission) {
@@ -179,7 +174,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         try {
           submission.surface = sendUi.parse(args, turn.surfaceId);
         } catch (error) {
-          return refuse(submission, sendUi.name, error);
+          return submission.attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
         submission.said = sentenceOf(args);
         return "Surface accepted and shown.";
@@ -194,11 +189,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       schema: {
         type: "object",
         properties: {
-          title: { type: "string", maxLength: MAX_TITLE_CHARACTERS },
-          guidance: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
-          intent: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
-          catalogs: { type: "array", items: { type: "string", enum: [...APP_CATALOGS] } },
-          starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } },
+          ...PART_SCHEMAS,
           say: { type: "string", description: "One short sentence shown with the card, in the author's language." },
         },
         required: revising ? [] : ["title", "intent", "catalogs", "starters"],
@@ -220,41 +211,39 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             submission.said = sentenceOf(args);
             text = `Proposed as ${id}: ${proposal.title}. The author sees it and may apply it.`;
           } catch (error) {
-            text = refuse(submission, PROPOSE_TOOL, error);
+            text = submission.attempts.refuse(PROPOSE_TOOL, error);
           }
         }
-        options.onCalled?.(PROPOSE_TOOL, text.split("\n")[0] ?? "");
+        report(PROPOSE_TOOL, text);
         return text;
       },
     });
     const tools = [
       send,
       propose,
-      tool("setIntent", `Writes the app's intent: what the app is for, addressed to the app's assistant. At most ${MAX_INTENT_CHARACTERS} characters.`, "intent", { type: "string", maxLength: MAX_INTENT_CHARACTERS }, (value) => {
+      tool("setIntent", `Writes the app's intent: what the app is for, addressed to the app's assistant. At most ${MAX_INTENT_CHARACTERS} characters.`, "intent", (value) => {
         const intent = checkIntent(value);
         draft.setIntent(intent);
         return `The intent is now (${intent.length} characters): ${intent}`;
       }, submission),
-      tool("setGuidance", "Replaces the app’s lasting answer preference, leaving the purpose unchanged.", "guidance", { type: "string", maxLength: MAX_INTENT_CHARACTERS }, (value) => {
+      tool("setGuidance", "Replaces the app’s lasting answer preference, leaving the purpose unchanged.", "guidance", (value) => {
         if (value === undefined) throw new Error("guidance is missing; pass an empty string to remove it.");
         const guidance = checkGuidance(value);
         draft.setGuidance(guidance);
         return `The answer preference is now: ${guidance}`;
       }, submission),
-      tool("setTitle", `Writes the app's title. At most ${MAX_TITLE_CHARACTERS} characters.`, "title", { type: "string", maxLength: MAX_TITLE_CHARACTERS }, (value) => {
+      tool("setTitle", `Writes the app's title. At most ${MAX_TITLE_CHARACTERS} characters.`, "title", (value) => {
         const title = checkTitle(value);
         if (!title) throw new Error("title is empty; give the app a few words.");
         draft.setTitle(title);
         return `The title is now: ${title}`;
       }, submission),
-      tool("setCatalogs", "Writes which catalogs the app's answers may draw with, beyond layout and the map's buttons, which every app has. The whole list each time; [] for none.", "catalogs",
-        { type: "array", items: { type: "string", enum: [...APP_CATALOGS] } }, (value) => {
+      tool("setCatalogs", "Writes which catalogs the app's answers may draw with, beyond layout and the map's buttons, which every app has. The whole list each time; [] for none.", "catalogs", (value) => {
           const catalogs = checkCatalogs(value);
           draft.setCatalogs(catalogs);
           return `The catalogs are now: ${catalogs.join(", ") || "none"}`;
         }, submission),
-      tool("setStarters", `Writes the questions the app opens with, shown to its users as buttons. The whole list each time; at most ${MAX_STARTERS}, each at most ${MAX_STARTER_CHARACTERS} characters.`, "starters",
-        { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } }, (value) => {
+      tool("setStarters", `Writes the questions the app opens with, shown to its users as buttons. The whole list each time; at most ${MAX_STARTERS}, each at most ${MAX_STARTER_CHARACTERS} characters.`, "starters", (value) => {
           const starters = checkStarters(value);
           draft.setStarters(starters);
           return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;
@@ -265,20 +254,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const reads = open?.port ? createMapSession(open.port).tools({
       onCalled: (name, text) => {
         called.push(name);
-        options.onCalled?.(name, text.split("\n")[0] ?? "");
+        report(name, text);
       },
     }).filter((each) => each.name === VALUES_TOOL) : [];
-    return createDeepAgent({
-      model,
-      systemPrompt,
-      tools: [...(turn.example ? [propose] : tools), ...reads],
-      subagents: [],
-      middleware: [
-        // A turn that drew is done: its sentence came with the surface.
-        endWhen(() => submission.surface !== null),
-        reportActivity((activity) => options.onActivity?.(activity)),
-        createFilesystemMiddleware({ tools: ["read_file"], backend: new StateBackend(), toolTokenLimitBeforeEvict: TOOL_RESULT_TOKEN_LIMIT }),
-      ],
+    return createTurnAgent({
+      model, systemPrompt, tools: [...(turn.example ? [propose] : tools), ...reads],
+      done: () => submission.surface !== null,
+      onActivity: (activity) => options.onActivity?.(activity),
     });
   }
 
@@ -294,7 +276,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
-      const submission: Submission = { surface: null, rejections: 0, called: [] };
+      const submission: Submission = { surface: null, attempts: new Attempts(), called: [] };
       const pending = proposals.pending(map?.itemId);
       const message = buildBuilderTurnMessage({
         ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(),

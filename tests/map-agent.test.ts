@@ -11,7 +11,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { createMapAgent, MAX_SURFACE_ATTEMPTS, TurnError } from "@agentic-workspace/runtime/agent/map-agent.js";
+import { MAX_ATTEMPTS } from "@agentic-workspace/core/model/turn-agent.js";
+import { createMapAgent, TurnError } from "@agentic-workspace/runtime/agent/map-agent.js";
 import type { MapTurnContext } from "@agentic-workspace/runtime/agent/map-prompt.js";
 import { composeCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
@@ -85,7 +86,7 @@ test("repair attempts are capped, the cap is stated, and the turn fails rather t
   const { agent, model } = agentRunning([SLIDER, SLIDER, SLIDER, { says: "画不出来。" }]);
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.ok(error instanceof TurnError);
-    assert.match(error.message, new RegExp(`within ${MAX_SURFACE_ATTEMPTS} attempts`));
+    assert.match(error.message, new RegExp(`within ${MAX_ATTEMPTS} attempts`));
     return true;
   });
   assert.equal(model.calls, 4, "never asked for a fourth surface");
