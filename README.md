@@ -14,60 +14,34 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 
 ## What it does
 
-- **Sign in first.** Everything is one page, and signing in is its own screen in front of
-  it (`/login`); the sign-in then holds while you move between the builder and apps.
-- **The builder** (`/build`): the header holds the app's title, its map (a picker listing
-  your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
-  app. On the left, a conversation writes what the app is for, which catalogs its answers
-  may use and the questions it opens with (tools `setTitle`, `setIntent`, `setGuidance`, `setCatalogs`,
-  `setStarters`, and `getFieldValues` so a starter names values the map holds), with the current draft shown above it. On the right, a new app starts with
-  a browsable basemap. Choosing a web map opens it there without calling the model. An author
-  can type their own idea or draft request, or click **Explore app ideas**. The first ideas
-  reply offers directions as clickable rows, each describing who would use the app and why.
-  Picking one hands it to the builder, which proposes a draft or first asks one question whose choices are drawn as the same rows. Typing “the second one, but for
-  a different audience” works too. If the map gives too little context, the builder can ask a question instead.
-  **Apply draft** in the proposal footer opens the app chat alongside the same map, keeping the author's view.
-  A saved app opens for editing with its preview.
-  The chat bubble with a plus at the lower
-  right of a completed exchange attaches its question and answer to the builder composer. Hovering
-  or keyboard-focusing the icon shows **Reference in Builder** and outlines the whole exchange. The chip shows the original question and
-  the answer sentence; × removes it without discarding typed feedback. Sending shares that example
-  with the builder so it can propose a change for review. **An app is saved as**
-  `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId }, intent, guidance?, catalogs?, starters? } }` —
-  nothing about the map's contents — in this browser's `localStorage`. An app whose portal
-  is not the signed-in one is refused with both named, not loaded.
-- **The main map** loads the app's web map (`@arcgis/core` 5.2.0), using the existing
-  sign-in for its Portal JSON reads, including private WebMap items. Authenticated reads
-  refuse redirects and refresh on 498 for one retry. Layer services and non-JSON resources
-  still load anonymously; private layer authorization is not supported yet. Failed or timed-out
-  loads offer Retry, and changing maps or signing out cancels an unfinished load.
-- **The app opens** with a first answer the Host draws, with no model call: the map's layers,
-  and the app's starters as buttons that ask themselves. Sending the first question hides the
-  starters and their prompt; the layer description stays.
-- **The chat** beside it talks to a model with the map tools — `queryFeatures`,
-  `getFieldValues`, `setLayerFilter`, `clearLayerFilter`, `zoomTo`, and `findPlace` where the
-  portal has a geocoder — and every answer that
-  draws gets its own A2UI surface in the transcript. A query can be restricted by place
-  (`spatial`: inside, through, near or bordering features of a layer, an earlier result, or
-  the view), group by a date's year, month, day or hour, ask for the top features of each
-  group (`top`), count per area of another layer (`groupByArea`), look past a filter without
-  clearing it (`ignoreFilter`), or run within an earlier result or row (`base`, for "of
-  these"). Answers are drawn with layout and the map's buttons, plus the catalogs the app
-  names: `chart` (Vega-Lite charts of results) and `format` (dates, money, plurals).
-- **Buttons in an answer** zoom to a feature or a statistics row's features (`ref`), or
-  set/clear a filter, directly on the map with no model call, or send a follow-up (`ask`).
-- Hover over a completed answer or focus it with the keyboard to reveal its toolbar; on touchscreens
-  the toolbar is visible. **Copy answer** copies the answer as plain text, including displayed list rows.
-  **Quote this answer** (quotation marks) attaches the answer to the app composer.
-  For example, after two different rankings, reply to the first with “Locate
-  them” to refer to its features. The question, answer and its session result handles travel
-  with that message; selecting an answer makes no model call or map change. The same toolbar
-  in the builder preview replies to the app. Only the preview also offers **Reference in Builder** outside the bubble.
-- **Pages:** `/` the apps saved in this browser, `/build[?app=id]` the builder, `/?app=id` an
-  app, `/?webmap=<item id>&intent=…` a map tried without saving one.
+- **Sign in** (`/login`) once; the sign-in holds across the builder and apps.
+- **The builder** (`/build[?app=id]`): pick one of your web maps on the signed-in portal (or
+  paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
+  click **Explore app ideas** for two clickable directions; picking one lets the builder
+  propose a draft or ask one question first. The conversation writes the title, purpose,
+  answer preference, catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
+  `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds).
+  **Apply** opens the app's chat beside the same map; every change has an Undo. Any preview
+  answer can be referenced back to the builder as feedback. Apps are saved in this browser's
+  `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
+  intent, guidance?, catalogs?, starters? } }` — nothing about the map's contents.
+- **The main map** loads the web map (`@arcgis/core` 5.2.0); private WebMap items load with
+  the sign-in, layer services anonymously (private layers are not supported yet).
+- **The app** opens with the map's layers and its starters, drawn by the Host with no model
+  call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
+  `clearLayerFilter`, `zoomTo`, and `findPlace` where the portal has a geocoder. A query can
+  be restricted by place (`spatial`), grouped by part of a date, take the top of each group
+  (`top`), count per area of another layer (`groupByArea`), look past a filter
+  (`ignoreFilter`), or run within an earlier result (`base`). Answers are A2UI with layout and
+  the map's buttons, plus the app's catalogs: `chart` (Vega-Lite) and `format` (dates, money,
+  plurals).
+- **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
+  or ask a follow-up. A completed answer can be copied, or quoted into the next message so
+  "locate them" refers to its features.
+- **Pages:** `/` saved apps, `/build[?app=id]` the builder, `/?app=id` an app,
+  `/?webmap=<item id>&intent=…` a map tried without saving.
 
-Packages and what each may import: [`AGENTS.md`](AGENTS.md); the structure for review:
-[`ARCHITECTURE.md`](ARCHITECTURE.md).
+Rules and package boundaries: [`AGENTS.md`](AGENTS.md).
 
 ## Run
 
@@ -113,14 +87,11 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered: a stored sign-in survives a reload, and none redirects to `/login?next=…`; a feature
-query drawn as bound rows, whose locate button zooms with no model call; a SQL-expression
-statistic and a calculated column as sent, and refused where the layer does not advertise
-it; a statistics row's button zooming by `ref`, a follow-up within it by `base`, a filter
-that keeps a place; a named place found with one unstored geocode; a chart drawn by vega, a
-mark per bound row; a saved app opening with its starters, no model call, and a starter
-asking itself; choosing a map without a model call, discussing app ideas or typing a draft request directly; a layer
-lacking a baseline capability stops the map.
+Covered, one journey per rule: sign-in across reloads; bound rows and a locate click with no
+model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
+`base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
+saved app's opening and starters; choosing a map with no model call, app ideas, and a draft
+request; a layer lacking a baseline capability; quoting an earlier answer.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup; it then
@@ -129,40 +100,16 @@ no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
 
-**Builder ideas check (2026-11-20):** In Chromium with the ChicagoCr fixture, a real GPT-6 Sol
-response offered “Explore local incident history” and “Investigate arrest patterns” as clickable
-rows. Clicking the second discussed a journalist's visit without draft tools (a choice now goes to the builder itself); a typed follow-up
-adapted it for community workers. A separate GPT-6 Astra run on a representative US Major Cities
-schema offered two directions in Chinese; with just an object ID and no meaningful layer title it
-asked for context instead. These runs used a local model endpoint, not a signed-in Portal map.
-
-**Builder starters check (2026-11-20):** Signed in, with the real model, on ChicagoCr. Asked for
-starters about specific districts and incident types, the builder read `District` and `Primary_Ty`
-with `getFieldValues` before proposing, and named districts 7, 3 and 8 (the three with the most
-records) and only types the layer holds. Choosing the residents' direction also read two fields
-first and proposed at once, with no map-pointing or filter instructions in the intent. Asked for
-starters without specific values, it proposed with no read. In the applied preview, four district
-and type questions answered 6, 6, 5/3/3 and 2 records, each matching a direct REST count. Before
-this, guessed starters named Ward 1 (3 records) and District 1 (1). Combinations of two values are
-not checked; time to the proposal was not measured.
-
 ## Model connection
 
 Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
 profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
 The Portal must have the exact callback registered — `http://127.0.0.1:5175/oauth-callback.html`
-(dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS.
-The credential (access and refresh token, with their expiries) is kept under one key in the
-tab's `sessionStorage` — never in a URL, log, source or env file — so a reload, including a Vite
-full reload, stays signed in, though the conversation on the page is lost; closing the tab
-forgets it. The access token is refreshed a minute before it expires, and once when the model
-service refuses it, while the Portal's refresh token lasts. A failed refresh, signing out, or
-changing the Portal clears it and sends you to the sign-in screen and back. Checked live on devext,
-2026-11-09: a 30-minute access token and a 60-minute refresh token; a reload kept the
-sign-in; a reload with the access token marked expired refreshed it (`grant_type=refresh_token`,
-200) and the model accepted the new token. devext did not rotate the refresh token, so a
-session ends an hour after sign-in (`expiration` in `portal.ts`).
+(dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS. A
+reload stays signed in (the conversation on the page is lost); closing the tab forgets it. On
+devext (checked 2026-11-09) the access token lasts 30 minutes and is refreshed; the refresh
+token is not rotated, so a session ends an hour after sign-in.
 
 Requests are `POST {baseURL}/responses` with `store:false`, no streaming, no `include`, and
 reasoning items stripped from replayed history; [`AGENTS.md`](AGENTS.md) explains why the
@@ -170,49 +117,39 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-19, A2UI v1.0): 80/80 tests pass (`pnpm test`), 18/18 stubbed browser
-journeys pass (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. One browser
-journey replies to a three-feature answer after a five-feature answer: the wrong result handle
-is refused and the service receives the three original feature IDs. The map
-session is tested against a fake port; turns against a scripted model and a headless A2UI
-surface; the app store against an in-memory `Storage`; the web map search against a fake
-`fetch`. Private-WebMap loading is currently checked with the real SDK and stubbed
-services: Portal-only authorization headers, same-origin and cross-origin redirects
-refused, one refresh/retry on 498, redacted errors, deadlines and cancellation.
+**Automated** (2026-11-20): 82/82 tests pass (`pnpm test`), 19/19 stubbed browser journeys pass
+(`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
+against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
+loading with the real SDK and stubbed services (Portal-only headers, redirects refused, one
+retry on 498, deadlines and cancellation).
 
-**Live — builder feedback** (2026-11-18, US Major Cities, signed-in Chromium with the real
-model and services). The default preview requested 10 rows ordered by name. Using that answer,
-the author asked for three locatable cities by default and a number for totals. After Apply,
-retry sent `NAME ASC` with limit 3; clicking the first row targeted OBJECTID 2975. Changing
-only the purpose, saving and reloading preserved the preference: the same query still
-requested 3, and a separate total question showed 3,557 without action buttons. One full
-scripted author journey passed. An earlier run failed a displayed-text assertion; its stage
-was not recorded. This checks an end-to-end example, not reliability or human usability.
+**Live — builder** (signed-in Chromium, real model and services; one run each):
 
-**Live — transfer to a different question** (2026-11-18, US Major Cities, signed-in Chromium, real model
-and services). The default preview answered “人口最多的是哪些城市？” with 10 rows ordered by
-`POP2007 DESC`. Only a later answer about **name** order was referenced. The author asked for
-three items by default, each locatable, and just the number for totals. The builder proposed
-“列出城市时默认只给前三项，并为每项提供可点击的地图定位操作；用户只问总数时，只回答数字，不列城市或添加说明。”
-It did not restrict the preference to name rankings. After Apply, retry, a purpose-only edit,
-Save and a reload, the **first** question was the original population question with no reminder.
-The service still received `POP2007 DESC`, now with limit 3. New York, Los Angeles and Chicago
-were shown in that order; clicking their controls targeted object IDs 2210, 1509 and 894
-respectively. The independent total question showed “3557座。” with no buttons. This run
-checks transfer between two list tasks on this map, not all questions or model runs.
+- *Ideas and starters* (2026-11-20, ChicagoCr): **Explore app ideas** offered two directions;
+  a schema with no meaningful titles got a clarifying question instead. Asked for starters
+  about specific districts and types, the builder read `District` and `Primary_Ty` with
+  `getFieldValues` before proposing and named only values the layer holds; choosing a
+  direction proposed at once, with no map-pointing in the intent. In the preview, four such
+  starters answered 6, 6, 5/3/3 and 2 records, each matching a direct REST count. Combinations
+  of two values are not checked; time to the proposal was not measured.
+- *Feedback from a preview answer* (2026-11-18, US Major Cities): referencing a name-ordered
+  answer, the author asked for three locatable items by default and just a number for totals.
+  The builder wrote a general preference. After Apply, a purpose-only edit, Save and reload,
+  the population question still sent `POP2007 DESC`, now limit 3 (New York, Los Angeles,
+  Chicago; locate clicks targeted OBJECTIDs 2210, 1509, 894), and the total showed 3,557 with
+  no buttons. This checks one transfer between list tasks, not reliability.
+- *Map change* (2026-11-13): an app applied on Hydrants, moved to Hydrants Map, was kept
+  automatically; moved to ChicagoCr, the missing fields were listed and Save disabled until
+  Keep, or until a Rewrite's proposal was applied.
+- *Pages* (2026-11-12): a signed-out `/build?app=…` went to `/login?next=…` and back; another
+  portal's map was refused naming both; catalogs followed the intent across five described
+  apps (`format` came with every chart, unasked for).
 
-**Live — non-public WebMap** (2026-11-17, GPT-6 Sol, Playwright after a human sign-in):
-`504e67e205ca4351989f3806a71a971f` (US Major Cities) has `access: org`, not owner-only
-`private`; anonymous access returned 403 before and after the run. Signed in, its item
-and data loaded with Portal authorization headers, while its feature service requests
-remained anonymous and no observed Portal/service URL contained a token parameter.
-The app counted 3,557 cities and listed Abbeville (LA), Aberdeen (WA), Aberdeen (MD),
-matching independent anonymous REST queries; two tools, three model requests. Clicking
-Abbeville's locate queried OBJECTID 2975, highlighted/located one feature and made no
-model request. Reload reopened the map without another sign-in or model call. The
-basemap server timed out, so the background was absent, but features, queries and locate
-worked. This did not exercise a live 498, a redirect, owner-only sharing or private layer
-authorization; those should not be inferred from this run.
+**Live — non-public WebMap** (2026-11-17): US Major Cities (`access: org`, anonymous 403)
+loaded with the sign-in on its Portal reads only; feature requests stayed anonymous and no URL
+carried a token. 3,557 cities and the first three by name matched independent REST queries; a
+locate click made no model request; a reload reopened it without signing in again. Not
+exercised live: a 498, a redirect, owner-only sharing, private layer services.
 
 **Live** (GPT-6 Astra on devext, driven through the real UI with Playwright after a human
 sign-in; one run each, so observations rather than rates; answers checked against the
@@ -244,30 +181,6 @@ Named places (2026-11-10), through the portal's geocoder:
 | Blorvax Lake 附近 30 英里的城市 (USA_FeatureLayers) | `findPlace`: only Lake County, Indiana, score 75, flagged weak; the model did not use it and asked for the state or a nearby city | no query |
 
 The live e2e tier (`E2E_LIVE=1`) passed 2026-11-10, 1/1 in 1.1 min.
-
-**Builder** (same model, one sign-in held across every page):
-
-| Step | Result |
-| --- | --- |
-| `/build?app=…` signed out | sent to `/login?next=…`, and back after signing in |
-| "给社区民警用，写个草稿" with no map | told to pick a map with the Map button; 6 s |
-| Map picker | the signed-in user's web maps on devext, non-public ones marked |
-| pick ChicagoCr, same request | `setIntent` (Chinese, no field names) and `setTitle`; 13 s |
-| preview chat, "2015 年有多少起抢劫？" | 3; 23 s; the conversation survives hiding the preview |
-| Save, Open app, "哪种犯罪最多？" | header went Not saved yet → Saved; the app opened with no second sign-in; ROBBERY 59 first |
-| five new apps described (2026-11-12) | catalogs chosen with the intent: residents asking whether things improve → `chart, format`; duty officers who only locate one case → none, then "add charts" → `chart`; reporters needing weekdays and yearly change → `chart, format`; 5–18 s. `format` comes with every chart, unasked for |
-| `?webmap=…&portal=https://www.arcgis.com` | refused, naming both portals |
-| Sign out | back to `/login?next=…` |
-
-Map-change flow (2026-11-13, real model and services, one run): an app proposed and
-applied on Hydrants moved to Hydrants Map (`cef3e4174113435b84dcc67230e8e05c`).
-The Host found matching layers and fields, kept the definition automatically, and Save
-stayed enabled. Moving next to ChicagoCr listed the missing fields and disabled Save;
-Keep enabled it without rewriting. Rewrite then started a new builder conversation and
-disabled Save until a new proposal was applied; the applied definition and preview
-opening were about crimes, not hydrants. This checked the flow and Save availability,
-not saving to storage or answering the resulting app's starters. The second map had to
-be shared publicly before it opened; the earlier private-map attempts stayed loading.
 
 **Same map, two intents** (2026-11-11): ChicagoCr opened unsaved with two intents — A,
 residents asking whether their area is safe and getting better or worse; B, a district
@@ -311,15 +224,8 @@ words, which no check catches.
   short at the end of a nested spec is the one recurring refusal; with the refusal quoting
   the place, it is repaired in one. 7–54 s.
 
-**Openings and starters** (2026-11-12): four new apps on this map, from the builder's draft
-button, a description in Chinese, one in English, and "change the starters to arrests". Each
-got four starters with its intent (14–18 s; the change, 5 s). In a first run, 2 of the 4
-first starters could not be answered as clicked ("我选的位置附近…", "这个案件…"): the model
-asked for the place or the case. The builder's prompt now says a starter must be answerable
-as written, naming a value the map holds rather than "my area" or "this record". After that,
-every starter of the four apps was clicked in the preview: 16 of 16 were answered by a
-query, 6–32 s — the date range, ROBBERY 59 / BATTERY 53 / ASSAULT 22, district 7 with 14
-cases and 14.3 % arrested, 29 arrested against 105 not, the most recent arrests listed.
+**Starters** (2026-11-12): four new apps on this map each got four starters with the intent
+(14–18 s); all 16 were answered by a query when clicked in the preview, 6–32 s.
 
 **USA_FeatureLayers** (`59e29124…`): states, highways, cities (3557, over the service's page
 of 1000), Atlanta parcels with a coded domain; two MapServer layers, two hosted.

@@ -41,8 +41,8 @@ a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Exp
 map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
 runtime     MapApp（主地图 + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
-builder     BuilderPage：左边 builder 对话（setTitle、setIntent、setCatalogs、setStarters），右边预览即 app 本身；
-            MapPicker、AppsPage。只从 runtime 取 app 的页面
+builder     BuilderPage：左边 builder 对话（先整份 proposeApp，再按部分修改，每次改动可撤销），
+            右边预览即 app 本身；MapPicker、AppsPage。只从 runtime 取 app 的页面
 ```
 
 app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host 写，列出地图的图层，起手问题是 `ask` 按钮，不调用模型。
@@ -76,8 +76,8 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 
 - **上下文带偏。** 有歧义的请求会沿用上一轮的条件，例如"哪里最需要关注"沿用了上一轮的 30 天范围。
 - **app 只存在本浏览器**（`localStorage`），换浏览器或分享都打不开。需要 Portal item 存储。
-- **私有图层服务尚不支持。** SDK 拦截器用现有登录读取 Portal JSON，通过 fetch 认证头发送且拒绝所有重定向，498 复用 PKCE 刷新后最多重试一次；不注册 SDK token，不把凭据放进 URL 或 SDK 请求选项。图层服务和非 JSON 资源仍匿名加载。加载失败或超时会结束并提供 Retry，换图/登出会取消旧加载。
-- **builder 每次改 intent 或 catalog，预览里 app 的对话都会重置**，因为 app 的 agent 按它们创建。
+- **私有图层服务尚不支持。** 私有 WebMap 只在读 Portal JSON 时带登录，图层服务仍匿名加载。
+- **字符串值不存在时静默返回 0 条。** 比较前先核对取值只是提示词的偏好，代码没有保证。
 - **登录只能续到 refresh token 过期**（devext 上一小时），之后回到登录页，页面上的对话会丢。
 - **schema 全量内联。** 大 WebMap 会直接拒绝，此时需要 embedding 检索。
 - **没有写操作和编辑**（需要先有确认卡片），开场是 Host 写的固定 surface（图层 + 起手问题），不由模型生成；没有流式渲染。
