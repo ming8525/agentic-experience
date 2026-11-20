@@ -20,11 +20,9 @@ not written elsewhere.
 
 ## Open, in the order proposed
 
-1. A string comparison with a value the layer does not hold returns 0 silently in
-   `queryFeatures` / `setLayerFilter`; checking values first is only a prompt preference. Proposed: on 0 matches, the reply lists the field's actual values.
-2. Live validation on a multi-layer and a larger map (schema budget, `SchemaIndex`).
-3. Private layer services, starting from a real service and its identity requirements.
-4. Later candidates: apps as Portal items; streaming; code splitting the bundle.
+1. Live validation on a multi-layer and a larger map (schema budget, `SchemaIndex`).
+2. Private layer services, starting from a real service and its identity requirements.
+3. Later candidates: apps as Portal items; streaming; code splitting the bundle.
 
 ## Live runs
 

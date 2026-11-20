@@ -99,6 +99,11 @@ const RELATION_TEXT: Record<SpatialRelation, string> = {
 
 /** Source features a spatial condition may combine into one shape: one service page. */
 export const MAX_SPATIAL_SOURCE = 1000;
+/** Distinct values a field is read for at most, most common first. */
+const MAX_DISTINCT_VALUES = 100;
+/** Fields of a where clause checked when it matched nothing, and the values named for each. */
+const MAX_CHECKED_FIELDS = 3;
+const NAMED_VALUES = 20;
 
 /** What a group of features with no value is shown as: no words, so no language. */
 export const NO_VALUE = "—";
@@ -193,6 +198,24 @@ export function formatDate(value: unknown): unknown {
 
 function quoteList(names: readonly string[]): string {
   return names.join(", ");
+}
+
+const STRING_LITERAL = "'(?:[^']|'')*'";
+const EQUALS = new RegExp(`([A-Za-z_][\\w.]*)\\s*=\\s*(${STRING_LITERAL})`, "g");
+const IN_LIST = new RegExp(`([A-Za-z_][\\w.]*)\\s+IN\\s*\\(((?:\\s*${STRING_LITERAL}\\s*,?)+)\\)`, "gi");
+
+/** The string values a where clause compares a field with, by `=` or `IN`: what a model types from memory. */
+function stringComparisons(where: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  const add = (field: string, literal: string) => {
+    const values = found.get(field) ?? [];
+    found.set(field, [...values, literal.slice(1, -1).replaceAll("''", "'")]);
+  };
+  for (const [, field, literal] of where.matchAll(EQUALS)) add(field!, literal!);
+  for (const [, field, list] of where.matchAll(IN_LIST)) {
+    for (const [literal] of list!.matchAll(new RegExp(STRING_LITERAL, "g"))) add(field!, literal);
+  }
+  return found;
 }
 
 function sampleText(rows: readonly Row[]): string {
@@ -784,28 +807,72 @@ export function createMapSession(port: MapPort): MapSession {
       `Bind these paths to show the values — one row's at ${path}/rows/<n>/<column> — rather than typing them; the words about them are yours.`,
       ...(presented.length > 0
         ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
-        : ["No rows."]),
+        : ["No rows.", ...(total === 0 ? await unseenValues(layer, asked) : [])]),
     ].join("\n");
     return { text, focus: { id: result.id, text: description, layerId: layer.id } };
   }
 
-  async function fieldValues(args: Record<string, unknown>): Promise<string> {
-    const layer = layerNamed(requiredString(args, "layer"));
-    const field = fieldNamed(layer, requiredString(args, "field"));
-    const rows = await port.query(layer.id, {
+  /** A field's values across the whole layer, most common first, with how many features have each. */
+  function distinctValues(layer: LayerInfo, field: FieldInfo): Promise<readonly Row[]> {
+    return port.query(layer.id, {
       where: "1=1",
       outFields: [field.name],
       groupBy: [field.name],
       statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
       orderBy: ["count DESC"],
-      num: 100,
+      num: MAX_DISTINCT_VALUES,
     });
+  }
+
+  /**
+   * When a where clause matched nothing: each string value it compares that no
+   * feature of the layer holds, and the values the field does hold. A model
+   * that guessed a value learns it here, in the same reply, rather than taking
+   * the zero for an answer.
+   */
+  async function unseenValues(layer: LayerInfo, where: string | undefined): Promise<string[]> {
+    if (!where) return [];
+    try {
+      return await unseenValuesOf(layer, where);
+    } catch {
+      return []; // Advice, not the answer: a failed lookup leaves the reply as it was.
+    }
+  }
+
+  async function unseenValuesOf(layer: LayerInfo, where: string): Promise<string[]> {
+    const notes: string[] = [];
+    for (const [name, compared] of [...stringComparisons(where)].slice(0, MAX_CHECKED_FIELDS)) {
+      const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
+      if (!field || field.type !== "string") continue;
+      const rows = await distinctValues(layer, field);
+      const held = rows.map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
+      const complete = rows.length < MAX_DISTINCT_VALUES;
+      const missing: string[] = [];
+      for (const value of new Set(compared)) {
+        if (held.includes(value)) continue;
+        // Past the most common values, a value may still be there: ask the service.
+        if (!complete && await port.count(layer.id, `${field.name} = '${value.replaceAll("'", "''")}'`) > 0) continue;
+        missing.push(value);
+      }
+      if (missing.length === 0) continue;
+      const near = missing.flatMap((value) => held.filter((each) => each.toLowerCase() === value.toLowerCase()));
+      notes.push(`No feature of "${layer.title}" has ${field.name} ${quoteList(missing.map((value) => JSON.stringify(value)))}; values are exact and case-sensitive.`
+        + (near.length ? ` The layer has ${quoteList(near.map((value) => JSON.stringify(value)))}.` : "")
+        + ` Its most common values: ${quoteList(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`);
+    }
+    return notes;
+  }
+
+  async function fieldValues(args: Record<string, unknown>): Promise<string> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    const field = fieldNamed(layer, requiredString(args, "field"));
+    const rows = await distinctValues(layer, field);
     const values = rows.map((row) => {
       const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
       return `  ${JSON.stringify(value)} (${String(row["count"])})`;
     });
     return [
-      `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === 100 ? " or more" : ""} distinct value(s) across the whole layer, most common first:`,
+      `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === MAX_DISTINCT_VALUES ? " or more" : ""} distinct value(s) across the whole layer, most common first:`,
       ...values,
       "Use these exact values, quoted as shown, in a where clause.",
     ].join("\n");
@@ -948,7 +1015,8 @@ export function createMapSession(port: MapPort): MapSession {
     return {
       ...(aimed ? { focus: aimed } : {}),
       text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
-        + (previousText ? ` It replaced the previous filter ${previousText}.` : ""),
+        + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
+        + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : ""),
     };
   }
 

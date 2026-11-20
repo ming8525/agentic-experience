@@ -235,6 +235,32 @@ test("getFieldValues lists exact values, most common first, across the whole lay
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
 });
 
+test("a clause that matches nothing is told which compared values the layer does not hold, and which it does", async () => {
+  const { map, call } = setup();
+  const types = [{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "BATTERY", count: 53 }];
+  const arrests = [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }];
+  // The query, then each field's values.
+  map.rows = [[], types, arrests];
+  const text = await call("queryFeatures", {
+    layer: "crimes", description: "x", where: "primary_ty = 'Robbery' AND Arrest IN ('TRUE', 'Y''es')",
+  });
+  assert.match(text, /No feature of "ChicagoCr" has Primary_Ty "Robbery"; values are exact and case-sensitive\. The layer has "ROBBERY"\. Its most common values: "ROBBERY" \(59\), "BATTERY" \(53\)\./);
+  assert.match(text, /No feature of "ChicagoCr" has Arrest "Y'es";/);
+  assert.doesNotMatch(text, /has Arrest "TRUE"/);
+
+  map.calls.length = 0;
+  map.rows = [types];
+  const filtered = await call("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'ROBBERY' AND Location_D = 'STREET'" });
+  assert.match(filtered, /0 of 0 features drawn\./);
+  assert.doesNotMatch(filtered, /Primary_Ty "ROBBERY"/, "a held value is not reported");
+  assert.match(filtered, /has Location_D "STREET"/);
+
+  map.calls.length = 0;
+  map.counts["Year = 2015"] = 3;
+  await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015" });
+  assert.equal(map.queries().length, 1, "a clause that matched is not checked");
+});
+
 test("a filter checks its clause, counts what it keeps, replaces the last one, and clears", async () => {
   const { map, call } = setup();
   map.counts["Arrest = 'FALSE'"] = 105;
@@ -475,6 +501,7 @@ test("a filter may keep a place; queries run inside it, and a second place is re
   map.counts["state_name = 'Colorado'"] = 1;
   map.counts["pop2000 > 1000"] = 12;
   map.counts["1=1"] = 3500;
+  map.counts["(pop2000 > 1000) AND (st = 'CO')"] = 2;
   const set = await call("setLayerFilter", { layer: "cities", where: "pop2000 > 1000", spatial: { layer: "states", where: "state_name = 'Colorado'", relation: "inside" } });
   assert.match(set, /set to pop2000 > 1000, and only features inside 1 feature of "USA - States" where state_name = 'Colorado': 12 of 3500/);
   assert.deepEqual(map.filterOf("cities"), { where: "pop2000 > 1000", spatial: colorado });
