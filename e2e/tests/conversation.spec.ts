@@ -389,13 +389,95 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("the builder opens with its steps, before any model call; its first step opens the map picker, and once a map is open its draft button is the author's first message, after which the opening goes; the app is proposed as a card, Apply writes it, and its Undo takes it back; the preview's conversation before that stays above a divider, inert, and what it left on the map goes; a changed map is a card that says what is not there, and the app is saved for it once the author keeps it or rewrites it, a rewrite in a new conversation", async ({ page }) => {
+test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
+  const ideas = "Explore app ideas";
+  const directions = [
+    { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood." },
+    { title: "Reporter case lookup", description: "Let reporters find a report by number and locate it on the map." },
+  ];
+  const stubs = await stub(page, { privateMap: true, model: [
+    { call: "offerAppIdeas", args: { ideas: directions, question: "Which direction would you like to explore?" } },
+    { say: "What would community workers want to look up in an individual report?" },
+    { call: "send_ui", args: { say: "Who will open it first?", ui: [
+      'root = Column([residents, organizers])',
+      'residents = ChoiceRow("Residents", "Starters ask about their own neighborhood.", true, Event("ask", {text: "Residents"}))',
+      'organizers = ChoiceRow("Organizers", "Starters compare areas ahead of a meeting.", true, Event("ask", {text: "Organizers"}))',
+    ].join("\n") } },
+  ] });
+  await seedCredential(page);
+  await page.goto("/build");
+  const preview = page.getByRole("region", { name: "Preview", exact: true });
+  const opening = page.locator('[data-surface="builder-0"]');
+  const builder = page.getByRole("region", { name: "Build the app" });
+  await expect(preview).toHaveCount(0);
+  const choose = async (id: string) => {
+    await page.getByRole("button", { name: /^Map: / }).click();
+    const picker = page.getByRole("dialog");
+    await picker.getByLabel("Web map item id").fill(id);
+    await picker.getByRole("button", { name: "Open" }).click();
+  };
+  const basemap = page.getByRole("region", { name: "Default map" });
+  await expect(basemap.locator("canvas").first()).toBeVisible();
+  await expect(basemap.getByText("Natural Earth", { exact: false }).first()).toBeVisible();
+  await choose(ITEM_ID);
+  await expect(opening.getByRole("button")).toHaveText([ideas]);
+  await choose(OTHER_ITEM_ID);
+  await expect(page.getByRole("button", { name: /^Map: ChicagoCr without arrests/ })).toBeVisible();
+  await expect(opening.getByRole("button")).toHaveText([ideas]);
+  expect(stubs.modelRequests).toHaveLength(0);
+  await opening.getByRole("button", { name: ideas, exact: true }).click();
+  const choices = builder.locator('[data-surface="builder-1"]');
+  await expect(choices.getByRole("button")).toHaveCount(2);
+  for (const { title, description } of directions) {
+    await expect(choices.getByRole("button", { name: title, exact: true })).toHaveAccessibleDescription(description);
+    await expect(builder.getByText(description, { exact: true })).toHaveCount(1);
+  }
+  await expect(builder.locator(".chat-user")).toHaveText(ideas);
+  await expect(opening).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(1);
+  const brainstorm = stubs.modelRequests[0]!.body;
+  expect(brainstorm.tools?.map(tool => tool.name)).toEqual(["offerAppIdeas"]);
+  const metadata = JSON.stringify(brainstorm.input);
+  for (const value of ["ChicagoCr without arrests", "Explore reported incidents by type and year.", "Primary_Ty", "point"]) expect(metadata).toContain(value);
+  expect(metadata).not.toContain("Arrest"); // This field belongs to the previous map.
+  expect(metadata).not.toContain("HY290547"); // Never a feature row.
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  const input = builder.getByRole("textbox", { name: "Ask the builder" });
+  await input.fill("The second idea, but for community workers."); await input.press("Enter");
+  await expect(builder.getByText(/^What would community workers/)).toBeVisible();
+  const followup = JSON.stringify(stubs.modelRequests[1]!.body.input);
+  directions.forEach(({ title, description }, i) => expect(followup).toContain(`${i + 1}. ${title}: ${description}`));
+  expect(stubs.modelRequests[1]!.body.tools?.some(tool => tool.name === "proposeApp")).toBe(true);
+
+  const first = choices.getByRole("button", { name: directions[0]!.title, exact: true });
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: viewport.height });
+  await choices.getByRole("button", { name: directions[1]!.title }).click({ trial: true }); // The last choice remains reachable without unfolding.
+  await first.press("Enter");
+  await expect(builder.getByText("Who will open it first?")).toBeVisible();
+  await expect(builder.locator('[data-surface="builder-3"]').getByRole("button", { name: "Residents", exact: true }))
+    .toHaveAccessibleDescription("Starters ask about their own neighborhood.");
+  await expect(builder.locator(".chat-user").last()).toHaveText(directions[0]!.title);
+  const selection = stubs.modelRequests[2]!.body;
+  expect(selection.tools?.some(tool => tool.name === "proposeApp")).toBe(true); // A choice is the author's answer to the one builder.
+  expect(JSON.stringify(selection.input)).toContain(`1. ${directions[0]!.title}: ${directions[0]!.description}`);
+  await expect(builder.getByRole("button", { name: "Apply draft" })).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await page.setViewportSize(viewport);
+  await choose(ITEM_ID);
+  await expect(first).toBeDisabled();
+  expect(stubs.modelRequests).toHaveLength(3);
+});
+
+test("a draft must be applied before the preview opens; edits reset its conversation, Undo can remove the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const stubs = await stub(page, {
     model: [
       { call: "proposeApp", args: { title: "Case finder", intent: longPurpose, catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
+      { call: "setGuidance", args: { guidance: "Give short answers." } }, { say: "Updated the answer preference." },
       { say: "Nothing is filtered." },
       { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "For this map." } },
     ],
@@ -404,40 +486,59 @@ test("the builder opens with its steps, before any model call; its first step op
   await page.goto("/build");
 
   const opening = page.locator('[data-surface="builder-0"]');
-  await expect(opening.getByText("None is open yet.")).toBeVisible();
-  const draft = opening.getByRole("button", { name: "Draft this app for me." });
-  await expect(draft).toBeDisabled();
+  await expect(opening.getByRole("button")).toHaveText(["Choose a map"]);
   expect(stubs.modelRequests).toEqual([]);
 
-  await opening.getByRole("button", { name: "Choose", exact: true }).click();
+  await opening.getByRole("button", { name: "Choose a map", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Choose a web map" });
   await picker.getByLabel("Web map item id").fill(ITEM_ID);
   await picker.getByRole("button", { name: "Open" }).click();
-  await expect(opening.getByText(/ is open\.$/)).toBeVisible();
+  await expect(opening.getByRole("button", { name: "Explore app ideas" })).toBeEnabled();
+  const preview = page.getByRole("region", { name: "Preview", exact: true });
+  await expect(preview).toHaveCount(0);
+  const browsing = page.getByRole("region", { name: "Selected map", exact: true });
+  const mapSurface = browsing.locator(".esri-view-surface");
+  await expect(mapSurface).toBeVisible();
+  const sameView = await mapSurface.elementHandle();
+  const itemReads = () => stubs.requests.filter((r) => r.url.includes(`/content/items/${ITEM_ID}/data`)).length;
+  const beforeApply = itemReads();
+  await expect(browsing.getByRole("textbox")).toHaveCount(0);
 
-  await draft.click();
+  const edit = page.getByRole("textbox", { name: "Ask the builder" });
+  const request = "Draft an app for officers to find cases by type and place.";
+  await edit.fill(request); await edit.press("Enter");
   await expect(page.getByText("Here is a draft.")).toBeVisible();
   // Started: the opening goes; the map is changed from the header.
   await expect(opening).toHaveCount(0);
-  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The author says: Draft this app for me.");
+  expect(stubs.modelRequests).toHaveLength(1);
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
 
   // Proposed, not written: the definition waits for the author.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 400, height: viewport.height }); // The long proposal folds on a narrow screen.
   const card = page.locator('[data-surface="builder-1"]');
-  const fold = card.getByRole("button", { name: "Show all" });
+  const fold = card.getByRole("button", { name: "Show details" });
   await expect(fold).toHaveAttribute("aria-expanded", "false");
-  const apply = card.getByRole("button", { name: "Apply", exact: true });
-  // isVisible alone is true even for an action clipped below the fold.
-  const bounds = await apply.boundingBox();
-  expect(bounds!.y + bounds!.height).toBeLessThan((await fold.boundingBox())!.y);
+  const apply = card.getByRole("button", { name: "Apply draft", exact: true });
+  await expect(card.getByText("Answer preference", { exact: true })).toHaveCount(0);
+  await fold.click();
+  await expect(card.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByText("Opens with", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Hide details" }).click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await apply.click();
+  await expect(preview).toHaveCount(0);
+  await apply.click(); // A real click while folded: details never cover the action.
   await expect(card.getByRole("button", { name: "Applied" })).toBeDisabled();
   await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
   await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+  await page.setViewportSize(viewport);
 
   // The applied app, tried in the preview: a filter on its map.
-  const preview = page.locator(".builder-preview");
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
+  await expect(tryApp).toBeVisible();
+  expect(await sameView!.evaluate((element) => element.isConnected)).toBe(true);
+  expect(itemReads(), "Apply reuses the map already opened for browsing").toBe(beforeApply);
   const starter = preview.getByRole("button", { name: "Which type of case is most common?" });
   await expect(starter).toBeVisible();
   await tryApp.fill("Only arrests.");
@@ -445,14 +546,8 @@ test("the builder opens with its steps, before any model call; its first step op
   await expect(starter).toHaveCount(0);
   await expect(preview.getByText("Only arrests are drawn now.")).toBeVisible();
 
-  const change = page.locator('[data-surface="builder-change-1"]');
-  await expect(change.getByText(/^Applied: Case finder\./)).toBeVisible();
-  await change.getByRole("button", { name: "Undo" }).click();
-  await expect(change.getByRole("button", { name: "Undone" })).toBeDisabled();
-  await expect(page.locator(".builder-summary-intent")).toHaveText(/^No intent yet\./);
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await expect(card.getByRole("button", { name: "Apply" })).toBeEnabled();
-  expect(stubs.modelRequests, "Apply and Undo ask no model").toHaveLength(3);
+  await edit.fill("Use short answers."); await edit.press("Enter");
+  await expect(page.getByText("Updated the answer preference.")).toBeVisible();
 
   // A changed app is a new conversation: the one before is folded above a divider, read when opened, not used, not carried.
   const earlier = preview.locator(".chat-earlier");
@@ -466,12 +561,23 @@ test("the builder opens with its steps, before any model call; its first step op
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
-  const told = JSON.stringify(stubs.modelRequests[3]!.body.input);
+  const told = JSON.stringify(stubs.modelRequests[5]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 
-  // Another map, lacking a field the app's had: the Host asks, naming it; nothing is saved for a map until the author chooses.
-  await card.getByRole("button", { name: "Apply" }).click();
+  await page.locator('[data-surface="builder-change-2"]').getByRole("button", { name: "Undo" }).click();
+  const change = page.locator('[data-surface="builder-change-1"]');
+  await expect(change.getByText(/^Applied: Case finder\./)).toBeVisible();
+  await change.getByRole("button", { name: "Undo" }).click();
+  await expect(change.getByRole("button", { name: "Undone" })).toBeDisabled();
+  await expect(page.locator(".builder-summary-intent")).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await expect(browsing.locator(".esri-view-surface")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(6);
+  await card.getByRole("button", { name: "Apply draft" }).click();
+  await expect(tryApp).toBeEnabled();
+  // Another map lacks a field: the Host asks whether to keep or rewrite.
   await page.getByRole("button", { name: /^Map: / }).click();
   await picker.getByLabel("Web map item id").fill(OTHER_ITEM_ID);
   await picker.getByRole("button", { name: "Open" }).click();
@@ -480,6 +586,7 @@ test("the builder opens with its steps, before any model call; its first step op
   await expect(page.locator(".builder-summary-elsewhere")).toBeVisible();
   const save = page.getByRole("button", { name: "Save" });
   await expect(save).toBeDisabled();
+  await expect(preview).toHaveCount(0);
   await moved.getByRole("button", { name: "Keep it for this map" }).click();
   await expect(moved.getByRole("button", { name: "Kept" })).toBeDisabled();
   await expect(save).toBeEnabled();
@@ -489,12 +596,12 @@ test("the builder opens with its steps, before any model call; its first step op
   const building = page.locator(".builder-conversation");
   await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
   await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
-  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 1 question");
+  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 2 questions");
   await expect(save).toBeDisabled();
-  const rewrite = JSON.stringify(stubs.modelRequests[4]!.body.input);
+  const rewrite = JSON.stringify(stubs.modelRequests[6]!.body.input);
   expect(rewrite).toContain("The author says: Write this app again for this map.");
-  expect(rewrite, "the conversation before is not carried").not.toContain("Draft this app for me.");
-  await page.locator('[data-surface="builder-2"]').getByRole("button", { name: "Apply" }).click();
+  expect(rewrite, "the conversation before is not carried").not.toContain(request);
+  await page.locator('[data-surface="builder-3"]').getByRole("button", { name: "Apply draft" }).click();
   await expect(save).toBeEnabled();
 });
 
@@ -550,7 +657,7 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(reference).toContainText("These records can be located.");
   await reference.getByRole("button", { name: "Remove reference" }).click();
   await expect(reference).toHaveCount(0);
-  const draftInput = builder.getByRole("textbox", { name: "Describe the app" });
+  const draftInput = builder.getByRole("textbox", { name: "Ask the builder" });
   await expect(draftInput).toBeFocused();
   await expect(draftInput).toHaveValue("Keep that presentation for future review questions.");
   await select.click();
@@ -580,7 +687,7 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(preview.getByText("Review these records.")).toBeVisible();
   expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).toContain(guidance);
   expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).not.toContain("These records can be located.");
-  const compose = builder.getByRole("textbox", { name: "Describe the app" });
+  const compose = builder.getByRole("textbox", { name: "Ask the builder" });
   await compose.fill("Only change who the app is for."); await compose.press("Enter");
   await expect(builder.getByText("Changed the purpose.")).toBeVisible();
   await save.click();

@@ -68,7 +68,7 @@ test("a failed private map or layer ends loading without signing out; retry work
     await page.getByRole("textbox", { name: "Web map item id" }).fill(itemId);
     await page.getByRole("button", { name: "Open", exact: true }).click();
   };
-  const error = page.locator(".map-app-status[role=alert]");
+  const error = page.getByRole("alert");
   await expect(error).toContainText("cannot access this map");
   await page.getByRole("textbox", { name: "App title" }).fill("Changed before the map loaded");
   await expect(page.getByRole("button", { name: /^Map: Could not load/ })).toBeVisible();
@@ -99,7 +99,9 @@ test("a failed private map or layer ends loading without signing out; retry work
   release();
   holdItem = false;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  const ideas = page.getByRole("button", { name: "Explore app ideas" });
+  await expect(ideas).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Preview", exact: true })).toHaveCount(0);
 
   // Start another load with an unanswered item, then change away while it is pending.
   await page.reload();
@@ -113,7 +115,7 @@ test("a failed private map or layer ends loading without signing out; retry work
   await cancelled;
   await expect(page.getByRole("button", { name: /^Map: ChicagoCr without arrests/ })).toBeVisible();
   release();
-  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  await expect(ideas).toBeEnabled();
 
   held = new Promise<void>((resolve) => { release = resolve; });
   const signingOutItem = page.waitForRequest((request) => request.url().startsWith(`${itemURL}?`));

@@ -10,16 +10,27 @@
  * nothing a model writes becomes HTML.
  */
 
-import { A2uiSurface, type ReactCatalogComponent } from "@a2ui/react";
+import { createContext, useContext, type ReactNode } from "react";
+import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
+import { actionCardApi } from "./action-card.js";
 import type { AnswerSurface } from "./surface.js";
 
-export function SurfaceView({ answer }: { readonly answer: AnswerSurface<ReactCatalogComponent> }) {
+type Frame = (body: ReactNode, action?: ReactNode) => ReactNode;
+const CardFrame = createContext<Frame | undefined>(undefined);
+
+export const actionCard = createComponentImplementation(actionCardApi, ({ props, buildChild }) => {
+  const frame = useContext(CardFrame);
+  const body = buildChild(props.body), action = buildChild(props.action);
+  return frame ? <CardFrame.Provider value={undefined}>{frame(body, action)}</CardFrame.Provider> : <>{body}{action}</>;
+}) as ReactCatalogComponent;
+
+/** Ordinary answers fill the frame. An ActionCard root gives the same frame its two children separately. */
+export function renderSurface(answer: AnswerSurface<ReactCatalogComponent>, frame: Frame) {
   const surface = answer.surface;
   if (!surface) return null;
-  return (
-    <div className="a2ui-light">
-      <A2uiSurface surface={surface} />
-    </div>
-  );
+  const view = <div className="a2ui-light"><A2uiSurface surface={surface} /></div>;
+  return surface.componentsModel.get(surface.rootId)?.type === actionCardApi.name
+    ? <CardFrame.Provider value={frame}>{view}</CardFrame.Provider>
+    : frame(view);
 }

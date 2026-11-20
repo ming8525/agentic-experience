@@ -20,9 +20,15 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   your web maps on the signed-in portal, or an item id), whether it is saved, Save and Open
   app. On the left, a conversation writes what the app is for, which catalogs its answers
   may use and the questions it opens with (tools `setTitle`, `setIntent`, `setGuidance`, `setCatalogs`,
-  `setStarters`), with the current definition shown above it; it opens with the three steps
-  and a "Draft this app for me" button, drawn by the Host. On the right, the app itself as
-  its preview, its chat open as its users will first see it. The chat bubble with a plus at the lower
+  `setStarters`, and `getFieldValues` so a starter names values the map holds), with the current draft shown above it. On the right, a new app starts with
+  a browsable basemap. Choosing a web map opens it there without calling the model. An author
+  can type their own idea or draft request, or click **Explore app ideas**. The first ideas
+  reply offers directions as clickable rows, each describing who would use the app and why.
+  Picking one hands it to the builder, which proposes a draft or first asks one question whose choices are drawn as the same rows. Typing “the second one, but for
+  a different audience” works too. If the map gives too little context, the builder can ask a question instead.
+  **Apply draft** in the proposal footer opens the app chat alongside the same map, keeping the author's view.
+  A saved app opens for editing with its preview.
+  The chat bubble with a plus at the lower
   right of a completed exchange attaches its question and answer to the builder composer. Hovering
   or keyboard-focusing the icon shows **Reference in Builder** and outlines the whole exchange. The chip shows the original question and
   the answer sentence; × removes it without discarding typed feedback. Sending shares that example
@@ -113,7 +119,7 @@ statistic and a calculated column as sent, and refused where the layer does not 
 it; a statistics row's button zooming by `ref`, a follow-up within it by `base`, a filter
 that keeps a place; a named place found with one unstored geocode; a chart drawn by vega, a
 mark per bound row; a saved app opening with its starters, no model call, and a starter
-asking itself; the builder opening with its steps, its draft button asking; a layer
+asking itself; choosing a map without a model call, discussing app ideas or typing a draft request directly; a layer
 lacking a baseline capability stops the map.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
@@ -122,6 +128,23 @@ asks the real model about ChicagoCr and expects 134. Traces, videos and screensh
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
+
+**Builder ideas check (2026-11-20):** In Chromium with the ChicagoCr fixture, a real GPT-6 Sol
+response offered “Explore local incident history” and “Investigate arrest patterns” as clickable
+rows. Clicking the second discussed a journalist's visit without draft tools (a choice now goes to the builder itself); a typed follow-up
+adapted it for community workers. A separate GPT-6 Astra run on a representative US Major Cities
+schema offered two directions in Chinese; with just an object ID and no meaningful layer title it
+asked for context instead. These runs used a local model endpoint, not a signed-in Portal map.
+
+**Builder starters check (2026-11-20):** Signed in, with the real model, on ChicagoCr. Asked for
+starters about specific districts and incident types, the builder read `District` and `Primary_Ty`
+with `getFieldValues` before proposing, and named districts 7, 3 and 8 (the three with the most
+records) and only types the layer holds. Choosing the residents' direction also read two fields
+first and proposed at once, with no map-pointing or filter instructions in the intent. Asked for
+starters without specific values, it proposed with no read. In the applied preview, four district
+and type questions answered 6, 6, 5/3/3 and 2 records, each matching a direct REST count. Before
+this, guessed starters named Ward 1 (3 records) and District 1 (1). Combinations of two values are
+not checked; time to the proposal was not measured.
 
 ## Model connection
 

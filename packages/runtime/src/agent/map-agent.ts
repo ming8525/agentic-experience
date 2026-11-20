@@ -93,12 +93,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
 
   const model = options.model ?? (() => {
     if (!connection) throw new Error("a map agent needs a connection or an explicit model");
-    return new ArcGISResponsesModel({
-      baseURL: connection.baseURL,
-      model: connection.model,
-      getArcGISToken: () => connection.getToken?.() ?? connection.token,
-      onAuthenticationRejected: connection.onCredentialRejected,
-    });
+    return ArcGISResponsesModel.fromConnection(connection);
   })();
 
   function refuse(submission: Submission, error: unknown, advice?: string): string {

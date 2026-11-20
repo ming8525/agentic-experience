@@ -40,8 +40,11 @@ carries only preferences, and every rule is general — no map's names anywhere 
   session tools' schemas.
 - `session.ts` stays one file: one closure owns the session's state.
 - Openings are drawn by the Host, not the model, as official samples do: the app shows its
-  layers and the starters the builder wrote (stored, author-editable); the builder shows its
-  steps and a draft button. A generated opening waits for a live run that needs it.
+  layers and the starters the builder wrote (stored, author-editable). On a new app the builder
+  shows a basemap, then the selected web map alongside a single **Explore app ideas** button.
+  Suggested directions appear as clickable rows. A click is the author choosing it: the builder drafts or asks one question that changes the app; a typed follow-up
+  can refer to any idea or request a draft directly. Applying the first draft opens the app chat
+  on that map. The app opening itself is not model-generated.
 
 ## Builder slices and next decisions
 

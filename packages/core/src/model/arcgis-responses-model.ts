@@ -14,6 +14,7 @@ import { ChatOpenAI, ChatOpenAIResponses, type ChatOpenAICallOptions } from "@la
 import type { BaseMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
+import type { ConnectionSettings } from "./dialogue-safety.js";
 import {
   ArcGISResponsesError, assertNotAborted, assertNoCredential, assertValidResponsePayload, fail,
   isAuthenticationCode, isPermissionCode, record, RESPONSES_LIMITS,
@@ -344,6 +345,14 @@ function toSafeError(error: unknown, signal?: AbortSignal): ArcGISResponsesError
 
 export class ArcGISResponsesModel extends ChatOpenAI {
   readonly #state: TransportState;
+
+  static fromConnection(connection: ConnectionSettings): ArcGISResponsesModel {
+    return new ArcGISResponsesModel({
+      baseURL: connection.baseURL, model: connection.model,
+      getArcGISToken: () => connection.getToken?.() ?? connection.token,
+      onAuthenticationRejected: connection.onCredentialRejected,
+    });
+  }
 
   constructor(config: ArcGISResponsesConfig) {
     if (!config || typeof config.model !== "string" || !config.model.trim() || typeof config.getArcGISToken !== "function" ||

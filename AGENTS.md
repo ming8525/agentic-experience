@@ -50,13 +50,19 @@ We are validating a pattern, not finishing a case.
   the app's page from the runtime, so the preview is the app; **the runtime never imports
   the builder** (`tests/boundaries.test.ts`). Both conversations share `packages/chat`
   (the transcript and `ChatView`). It chooses an app's catalogs from its intent, each told by
-  what it lets an answer do (`APP_CATALOG_USES`), and writes the starters with the intent.
-  Both open with a surface the Host draws: the app with its layers and starters, the builder
-  with its steps and a draft button (`builder-opening.ts`, the layout and display parts). The
-  builder's names the open map from its data model, its first step opens the map picker (a
-  button the page answers), and its draft buttons stay disabled, by the Button's own checks,
-  until a map is open. It is a way in: once the author says anything it leaves the transcript,
-  the map is changed from the header, and what else an author needs is the conversation's. The preview's chat starts open, so the author sees what users first see.
+  what it lets an answer do (`APP_CATALOG_USES`), and writes the starters with the intent; a value a starter names is one it read with the map's own `getFieldValues` (a session of its own over the open map, which only queries).
+  The Host draws both openings. A new Builder shows an anonymous basemap beside a single
+  invitation to choose a map. Selecting a web map opens it for browsing; its view supplies
+  the metadata. Selecting or switching maps makes no model request. The only opening action then is
+  **Explore app ideas**: one structured model response supplies up to two titles and descriptions
+  grounded in the map's title, optional summary and layer schema, plus a question. The Host draws
+  each direction as a single A2UI `ask` row; a clarification with no ideas stays text. A row is
+  available only on its source map; selecting it is the author's answer to the one builder conversation, which drafts or asks one question that changes a part of the app, its choices drawn as the same rows (`ChoiceRow`, which only `ask`).
+  Titles and descriptions stay in order in the dialogue, never in the app's saved starters. The author can instead type
+  their own idea or request a draft directly. The opening leaves on the author's
+  first message. Applying or keeping a draft opens the app chat beside the same map without
+  reloading it. Undoing the first Apply closes the chat and clears its map effects, leaving
+  the map browsable. An existing app opens with its preview and no discovery request.
   A changed app is a new conversation in the preview: the one before is folded above a divider,
   `inert` and never carried to the model, and what it left on the map goes (`MapPort.reset`:
   no filter, highlight or place mark, the web map's own view).
@@ -245,7 +251,8 @@ Protocol v1.0 from `@a2ui/agent`, `@a2ui/web_core` and `@a2ui/react`, used only 
 - Answers are themed only through the official `--a2ui-*` variables
   (`packages/web/src/styles.css`), never by what the model writes. The chat draws one
   frame per answer; a Card is flat inside it. A tall answer is folded to the frame's height
-  with "Show all" (`ChatView`), never scrolled inside the chat; an answer has no height of
+  with "Show all" (`ChatView`); a proposal folds only its body, keeping its action in the footer
+  beside "Show details". Answers are never scrolled inside the chat; an answer has no height of
   its own. A chart takes its text and rule colours from the same variables. `/dev/gallery`
   (dev only, not built) draws real answers recorded from live runs
   (`apps/app/src/dev/answers.json`; a page that sets `globalThis.__a2uiRecord` collects
@@ -297,5 +304,5 @@ existing test to adding one.
 ## Scope of work
 
 Small vertical slices, not a platform. Keep docs proportional to code; live results go in
-`README.md`. Not done, deliberately: a generated opening turn, streaming, writes and edits (no
+`README.md`. Not done, deliberately: a generated end-user app opening, streaming, writes and edits (no
 confirmation card yet), A2UI outside the chat, code splitting the bundle.

@@ -70,6 +70,7 @@ export interface ProposalState {
   /** Made for the map open now. */
   readonly here: boolean;
   readonly current: boolean;
+  readonly opensPreview: boolean;
 }
 
 export interface Proposals {
@@ -100,7 +101,8 @@ export function createProposals(): Proposals {
       return entry && !entry.applied && entry.itemId === itemId ? { id: last!, proposal: entry.proposal } : undefined;
     },
     states(itemId, parts) {
-      return [...kept.values()].map(({ surfaceId, applied, itemId: madeFor, beforeReview }) => ({ surfaceId, applied, here: madeFor === itemId, current: !beforeReview || sameParts(parts, beforeReview) }));
+      const opensPreview = !parts.intent || parts.writtenFor !== itemId;
+      return [...kept.values()].map(({ surfaceId, applied, itemId: madeFor, beforeReview }) => ({ surfaceId, applied, here: madeFor === itemId, current: !beforeReview || sameParts(parts, beforeReview), opensPreview }));
     },
     apply(context, target) {
       const id = context["id"];
@@ -126,41 +128,40 @@ export function createProposals(): Proposals {
   };
 }
 
-// Keep Apply beside the fixed heading: the shared answer frame can fold the details below it.
-const HEADER = `apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/current, message: "The draft has changed since this suggestion."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
-header = Row([label, apply], justify="spaceBetween", align="center")`;
+const FRAME = `apply = Button(Text($/apply/label), "primary", checks=[{condition: $/apply/fresh, message: "This proposal is applied."}, {condition: $/apply/current, message: "The draft has changed since this suggestion."}, {condition: $/apply/here, message: "This proposal was made for another map."}, {condition: $/apply/idle, message: "Wait for the builder to finish."}], action=Event("${APPLY_PROPOSAL_ACTION}", {id: $/proposal/id}))
+root = ActionCard(body, apply)`;
 
-const CARD = `label = Text("Proposed app", "caption")
+const card = (hasGuidance: boolean) => `label = Text("Proposed app", "caption")
 title = Heading($/proposal/title, 2)
 purpose = Field("What it is for", $/proposal/intent)
-preference = Field("Answer preference", $/proposal/guidance)
+${hasGuidance ? 'preference = Field("Answer preference", $/proposal/guidance)' : ""}
 answers = Field("Answers can also use", $/proposal/catalogs)
 opens = Field("Opens with", $/proposal/starters)
-${HEADER}
-root = Column([header, title, purpose, preference, answers, opens])`;
+body = Column([label, title, purpose, ${hasGuidance ? "preference, " : ""}answers, opens])
+${FRAME}`;
 
 /** The card's button: Apply while it can be, and why not when it cannot. */
-const applyState = ({ applied, here, idle, current }: { applied: boolean; here: boolean; idle: boolean; current: boolean }) => ({
+const applyState = ({ applied, here, idle, current, opensPreview }: Omit<ProposalState, "surfaceId"> & { idle: boolean }) => ({
   fresh: !applied, current,
   here,
   idle,
-  label: applied ? "Applied" : !here ? "For another map" : current ? "Apply" : "Draft changed",
+  label: applied ? "Applied" : !here ? "For another map" : !current ? "Draft changed" : opensPreview ? "Apply draft" : "Apply",
 });
 
 const REVIEW_CARD = `label = Heading("Suggested change", 2)
 part = Column([Field($label, $value), Text($was, "caption")])
 parts = Column(_template($/parts, part))
-${HEADER}
-root = Column([header, parts])`;
+body = Column([label, parts])
+${FRAME}`;
 
 /** The card for proposal `id`, drawn on `surfaceId`. */
-export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string, before?: DraftParts): AgentToRendererMessage[] {
+export function proposalCard(catalog: ComposedCatalog<ComponentApi>, id: string, proposal: AppProposal, surfaceId: string, opensPreview: boolean, before?: DraftParts): AgentToRendererMessage[] {
   const dataModel = {
     proposal: { id, ...shownParts(proposal) },
     ...(before ? { parts: changedParts(before, proposal) } : {}),
-    apply: applyState({ applied: false, here: true, current: true, idle: true }),
+    apply: applyState({ applied: false, here: true, current: true, idle: true, opensPreview }),
   };
-  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(before ? REVIEW_CARD : CARD, surfaceId)
+  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(before ? REVIEW_CARD : card(!!proposal.guidance), surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
 

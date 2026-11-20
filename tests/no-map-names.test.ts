@@ -13,6 +13,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
+import { APP_IDEAS_PROMPT } from "@agentic-workspace/builder/agent/builder-ideas.js";
+import { builderQuestions } from "@agentic-workspace/builder/agent/builder-opening.js";
+import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildMapSystemPrompt } from "@agentic-workspace/runtime/agent/map-prompt.js";
@@ -40,7 +43,10 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
+  const builderUi = createSendUi(builderQuestions.catalog, builderQuestions);
   const read = [
+    APP_IDEAS_PROMPT,
+    buildBuilderSystemPrompt({ sendTool: builderUi.name, uiContract: builderUi.prompt }),
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
     sendUi.description,

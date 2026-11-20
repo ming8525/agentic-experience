@@ -24,12 +24,14 @@
 
 import { askedText, createTranscript, turnHooks, type AnswerExample, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import type { ActionPayload } from "@agentic-workspace/a2ui/surface.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
-import type { BuilderAgent, BuilderDraft } from "./builder-agent.js";
+import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
+import type { AppIdea } from "./builder-ideas.js";
 import { changeCard, changeState, createChanges, readParts, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
-import { builderCatalog } from "./builder-opening.js";
+import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
 import { APPLY_PROPOSAL_ACTION, proposalState, type Proposals } from "./builder-proposal.js";
 
@@ -62,7 +64,7 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
   ask(text: string, example?: AnswerExample): Promise<void>;
   /** A button in the opening or an answer. */
-  click(name: string, context: Record<string, unknown>): Promise<void>;
+  click(action: Pick<ActionPayload, "name" | "context" | "surfaceId">): Promise<void>;
   /** Messages for the opening's surface, such as a change to its data model. */
   updateOpening(messages: readonly AgentToRendererMessage[]): void;
   /** The open map or the definition changed outside a turn: a card's button may no longer hold, or the map is not the app's. */
@@ -80,6 +82,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   let turns = 0;
   /** Answers' surfaces by id, so a click can change the one it came from. */
   const surfaces = new Map<string, S>();
+  // Only the opening can offer ideas. A row is the author choosing that direction, on its map only.
+  let offer: { surfaceId: string; mapId: string; ideas: readonly AppIdea[] } | undefined;
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
   const mapChanges = createMapChanges();
@@ -123,6 +127,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   function refreshCards(): void {
     const idle = !transcript.getState().busy;
     if (idle) noticeMap();
+    if (offer) surfaces.get(offer.surfaceId)?.ingest([{ version: "1.0", updateDataModel: {
+      surfaceId: offer.surfaceId, path: "/available", value: idle && draft.map()?.itemId === offer.mapId,
+    } }]);
     for (const state of options.proposals.states(draft.map()?.itemId, readParts(draft))) {
       surfaces.get(state.surfaceId)?.ingest(proposalState(state, idle));
     }
@@ -140,6 +147,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     if (entries.some((entry) => entry.kind === "user")) earlier = [...earlier, entries];
     openingEntry = undefined;
     opening = undefined;
+    offer = undefined;
     transcript.clear();
   }
 
@@ -161,7 +169,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     return { id: surfaceId, view };
   }
 
-  async function ask(text: string, example?: AnswerExample): Promise<void> {
+  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "exploreIdeas"> = {}): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
@@ -185,13 +193,18 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       if (agent?.model !== connection.model) {
         agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
       }
-      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, example });
-      let surface: { id: string; view: S } | undefined;
+      const sourceMap = draft.map()?.itemId;
+      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, ...context });
+      let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
       if (outcome.surface.length > 0) {
         const view = options.createSurface();
         view.ingest(outcome.surface);
         surfaces.set(surfaceId, view);
-        surface = { id: surfaceId, view };
+        if (outcome.ideas?.length && sourceMap) {
+          offer = { surfaceId, mapId: sourceMap, ideas: outcome.ideas };
+          const dialogueText = offer.ideas.map(({ title, description }, i) => `${i + 1}. ${title}: ${description}`).join("\n");
+          surface = { id: surfaceId, view, dialogueText, foldable: false };
+        } else surface = { id: surfaceId, view };
       }
       // A turn's writes are one change; its card goes with the turn's words when the turn drew nothing else.
       const changed = changeSurface({ label: "Changed", before, after: readParts(draft) });
@@ -211,11 +224,19 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   return {
     getState: transcript.getState,
     subscribe: transcript.subscribe,
-    ask,
+    ask: (text, example) => runTurn(text, { example }),
     updateOpening: (messages) => opening?.ingest(messages),
     draftChanged: refreshCards,
     earlier: () => earlier,
-    async click(name, context) {
+    async click({ name, context, surfaceId }) {
+      if (!transcript.getState().entries.some(entry => entry.kind === "assistant" && entry.surface?.id === surfaceId)) return;
+      if (name === EXPLORE_IDEAS_ACTION) {
+        const map = draft.map();
+        if (opening && map && context.mapId === map.itemId) {
+          await runTurn(EXPLORE_IDEAS_LABEL, { exploreIdeas: true });
+        }
+        return;
+      }
       const pageAction = options.opening?.actions?.[name];
       if (pageAction) {
         pageAction();
@@ -264,12 +285,15 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         // Written whole again, by a proposal the author applies: until then it is the other map's.
         if (draft.intent()) draft.setWrittenFor(change.from);
         startOver();
-        await ask(REWRITE_REQUEST);
+        await runTurn(REWRITE_REQUEST);
         return;
       }
       const asked = askedText(name, context);
       if (asked !== undefined) {
-        await ask(asked);
+        if (offer && surfaceId === offer.surfaceId) {
+          // A direction is the author's answer, on the map it was offered for; the dialogue already holds its description.
+          if (offer.ideas.some(idea => idea.title === asked) && draft.map()?.itemId === offer.mapId) await runTurn(asked);
+        } else await runTurn(asked);
         return;
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in the builder answers it.` });

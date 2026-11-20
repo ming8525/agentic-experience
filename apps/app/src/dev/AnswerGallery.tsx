@@ -9,7 +9,7 @@
 
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
-import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
+import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import type { ChatEntry, ChatSource } from "@agentic-workspace/chat/transcript.js";
@@ -56,8 +56,6 @@ function staticSource(entries: readonly ChatEntry<View>[]): ChatSource<View> {
   const state = { entries, busy: false };
   return { getState: () => state, subscribe: () => () => {}, ask: async () => {} };
 }
-
-const renderSurface = (view: View) => <SurfaceView answer={view} />;
 
 /** The turn with its surface written again (`rewrites.ts`) over the same data, compiled as `send_ui` compiles. */
 function rewritten(turn: RecordedTurn, express: string): RecordedTurn {

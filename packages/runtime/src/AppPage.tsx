@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
-import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
+import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/chat/transcript.js";
@@ -77,15 +77,16 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
 /** One answer's renderer: its own surface, its own data model. */
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
-function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: ModelConnection, captureExamples: boolean) {
-  const { intent, guidance } = definition;
+function useChat(opened: OpenedMap, definition: MapAppDefinition | null, connection: ModelConnection, captureExamples: boolean) {
+  const intent = definition?.intent, guidance = definition?.guidance;
   // By value: a preview passes a new definition object every render.
-  const catalogs = (definition.catalogs ?? []).join(",");
-  const starters = JSON.stringify(definition.starters ?? []);
+  const catalogs = (definition?.catalogs ?? []).join(",");
+  const starters = JSON.stringify(definition?.starters ?? []);
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
   const chat = useMemo(() => {
+    if (!definition || intent === undefined) return { runner: null, error: null };
     const { catalog, drawn } = pageCatalog(definition.catalogs);
     const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
@@ -118,15 +119,17 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
   // app opens. A new map opens clean.
   const [earlier, setEarlier] = useState<readonly (readonly ChatEntry<SurfaceRuntime>[])[]>([]);
   const shown = useRef<{ readonly opened: OpenedMap; readonly runner: ChatRunner<SurfaceRuntime> | null } | null>(null);
-  const resetting = useRef(Promise.resolve());
+  const resetting = useRef<Promise<void> | null>(null);
   const [resetState, setResetState] = useState<"ready" | "waiting" | "failed">("ready");
   useLayoutEffect(() => {
     const before = shown.current;
     shown.current = { opened, runner: chat.runner };
     if (!before || before.runner === chat.runner) return;
     const entries = before.runner?.getState().entries ?? [];
-    if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
+    if (!chat.runner) setEarlier([]); // Undoing the first draft ends the preview entirely.
+    else if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
     if (before.opened !== opened) { setResetState("ready"); return; }
+    if (!before.runner && !resetting.current) return; // First Apply keeps the map the author was browsing.
     // A previous turn can still be applying a filter. Let it finish before resetting the shared map.
     const previous = before.runner;
     const idle = previous?.getState().busy ? new Promise<void>(resolve => {
@@ -138,17 +141,16 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition, connection: Mo
     setResetState("waiting");
     resetting.current = Promise.all([resetting.current, idle]).then(async () => {
       if (current) await opened.port.reset();
-    }).then(() => { if (current) setResetState("ready"); }, () => { if (current) setResetState("failed"); });
+    }).then(() => { if (current) { resetting.current = null; setResetState("ready"); } }, () => { if (current) setResetState("failed"); });
     return () => { current = false; };
   }, [opened, chat.runner]);
 
   return { ...chat, earlier, resetState };
 }
 
-const renderSurface = (view: SurfaceRuntime) => <SurfaceView answer={view} />;
-
-function ChatPanel({ opened, definition, connection, review }: Pick<MapAppProps, "definition" | "connection" | "review"> & { readonly opened: OpenedMap }) {
+function ChatPanel({ opened, definition, connection, review }: Pick<MapAppProps, "connection" | "review"> & { readonly opened: OpenedMap; readonly definition: MapAppDefinition | null }) {
   const chat = useChat(opened, definition, connection, !!review);
+  if (!definition) return null;
   if (chat.resetState === "waiting") return <p className="chat-note" role="status">Preparing the updated preview…</p>;
   if (chat.resetState === "failed") return <p className="dialogue-error" role="alert">Could not reset the preview map. Reopen the map to try again.</p>;
   if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
@@ -188,7 +190,8 @@ export interface MapAppProps {
     readonly select: (answer: AnswerExample) => void;
     readonly disabled: boolean;
   };
-  readonly definition: MapAppDefinition;
+  /** A binding alone shows the browsable map. An app adds its conversation to the same view. */
+  readonly source: MapAppDefinition | WebMapBinding;
   readonly connection: ModelConnection;
   /** Called with the loaded map, e.g. for the builder to read its layers. */
   readonly onOpened?: (map: OpenedMap) => void;
@@ -204,8 +207,9 @@ export interface MapAppProps {
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ definition, connection, onOpened, onLoadState, review, chat = "open" }: MapAppProps) {
-  const { container, state, retry } = useWebMap(definition.map, connection);
+export function MapApp({ source, connection, onOpened, onLoadState, review, chat = "open" }: MapAppProps) {
+  const definition = "map" in source ? source : null;
+  const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
   const opened = state.phase === "ready" ? state.opened : null;
   const reportOpened = useRef(onOpened);
   reportOpened.current = onOpened;
@@ -216,7 +220,9 @@ export function MapApp({ definition, connection, onOpened, onLoadState, review, 
     if (opened) reportOpened.current?.(opened);
   }, [opened, state.phase]);
   const [shown, setShown] = useState(true);
-  const collapsed = chat === "collapsible" && !shown;
+  const hasApp = !!definition;
+  useEffect(() => { if (!hasApp) setShown(true); }, [hasApp]);
+  const collapsed = !hasApp || (chat === "collapsible" && !shown);
 
   return (
     <div className={collapsed ? "map-app-body is-chat-collapsed" : "map-app-body"}>
@@ -228,7 +234,7 @@ export function MapApp({ definition, connection, onOpened, onLoadState, review, 
             The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
           </p>
         )}
-        {chat === "collapsible" && opened && (
+        {hasApp && chat === "collapsible" && opened && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide the app's chat" : "Show the app's chat"}
           </button>
@@ -238,7 +244,7 @@ export function MapApp({ definition, connection, onOpened, onLoadState, review, 
       <aside className="map-app-chat" hidden={collapsed}>
         {opened
           ? <ChatPanel review={review} opened={opened} definition={definition} connection={connection} />
-          : <p className="chat-note">The conversation starts once the map has loaded.</p>}
+          : hasApp && <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>
     </div>
   );
@@ -265,7 +271,7 @@ export function AppPage({ definition, connection, links }: AppPageProps) {
         {links}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
-      <MapApp definition={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} />
+      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} />
     </main>
   );
 }
