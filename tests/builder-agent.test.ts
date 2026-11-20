@@ -107,8 +107,8 @@ test("an app is first written whole: the builder asks with choices, proposes the
 
   await runner.ask("做一个案件地图 app");
   assert.match(model.seen[1]!, /setIntent was refused: The app has no intent yet, so it is written whole first: call proposeApp/);
-  assert.match(model.seen[2]!, /send_ui was refused, and nothing was shown: a button's event is "zoomTo", which nothing in the builder answers/);
-  assert.match(model.seen[3]!, /send_ui was refused, and nothing was shown: the surface binds \/who/);
+  assert.match(model.seen[2]!, /send_ui was not accepted \(attempt 1 of 3\), and nothing was shown.\nWhat is wrong: a button's event is "zoomTo", which nothing in the builder answers/);
+  assert.match(model.seen[3]!, /What is wrong: the surface binds \/who/);
   assert.equal(model.calls, 4, "a surface ends the turn: its sentence came with it");
   assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)?.text, "谁会用这个 app？");
   assert.deepEqual(state, { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
@@ -246,7 +246,7 @@ test("an intent or title past the saved definition's limits, a catalog there is 
   assert.match(model.seen[3]!, new RegExp(`setTitle was refused: title must be text of at most ${MAX_TITLE_CHARACTERS} characters\\.`));
   assert.match(model.seen[4]!, /setCatalogs was refused: catalogs names "table", which there is no catalog for; there are: chart, format\./);
   assert.match(model.seen[5]!, /setStarters was refused: starters has "哪种案件最多？" more than once\./);
-  assert.match(model.seen[6]!, /proposeApp was refused, and nothing was shown: starters has "哪种案件最多？" more than once/);
+  assert.match(model.seen[6]!, /proposeApp was not accepted \(attempt [0-9] of 3\), and nothing was shown.\nWhat is wrong: starters has "哪种案件最多？" more than once/);
   assert.deepEqual(state, { title: "", intent: INTENT, guidance: "", catalogs: [], starters: [] });
 
   const blind = builderRunning([

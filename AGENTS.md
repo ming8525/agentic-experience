@@ -80,7 +80,8 @@ layer services stay anonymous.
 - The ArcGIS Responses transport must not replay reasoning (no affinity, so encrypted items
   fail intermittently): no `include`, `stripReasoningFromReplay`. Tool results must carry what
   the next round needs.
-- `createDeepAgent({ tools: [] })` is not tool-free: narrow the filesystem middleware.
+- `createDeepAgent({ tools: [] })` is not tool-free; both conversations build turns through
+  `createTurnAgent` (`packages/core/src/model/turn-agent.ts`), which narrows the filesystem.
 - pnpm only: two lockfiles load two signals copies and the renderer silently stops reacting.
 - `@arcgis/core` in dev needs the defines in `packages/web/src/vite-preset.ts`.
 - Theme answers only through `--a2ui-*` variables; look at answers on `/dev/gallery`.

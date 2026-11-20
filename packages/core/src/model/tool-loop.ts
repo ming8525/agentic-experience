@@ -1,16 +1,8 @@
 /**
- * The agent shape both halves of this app use.
- *
- * Each half is one tool, a schema the model generates against, a handler that
- * judges the call, and a refusal the model can repair from inside the same
- * turn. The surface agent proved that shape; the builder agent is the same
- * thing over a different tool, and the three pieces below are what would
- * otherwise be copied between them.
- *
- * What is *not* here is the difference that matters: the surface agent forces
- * its tool, because a turn without a surface is a failed turn, and the builder
- * does not, because a turn that asks a question is often the right one. That is
- * why `forceTool` takes a predicate rather than owning the policy.
+ * Pieces of the tool loop both conversations share (`turn-agent.ts` puts them
+ * together): a tool whose schema is a contract rather than an input filter,
+ * ending a turn once a tool has drawn its answer, reporting each round, and
+ * reading the turn's prose.
  */
 
 import type { CreateDeepAgentParams } from "deepagents/browser";
@@ -49,27 +41,6 @@ export class ContractTool extends DynamicStructuredTool<typeof ANY_ARGUMENTS> {
       this.schema = contract;
     }
   }
-}
-
-/**
- * Forces one tool until `done`, then stops forcing.
- *
- * Forcing for a whole loop never terminates: the model cannot answer with text,
- * so it resubmits until the graph's recursion limit. Releasing the choice is
- * what lets the loop end on the model's own last message.
- */
-export function forceTool(toolName: string, done: () => boolean): AgentMiddleware {
-  return {
-    name: "ForceToolChoice",
-    wrapModelCall: (request: ModelCall, handler) => {
-      // LangChain types `toolChoice` as the keyword forms plus Chat
-      // Completions' nested object. A bare tool name is the one form that
-      // survives `@langchain/openai`'s Responses path, so it is what goes on
-      // the wire — see `normalizeToolChoice` in arcgis-responses-model.ts.
-      const toolChoice = done() ? undefined : (toolName as unknown as ModelCall["toolChoice"]);
-      return handler({ ...request, toolChoice });
-    },
-  };
 }
 
 /**
