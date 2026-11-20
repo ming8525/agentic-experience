@@ -24,7 +24,7 @@
 
 import { createDeepAgent, createFilesystemMiddleware, StateBackend } from "deepagents/browser";
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 
 import type { ComponentApi, ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
@@ -37,8 +37,10 @@ import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
 } from "@agentic-workspace/definition/app-definition.js";
-import { builderCatalog } from "./builder-opening.js";
-import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
+import { createMapSession } from "@agentic-workspace/map/session.js";
+import { builderCatalog, builderQuestions } from "./builder-opening.js";
+import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
+import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, VALUES_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
 import { changedParts, readParts, type ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
@@ -77,8 +79,10 @@ export interface BuilderAgentOptions {
   /** What the builder's surfaces draw with; schemas alone by default. */
   readonly catalog?: ComposedCatalog<ComponentApi>;
   readonly connection?: ConnectionSettings;
+  /** The fixed ideas button has no author-written text from which to infer a language. */
+  readonly ideasLanguage?: string;
   /** Overrides the transport. Tests pass a scripted model. */
-  readonly model?: BaseLanguageModel;
+  readonly model?: BaseChatModel;
   onCalled?(name: string, summary: string): void;
   /** Each model call and tool call as it starts. */
   onActivity?(activity: TurnActivity): void;
@@ -89,10 +93,11 @@ export interface BuilderTurnOutcome {
   /** A surface to draw — the model's, or a proposal's card — or empty when the turn answered in words. */
   readonly surface: readonly AgentToRendererMessage[];
   readonly called: readonly string[];
+  readonly ideas?: readonly AppIdea[];
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
-export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "proposal"> & { readonly surfaceId: string };
+export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "proposal"> & { readonly surfaceId: string; readonly exploreIdeas?: boolean };
 
 export interface BuilderAgent {
   readonly systemPrompt: string;
@@ -113,13 +118,12 @@ interface Submission {
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const { draft, proposals } = options;
   const catalog = options.catalog ?? builderCatalog();
-  const sendUi = createSendUi(catalog.catalog, { macros: catalog.macros, checks: [...catalog.checks, onlyAsks, noBindings] });
+  const sendUi = createSendUi(builderQuestions.catalog, { macros: builderQuestions.macros, checks: [...builderQuestions.checks, onlyAsks, noBindings] });
   const systemPrompt = buildBuilderSystemPrompt({ sendTool: sendUi.name, uiContract: sendUi.prompt });
   const model = options.model ?? (() => {
     const { connection } = options;
     if (!connection) throw new Error("a builder agent needs a connection or an explicit model");
-    return new ArcGISResponsesModel({ baseURL: connection.baseURL, model: connection.model, getArcGISToken: () => connection.getToken?.() ?? connection.token,
-      onAuthenticationRejected: connection.onCredentialRejected });
+    return ArcGISResponsesModel.fromConnection(connection);
   })();
 
   function tool(name: string, description: string, property: string, propertySchema: object, write: (value: unknown) => string, { called }: Submission) {
@@ -212,7 +216,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             const proposal = checkProposal(revising ? { ...before, ...(args as Record<string, unknown>) } : args);
             if (revising && !changedParts(before, proposal).length) throw new Error("Nothing in this suggestion changes the app.");
             const id = proposals.add(proposal, turn.surfaceId, map.itemId, turn.example ? before : undefined);
-            submission.surface = proposalCard(catalog, id, proposal, turn.surfaceId, revising ? before : undefined);
+            submission.surface = proposalCard(catalog, id, proposal, turn.surfaceId, !before.intent || before.writtenFor !== sourceMap, revising ? before : undefined);
             submission.said = sentenceOf(args);
             text = `Proposed as ${id}: ${proposal.title}. The author sees it and may apply it.`;
           } catch (error) {
@@ -256,10 +260,18 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;
         }, submission),
     ];
+    // Values are read, not guessed: the map package's own tool, over a session of this map that nothing else uses.
+    const open = draft.map();
+    const reads = open?.port ? createMapSession(open.port).tools({
+      onCalled: (name, text) => {
+        called.push(name);
+        options.onCalled?.(name, text.split("\n")[0] ?? "");
+      },
+    }).filter((each) => each.name === VALUES_TOOL) : [];
     return createDeepAgent({
       model,
       systemPrompt,
-      tools: turn.example ? [propose] : tools,
+      tools: [...(turn.example ? [propose] : tools), ...reads],
       subagents: [],
       middleware: [
         // A turn that drew is done: its sentence came with the surface.
@@ -273,8 +285,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   return {
     systemPrompt,
     async generate(turn, signal) {
-      const submission: Submission = { surface: null, rejections: 0, called: [] };
       const map = draft.map();
+      if (turn.exploreIdeas) {
+        if (!map) throw new Error("Choose a web map to explore app ideas.");
+        options.onActivity?.({ kind: "model" });
+        const { ideas, question } = await offerAppIdeas(model, map, options.ideasLanguage, signal);
+        const surface = ideas.length ? ideaChoices(catalog, ideas, turn.surfaceId) : [];
+        options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
+        return { text: question, surface, ideas, called: [OFFER_IDEAS] };
+      }
+      const submission: Submission = { surface: null, rejections: 0, called: [] };
       const pending = proposals.pending(map?.itemId);
       const message = buildBuilderTurnMessage({
         ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(),

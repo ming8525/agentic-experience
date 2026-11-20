@@ -49,6 +49,7 @@ export interface OpenedMap {
   readonly view: MapView;
   readonly port: MapPort;
   readonly title: string;
+  readonly snippet?: string;
   destroy(): void;
 }
 
@@ -256,7 +257,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
       view = new MapView({ container, map });
       await view.when();
       signal.throwIfAborted();
-      return { map, view, layers, destroy };
+      return { map, view, layers, destroy, title: map.portalItem?.title ?? binding.itemId, snippet: map.portalItem?.snippet?.trim() || undefined };
     })();
     return await Promise.race([loaded, cancellation]);
   } catch (error) {
@@ -276,7 +277,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
 
 /** Loads a web map into a container and returns the port over its feature layers. */
 export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
-  const { map, view, layers, destroy } = await loadWebMap(container, binding, options);
+  const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -496,7 +497,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   return {
     view,
     port,
-    title: map.portalItem?.title ?? binding.itemId,
+    title,
+    snippet,
     destroy,
   };
 }

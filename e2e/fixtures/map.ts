@@ -47,6 +47,7 @@ export const ITEM = {
   id: ITEM_ID,
   owner: "e2e",
   title: "ChicagoCr",
+  snippet: "Explore reported incidents by type and year.",
   type: "Web Map",
   typeKeywords: ["ArcGIS API for JavaScript", "Map", "Online Map", "Web Map"],
   extent: [[-87.83177744307342, 41.79773634424173], [-87.56673227705814, 41.96031243724586]],

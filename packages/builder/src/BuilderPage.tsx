@@ -18,15 +18,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
+import { choiceRow } from "@agentic-workspace/a2ui/ChoiceRow.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
-import { SurfaceView } from "@agentic-workspace/a2ui/SurfaceView.js";
+import { actionCard, renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import type { AnswerExample } from "@agentic-workspace/chat/transcript.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference } from "@agentic-workspace/chat/MessageReference.js";
 import {
   AppDefinitionError,
-  DEFAULT_INTENT,
   MAX_TITLE_CHARACTERS,
   parseDefinition,
   portalMismatch,
@@ -34,22 +34,18 @@ import {
   type MapAppDefinition,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
-import type { LayerInfo, WebMapBinding } from "@agentic-workspace/map/port.js";
+import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
 import { createBuilderAgent, type BuilderDraft } from "./agent/builder-agent.js";
+import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createProposals } from "./agent/builder-proposal.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { MapPicker } from "./MapPicker.js";
-
-interface OpenedMapInfo {
-  readonly itemId: string;
-  readonly title: string;
-  readonly layers: readonly LayerInfo[];
-}
+import { DefaultMap } from "./DefaultMap.js";
 
 /** What decides "saved": the definition as it would be written, compared as text. */
 function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly guidance?: string; readonly title?: string; readonly catalogs?: readonly string[]; readonly starters?: readonly string[] }): string {
@@ -57,8 +53,6 @@ function savedForm(definition: { readonly map: WebMapBinding; readonly intent: s
 }
 
 type BuilderSurface = AnswerSurface<ReactCatalogComponent>;
-
-const renderSurface = (view: BuilderSurface) => <SurfaceView answer={view} />;
 
 export interface BuilderPageProps {
   readonly connection: ModelConnection;
@@ -79,7 +73,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
   // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
   const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
-  const [map, setMap] = useState<OpenedMapInfo | null>(null);
+  const [map, setMap] = useState<BuilderMapContext | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
   const [picking, setPicking] = useState(false);
@@ -91,11 +85,12 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   // The builder's tools read and write the definition between renders.
   const current = useRef({ map, title, intent, guidance, catalogs, starters, writtenFor });
   current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, guidance, catalogs, starters, writtenFor };
-  const readConnection = useRef(connection.read);
-  readConnection.current = connection.read;
+  const latestConnection = useRef(connection);
+  latestConnection.current = connection;
+  const hasPreview = !!binding && !!intent.trim() && writtenFor === binding.itemId;
 
   const conversation = useMemo(() => {
-    const composed = builderCatalog<ReactCatalogComponent>(DISPLAY_COMPONENTS);
+    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
     const catalog = composed.catalog;
     const proposals = createProposals();
     const draft: BuilderDraft = {
@@ -134,18 +129,18 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     // A surface's buttons answer through the runner they belong to.
     let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
     runner = createBuilderRunner<BuilderSurface>({
-      opening: {
+      opening: appId ? undefined : {
         id: BUILDER_OPENING_ID,
         messages: builderOpening(composed),
         actions: { [CHOOSE_MAP_ACTION]: () => setPicking(true) },
       },
-      createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action.name, action.context) }),
+      createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action) }),
       proposals,
       draft,
       onApplied: () => setSelected(null),
       catalog: composed,
-      readConnection: () => readConnection.current(),
-      createAgent: (settings, hooks) => createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed }),
+      readConnection: () => latestConnection.current.read(),
+      createAgent: (settings, hooks) => createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed, ideasLanguage: navigator.language }),
     });
     return runner;
   }, []);
@@ -153,11 +148,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
   const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
   useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters]);
-  // The opening names the open map and starts the conversation only once there is one.
-  const openTitle = map && map.itemId === binding?.itemId ? map.title : null;
-  useEffect(() => conversation.updateOpening(openingMapUpdate(openTitle)), [conversation, openTitle]);
+  // Selecting a map updates only the Host's opening. The first model request belongs to the author.
+  const openedMap = current.current.map;
+  useEffect(() => {
+    conversation.updateOpening(openingMapUpdate(openedMap ?? (binding ? mapFailed ? "failed" : "loading" : null)));
+  }, [conversation, openedMap, binding, mapFailed]);
   // A proposal applies only on the map it was made for; a change is undone only while the app is as it left it.
-  const openItemId = openTitle === null ? null : binding?.itemId ?? null;
+  const openItemId = openedMap?.itemId ?? null;
   useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, guidance, catalogs, starters, writtenFor]);
 
   if (appId && !existing) {
@@ -174,7 +171,6 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const mismatch = existing ? portalMismatch(existing.map.portal, connection.portal) : null;
   if (mismatch) return <OtherPortalPage reason={mismatch} connection={connection} />;
 
-  const openedMap = current.current.map;
   const parts: DraftParts = { title, intent, guidance, catalogs, starters, writtenFor };
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
@@ -183,10 +179,10 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
   const elsewhere = binding !== null && intent.trim().length > 0 && writtenFor !== binding.itemId;
-  const canSave = candidate !== null && openedMap !== null && intent.trim().length > 0 && dirty && !elsewhere && !busy;
+  const canSave = candidate !== null && openedMap !== null && dirty && hasPreview && !busy;
 
-  const preview: MapAppDefinition | null = binding
-    ? { map: binding, intent: intent.trim() || DEFAULT_INTENT, ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
+  const preview: MapAppDefinition | null = binding && hasPreview
+    ? { map: binding, intent: intent.trim(), ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
     : null;
 
   function chooseMap(itemId: string) {
@@ -240,7 +236,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           className="primary-button"
           disabled={!canSave}
           title={binding && !openedMap ? "The map must load before the app can be saved."
-            : binding && !intent.trim() ? "Describe the app in the conversation first; it writes the intent."
+            : binding && !intent.trim() ? "Apply a draft before saving the app."
               : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
           onClick={save}
         >
@@ -254,23 +250,21 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       {problem && <p className="dialogue-error builder-problem" role="alert">{problem}</p>}
       <div className="builder-body">
         <section className="builder-conversation" aria-label="Build the app">
-          <div className="builder-summary">
+          {intent.trim() && <div className="builder-summary">
             <p className="builder-summary-title">{effectiveTitle || "Untitled app"}</p>
-            <p className={intent.trim() ? "builder-summary-intent" : "builder-summary-intent subtle"}>
-              {intent.trim() || "No intent yet. Tell the builder who this app is for and what they want to find out."}
-            </p>
+            <p className="builder-summary-intent">{intent.trim()}</p>
             {guidance && <p className="builder-summary-guidance">Answer preference: {guidance}</p>}
             {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
-          </div>
+          </div>}
           <ChatView
             source={conversation}
             ready={connection.ready}
-            emptyText="Who is this app for, and what will they want to find out from the map?"
+            emptyText={existing ? "What would you like to change about this app?" : "What would you like to explore with this map?"}
             inputRef={composer}
             canSend={!selected || !!example}
-            composerLabel={selected ? "What should the app do differently?" : "Describe the app"}
+            composerLabel={selected ? "What should the app do differently?" : "Ask the builder"}
             composerContext={selected && <MessageReference
               label="From preview"
               message={selected.example}
@@ -287,29 +281,26 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             changed="the map changed"
           />
         </section>
-        <section className="builder-preview" aria-label="Preview">
-          {preview
-            ? (
-              <MapApp
-                definition={preview}
-                connection={connection}
-                chat="collapsible"
-                review={{
-                  disabled: busy || !openedMap,
-                  select: (answer) => {
-                    if (!openedMap || busy) return;
-                    setSelected({ example: answer, mapId: openedMap.itemId, parts });
-                    composer.current?.focus();
-                  },
-                }}
-                onLoadState={(phase) => {
-                  if (phase !== "ready") setMap(null);
-                  setMapFailed(phase === "failed");
-                }}
-                onOpened={(opened) => setMap({ itemId: preview.map.itemId, title: opened.title, layers: opened.port.layers })}
-              />
-            )
-            : <p className="chat-note">Choose a web map to preview the app.</p>}
+        <section className="builder-preview" aria-label={preview ? "Preview" : binding ? "Selected map" : "Default map"}>
+          {binding ? <MapApp
+            key={binding.itemId}
+            source={preview ?? binding}
+            connection={connection}
+            chat="collapsible"
+            review={{
+              disabled: busy || !openedMap,
+              select: (answer) => {
+                if (!openedMap || busy) return;
+                setSelected({ example: answer, mapId: openedMap.itemId, parts });
+                composer.current?.focus();
+              },
+            }}
+            onLoadState={(phase) => {
+              if (phase !== "ready") setMap(null);
+              setMapFailed(phase === "failed");
+            }}
+            onOpened={(opened) => setMap({ itemId: binding.itemId, title: opened.title, snippet: opened.snippet, layers: opened.port.layers, port: opened.port })}
+          /> : <DefaultMap />}
         </section>
       </div>
     </main>

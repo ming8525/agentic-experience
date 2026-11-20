@@ -6,6 +6,7 @@
   "description": "Our A2UI layer on the official packages: catalogs composed of parts, the send tool in Express, the checks a surface goes through, and one answer's surface, headless or drawn.",
   "exports": {
     "./SurfaceView.js": "./src/SurfaceView.tsx",
+    "./ChoiceRow.js": "./src/ChoiceRow.tsx",
     "./IconButton.js": "./src/IconButton.tsx",
     "./DisplayComponents.js": "./src/DisplayComponents.tsx",
     "./VegaChart.js": "./src/VegaChart.tsx",

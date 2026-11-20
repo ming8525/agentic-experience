@@ -10,7 +10,7 @@
  * never draws one needs none.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { AnswerToolbar } from "./AnswerToolbar.js";
 import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
@@ -25,7 +25,7 @@ export interface ChatViewProps<S> {
   readonly emptyText: string;
   /** The composer's accessible name; its placeholder is this with an ellipsis. */
   readonly composerLabel: string;
-  readonly renderSurface?: (view: S) => ReactNode;
+  readonly renderSurface?: (view: S, frame: (body: ReactNode, action?: ReactNode) => ReactNode) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
   readonly composerTools?: ReactNode;
   readonly composerContext?: ReactNode;
@@ -97,13 +97,15 @@ function grouped<S>(entries: readonly ChatEntry<S>[]): (ChatEntry<S> | readonly 
  * height is the page's to decide, not the answer's: the model writes no
  * height, and the same answer may sit in a narrower or taller place.
  */
-function SurfaceFrame({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+function SurfaceFrame({ id, children, action, foldable = true }: { readonly id: string; readonly children: ReactNode; readonly action?: ReactNode; readonly foldable?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const bodyId = useId();
   const [overflows, setOverflows] = useState(false);
   const [open, setOpen] = useState(false);
   // A chart draws after the first paint, so the height is watched, not read once.
   useLayoutEffect(() => {
+    if (!foldable) return;
     const measure = () => {
       if (!frame.current || !content.current) return;
       const fold = parseFloat(getComputedStyle(frame.current).getPropertyValue("--chat-fold")) || Infinity;
@@ -113,29 +115,32 @@ function SurfaceFrame({ id, children }: { readonly id: string; readonly children
     const observer = new ResizeObserver(measure);
     if (content.current) observer.observe(content.current);
     return () => observer.disconnect();
-  }, []);
-  const folded = overflows && !open;
+  }, [foldable]);
+  const folded = foldable && overflows && !open;
+  const toggleLabel = action ? ["Show details", "Hide details"] : ["Show all", "Show less"];
+  const toggle = foldable && overflows && (
+    <button
+      type="button"
+      className="chat-fold"
+      aria-controls={bodyId}
+      aria-expanded={open}
+      onClick={() => {
+        setOpen(!open);
+        if (open) frame.current?.scrollIntoView({ block: "nearest" });
+      }}
+    >
+      {toggleLabel[open ? 1 : 0]}
+    </button>
+  );
   return (
-    <div ref={frame} className={`chat-surface${folded ? " is-folded" : ""}`} data-surface={id}>
-      <div ref={content}>{children}</div>
-      {overflows && (
-        <button
-          type="button"
-          className="chat-fold"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-            if (open) frame.current?.scrollIntoView({ block: "nearest" });
-          }}
-        >
-          {open ? "Show less" : "Show all"}
-        </button>
-      )}
+    <div ref={frame} className={`chat-surface${action ? " has-action" : ""}${folded ? " is-folded" : ""}`} data-surface={id}>
+      <div className="chat-surface-body" id={bodyId}><div ref={content}>{children}</div></div>
+      {action ? <div className="chat-surface-footer">{toggle}<div className="chat-surface-action">{action}</div></div> : toggle}
     </div>
   );
 }
 
-function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Exclude<ChatEntry<S>, Step>; readonly renderSurface?: (view: S) => ReactNode; readonly answerAction?: ReactNode }) {
+function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Exclude<ChatEntry<S>, Step>; readonly renderSurface?: ChatViewProps<S>["renderSurface"]; readonly answerAction?: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   switch (entry.kind) {
     case "user":
@@ -145,8 +150,9 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
     case "error":
       return <li className="chat-error" role="alert">{entry.text}</li>;
     case "assistant": {
+      const { surface } = entry;
       const body = <>
-        {entry.surface && renderSurface && <SurfaceFrame id={entry.surface.id}>{renderSurface(entry.surface.view)}</SurfaceFrame>}
+        {surface && renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>)}
         {entry.text && <p>{entry.text}</p>}
       </>;
       return (
@@ -201,7 +207,7 @@ function TurnEntries<S>({ entries, live, renderSurface, turnActions }: EntriesPr
 }
 
 /** A conversation before the app changed, folded to one line that says what it was; open, it is read, not used. */
-function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly changed: string; readonly renderSurface?: (view: S) => ReactNode }) {
+function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly changed: string; readonly renderSurface?: ChatViewProps<S>["renderSurface"] }) {
   const asked = entries.flatMap((entry) => (entry.kind === "user" ? [entry.text] : []));
   return (
     <li className="chat-earlier">

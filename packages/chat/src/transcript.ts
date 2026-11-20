@@ -41,7 +41,13 @@ export interface AnswerExample extends AnswerQuote {
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote }
-  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample; readonly surface?: { readonly id: string; readonly view: S } }
+  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample; readonly surface?: {
+    readonly id: string; readonly view: S;
+    /** Visible surface content needed in the dialogue, without repeating it below the surface. */
+    readonly dialogueText?: string;
+    /** A short set of actionable choices stays reachable even in a narrow chat. */
+    readonly foldable?: boolean;
+  } }
   /** A tool the model called during a turn, and what it said. */
   | { readonly kind: "step"; readonly name: string; readonly text: string }
   /** Something to say outside a turn, such as what a click ran. */
@@ -119,7 +125,8 @@ export function createTranscript<S = unknown>(): Transcript<S> {
     dialogue: () => state.entries
       .flatMap((entry): DialogueMessage[] =>
         entry.kind === "user" ? [{ role: entry.kind, text: entry.text, ...(entry.replyTo ? { replyingTo: entry.replyTo.question } : {}) }]
-        : entry.kind === "assistant" && entry.text ? [{ role: entry.kind, text: entry.text }] : [])
+        : entry.kind === "assistant" && (entry.text || entry.surface?.dialogueText)
+          ? [{ role: entry.kind, text: [entry.surface?.dialogueText, entry.text].filter(Boolean).join("\n") }] : [])
       .slice(-HISTORY_LIMIT),
   };
 }
