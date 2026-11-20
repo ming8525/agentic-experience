@@ -37,6 +37,8 @@ pnpm dev                      # :5175, needs a human sign-in
 Map tools (the reader is a model):
 
 - A refusal names what exists (layers, fields, columns) so the model can repair.
+- A query or filter that matches nothing names the string values it compared that the layer
+  does not hold, and the values it does.
 - Results are handles (`r1`, a statistics row `r1/3`); clicks, `base` and filters use
   handles, never retyped values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
