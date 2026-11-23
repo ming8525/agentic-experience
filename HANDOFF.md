@@ -22,7 +22,7 @@ not written elsewhere.
 
 1. Whether field names suffice: watch catalog maps for a wrong field picked by name. Embeddings
    (Experience Builder's way) only if they do not; a catalog past 16k is still refused.
-2. Later candidates: apps as Portal items; streaming; code splitting the bundle.
+2. Later candidates: apps as Portal items; streaming.
 
 ## Live runs
 

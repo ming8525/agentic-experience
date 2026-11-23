@@ -29,7 +29,6 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
-import { createMapAgent } from "./agent/map-agent.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
@@ -104,7 +103,8 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition | null, connect
         schema, captureExamples,
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
-        createAgent: (settings, hooks) => createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
+        // The model's code loads with the first question, not with the map.
+        createAgent: async (settings, hooks) => (await import("./agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
         opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
       });
       return { runner, error: null };

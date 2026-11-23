@@ -18,17 +18,21 @@
 import { lazy, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
-import { AppsPage } from "@agentic-workspace/builder/AppsPage.js";
-import { BuilderPage } from "@agentic-workspace/builder/BuilderPage.js";
 import { definitionFromAddress } from "@agentic-workspace/definition/app-definition.js";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
-import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import { DEFAULT_PORTAL } from "@agentic-workspace/web/model/connection-config.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
 
 const store = createAppStore(localStorage);
+
+// Each page loads when it is first shown, so signing in waits for none of them: the map SDK,
+// the model and A2UI are the app's and the builder's, not the sign-in's.
+const AppsPage = lazy(() => import("@agentic-workspace/builder/AppsPage.js").then((module) => ({ default: module.AppsPage })));
+const BuilderPage = lazy(() => import("@agentic-workspace/builder/BuilderPage.js").then((module) => ({ default: module.BuilderPage })));
+const AppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.AppPage })));
+const NoAppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.NoAppPage })));
 
 // Dev only: the import is dropped from the build with the branch that uses it.
 const AnswerGallery = import.meta.env.DEV
@@ -99,6 +103,12 @@ function Shell() {
     );
   }
 
+  return <Suspense><Page connection={connection} /></Suspense>;
+}
+
+function Page({ connection }: { readonly connection: ModelConnection }) {
+  const address = useAddress();
+  const params = address.searchParams;
   if (address.pathname === "/build") return <BuilderPage connection={connection} store={store} appId={params.get("app")} />;
   if (address.pathname !== "/") return <NoAppPage heading="Not found"><p>Nothing is at {address.pathname}.</p></NoAppPage>;
   const app = params.get("app");

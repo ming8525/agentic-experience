@@ -216,8 +216,8 @@ starter ranked all eight wards (Ward 3 $141,849 … Ward 8 $50,931). Not checked
 define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
 `@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
 
-The main chunk is ~2.1 MB (~580 kB gzipped); the ArcGIS SDK and vega load in their own lazy chunks.
-Code splitting the agent harness is the obvious later fix.
+Pages load when first shown and the agent harness with the first question: the sign-in loads
+~260 kB (~83 kB gzipped); the harness (~1.5 MB) is its own chunk, like the ArcGIS SDK and vega.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,
 `@langchain/core` or `deepagents` resolves more than one way — two instances of any of them
