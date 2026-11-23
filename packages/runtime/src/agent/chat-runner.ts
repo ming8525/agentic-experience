@@ -126,7 +126,11 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         components: [...new Set(components.map(c => c.component))],
         actions: [...new Set(eventNames(components))],
       } : undefined;
-      append({ kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(surface ? { surface } : {}) });
+      // A follow-up may mean an earlier question's condition or not; either way the user sees that it was kept.
+      const caveats = outcome.kept.map((entry) => `Kept from an earlier question: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
+      append({
+        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
+      });
     } catch (error) {
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });

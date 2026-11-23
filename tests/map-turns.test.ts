@@ -323,3 +323,24 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
   // Icon is drawn, but only a Glyph writes it: the model neither picks a font's name nor draws a path.
   assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
 });
+
+test("an answer that keeps an earlier question's condition, by a query or a filter, has it drawn under it by the Host; one whose surface binds only a fresh result does not", async () => {
+  const { runner, map } = setup([
+    ROBBERIES, { says: "2 起。" },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的盗窃", where: "Primary_Ty = 'THEFT' AND Year = 2015" } }, { says: "没有。" },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件", where: "Year = 2015" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "全部案件", where: "1=1" } },
+    listSurface("r4", "zoomTo", "全部。"),
+    { calls: "setLayerFilter", args: { layer: "crimes", where: "Year = 2015 AND Primary_Ty = 'BATTERY'" } }, { says: "已切换。" },
+  ]);
+  map.counts["1=1"] = 2;
+  await runner.ask("2015 年的抢劫案");
+  await runner.ask("盗窃呢？");
+  await runner.ask("列出案件");
+  await runner.ask("那殴打呢");
+  const answers = runner.getState().entries.filter((entry) => entry.kind === "assistant");
+  assert.deepEqual(answers.map((entry) => entry.kind === "assistant" ? entry.caveats : null), [
+    undefined, ["Kept from an earlier question: “2015 年的抢劫案” (Year = 2015)"], undefined,
+    ["Kept from an earlier question: “2015 年的案件” (Year = 2015)"],
+  ]);
+});

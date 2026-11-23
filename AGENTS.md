@@ -48,6 +48,9 @@ Map tools (the reader is a model):
 - Places are named, never drawn; geocoding is one unstored request per name, never batched.
 - View and paging rules come from the map, not constants.
 - A tool's reply, not a generated message, is evidence the map changed.
+- An answer never keeps an earlier question's condition silently: what a query or a filter it sets keeps by
+  handle, place or a retyped part of its where clause is told to the model and drawn under the answer
+  by the Host (`MapResult.kept`).
 
 Turns and surfaces:
 
