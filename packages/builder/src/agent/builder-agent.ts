@@ -39,7 +39,7 @@ import {
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
-import { buildBuilderSystemPrompt, buildBuilderTurnMessage, PROPOSE_TOOL, VALUES_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
+import { buildBuilderSystemPrompt, buildBuilderTurnMessage, mapSchema, PROPOSE_TOOL, VALUES_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
 import { changedParts, readParts, type ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
@@ -249,14 +249,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;
         }, submission),
     ];
-    // Values are read, not guessed: the map package's own tool, over a session of this map that nothing else uses.
+    // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over a session
+    // of this map that nothing else uses.
     const open = draft.map();
-    const reads = open?.port ? createMapSession(open.port).tools({
+    const reads = open?.port ? createMapSession(open.port, { catalog: mapSchema(open.layers).catalog }).tools({
       onCalled: (name, text) => {
         called.push(name);
         report(name, text);
       },
-    }).filter((each) => each.name === VALUES_TOOL) : [];
+    }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") : [];
     return createTurnAgent({
       model, systemPrompt, tools: [...(turn.example ? [propose] : tools), ...reads],
       done: () => submission.surface !== null,

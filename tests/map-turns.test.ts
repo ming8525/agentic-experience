@@ -13,7 +13,7 @@ import test from "node:test";
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
+import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
@@ -63,7 +63,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   const built: string[] = [];
   const runner = createChatRunner({
     session,
-    schema: createInlineSchemaIndex([CRIMES]),
+    schema: createSchemaIndex([CRIMES]),
     createSurface: () => {
       const surface = createHeadlessSurface(appCatalog.catalog);
       surfaces.push(surface);

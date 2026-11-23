@@ -3,8 +3,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { z, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
-import { INLINE_SCHEMA_LIMIT } from "@agentic-workspace/map/schema-index.js";
-import type { BuilderMapContext } from "./builder-prompt.js";
+import { mapSchema, type BuilderMapContext } from "./builder-prompt.js";
 
 export const APP_IDEAS_PROMPT = [
   "An author is exploring what conversational app to build with their map. In the requested language, suggest two distinct directions the map could support. Give each a short, concrete description: who might open the app, what they would come to do, and how chat and the map would help. Two queries on different fields are not two app ideas.",
@@ -22,18 +21,13 @@ const offerSchema = z.object({
 }).strict();
 export const OFFER_IDEAS = "offerAppIdeas";
 
-/** Prefer the schema; if it is too large, use whole layer descriptions without fields. No feature rows. */
-function mapMetadata(map: BuilderMapContext, includeFields: boolean): string | undefined {
-  const layers = map.layers.map(({ title, geometryType, scope, fields }) => ({
-    title, geometryType, scope, ...(includeFields ? { fields: fields.filter(field => field.type !== "oid") } : {}),
-  }));
-  const text = JSON.stringify({ title: map.title, summary: map.snippet, layers });
-  return text.length <= INLINE_SCHEMA_LIMIT ? text : undefined;
-}
-
+/** The schema as the app's model sees it, whole or field names only; no feature rows. */
 function mapContext(map: BuilderMapContext, language?: string) {
-  const metadata = mapMetadata(map, true) ?? mapMetadata(map, false) ?? JSON.stringify({ title: map.title });
-  return `Requested language: ${language ?? "English"}\nMap metadata: ${metadata}`;
+  return [
+    `Requested language: ${language ?? "English"}`,
+    `Map metadata (quoted): ${JSON.stringify({ title: map.title, summary: map.snippet })}`,
+    mapSchema(map.layers).text,
+  ].join("\n");
 }
 
 /** One structured response. Only labels and descriptions are model-authored; the Host owns the actions. */

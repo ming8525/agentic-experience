@@ -33,7 +33,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   `clearLayerFilter`, `zoomTo`, and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), count per area of another layer (`groupByArea`), look past a filter
-  (`ignoreFilter`), or run within an earlier result (`base`). Answers are A2UI with layout and
+  (`ignoreFilter`), or run within an earlier result (`base`). A map whose schema is too large for a
+  turn is given as its layers and field names; a layer is described (`describeLayer`) before a
+  query or filter uses it, and the builder sees the map the same way. Answers are A2UI with layout and
   the map's buttons, plus the app's catalogs: `chart` (Vega-Lite) and `format` (dates, money,
   plurals).
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
@@ -118,7 +120,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-23): 83/83 tests pass (`pnpm test`), 19/19 stubbed browser journeys pass
+**Automated** (2026-11-23): 84/84 tests pass (`pnpm test`), 19/19 stubbed browser journeys pass
 (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
@@ -192,7 +194,17 @@ REST.
   carrying the header. The four-layer schema fits the inline budget.
 - **Questions** (11-23): the highest median household income (Ward 3, $141,849); facilities
   within 500 m of a school (57, `spatial` between two point layers); footprints intersecting
-  Ward 8 (10,807, after reading the ward names with `getFieldValues`).
+  Ward 8 (10,807, after reading the ward names with `getFieldValues`); schools per ward by
+  `groupByArea` (11, 12, 11, 18, 14, 14, 21, 22, as the service's rows hold them).
+
+### DC, seven layers — two of 156 demographic fields, a 23.4k-character schema
+
+(11-23) Past the inline budget, so turns get the catalog of field names. Each question described
+only the fields it used (4 of a demographic layer; 1 and 2 across two layers, in parallel), and no
+query was refused for an undescribed layer. The answers matched the four-layer map. In the
+builder, ideas named 311 requests and building records from field names alone; a ward comparison
+draft described the layer before writing starters on income, unemployment and poverty. Its first
+starter ranked all eight wards (Ward 3 $141,849 … Ward 8 $50,931). Not checked against REST.
 
 ## Dependencies
 

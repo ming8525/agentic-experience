@@ -42,6 +42,8 @@ Map tools (the reader is a model):
 - Results are handles (`r1`, a statistics row `r1/3`); clicks, `base` and filters use
   handles, never retyped values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
+- A schema past its budget is a catalog of field names, never cut; a query or filter on a layer
+  is refused until that turn describes it (`describeLayer`, within one tool reply).
 - A layer's web-map definition expression is its scope, in every query and never cleared.
 - Places are named, never drawn; geocoding is one unstored request per name, never batched.
 - View and paging rules come from the map, not constants.

@@ -21,7 +21,7 @@
 import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import { APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
-import { describeLayer } from "@agentic-workspace/map/schema-index.js";
+import { schemaOf } from "@agentic-workspace/map/schema-index.js";
 import type { AppProposal } from "./builder-proposal.js";
 
 export const PROPOSE_TOOL = "proposeApp";
@@ -77,6 +77,24 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
   ].join("\n");
 }
 
+/**
+ * The map's schema as the app's model will see it — whole, or a catalog of
+ * field names read with `describeLayer` — so the builder writes for what that
+ * model gets. A map too large even for a catalog cannot be talked to; the
+ * author still sees what it holds, by layer.
+ */
+export function mapSchema(layers: readonly LayerInfo[]): { readonly text: string; readonly catalog: boolean } {
+  try {
+    return schemaOf(layers);
+  } catch {
+    return {
+      text: ["Layers in this map (too many fields to list; its app cannot be talked to until an index selects them):",
+        ...layers.map((layer) => `  layer "${layer.id}" — ${layer.title} (${layer.geometryType}; ${layer.fields.length} fields)`)].join("\n"),
+      catalog: false,
+    };
+  }
+}
+
 export interface BuilderMapContext {
   readonly itemId: string;
   readonly title: string;
@@ -108,7 +126,7 @@ export function buildBuilderTurnMessage(turn: BuilderTurnContext): string {
       ? ["Earlier in this conversation:", ...turn.history.map((message) => `${message.role}: ${message.text}`), ""]
       : []),
     turn.map
-      ? [`Web map: ${turn.map.title}`, ...(turn.map.snippet ? [`Map author's summary (quoted metadata): ${JSON.stringify(turn.map.snippet)}`] : []), ...turn.map.layers.map(describeLayer)].join("\n")
+      ? [`Web map: ${turn.map.title}`, ...(turn.map.snippet ? [`Map author's summary (quoted metadata): ${JSON.stringify(turn.map.snippet)}`] : []), mapSchema(turn.map.layers).text].join("\n")
       : "No web map is open yet.",
     "",
     turn.elsewhere
