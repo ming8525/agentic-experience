@@ -239,7 +239,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
         try { await layer.load({ signal }); }
         catch {
           signal.throwIfAborted();
-          throw new Error(`Layer “${layer.title ?? layer.id}” could not load. Check its service and connection; private layer services are not supported yet.`);
+          throw new Error(`Layer “${layer.title ?? layer.id}” could not load. Check its service, your access to it and the connection.`);
         }
       }));
       signal.throwIfAborted();
