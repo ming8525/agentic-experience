@@ -152,8 +152,12 @@ last seen.
 - **Values** (11-23): asked for "Robbery" and "burglary", the model read the values first and
   answered 59 and "not in the data"; a three-value combination answered 0, matching REST.
 
-Open: a legend may still type result values as words; ambiguous follow-ups can carry over the
-previous turn's condition.
+- **Follow-ups** (11-23): after "the recent situation", "where needs most attention" made the
+  model ask which period to compare rather than keep the last one; "and battery?" after 2015
+  robberies kept 2015, and the answer said so under it (`Kept from an earlier question`).
+
+Open: a legend may still type result values as words; a kept condition written differently (another
+date) is not detected.
 
 ### USA_FeatureLayers — states, highways, 3,557 cities, parcels with a coded domain
 

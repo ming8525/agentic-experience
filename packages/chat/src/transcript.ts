@@ -41,7 +41,10 @@ export interface AnswerExample extends AnswerQuote {
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote }
-  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample; readonly surface?: {
+  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample;
+    /** Lines the Host draws under the answer, which the model cannot leave out. Not carried to the next turn. */
+    readonly caveats?: readonly string[];
+    readonly surface?: {
     readonly id: string; readonly view: S;
     /** Visible surface content needed in the dialogue, without repeating it below the surface. */
     readonly dialogueText?: string;

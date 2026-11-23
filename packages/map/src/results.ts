@@ -24,6 +24,21 @@ export interface RowCondition {
   readonly place?: string;
 }
 
+/**
+ * A condition a result keeps from an earlier turn's question: named by its
+ * handle (a base, a spatial source, a place found then) or retyped from its
+ * where clause. A follow-up may mean it, or may not; an answer that keeps one
+ * is not let to keep it silently.
+ */
+export interface KeptCondition {
+  /** The earlier result's id or row's ref, or the place's id. */
+  readonly from: string;
+  /** What that was: the result's description, or the place's name. */
+  readonly description: string;
+  /** The part of its where clause retyped, when it was retyped rather than named. */
+  readonly where?: string;
+}
+
 export interface MapResult {
   readonly id: string;
   readonly layerId: string;
@@ -34,6 +49,8 @@ export interface MapResult {
   readonly condition: Condition;
   /** Its place, as the reply said it: "inside 1 feature of \"USA - States\" where …". */
   readonly spatial?: string;
+  /** Conditions it keeps from earlier turns' questions. */
+  readonly kept?: readonly KeptCondition[];
   /**
    * Statistics: the features each row stands for, by position. A row carries
    * `ref` (`<id>/<n>`) naming its entry, so a click can zoom to or filter by a

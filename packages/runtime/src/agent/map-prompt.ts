@@ -35,6 +35,9 @@ const RULES: readonly string[] = [
   "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
   + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
   + " earlier result's where clause to narrow it.",
+  "A question that does not refer to an earlier one keeps none of its conditions — a time, a place, a value: it is about"
+  + " what the question says. If it is unclear whether the user means them, ask. Whatever an answer keeps from an earlier"
+  + " question is shown to the user under it.",
   "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"
   + " how much and of what.",
 ];

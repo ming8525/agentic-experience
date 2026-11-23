@@ -154,6 +154,7 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
       const body = <>
         {surface && renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>)}
         {entry.text && <p>{entry.text}</p>}
+        {entry.caveats?.map((caveat, index) => <p key={index} className="chat-caveat">{caveat}</p>)}
       </>;
       return (
         <li className="chat-assistant">

@@ -610,3 +610,33 @@ test("a map whose feature layers lack the baseline stops when it opens, naming w
   assert.match(baselineProblem([{ title: "a", supports: full }, { title: "b", supports: { ...full, statistics: false, sqlExpressions: false } }])!,
     /cannot be used: "b" does not support statistics, sqlExpressions\. Every feature layer needs query, statistics, orderBy, sqlExpressions\./);
 });
+
+test("a query that keeps an earlier question's condition, retyped or named by handle, says so and records it; one within the same turn does not", async () => {
+  const { map, session, produced, call } = setup();
+  const recent = "Date >= DATE '2015-05-01' AND Date <= DATE '2015-05-31'";
+  map.counts[recent] = 3;
+  await call("queryFeatures", { layer: "crimes", description: "最近 30 天", where: recent });
+  const sameTurn = await call("queryFeatures", { layer: "crimes", description: "最近 30 天的抢劫", where: `(${recent}) AND Primary_Ty = 'ROBBERY'` });
+  assert.doesNotMatch(sameTurn, /It keeps/);
+  assert.equal(produced[1]!.kept, undefined, "a turn's own results are not an earlier question");
+
+  // The next turn: its tools are built again, and r1, r2 are earlier questions'.
+  const next = Object.fromEntries(session.tools({ onResult: (result) => produced.push(result) }).map((tool) => [tool.name, tool]));
+  const ask = async (args: Record<string, unknown>) => String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "哪里最需要关注", ...args }));
+  map.rows = [[{ Location_D: "STREET", count: 2 }]];
+  const retyped = await ask({ where: "Date <= DATE '2015-05-31' AND ( date >=  DATE '2015-05-01' )", groupBy: ["Location_D"], statistics: [{ type: "count", as: "count" }] });
+  assert.deepEqual(produced[2]!.kept, [
+    { from: "r2", description: "最近 30 天的抢劫", where: "Date <= DATE '2015-05-31'" },
+    { from: "r2", description: "最近 30 天的抢劫", where: "date >=  DATE '2015-05-01'" },
+  ]);
+  assert.match(retyped, /It keeps what earlier questions asked for — r2 \(最近 30 天的抢劫\): Date <= DATE '2015-05-31'; .*The user is shown this under the answer/);
+
+  await ask({ base: "r1", where: "Primary_Ty = 'THEFT'" });
+  assert.deepEqual(produced[3]!.kept, [{ from: "r1", description: "最近 30 天" }]);
+  // Within the turn, a result that kept a condition passes it on to one that builds on it.
+  await ask({ base: "r3/1" });
+  assert.deepEqual(produced[4]!.kept, produced[2]!.kept);
+  // Parts under an OR, or a BETWEEN's AND, are one condition; one not asked before keeps nothing.
+  await ask({ where: "Date BETWEEN DATE '2015-05-01' AND DATE '2015-05-31' OR Arrest = 'true'" });
+  assert.equal(produced[5]!.kept, undefined);
+});

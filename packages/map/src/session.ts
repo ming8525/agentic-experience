@@ -23,7 +23,7 @@ import type {
   Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, SAMPLE_ROWS, createResultStore, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, toolContracts, type MapToolName,
@@ -81,6 +81,8 @@ interface Focus {
 interface Outcome {
   readonly text: string;
   readonly focus?: Focus | null;
+  /** A filter's conditions of earlier questions; a query's are on its result. */
+  readonly kept?: readonly KeptCondition[];
 }
 
 /** The actions a generated button may run without asking the model. */
@@ -111,6 +113,12 @@ export const NO_VALUE = "—";
 /** Queries a per-group run keeps in flight at once. */
 const PARALLEL = 6;
 
+/** What a turn found already there: results and places of earlier questions. */
+interface Earlier {
+  readonly results: ReadonlySet<string>;
+  readonly places: ReadonlySet<string>;
+}
+
 /** A refusal the model can act on. Thrown inside a tool, returned as its text. */
 class Refusal extends Error {}
 
@@ -127,6 +135,8 @@ export interface MapSessionHooks {
   onTarget?(handle: string): void;
   /** Any tool ran, in order. The text is what the model was told. */
   onCalled?(name: string, text: string): void;
+  /** A filter the model set keeps conditions of earlier questions; a query's are its result's `kept`. */
+  onKept?(kept: readonly KeptCondition[]): void;
 }
 
 export interface MapSession {
@@ -217,6 +227,60 @@ function stringComparisons(where: string): Map<string, string[]> {
     for (const [literal] of list!.matchAll(new RegExp(STRING_LITERAL, "g"))) add(field!, literal);
   }
   return found;
+}
+
+/**
+ * A where clause's parts joined by a top-level AND, each without the
+ * parentheses around it: `(A) AND (B AND C)` is A, B, C. A BETWEEN's AND and
+ * anything in quotes or under an OR stay in their part.
+ */
+function conjuncts(where: string): string[] {
+  /** Past the quoted string that opens at `index`. */
+  const quoted = (text: string, index: number) => {
+    const close = text.indexOf("'", index + 1);
+    return close < 0 ? text.length : close;
+  };
+  const unwrapped = (part: string): string => {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith("(") || !trimmed.endsWith(")")) return trimmed;
+    let depth = 0;
+    for (let index = 0; index < trimmed.length - 1; index++) {
+      if (trimmed[index] === "'") index = quoted(trimmed, index);
+      else if (trimmed[index] === "(") depth++;
+      else if (trimmed[index] === ")" && --depth === 0) return trimmed;
+    }
+    return unwrapped(trimmed.slice(1, -1));
+  };
+  const whole = unwrapped(where);
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let between = false;
+  for (let index = 0; index < whole.length; index++) {
+    const char = whole[index]!;
+    if (char === "'") index = quoted(whole, index);
+    else if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (depth === 0 && /[a-z]/i.test(char) && !/\w/.test(whole[index - 1] ?? "")) {
+      const word = /^\w+/.exec(whole.slice(index))![0].toUpperCase();
+      if (word === "OR") return [whole];
+      if (word === "BETWEEN") between = true;
+      else if (word === "AND" && between) between = false;
+      else if (word === "AND") {
+        parts.push(whole.slice(start, index));
+        start = index + 3;
+      }
+      index += word.length - 1;
+    }
+  }
+  if (parts.length === 0) return whole.replace(/\s/g, "") === "1=1" ? [] : [whole];
+  parts.push(whole.slice(start));
+  return parts.flatMap(conjuncts);
+}
+
+/** A condition as two clauses that mean it alike are compared. */
+function sameClause(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 function sampleText(rows: readonly Row[]): string {
@@ -622,7 +686,38 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     });
   }
 
-  async function query(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<Outcome> {
+  /**
+   * The conditions of earlier questions a query keeps: what its base and
+   * spatial source name, and kept themselves, and the parts of its where
+   * clause an earlier result's where clause already had.
+   */
+  function keptFrom(earlier: Earlier, args: Record<string, unknown>, asked: string | undefined, handle: string | undefined): KeptCondition[] {
+    const kept: KeptCondition[] = [];
+    const named = (handle: string) => {
+      const result = results.get(handle.split("/")[0]!);
+      if (!result) return;
+      if (earlier.results.has(result.id)) kept.push({ from: handle, description: result.description });
+      kept.push(...result.kept ?? []);
+    };
+    if (handle) named(handle);
+    const spatial = record(args["spatial"]);
+    if (typeof spatial["result"] === "string") named(spatial["result"].trim());
+    const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
+    if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
+    const before = results.list().filter((result) => earlier.results.has(result.id) && !kept.some((entry) => entry.from.split("/")[0] === result.id)).reverse();
+    for (const part of conjuncts(asked ?? "1=1")) {
+      const source = before.find((result) => conjuncts(result.condition.where).some((clause) => sameClause(clause) === sameClause(part)));
+      if (source) kept.push({ from: source.id, description: source.description, where: part });
+    }
+    return kept.filter((entry, index) => kept.findIndex((other) => other.from === entry.from && other.where === entry.where) === index);
+  }
+
+  function keptText(kept: readonly KeptCondition[], what: "query" | "filter"): string[] {
+    return kept.length === 0 ? [] : [`It keeps what earlier questions asked for — ${kept.map((entry) => `${entry.from} (${entry.description})${entry.where ? `: ${entry.where}` : ""}`).join("; ")}.`
+      + ` The user is shown this under the answer. If the question did not ask for it, ${what === "query" ? "query" : "set the filter"} again without it.`];
+  }
+
+  async function query(args: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const description = requiredString(args, "description");
     const asked = optionalString(args, "where");
@@ -762,6 +857,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       throw new Refusal(`the query failed: ${error instanceof Error ? error.message : String(error)}. Check the where clause and the field names against the schema, and call again.`);
     }
 
+    const kept = keptFrom(earlier, args, asked, base?.id);
     const id = results.nextId();
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
@@ -777,6 +873,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       kind: features ? "features" : "statistics",
       condition: placed(where, spatial),
       ...(spatial ? { spatial: spatial.text } : {}),
+      ...(kept.length > 0 ? { kept } : {}),
       ...(rowConditions ? { rowConditions } : {}),
       total,
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
@@ -810,6 +907,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
+      ...keptText(kept, "query"),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
       ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
@@ -1007,7 +1105,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     return id ? { id, text: target.from ?? id, layerId: target.layer.id, ...(byFilter ? { byFilter } : {}) } : undefined;
   }
 
-  async function setFilter(args: Record<string, unknown>): Promise<Outcome> {
+  /** `earlier` is set when the model asked, not a click: a click's condition is the user's own. */
+  async function setFilter(args: Record<string, unknown>, earlier?: Earlier): Promise<Outcome> {
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
     const aimed = focusOf(target, true);
@@ -1024,11 +1123,14 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     if (condition.spatial && place) filterPlaces.set(layer.id, place);
     else filterPlaces.delete(layer.id);
     if (matched > 0) await port.goTo(layer.id, condition);
+    const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
     return {
       ...(aimed ? { focus: aimed } : {}),
+      ...(kept.length > 0 ? { kept } : {}),
       text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
-        + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : ""),
+        + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : "")
+        + keptText(kept, "filter").map((line) => ` ${line}`).join(""),
     };
   }
 
@@ -1122,6 +1224,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     results,
     tools(hooks = {}, scope) {
       const described = new Set<string>();
+      const earlier: Earlier = { results: new Set(results.list().map((result) => result.id)), places: new Set(places.map((place) => place.id)) };
       const tool = (
         name: MapToolName,
         description: string,
@@ -1146,7 +1249,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
                 if (typeof handle === "string" && !scope.allows(handle.trim())) throw new Refusal(scope.refusal(handle));
               }
             }
-            return run(input);
+            return run(input).then((outcome) => {
+              if (outcome.kept) hooks.onKept?.(outcome.kept);
+              return outcome;
+            });
           }, hooks.onTarget);
           hooks.onCalled?.(name, text);
           return text;
@@ -1156,9 +1262,9 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
 
       const run: Record<MapToolName, (args: Record<string, unknown>) => Promise<Outcome>> = {
         describeLayer: (args) => describe(args, described),
-        queryFeatures: (args) => query(args, hooks),
+        queryFeatures: (args) => query(args, hooks, earlier),
         getFieldValues: async (args) => ({ text: await fieldValues(args) }),
-        setLayerFilter: action("setLayerFilter"),
+        setLayerFilter: (args) => setFilter(args, earlier),
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),
         findPlace,

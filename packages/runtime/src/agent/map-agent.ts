@@ -22,7 +22,7 @@ import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage }
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
-import { replyScope, type MapResult } from "@agentic-workspace/map/results.js";
+import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { knownActions } from "./actions.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
@@ -59,6 +59,8 @@ export interface MapTurnOutcome {
   /** What this answer presents, or the successful operations behind a text answer. Never the incidental map focus. */
   readonly targets: readonly string[];
   readonly called: readonly string[];
+  /** Conditions of earlier questions that what this answer presents keeps (`MapResult.kept`). */
+  readonly kept: readonly KeptCondition[];
 }
 
 export interface MapAgent {
@@ -74,6 +76,8 @@ interface Submission {
   readonly results: MapResult[];
   readonly targets: Set<string>;
   readonly called: string[];
+  /** What the filters the model set kept of earlier questions. */
+  readonly kept: KeptCondition[];
 }
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
@@ -113,6 +117,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     const tools = session.tools({
       onResult: (result) => submission.results.push(result),
       onTarget: handle => submission.targets.add(handle),
+      onKept: kept => submission.kept.push(...kept),
       onCalled: (name, text) => {
         submission.called.push(name);
         options.onCalled?.(name, text.split("\n")[0] ?? "");
@@ -129,7 +134,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   return {
     systemPrompt,
     async generate(turn, signal) {
-      const submission: Submission = { accepted: null, attempts: new Attempts(), results: [], targets: new Set(), called: [] };
+      const submission: Submission = { accepted: null, attempts: new Attempts(), results: [], targets: new Set(), called: [], kept: [] };
       const result = await buildAgent(turn, submission).invoke(
         { messages: [new HumanMessage(buildMapTurnMessage(turn))] },
         signal ? { signal } : undefined,
@@ -151,6 +156,9 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         results: [...submission.results, ...earlier],
         targets: displayed.length ? displayed : [...submission.targets],
         called: submission.called,
+        // What a surface presents is what it binds, and the map it filtered; a sentence rests on every query of the turn.
+        kept: [...submission.results.filter((result) => !submission.accepted || bound.includes(result.id)).flatMap((result) => result.kept ?? []), ...submission.kept]
+          .filter((entry, index, all) => all.findIndex((other) => other.from === entry.from && other.where === entry.where) === index),
       };
     },
   };
