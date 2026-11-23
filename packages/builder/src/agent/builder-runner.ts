@@ -42,7 +42,8 @@ export interface BuilderSurface {
 
 export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** Built once, the first time a turn has a connection. */
-  createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent;
+  /** It may load the model's code then. */
+  createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent | Promise<BuilderAgent>;
   readConnection(): ConnectionSettings | null;
   onApplied?(): void;
   /** A fresh surface runtime for one answer. */
@@ -191,7 +192,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
       if (agent?.model !== connection.model) {
-        agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
+        agent = { model: connection.model, agent: await options.createAgent(connection, turnHooks(transcript)) };
       }
       const sourceMap = draft.map()?.itemId;
       const outcome = await agent.agent.generate({ userText: text, history, surfaceId, ...context });

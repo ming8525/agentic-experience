@@ -22,17 +22,14 @@ import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage }
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
+import { TurnError } from "./turn-error.js";
+
+export { TurnError };
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { knownActions } from "./actions.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
-
-export class TurnError extends Error {
-  constructor(message: string, readonly detail?: string) {
-    super(message);
-  }
-}
 
 export interface MapAgentOptions {
   /** What answers are drawn with; the agent needs its schemas, not its implementations. */

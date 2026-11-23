@@ -24,7 +24,8 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
-import { TurnError, type MapAgent } from "./map-agent.js";
+import type { MapAgent } from "./map-agent.js";
+import { TurnError } from "./turn-error.js";
 import { withResults } from "./result-bindings.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
@@ -38,8 +39,8 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly captureExamples?: boolean;
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
-  /** Built once, the first time a turn has a connection. */
-  createAgent(connection: ConnectionSettings, hooks: TurnHooks): MapAgent;
+  /** Built once, the first time a turn has a connection; it may load the model's code then. */
+  createAgent(connection: ConnectionSettings, hooks: TurnHooks): MapAgent | Promise<MapAgent>;
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
   readonly opening?: OpeningSurface;
@@ -59,7 +60,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { append } = transcript;
   // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
   const references = new WeakMap<AnswerQuote, readonly string[]>();
-  let agent: { readonly model: string; readonly agent: MapAgent } | undefined;
+  let agent: { readonly model: string; readonly agent: Promise<MapAgent> } | undefined;
   let turns = 0;
   let openingView: S | undefined;
   if (options.opening) {
@@ -71,9 +72,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
-  function agentFor(connection: ConnectionSettings): MapAgent {
+  function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
     if (agent?.model !== connection.model) {
-      agent = { model: connection.model, agent: options.createAgent(connection, turnHooks(transcript)) };
+      const built = Promise.resolve().then(() => options.createAgent(connection, turnHooks(transcript)));
+      // One that failed to load is tried again next turn.
+      built.catch(() => { if (agent?.agent === built) agent = undefined; });
+      agent = { model: connection.model, agent: built };
     }
     return agent.agent;
   }
@@ -104,7 +108,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const [schemaText, mapState] = await Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]);
-      const outcome = await agentFor(connection).generate({
+      const outcome = await (await agentFor(connection)).generate({
         userText: text, history, schema: schemaText, mapState, surfaceId,
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
       });

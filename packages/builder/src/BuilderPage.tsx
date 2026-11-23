@@ -39,7 +39,7 @@ import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
-import { createBuilderAgent, type BuilderDraft } from "./agent/builder-agent.js";
+import type { BuilderDraft } from "./agent/builder-agent.js";
 import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createProposals } from "./agent/builder-proposal.js";
@@ -140,7 +140,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       onApplied: () => setSelected(null),
       catalog: composed,
       readConnection: () => latestConnection.current.read(),
-      createAgent: (settings, hooks) => createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed, ideasLanguage: navigator.language }),
+      // The model's code loads with the author's first message.
+      createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed, ideasLanguage: navigator.language }),
     });
     return runner;
   }, []);
