@@ -20,8 +20,8 @@ not written elsewhere.
 
 ## Open, in the order proposed
 
-1. Whether field names suffice: watch catalog maps for a wrong field picked by name. Embeddings
-   (Experience Builder's way) only if they do not; a catalog past 16k is still refused.
+1. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
+   Embeddings (Experience Builder's way) behind the same search only if it does not.
 2. Later candidates: apps as Portal items; streaming.
 
 ## Live runs

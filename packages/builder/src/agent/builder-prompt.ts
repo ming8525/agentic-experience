@@ -21,7 +21,7 @@
 import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import { APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
-import { schemaOf } from "@agentic-workspace/map/schema-index.js";
+import { schemaOf, type Schema } from "@agentic-workspace/map/schema-index.js";
 import type { AppProposal } from "./builder-proposal.js";
 
 export const PROPOSE_TOOL = "proposeApp";
@@ -78,19 +78,19 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
 }
 
 /**
- * The map's schema as the app's model will see it — whole, or a catalog of
- * field names read with `describeLayer` — so the builder writes for what that
- * model gets. A map too large even for a catalog cannot be talked to; the
+ * The map's schema as the app's model will see it — each layer whole, by
+ * names or outlined, read with `describeLayer` — so the builder writes for
+ * what that model gets. A map too large even outlined cannot be talked to; the
  * author still sees what it holds, by layer.
  */
-export function mapSchema(layers: readonly LayerInfo[]): { readonly text: string; readonly catalog: boolean } {
+export function mapSchema(layers: readonly LayerInfo[]): Pick<Schema, "text" | "describeFirst"> {
   try {
     return schemaOf(layers);
   } catch {
     return {
-      text: ["Layers in this map (too many fields to list; its app cannot be talked to until an index selects them):",
+      text: ["Layers in this map (too many to give; its app cannot be talked to until it has fewer):",
         ...layers.map((layer) => `  layer "${layer.id}" — ${layer.title} (${layer.geometryType}; ${layer.fields.length} fields)`)].join("\n"),
-      catalog: false,
+      describeFirst: [],
     };
   }
 }

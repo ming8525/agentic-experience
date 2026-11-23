@@ -428,6 +428,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-head .primary-button { min-height: 32px; padding: 6px 14px; }
 .text-button.is-disabled { color: var(--muted); border-color: transparent; cursor: default; }
 .builder-problem { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+/* How the app's assistant sees the open map, when not whole (`map-fit.ts`). */
+.builder-map-fit { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .map-picker { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; width: 420px; max-height: 70vh; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(15 30 45 / 14%); font-size: 13px; }
 .map-picker form { display: flex; gap: 8px; }
 .map-picker input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }

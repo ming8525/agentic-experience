@@ -312,52 +312,80 @@ const WIDE: LayerInfo = {
   fields: [CRIMES.fields[0]!, ...Array.from({ length: 150 }, (_, i) => ({ name: `MEASURE_${i}`, type: "double" as const, alias: `Measure ${i} of households in the area` }))],
 };
 
-test("the schema omits the object id field and shows an alias only when it says more; past its budget it is a catalog of field names, and past that refused", async () => {
-  const { createSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
+/**
+ * A layer whose names are codes and whose aliases say what they mean, as a
+ * census layer has: what a field is can only be read from its alias.
+ */
+const MEASURES = ["household income", "family income", "earnings", "rent", "home value", "travel time to work"];
+const GROUPS = ["", " of women", " of men", " under 18", " 65 and over", " in poverty", " with a degree", " renting", " owning"];
+const CODED: LayerInfo = {
+  ...CRIMES, id: "tracts", title: "Tracts", geometryType: "polygon",
+  fields: [CRIMES.fields[0]!, ...MEASURES.flatMap((measure) => ["Median", "Mean", "Aggregate"].flatMap((stat) => GROUPS.map((group) => `${stat} ${measure}${group}`)))
+    .map((alias, i) => ({ name: `C_${String(i).padStart(4, "0")}E`, alias, type: "double" as const }))],
+};
+const codeOf = (alias: string) => CODED.fields.find((field) => field.alias === alias)!.name;
+
+test("the schema omits the object id field and shows what a field means; past its budget the largest layer gives up its types, then its fields, keeping what they mean", async () => {
+  const { createSchemaIndex, describeLayer } = await import("@agentic-workspace/map/schema-index.js");
   const inline = createSchemaIndex([CRIMES]);
-  assert.equal(inline.catalog, false);
+  assert.deepEqual(inline.describeFirst, []);
   const text = await inline.describe("anything");
   assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID; outFields holds fields only: a value per feature is a statistic over an expression, grouped by the object id field\)/);
   assert.match(text, / {4}Location_D "Location description": string/);
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
+  // The map's pop-up label and the service's description are what a coded name means; both are quoted, as data.
+  const coded = { ...CRIMES, fields: [...CRIMES.fields, { name: "X_07E", alias: "Households", label: "Households (all)", description: "Occupied housing units.", type: "double" as const }] };
+  assert.match(await createSchemaIndex([coded]).describe("anything"), / {4}X_07E "Households" \/ "Households \(all\)": double — "Occupied housing units\."\n?/);
 
-  const catalog = createSchemaIndex([CRIMES, WIDE], 6000);
-  assert.equal(catalog.catalog, true);
-  const listed = await catalog.describe("anything");
-  assert.match(listed, /call describeLayer for it/);
-  assert.match(listed, /layer "wards" — Wards \(polygon;[^\n]*\n {4}fields: MEASURE_0, MEASURE_1, /);
-  assert.doesNotMatch(listed, /Measure 0 of households|: double/);
-  assert.throws(() => createSchemaIndex([CRIMES, WIDE], 500), /its layers and field names alone \d+, over the 500 a turn carries/);
+  const whole = describeLayer(CODED).length;
+  // Under the whole, the large layer is given by its fields' names and meanings; the small one stays whole.
+  const named = createSchemaIndex([CRIMES, CODED], whole);
+  assert.deepEqual(named.describeFirst, ["tracts"]);
+  const names = await named.describe("anything");
+  assert.match(names, / {4}Location_D "Location description": string/);
+  assert.match(names, new RegExp(`fields, by name and what they mean[^\n]*${codeOf("Median household income")} "Median household income", `));
+  assert.doesNotMatch(names, /C_0000E[^,]*: double/);
+  // Under that too, it is outlined: how many fields, and the words they are named by.
+  const outlined = await createSchemaIndex([CRIMES, CODED], 3000).describe("anything");
+  assert.match(outlined, /162 fields, too many to list: find the ones a question needs with describeLayer's search[^\n]*Words its fields are named by: [^\n]*income/);
+  assert.doesNotMatch(outlined, /C_0000E/);
+  assert.match(outlined, / {4}Location_D "Location description": string/);
+  assert.throws(() => createSchemaIndex([CRIMES, CODED], 500), /this map's 2 layers, even outlined, take \d+ characters, over the 500 a turn carries/);
 });
 
-test("with a catalog, a query or filter on a layer is refused until this turn describes it, in full or the fields named, within one reply", async () => {
+test("a layer not given whole is described before a query or filter uses it, this turn: by name, by a search of what its fields mean, or whole when that fits one reply", async () => {
   const { DESCRIBE_LIMIT } = await import("@agentic-workspace/map/schema-index.js");
   const { TOOL_RESULT_TOKEN_LIMIT } = await import("@agentic-workspace/core/model/turn-agent.js");
   assert.ok(DESCRIBE_LIMIT < TOOL_RESULT_TOKEN_LIMIT * 4, "a description is never moved to a file");
   assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "describeLayer"), "a schema given whole needs no describing");
 
-  const map = createFakeMap([CRIMES, WIDE]);
-  map.counts["MEASURE_3 > 1"] = 2;
-  const session = createMapSession(map, { catalog: true });
+  const map = createFakeMap([CRIMES, CODED]);
+  const median = codeOf("Median household income");
+  map.counts[`${median} > 1`] = 2;
+  const session = createMapSession(map, { describeFirst: ["tracts"] });
   const turn = () => {
     const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
     return async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
   };
   let call = turn();
-  const near = { layer: "crimes", description: "Cases in the area", spatial: { layer: "wards", where: "MEASURE_3 > 1" } };
-  assert.match(await call("queryFeatures", near), /^queryFeatures was refused: describe layer "crimes" and layer "wards" first with describeLayer/);
-  assert.match(await call("setLayerFilter", { layer: "crimes", where: "Year = 2015" }), /describe layer "crimes" first/);
+  const near = { layer: "crimes", description: "Cases in the area", spatial: { layer: "tracts", where: `${median} > 1` } };
+  assert.match(await call("queryFeatures", near), /^queryFeatures was refused: describe layer "tracts" first with describeLayer/, "a layer given whole needs none");
+  assert.match(await call("setLayerFilter", { layer: "tracts", where: `${median} > 1` }), /describe layer "tracts" first/);
 
-  assert.match(await call("describeLayer", { layer: "crimes" }), / {4}Location_D "Location description": string/);
-  assert.match(await call("describeLayer", { layer: "wards" }), /refused: layer "wards" has 151 fields, too many to describe at once; call again with "fields"/);
-  const some = await call("describeLayer", { layer: "wards", fields: ["measure_3", "MEASURE_3", "MEASURE_7"] });
-  assert.match(some, /^Layer "wards", 2 of its fields, which this turn may now query and filter:/);
-  assert.match(some, / {4}MEASURE_3 "Measure 3 of households in the area": double\n {4}MEASURE_7 /);
+  assert.match(await call("describeLayer", { layer: "tracts" }), /refused: layer "tracts" has 163 fields, too many to describe at once; call again with "search"[^\n]*Words its fields are named by: [^\n]*income/);
+  assert.match(await call("describeLayer", { layer: "tracts", search: "zebra crossings" }), /refused: no field of layer "tracts" is named by any of the words "zebra crossings"\. Search again with other words/);
+  // What a field means finds it; the fields holding more of the words come first.
+  const found = await call("describeLayer", { layer: "tracts", search: "median income of households" });
+  assert.match(found, new RegExp(`^Layer "tracts", \\d+ of its 163 fields \\(those "median income of households" finds, best first\\), which this turn may now query and filter:\n.*\n {4}${median} "Median household income": double\n`));
+  assert.ok(found.length <= DESCRIBE_LIMIT + 300);
   assert.match(await call("queryFeatures", near), /^Result r1 — Cases in the area/);
+  assert.match(await call("describeLayer", { layer: "crimes" }), /^Layer "crimes", which this turn may now query and filter:\n[^]* {4}Location_D "Location description": string/);
 
   call = turn();
-  assert.match(await call("queryFeatures", { layer: "wards", description: "All areas" }), /describe layer "wards" first/, "a new turn describes again");
+  assert.match(await call("queryFeatures", { layer: "tracts", description: "All areas" }), /describe layer "tracts" first/, "a new turn describes again");
+  const some = await call("describeLayer", { layer: "tracts", fields: [median.toLowerCase(), median], search: "rent" });
+  assert.match(some, new RegExp(`^Layer "tracts", \\d+ of its 163 fields \\(those named, then those "rent" finds, best first\\)[^\n]*\n.*\n {4}${median} "Median household income": double\n {4}${codeOf("Median rent")} "Median rent": double\n`));
 });
 
 // --- place, groups, and filters: found on the USA web map ------------------

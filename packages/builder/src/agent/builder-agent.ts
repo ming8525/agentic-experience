@@ -252,7 +252,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over a session
     // of this map that nothing else uses.
     const open = draft.map();
-    const reads = open?.port ? createMapSession(open.port, { catalog: mapSchema(open.layers).catalog }).tools({
+    const reads = open?.port ? createMapSession(open.port, { describeFirst: mapSchema(open.layers).describeFirst }).tools({
       onCalled: (name, text) => {
         called.push(name);
         report(name, text);

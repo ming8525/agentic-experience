@@ -28,7 +28,7 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, toolContracts, type MapToolName,
 } from "./session-tools.js";
-import { DESCRIBE_LIMIT, describeLayer } from "./schema-index.js";
+import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
 
@@ -335,8 +335,8 @@ async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<
 // --- the session -----------------------------------------------------------
 
 export interface MapSessionOptions {
-  /** The schema a turn is given is a catalog of field names (`SchemaIndex.catalog`): a layer is described before it is used. */
-  readonly catalog?: boolean;
+  /** Layers the schema does not give whole (`SchemaIndex.describeFirst`): each is described before it is used. */
+  readonly describeFirst?: readonly string[];
 }
 
 /** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
@@ -347,6 +347,7 @@ const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) =
 
 export function createMapSession(port: MapPort, options: MapSessionOptions = {}): MapSession {
   const results = createResultStore();
+  const describeFirst = new Set(options.describeFirst ?? []);
   /** What is highlighted now, so a turn can be told. */
   let highlighted: { readonly layerId: string; readonly count: number; readonly from?: string } | null = null;
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
@@ -1185,19 +1186,45 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   }
 
   /** A layer's fields in full, or the ones named, within what one reply carries. */
+  /**
+   * A layer's fields: those named, then those a search finds, best first and
+   * as many as one reply holds; or all, when they fit. A search that finds
+   * nothing says the words the layer's fields are named by.
+   */
   async function describe(args: Record<string, unknown>, described: Set<string>): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const names = optionalStrings(args, "fields");
-    const fields = names && [...new Set(names.map((name) => fieldNamed(layer, name)))];
-    const text = describeLayer(layer, fields);
-    if (text.length > DESCRIBE_LIMIT) {
-      throw new Refusal(fields
-        ? `these ${fields.length} fields are too many to describe at once; name fewer, the ones this answer needs`
-        : `layer "${layer.id}" has ${layer.fields.length} fields, too many to describe at once; call again with "fields":`
-          + " the ones this answer needs, by name from the schema");
+    const search = optionalString(args, "search")?.trim();
+    const named = [...new Set((names ?? []).map((name) => fieldNamed(layer, name)))];
+    if (names === undefined && !search) {
+      const text = describeLayer(layer);
+      if (text.length > DESCRIBE_LIMIT) {
+        throw new Refusal(`layer "${layer.id}" has ${layer.fields.length} fields, too many to describe at once; call again with "search":`
+          + ` words of what the fields this answer needs mean, or "fields": their names. Words its fields are named by: ${fieldWords(layer).join(", ")}`);
+      }
+      described.add(layer.id);
+      return { text: `Layer "${layer.id}", which this turn may now query and filter:\n${text}` };
     }
+    if (describeLayer(layer, named).length > DESCRIBE_LIMIT) {
+      throw new Refusal(`these ${named.length} fields are too many to describe at once; name fewer, the ones this answer needs`);
+    }
+    const found = search ? searchFields(layer, search).filter((field) => !named.includes(field)) : [];
+    if (named.length === 0 && found.length === 0) {
+      throw new Refusal(`no field of layer "${layer.id}" is named by any of the words "${search}". Search again with other words —`
+        + ` the fields are named in words like: ${fieldWords(layer).join(", ")}`);
+    }
+    const fields = [...named];
+    for (const field of found) {
+      if (describeLayer(layer, [...fields, field]).length > DESCRIBE_LIMIT) break;
+      fields.push(field);
+    }
+    const more = named.length + found.length - fields.length;
     described.add(layer.id);
-    return { text: `Layer "${layer.id}"${fields ? `, ${fields.length} of its fields` : ""}, which this turn may now query and filter:\n${text}` };
+    return {
+      text: `Layer "${layer.id}", ${fields.length} of its ${layer.fields.length} fields${search ? ` (${named.length > 0 ? "those named, then " : ""}those "${search}" finds, best first)` : ""},`
+        + ` which this turn may now query and filter:\n${describeLayer(layer, fields)}`
+        + (more > 0 ? `\n${more} more fields match less well; search with more exact words if none of these is the one.` : ""),
+    };
   }
 
   /** Runs an operation and turns a refusal into text, which is how a model and a log both receive it. */
@@ -1237,9 +1264,9 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         func: async (args: unknown) => {
           const input = record(args);
           const { text } = await guarded(name, () => {
-            const named = options.catalog ? USES_FIELDS[name]?.(input) ?? [] : [];
+            const named = USES_FIELDS[name]?.(input) ?? [];
             const undescribed = [...new Set(named.flatMap((id) => typeof id === "string" ? [id.trim()] : []))]
-              .filter((id) => !described.has(id) && port.layers.some((layer) => layer.id === id));
+              .filter((id) => !described.has(id) && describeFirst.has(id));
             if (undescribed.length > 0) {
               throw new Refusal(`describe ${undescribed.map((id) => `layer "${id}"`).join(" and ")} first with describeLayer: the schema`
                 + ` gives only field names, and a where clause, statistic or column needs their types and values. Then call ${name} again.`);
@@ -1269,7 +1296,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         zoomTo: action("zoomTo"),
         findPlace,
       };
-      return toolContracts(port.geocode !== undefined, options.catalog).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
+      return toolContracts(port.geocode !== undefined, describeFirst.size > 0).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
     },
     async act(name, args) {
       return guarded(name, () => ACTIONS[name](args));

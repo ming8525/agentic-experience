@@ -111,14 +111,39 @@ function fieldType(field: Field): FieldType {
   }
 }
 
-function fieldInfo(field: Field): FieldInfo {
+/** Past this a field's description is cut: it says what the field is, not a document. */
+const DESCRIPTION_CHARACTERS = 200;
+
+/**
+ * A field's description as the service gives it: ArcGIS Online stores the one
+ * an author writes as JSON (`{"value": …, "fieldValueType": …}`), others as text.
+ */
+function descriptionOf(field: Field): string | undefined {
+  const raw = field.description?.trim();
+  if (!raw) return undefined;
+  let text = raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") text = String((parsed as { value?: unknown }).value ?? "").trim();
+  } catch { /* plain text */ }
+  if (!text) return undefined;
+  return text.length > DESCRIPTION_CHARACTERS ? `${text.slice(0, DESCRIPTION_CHARACTERS - 1)}…` : text;
+}
+
+/** `labels`: the web map's pop-up labels, by field name. */
+function fieldInfo(field: Field, labels: ReadonlyMap<string, string>): FieldInfo {
   const domain = field.domain;
   const codes = domain && domain.type === "coded-value"
     ? domain.codedValues.map((entry) => ({ code: entry.code, name: entry.name }))
     : undefined;
+  const alias = field.alias && field.alias !== field.name ? field.alias : undefined;
+  const label = labels.get(field.name)?.trim();
+  const description = descriptionOf(field);
   return {
     name: field.name,
-    ...(field.alias && field.alias !== field.name ? { alias: field.alias } : {}),
+    ...(alias ? { alias } : {}),
+    ...(label && label !== field.name && label !== alias ? { label } : {}),
+    ...(description && description !== alias && description !== label ? { description } : {}),
     type: fieldType(field),
     ...(codes ? { codes } : {}),
   };
@@ -131,12 +156,14 @@ function advertises(layer: FeatureLayer, name: string): boolean {
 }
 
 function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
+  // What the map's author named each field in its pop-up; whether the pop-up shows it does not decide what the model may use.
+  const labels = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName && info.label ? [[info.fieldName, info.label] as const] : []));
   return {
     id: layer.id,
     title: layer.title ?? layer.id,
     geometryType: layer.geometryType ?? "none",
     objectIdField: layer.objectIdField,
-    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map(fieldInfo),
+    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, labels)),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
     ...(scope ? { scope } : {}),
   };
