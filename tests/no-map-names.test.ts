@@ -36,10 +36,12 @@ const MAP_NAMES = [
   // US Major Cities
   "USA_Major_Cities", "NAME", "ST", "STFIPS", "PLACEFIP", "AreaClass", "AREALAND", "AREAWATER", "POP_CLASS", "POP2007",
   "Abbeville", "Aberdeen",
+  // DC Wards
+  "DCWards", "NAMELSAD", "SCHOOL_COUNT",
 ];
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
-  const session = createMapSession(createFakeMap([]));
+  const session = createMapSession(createFakeMap([]), { catalog: true });
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);

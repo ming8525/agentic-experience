@@ -25,7 +25,7 @@ import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/c
 import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { createInlineSchemaIndex } from "@agentic-workspace/map/schema-index.js";
+import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
@@ -88,7 +88,6 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition | null, connect
   const chat = useMemo(() => {
     if (!definition || intent === undefined) return { runner: null, error: null };
     const { catalog, drawn } = pageCatalog(definition.catalogs);
-    const session = createMapSession(opened.port);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {
       return createAnswerSurface(drawn, {
@@ -98,7 +97,8 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition | null, connect
       });
     }
     try {
-      const schema = createInlineSchemaIndex(opened.port.layers);
+      const schema = createSchemaIndex(opened.port.layers);
+      const session = createMapSession(opened.port, { catalog: schema.catalog });
       runner = createChatRunner({
         session,
         schema, captureExamples,

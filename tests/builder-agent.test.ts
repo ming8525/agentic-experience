@@ -22,7 +22,10 @@ const HYDRANTS: LayerInfo = { id: "hydrants", title: "Hydrants", geometryType: "
 /** The crimes again, as another map holds them: the object id and the names' case its own, a field more. */
 const CRIMES_AGAIN: LayerInfo = { ...CRIMES, id: "crimes-2024", title: "Crimes 2024", objectIdField: "OBJECTID",
   fields: [{ name: "OBJECTID", type: "oid" }, ...CRIMES.fields.filter((field) => field.type !== "oid").map((field) => ({ ...field, name: field.name.toUpperCase() })), { name: "Beat", type: "string" }] };
-const LAYERS: Readonly<Record<string, readonly LayerInfo[]>> = { crimes: [CRIMES], hydrants: [HYDRANTS], crimes2024: [CRIMES_AGAIN] };
+/** A layer whose described fields are past a turn's schema budget, as a demographic layer's are. */
+const CENSUS: LayerInfo = { id: "census", title: "Census areas", geometryType: "polygon", objectIdField: "OBJECTID",
+  fields: [{ name: "OBJECTID", type: "oid" }, ...Array.from({ length: 400 }, (_, i) => ({ name: `M_${i}`, type: "double" as const, alias: `Measure ${i} of households in the area` }))] };
+const LAYERS: Readonly<Record<string, readonly LayerInfo[]>> = { crimes: [CRIMES], hydrants: [HYDRANTS], crimes2024: [CRIMES_AGAIN], census: [CENSUS] };
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
@@ -217,7 +220,7 @@ test("an app is first written whole: the builder asks with choices, proposes the
   assert.equal(open.writtenFor, "crimes2024");
 });
 
-test("a value a starter names is read from the open map, with the map's own tool, which only queries it", async () => {
+test("a value a starter names is read from the open map, with the map's own tool, which only queries it; a schema past its budget is given as the app's model gets it, field names to describe", async () => {
   const port = createFakeMap([CRIMES]);
   port.rows = [[{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "BATTERY", count: 25 }]];
   const { runner, model } = builderRunning([
@@ -227,6 +230,18 @@ test("a value a starter names is read from the open map, with the map's own tool
   await runner.ask("首问里可以写哪些案件类型？");
   assert.match(model.seen[1]!, /Primary_Ty on layer "crimes" has 2 distinct value\(s\)[^]*"THEFT" \(40\)/);
   assert.deepEqual(port.calls.map((call) => call.method), ["query"], "no filter, highlight or view change");
+  assert.ok(!model.boundTools.includes("describeLayer"), "a schema given whole needs no describing");
+
+  const census = builderRunning([
+    { calls: "describeLayer", args: { layer: "census", fields: ["M_3"] } },
+    { says: "可以问家庭指标。" },
+  ], { port: createFakeMap([CENSUS]) });
+  census.open.itemId = "census";
+  await census.runner.ask("这张地图适合做什么？");
+  assert.match(census.model.seen[0]!, /fields' names only[^]*\n {4}fields: M_0, M_1, M_2/);
+  assert.doesNotMatch(census.model.seen[0]!, /Measure 0 of households/);
+  assert.ok(census.model.boundTools.includes("describeLayer"));
+  assert.match(census.model.seen[1]!, / {4}M_3 "Measure 3 of households in the area": double/);
 });
 
 test("an intent or title past the saved definition's limits, a catalog there is none of, a starter twice, or any write with no map open, is refused and changes nothing", async () => {

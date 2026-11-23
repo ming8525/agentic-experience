@@ -19,7 +19,7 @@ export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** Features an action highlights at most — one service page; past it, the view still moves to them. */
 export const MAX_HIGHLIGHT = 1000;
 
-export type MapToolName = "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "findPlace";
+export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "findPlace";
 
 export interface MapToolContract {
   readonly name: MapToolName;
@@ -31,8 +31,12 @@ function contract(name: MapToolName, description: string, schema: Record<string,
   return { name, description, schema };
 }
 
-/** The tools in the order a model is given them; `findPlace` and places only where the portal names a geocoder. */
-export function toolContracts(geocode: boolean): MapToolContract[] {
+/**
+ * The tools in the order a model is given them; `findPlace` and places only
+ * where the portal names a geocoder, `describeLayer` only where the schema is
+ * a catalog of field names (`schema-index.ts`).
+ */
+export function toolContracts(geocode: boolean, catalog = false): MapToolContract[] {
   const LAYER = { type: "string", description: "The layer's id, as listed in the schema." } as const;
   const SPATIAL = {
     type: "object",
@@ -60,6 +64,20 @@ export function toolContracts(geocode: boolean): MapToolContract[] {
 
 
   return [
+    ...(catalog ? [contract(
+      "describeLayer",
+      "A layer's fields in full: each one's type, alias and coded values. The schema gives only field names; a query"
+      + " or filter on a layer is refused until the layer is described in this turn. Describe each layer you will use,"
+      + " in parallel; a layer with too many fields to describe at once needs the ones you will use named.",
+      {
+        type: "object",
+        properties: {
+          layer: LAYER,
+          fields: { type: "array", items: { type: "string" }, description: "Only these fields, by name from the schema. Omit for all." },
+        },
+        required: ["layer"],
+      },
+    )] : []),
     contract(
       "queryFeatures",
       "Query a layer. Without statistics it returns features (rows of attributes), highlights them on the map and"

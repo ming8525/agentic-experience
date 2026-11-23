@@ -19,7 +19,7 @@ import { endWhen, reportActivity, type TurnActivity } from "./tool-loop.js";
 export const MAX_ATTEMPTS = 3;
 
 /** Low enough that an oversized tool result is evicted to a file, not inlined. */
-const TOOL_RESULT_TOKEN_LIMIT = 1500;
+export const TOOL_RESULT_TOKEN_LIMIT = 1500;
 
 /** The model a conversation was given, or the transport for its connection. */
 export function modelFor<M extends BaseLanguageModel>(model: M | undefined, connection: ConnectionSettings | undefined, who: string): M | ArcGISResponsesModel {

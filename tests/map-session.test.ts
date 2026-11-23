@@ -306,14 +306,58 @@ test("the state a turn is told: view, filter with its counts, highlight, earlier
   assert.match(state, /r1 — 2015 年的案件: 9 features, where Year = 2015/);
 });
 
-test("the inline schema omits the object id field, shows an alias only when it says more, and refuses past its budget", async () => {
-  const { createInlineSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
-  const text = await createInlineSchemaIndex([CRIMES]).describe("anything");
+/** A layer of many described fields, as a demographic layer has. */
+const WIDE: LayerInfo = {
+  ...CRIMES, id: "wards", title: "Wards", geometryType: "polygon",
+  fields: [CRIMES.fields[0]!, ...Array.from({ length: 150 }, (_, i) => ({ name: `MEASURE_${i}`, type: "double" as const, alias: `Measure ${i} of households in the area` }))],
+};
+
+test("the schema omits the object id field and shows an alias only when it says more; past its budget it is a catalog of field names, and past that refused", async () => {
+  const { createSchemaIndex } = await import("@agentic-workspace/map/schema-index.js");
+  const inline = createSchemaIndex([CRIMES]);
+  assert.equal(inline.catalog, false);
+  const text = await inline.describe("anything");
   assert.match(text, /layer "crimes" — ChicagoCr \(point; object id field FID; outFields holds fields only: a value per feature is a statistic over an expression, grouped by the object id field\)/);
   assert.match(text, / {4}Location_D "Location description": string/);
   assert.match(text, / {4}Primary_Ty: string\n/);
   assert.ok(!/ {4}FID:/.test(text));
-  assert.throws(() => createInlineSchemaIndex([CRIMES], 50), /over the 50 an inline index carries/);
+
+  const catalog = createSchemaIndex([CRIMES, WIDE], 6000);
+  assert.equal(catalog.catalog, true);
+  const listed = await catalog.describe("anything");
+  assert.match(listed, /call describeLayer for it/);
+  assert.match(listed, /layer "wards" — Wards \(polygon;[^\n]*\n {4}fields: MEASURE_0, MEASURE_1, /);
+  assert.doesNotMatch(listed, /Measure 0 of households|: double/);
+  assert.throws(() => createSchemaIndex([CRIMES, WIDE], 500), /its layers and field names alone \d+, over the 500 a turn carries/);
+});
+
+test("with a catalog, a query or filter on a layer is refused until this turn describes it, in full or the fields named, within one reply", async () => {
+  const { DESCRIBE_LIMIT } = await import("@agentic-workspace/map/schema-index.js");
+  const { TOOL_RESULT_TOKEN_LIMIT } = await import("@agentic-workspace/core/model/turn-agent.js");
+  assert.ok(DESCRIBE_LIMIT < TOOL_RESULT_TOKEN_LIMIT * 4, "a description is never moved to a file");
+  assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "describeLayer"), "a schema given whole needs no describing");
+
+  const map = createFakeMap([CRIMES, WIDE]);
+  map.counts["MEASURE_3 > 1"] = 2;
+  const session = createMapSession(map, { catalog: true });
+  const turn = () => {
+    const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+    return async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+  };
+  let call = turn();
+  const near = { layer: "crimes", description: "Cases in the area", spatial: { layer: "wards", where: "MEASURE_3 > 1" } };
+  assert.match(await call("queryFeatures", near), /^queryFeatures was refused: describe layer "crimes" and layer "wards" first with describeLayer/);
+  assert.match(await call("setLayerFilter", { layer: "crimes", where: "Year = 2015" }), /describe layer "crimes" first/);
+
+  assert.match(await call("describeLayer", { layer: "crimes" }), / {4}Location_D "Location description": string/);
+  assert.match(await call("describeLayer", { layer: "wards" }), /refused: layer "wards" has 151 fields, too many to describe at once; call again with "fields"/);
+  const some = await call("describeLayer", { layer: "wards", fields: ["measure_3", "MEASURE_3", "MEASURE_7"] });
+  assert.match(some, /^Layer "wards", 2 of its fields, which this turn may now query and filter:/);
+  assert.match(some, / {4}MEASURE_3 "Measure 3 of households in the area": double\n {4}MEASURE_7 /);
+  assert.match(await call("queryFeatures", near), /^Result r1 — Cases in the area/);
+
+  call = turn();
+  assert.match(await call("queryFeatures", { layer: "wards", description: "All areas" }), /describe layer "wards" first/, "a new turn describes again");
 });
 
 // --- place, groups, and filters: found on the USA web map ------------------

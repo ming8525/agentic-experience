@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-20
+# HANDOFF — 2026-11-23
 
-`develop` holds everything through PR #32. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #38. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -20,7 +20,8 @@ not written elsewhere.
 
 ## Open, in the order proposed
 
-1. Live validation on a larger map (schema budget, `SchemaIndex`); a four-layer map fits.
+1. Whether field names suffice: watch catalog maps for a wrong field picked by name. Embeddings
+   (Experience Builder's way) only if they do not; a catalog past 16k is still refused.
 2. Later candidates: apps as Portal items; streaming; code splitting the bundle.
 
 ## Live runs

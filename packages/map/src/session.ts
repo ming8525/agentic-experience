@@ -28,6 +28,7 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, toolContracts, type MapToolName,
 } from "./session-tools.js";
+import { DESCRIBE_LIMIT, describeLayer } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
 
@@ -131,7 +132,7 @@ export interface MapSessionHooks {
 export interface MapSession {
   readonly port: MapPort;
   readonly results: ResultStore;
-  /** The model's tools. Built per turn, so a turn's hooks never outlive it. */
+  /** The model's tools. Built per turn, so a turn's hooks, and the layers it described, never outlive it. */
   tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
   /** Runs a click. */
   act(name: MapActionName, args: Record<string, unknown>): Promise<ActionOutcome>;
@@ -269,7 +270,18 @@ async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<
 
 // --- the session -----------------------------------------------------------
 
-export function createMapSession(port: MapPort): MapSession {
+export interface MapSessionOptions {
+  /** The schema a turn is given is a catalog of field names (`SchemaIndex.catalog`): a layer is described before it is used. */
+  readonly catalog?: boolean;
+}
+
+/** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
+const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) => unknown[]>> = {
+  queryFeatures: (args) => [args["layer"], record(args["spatial"])["layer"], record(args["groupByArea"])["layer"]],
+  setLayerFilter: (args) => [args["layer"], record(args["spatial"])["layer"]],
+};
+
+export function createMapSession(port: MapPort, options: MapSessionOptions = {}): MapSession {
   const results = createResultStore();
   /** What is highlighted now, so a turn can be told. */
   let highlighted: { readonly layerId: string; readonly count: number; readonly from?: string } | null = null;
@@ -1070,6 +1082,22 @@ export function createMapSession(port: MapPort): MapSession {
     return { ...(aimed ? { focus: aimed } : {}), text };
   }
 
+  /** A layer's fields in full, or the ones named, within what one reply carries. */
+  async function describe(args: Record<string, unknown>, described: Set<string>): Promise<Outcome> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    const names = optionalStrings(args, "fields");
+    const fields = names && [...new Set(names.map((name) => fieldNamed(layer, name)))];
+    const text = describeLayer(layer, fields);
+    if (text.length > DESCRIBE_LIMIT) {
+      throw new Refusal(fields
+        ? `these ${fields.length} fields are too many to describe at once; name fewer, the ones this answer needs`
+        : `layer "${layer.id}" has ${layer.fields.length} fields, too many to describe at once; call again with "fields":`
+          + " the ones this answer needs, by name from the schema");
+    }
+    described.add(layer.id);
+    return { text: `Layer "${layer.id}"${fields ? `, ${fields.length} of its fields` : ""}, which this turn may now query and filter:\n${text}` };
+  }
+
   /** Runs an operation and turns a refusal into text, which is how a model and a log both receive it. */
   async function guarded(name: string, run: () => Promise<Outcome>, onTarget?: (handle: string) => void): Promise<{ ok: boolean; text: string }> {
     try {
@@ -1093,8 +1121,9 @@ export function createMapSession(port: MapPort): MapSession {
     port,
     results,
     tools(hooks = {}, scope) {
+      const described = new Set<string>();
       const tool = (
-        name: string,
+        name: MapToolName,
         description: string,
         schema: Record<string, unknown>,
         run: (args: Record<string, unknown>) => Promise<Outcome>,
@@ -1105,6 +1134,13 @@ export function createMapSession(port: MapPort): MapSession {
         func: async (args: unknown) => {
           const input = record(args);
           const { text } = await guarded(name, () => {
+            const named = options.catalog ? USES_FIELDS[name]?.(input) ?? [] : [];
+            const undescribed = [...new Set(named.flatMap((id) => typeof id === "string" ? [id.trim()] : []))]
+              .filter((id) => !described.has(id) && port.layers.some((layer) => layer.id === id));
+            if (undescribed.length > 0) {
+              throw new Refusal(`describe ${undescribed.map((id) => `layer "${id}"`).join(" and ")} first with describeLayer: the schema`
+                + ` gives only field names, and a where clause, statistic or column needs their types and values. Then call ${name} again.`);
+            }
             if (scope) {
               for (const handle of [input.base, input.result, input.ref, record(input.spatial).result]) {
                 if (typeof handle === "string" && !scope.allows(handle.trim())) throw new Refusal(scope.refusal(handle));
@@ -1119,6 +1155,7 @@ export function createMapSession(port: MapPort): MapSession {
       const action = (name: MapActionName) => (args: Record<string, unknown>) => ACTIONS[name](args);
 
       const run: Record<MapToolName, (args: Record<string, unknown>) => Promise<Outcome>> = {
+        describeLayer: (args) => describe(args, described),
         queryFeatures: (args) => query(args, hooks),
         getFieldValues: async (args) => ({ text: await fieldValues(args) }),
         setLayerFilter: action("setLayerFilter"),
@@ -1126,7 +1163,7 @@ export function createMapSession(port: MapPort): MapSession {
         zoomTo: action("zoomTo"),
         findPlace,
       };
-      return toolContracts(port.geocode !== undefined).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
+      return toolContracts(port.geocode !== undefined, options.catalog).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
     },
     async act(name, args) {
       return guarded(name, () => ACTIONS[name](args));
