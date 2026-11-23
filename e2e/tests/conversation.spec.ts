@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { ITEM_ID, LAYER_ID, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
+import { ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { MODEL_URL, seedCredential, stub, STUB_TOKEN, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
@@ -103,7 +103,9 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   for (const request of stubs.requests) {
     expect(request.url).not.toContain(STUB_TOKEN);
     if (!request.url.startsWith(`${PORTAL}/sharing/rest/`) && !request.url.startsWith(MODEL_URL)) {
-      expect(request.headers["authorization"] ?? request.headers["x-esri-authorization"]).toBeUndefined();
+      expect(request.headers["authorization"]).toBeUndefined();
+      // Only the portal's own server, the layer's, is given the token.
+      if (!request.url.startsWith(LAYER_URL)) expect(request.headers["x-esri-authorization"], request.url).toBeUndefined();
     }
   }
   expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);

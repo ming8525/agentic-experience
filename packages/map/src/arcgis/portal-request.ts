@@ -1,9 +1,21 @@
 /**
- * Authorize this Portal's JSON reads, not layer services. The SDK's fetch
- * follows same-origin redirects with its Authorization header intact, so these
- * reads use fetch with redirects refused. No credential enters SDK options.
- * Other response types stay with the SDK, anonymously; this is not a general
- * SDK transport or another sign-in.
+ * Authorize this Portal's JSON reads, and the layer services of servers the
+ * Portal owns; every other server stays anonymous.
+ *
+ * Portal reads: the SDK's fetch follows same-origin redirects with its
+ * Authorization header intact, so these reads use fetch with redirects
+ * refused, and no credential enters SDK options.
+ *
+ * Layer services: a layer's views fetch features in every format, so these
+ * stay the SDK's requests, given the token as a header. Only a server whose
+ * `rest/info` names this Portal as its owning system gets it (the Portal's
+ * hosting server, a federated one), never in a URL; a server's errors leave
+ * with their message and status only, since SDK errors keep their options.
+ * A header makes the browser ask the server first, and hosted servers refuse
+ * that preflight when the URL carries `f=pbf`; so these requests are posted,
+ * their parameters in the body. An image cannot carry a header and is not
+ * authorized.
+ * This is not a general SDK transport or another sign-in.
  */
 import esriConfig from "@arcgis/core/config.js";
 import EsriError from "@arcgis/core/core/Error.js";
@@ -66,6 +78,42 @@ async function readJson(url: string, options: RequestOptions, credential: Portal
   throw refused(498);
 }
 
+/** The REST root of a service URL: `https://host/…/rest` before `/services/`. */
+function serverOf(url: string): string | null {
+  let target: URL;
+  try { target = new URL(url); } catch { return null; }
+  if (target.protocol !== "https:" || target.username || target.password) return null;
+  const match = /^(.*?\/rest)\/services\//i.exec(target.pathname);
+  return match ? `${target.origin}${match[1]}` : null;
+}
+
+/** The same address, whatever its case of host or trailing slash. */
+function sameRoot(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new URL(a), new URL(b)];
+    return x.origin === y.origin && x.pathname.replace(/\/+$/, "").toLowerCase() === y.pathname.replace(/\/+$/, "").toLowerCase();
+  } catch { return false; }
+}
+
+/** Asked anonymously, once per server for a map's lifetime; a server that does not answer is not trusted. */
+async function ownedBy(server: string, portal: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch(`${server}/info?f=json`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(esriConfig.request.timeout || 62_000)]),
+      credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store",
+    });
+    const info = await response.json() as { owningSystemUrl?: unknown };
+    return response.ok && typeof info.owningSystemUrl === "string" && sameRoot(info.owningSystemUrl, portal);
+  } catch {
+    return false;
+  }
+}
+
+function serviceRefused(error: EsriError): EsriError {
+  const details = error.details as Partial<RequestErrorDetails> | undefined;
+  return new EsriError(error.name, error.message, { httpStatus: details?.httpStatus });
+}
+
 /** Installs for one map's lifetime and stops authorizing as soon as that lifetime ends. */
 export function authorizePortal(portal: string, readCredential: () => PortalCredential, signal: AbortSignal): () => void {
   const root = new URL(`${portal.replace(/\/$/, "")}/sharing/rest`);
@@ -95,13 +143,36 @@ export function authorizePortal(portal: string, readCredential: () => PortalCred
       throw refused(details?.httpStatus);
     },
   };
+  const servers = new Map<string, Promise<boolean>>();
+  const services: RequestInterceptor = {
+    urls: /^https:\/\/[^/?#]+\/[^?#]*\/rest\/services\//i,
+    async before({ url, requestOptions }) {
+      signal.throwIfAborted();
+      const server = serverOf(url);
+      if (!server || requestOptions.responseType === "image") return;
+      if (!servers.has(server)) servers.set(server, ownedBy(server, portal, signal));
+      if (!await servers.get(server)) return;
+      const token = await readCredential().getToken();
+      signal.throwIfAborted();
+      requestOptions.authMode = "anonymous";
+      requestOptions.withCredentials = false;
+      requestOptions.method = "post";
+      requestOptions.headers = { ...requestOptions.headers, "X-Esri-Authorization": `Bearer ${token}` };
+    },
+    error(error) {
+      if (error.name === "AbortError") return;
+      throw serviceRefused(error);
+    },
+  };
   function remove() {
-    const index = esriConfig.request.interceptors.indexOf(interceptor);
-    if (index !== -1) esriConfig.request.interceptors.splice(index, 1);
+    for (const installed of [interceptor, services]) {
+      const index = esriConfig.request.interceptors.indexOf(installed);
+      if (index !== -1) esriConfig.request.interceptors.splice(index, 1);
+    }
     signal.removeEventListener("abort", remove);
   }
   signal.throwIfAborted();
-  esriConfig.request.interceptors.push(interceptor);
+  esriConfig.request.interceptors.push(interceptor, services);
   signal.addEventListener("abort", remove, { once: true });
   return remove;
 }

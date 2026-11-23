@@ -5,8 +5,10 @@ import { CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stu
 
 const APP = `/?webmap=${ITEM_ID}`;
 
-test("a stored credential opens a private web map without another sign-in; layer services stay anonymous, and a reload keeps the authorization", async ({ page }) => {
-  const stubs = await stub(page, { privateMap: true });
+test("a stored credential opens a private web map and its private layers without another sign-in, the token only in a header to the portal's own server, and a reload keeps the authorization", async ({ page }) => {
+  const stubs = await stub(page, { privateMap: true, privateLayers: true });
+  const logs: string[] = [];
+  page.on("console", (message) => logs.push(message.text()));
   await seedCredential(page);
   await page.goto(APP);
 
@@ -23,8 +25,17 @@ test("a stored credential opens a private web map without another sign-in; layer
   const itemRequests = stubs.requests.filter((request) => request.url.includes(`/content/items/${ITEM_ID}`));
   expect(itemRequests.some((request) => request.url.includes("/data"))).toBe(true);
   expect(itemRequests.every((request) => request.headers["authorization"] === `Bearer ${STUB_TOKEN}`)).toBe(true);
-  expect(stubs.requests.filter((request) => request.url.startsWith(LAYER_URL)).every((request) => !request.headers["authorization"] && !request.headers["x-esri-authorization"])).toBe(true);
-  expect(stubs.requests.map((request) => request.url).join("\n")).not.toContain(STUB_TOKEN);
+  const layerRequests = () => stubs.requests.filter((request) => request.url.startsWith(LAYER_URL));
+  await expect.poll(() => layerRequests().some((request) => request.url.startsWith(`${LAYER_URL}/query`)), "the map drew its features").toBe(true);
+  for (const request of layerRequests()) {
+    expect(request.headers["x-esri-authorization"], request.url).toBe(`Bearer ${STUB_TOKEN}`);
+    // A preflight with a query is refused by hosted servers for f=pbf: posted, the URL has none.
+    expect([request.method, new URL(request.url).search], request.url).toEqual(["POST", ""]);
+    expect(request.headers["authorization"]).toBeUndefined();
+  }
+  expect(stubs.requests.filter((request) => request.url.includes("/rest/info")).every((request) => !request.headers["x-esri-authorization"])).toBe(true);
+  expect(stubs.aborted).toEqual([]);
+  expect([...stubs.requests.map((request) => request.url), ...logs].join("\n")).not.toContain(STUB_TOKEN);
 });
 
 test("without a stored credential, the app sends you to the sign-in and back", async ({ page }) => {
@@ -79,7 +90,7 @@ test("a failed private map or layer ends loading without signing out; retry work
   denyItem = false;
   denyLayer = true;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(error).toContainText("private layer services are not supported yet");
+  await expect(error).toContainText("Check its service, your access to it");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
   denyLayer = false;

@@ -69,9 +69,11 @@ Builder:
 - Choosing a map or opening an app makes no model request.
 - A previous preview conversation is never carried to the model.
 
-Sign-in: one credential in the tab's `sessionStorage`, never in a URL, log, SDK option or
-commit. It reaches only Portal JSON reads (`map/arcgis/portal-request.ts`, redirects refused);
-layer services stay anonymous.
+Sign-in: one credential in the tab's `sessionStorage`, never in a URL, log or commit
+(`map/arcgis/portal-request.ts`). It reaches Portal JSON reads (our fetch, redirects refused,
+never an SDK option) and, as an `X-Esri-Authorization` header, only services on a server whose
+`rest/info` names this Portal as its owner; every other server stays anonymous. Those requests
+are posted: hosted servers refuse the header's preflight when the URL carries `f=pbf`.
 
 ## Gotchas
 

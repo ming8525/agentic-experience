@@ -20,9 +20,8 @@ not written elsewhere.
 
 ## Open, in the order proposed
 
-1. Live validation on a multi-layer and a larger map (schema budget, `SchemaIndex`).
-2. Private layer services, starting from a real service and its identity requirements.
-3. Later candidates: apps as Portal items; streaming; code splitting the bundle.
+1. Live validation on a larger map (schema budget, `SchemaIndex`); a four-layer map fits.
+2. Later candidates: apps as Portal items; streaming; code splitting the bundle.
 
 ## Live runs
 

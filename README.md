@@ -25,8 +25,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
   intent, guidance?, catalogs?, starters? } }` — nothing about the map's contents.
-- **The main map** loads the web map (`@arcgis/core` 5.2.0); private WebMap items load with
-  the sign-in, layer services anonymously (private layers are not supported yet).
+- **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
+  items, and private layers on the Portal's own or federated servers (the token in a header,
+  never a URL). Services on any other server load anonymously.
 - **The app** opens with the map's layers and its starters, drawn by the Host with no model
   call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, and `findPlace` where the portal has a geocoder. A query can
@@ -87,7 +88,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: sign-in across reloads; bound rows and a locate click with no
+Covered, one journey per rule: sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 `base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; choosing a map with no model call, app ideas, and a draft
@@ -179,6 +180,19 @@ result (5 of 51). Open: number formatting is a prompt preference, so a raw numbe
   the population ranking returned three (New York, Los Angeles, Chicago) and the total 3,557.
 - **Map change** (11-13, Hydrants → Hydrants Map → ChicagoCr): a matching schema keeps the app;
   missing fields are listed and Save waits for Keep or an applied Rewrite.
+
+### DC Wards — `access: private`, four private hosted layers
+
+Wards (polygons), building footprints, public schools and intermediate care facilities, all
+on the Portal's hosting server. The services are private, so answers are not checked against
+REST.
+
+- **Private layers** (11-23): all four load and draw with the sign-in. Tile queries in `f=pbf`
+  failed until authorized requests were posted: the server refuses the preflight of a GET
+  carrying the header. The four-layer schema fits the inline budget.
+- **Questions** (11-23): the highest median household income (Ward 3, $141,849); facilities
+  within 500 m of a school (57, `spatial` between two point layers); footprints intersecting
+  Ward 8 (10,807, after reading the ward names with `getFieldValues`).
 
 ## Dependencies
 

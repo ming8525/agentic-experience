@@ -9,7 +9,7 @@
  *   for the test to read.
  * - The maps: the portal's items and data (two web maps), each layer's
  *   `?f=json` and `/query` are answered from `fixtures/map.ts`; every query
- *   is kept.
+ *   is kept. The layers' server is the portal's own, as `rest/info` says.
  * - The portal's geocoder: `findAddressCandidates` answers one landmark;
  *   every request is kept, and nothing else of the geocoder is answered.
  * - The ArcGIS SDK's assets (workers, wasm), which it loads from its CDN, are
@@ -73,8 +73,10 @@ export interface ModelRequest {
 }
 
 export interface StubOptions {
-  /** Item and data refuse requests without the current Portal header. Layer services stay public. */
+  /** Item and data refuse requests without the current Portal header. */
   readonly privateMap?: boolean;
+  /** Layers and their queries refuse requests without the token as `X-Esri-Authorization`. */
+  readonly privateLayers?: boolean;
   /** The model's responses, in order. A request past the end is answered 500. */
   readonly model?: readonly Step[];
   /** Changes the layer's `?f=json`, e.g. to take a capability away. */
@@ -89,7 +91,7 @@ export interface StubOptions {
 
 export interface Stubs {
   /** Outgoing HTTPS requests, including redirects: only synthetic credentials in this tier. */
-  readonly requests: { readonly url: string; readonly headers: Record<string, string> }[];
+  readonly requests: { readonly url: string; readonly method: string; readonly headers: Record<string, string> }[];
   /** Every request to the model, in order. */
   readonly modelRequests: ModelRequest[];
   /** Every `/query` to the layer, as its parameters, in order. */
@@ -105,6 +107,9 @@ async function sdkAssets(): Promise<{ dir: string; prefix: string }> {
   const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as { version: string };
   return { dir: path.join(root, "assets"), prefix: `https://js.arcgis.com/${version}/@arcgis/core/assets/` };
 }
+
+/** The REST root of the layers' server. */
+const LAYER_SERVER = LAYER_URL.slice(0, LAYER_URL.indexOf("/services/"));
 
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
 
@@ -181,7 +186,7 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
   const script = [...(options.model ?? [])];
   const stubs: Stubs = { requests: [], modelRequests: [], queries: [], geocodes: [], aborted: [] };
   page.context().on("request", (request) => {
-    if (request.url().startsWith("https://")) stubs.requests.push({ url: request.url(), headers: request.headers() });
+    if (request.url().startsWith("https://")) stubs.requests.push({ url: request.url(), method: request.method(), headers: request.headers() });
   });
   const portal = `${PORTAL}/sharing/rest`;
 
@@ -219,6 +224,11 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
     if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, options.scope
       ? { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({ ...layer, layerDefinition: { definitionExpression: options.scope } })) }
       : ITEM_DATA);
+    if (address === `${LAYER_SERVER}/info`) return json(route, { currentVersion: 12, owningSystemUrl: PORTAL });
+    if (options.privateLayers && (address.startsWith(LAYER_URL) || address.startsWith(OTHER_LAYER_URL))
+      && request.headers()["x-esri-authorization"] !== `Bearer ${STUB_TOKEN}`) {
+      return json(route, { error: { code: 499, message: "Token Required" } });
+    }
     if (address === LAYER_URL) return json(route, options.layer ? options.layer(structuredClone(LAYER)) : LAYER);
     if (address === `${portal}/content/items/${OTHER_ITEM_ID}`) return json(route, OTHER_ITEM);
     if (address === `${portal}/content/items/${OTHER_ITEM_ID}/data`) return json(route, OTHER_ITEM_DATA);
@@ -229,6 +239,8 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       return json(route, answerQuery(params, options));
     }
 
+    // Answered as a server the portal does not own (the real one is), so a test sees one given nothing.
+    if (address === `${GEOCODER_URL.slice(0, GEOCODER_URL.indexOf("/services/"))}/info`) return json(route, { currentVersion: 12 });
     if (address === `${GEOCODER_URL}/findAddressCandidates`) {
       stubs.geocodes.push(paramsOf(url, request.postData()));
       return json(route, GEOCODED);
