@@ -182,17 +182,28 @@ function serviceOrderTerm(layer: FeatureLayer, term: string, spec: PortQuery): s
 const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find((entry) => entry.as === name);
 
 /**
- * A service names a group over an expression `EXPR_1`, `EXPR_2`… in the order
- * the expressions were grouped by; the row gets the names the query gave them.
+ * The row under the names the query gave its columns. A service names a group
+ * over an expression `EXPR_1`, `EXPR_2`… in the order the expressions were
+ * grouped by; and it may return a named statistic or expression in another
+ * case — found live: a service asked for `school_count` answered
+ * `SCHOOL_COUNT`, and an answer bound to the asked name drew blanks.
  */
-function namedGroups(spec: PortQuery, attributes: Record<string, unknown>): Row {
-  if (!spec.statistics || !spec.groupBy) return attributes;
-  spec.groupBy.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
-    const serviceName = `EXPR_${index + 1}`;
-    if (!(serviceName in attributes)) return;
+function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row {
+  if (spec.statistics && spec.groupBy) {
+    spec.groupBy.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
+      const serviceName = `EXPR_${index + 1}`;
+      if (!(serviceName in attributes)) return;
+      attributes[name] = attributes[serviceName];
+      delete attributes[serviceName];
+    });
+  }
+  for (const name of [...(spec.statistics ?? []).map((stat) => stat.as), ...(spec.calculated ?? []).map((column) => column.as)]) {
+    if (name in attributes) continue;
+    const serviceName = Object.keys(attributes).find((key) => key.toLowerCase() === name.toLowerCase());
+    if (serviceName === undefined) continue;
     attributes[name] = attributes[serviceName];
     delete attributes[serviceName];
-  });
+  }
   return attributes;
 }
 
@@ -431,7 +442,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const rows = await fetchUpTo(spec.num, async (num) => {
         const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec, num));
         return {
-          rows: result.features.map((feature) => namedGroups(spec, { ...feature.attributes })),
+          rows: result.features.map((feature) => namedColumns(spec, { ...feature.attributes })),
           exceededTransferLimit: result.exceededTransferLimit === true,
         };
       });
