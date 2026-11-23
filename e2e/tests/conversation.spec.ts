@@ -270,7 +270,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
         args: {
           ui: [
             'locate = IconButton("locate", formatString("Locate ${Primary_Ty}"), Event("zoomTo", {ref: $ref}))',
-            "root = List(_template($/results/r1/rows, Row([Text($Primary_Ty), locate])))",
+            "root = List(_template($/results/r1/rows, Row([Text($Primary_Ty), Text($count), locate])))",
           ].join("\n"),
           say: "Cases per type.",
         },
@@ -280,13 +280,16 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
       { say: "Filtered." },
     ],
-    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+    // A service may answer a named statistic in another case.
+    statistics: () => [{ Primary_Ty: "ROBBERY", COUNT: 2 }, { Primary_Ty: "BATTERY", COUNT: 4 }],
   });
   await ask(page, "How many cases of each type?");
 
   const surface = page.locator(`[data-surface="${SURFACE_ID}"]`);
   await expect(surface.getByText("BATTERY")).toBeVisible();
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: ref, Primary_Ty, count.");
+  expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain('{"ref":"r1/2","Primary_Ty":"BATTERY","count":4}');
+  await expect(surface.getByText("4", { exact: true })).toBeVisible();
 
   const before = stubs.queries.length;
   await surface.getByRole("button", { name: "Locate BATTERY" }).click();
