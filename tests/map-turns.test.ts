@@ -265,7 +265,7 @@ test("a binding into a result that names nothing it has is refused at submission
   // A single row is bound by index; the row and the column must be there.
   assert.match(model.seen[3]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1/);
   assert.match(model.seen[3]!, /\/results\/r1\/rows\/0\/Dates names "Dates", which r1's rows do not have/);
-  assert.match(model.seen[3]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows\)/);
+  assert.match(model.seen[3]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows, filter\)/);
   assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
   const buttons = surfaces[0]!.nodes().filter((node) => node.componentId === "zoom");
   assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [
@@ -376,6 +376,11 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen[3]!, /Workspace panels beside the map[^\n]*\n- key "robberies": "2015 年的抢劫案", showing r1/);
   assert.equal(placedFrom("turn-2"), false);
   assert.equal(workspace.getState().panels.length, 1);
+  // Nor may the user set it out: an answer goes to the workspace only when it shows a result.
+  assert.equal(runner.canPin("turn-2"), false);
+  runner.pin("turn-2");
+  assert.equal(placedFrom("turn-2"), false);
+  assert.equal(runner.canPin("turn-1"), true);
 
   // Too narrow for a workspace: told so, and the answer stays in the chat.
   wide = false;
@@ -399,4 +404,47 @@ test("a surface the model places goes to a workspace panel under its key while t
   runner.pin("turn-1");
   assert.equal(workspace.getState().focus!.seq, focus + 1);
   assert.equal(workspace.getState().panels.length, 1);
+});
+
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const placedOn = (result: string) => ({
+    calls: "send_ui",
+    args: {
+      ui: ['row = Text($Primary_Ty)', `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), List(_template($/results/${result}/rows, row))])`].join("\n"),
+      place: { key: "types", title: "各类型案件", refreshOn: ["filter"] },
+    },
+  });
+  const { runner, map, model, surfaces } = setup([
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
+    { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", refreshOn: ["filter"] } } },
+    placedOn("r1"),
+    { says: "这是 2016 年的。" },
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  map.filters.set("crimes", { where: "Year = 2015" });
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
+  await runner.ask("各类型案件");
+  // A result that ignored the filter cannot follow it, which is refused with what to do.
+  assert.match(model.seen[3]!, /place\.refreshOn: r2 ran within a base or ignoring the layer's filter/);
+  const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
+  const [chat, panel] = surfaces;
+  assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "ROBBERY"]);
+  assert.equal(workspace.getState().panels[0]!.note, 'Follows the map\'s filter on "ChicagoCr": Year = 2015');
+
+  // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
+  const calls = model.calls;
+  map.counts["Year = 2016"] = 5;
+  map.rows = [[{ Primary_Ty: "THEFT", count: 5 }]];
+  await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(model.calls, calls);
+  assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "THEFT"]);
+  assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "ROBBERY"], "the chat's answer is what it was answered with");
+  const [now] = workspace.getState().panels;
+  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Follows the map\'s filter on "ChicagoCr": Year = 2016' });
+
+  // The next turn is told what the panel shows now, and that it follows the filter.
+  await runner.ask("2016 呢？");
+  assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
 });

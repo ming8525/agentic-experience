@@ -210,7 +210,7 @@ function AppConversation({ runner, workspace, earlier, connection, review }: Pic
       turnActions={({ quote, example, surface }) => ({
         answer: <>
           {quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />}
-          {surface && wide && <PinButton
+          {surface && wide && runner.canPin(surface.id) && <PinButton
             pinned={panels.some((panel) => panel.from === surface.id)}
             onClick={() => runner.pin(surface.id)}
           />}
@@ -222,14 +222,15 @@ function AppConversation({ runner, workspace, earlier, connection, review }: Pic
   );
 }
 
-/** Sets an answer out in the workspace, or brings forward the panel it already is. */
+/** Moves an answer out to the workspace, or brings forward the panel it already is. */
 function PinButton({ pinned, onClick }: { readonly pinned: boolean; readonly onClick: () => void }) {
-  const label = pinned ? "Show in workspace" : "Pin to workspace";
+  const label = pinned ? "Show in workspace" : "Move to workspace";
   return (
     <button type="button" className="chat-reference-button" data-pinned={pinned || undefined} aria-label={label} title={label} onClick={onClick}>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <rect x="3" y="4" width="18" height="16" rx="2" />
-        <path d="M13 4v16" />
+        <path d="M14 4v16" />
+        <path d="M5 12h6M8.5 9.5 11 12l-2.5 2.5" />
       </svg>
     </button>
   );

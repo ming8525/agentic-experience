@@ -66,8 +66,11 @@ Turns and surfaces:
   key, and that key shows what was put there last. The map is always in the workspace and cannot be
   closed; panels belong to one conversation and are never stored with the app. An answer shows in one
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
-  panel (`send_ui`'s `place`); the Host gives one only while the page has room and the surface binds a
-  result. A turn is told the panels and the ones the user closed, never where they are.
+  panel (`send_ui`'s `place`) or the user moves an answer there; either way only while the page has room
+  and the surface binds a result. A turn is told the panels and the ones the user closed, never where they are.
+- Results never change. A panel placed with `refreshOn: ["filter"]` asks its results again, as new
+  results, whenever their layer's filter changes (`MapPort.onFilterChange`, whoever changed it), moving
+  nothing, and says the filter they are under; it binds only results queried inside the filter.
 - An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches

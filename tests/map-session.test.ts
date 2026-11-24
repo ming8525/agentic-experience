@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
+import { MAX_RESULT_ROWS, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
@@ -275,6 +275,37 @@ test("a filter checks its clause, counts what it keeps, replaces the last one, a
   const cleared = await call("clearLayerFilter", { layer: "crimes" });
   assert.match(cleared, /Filter Arrest = 'FALSE' cleared/);
   assert.equal(map.filterOf("crimes"), null);
+});
+
+test("a result queried inside its layer's filter says the filter, and is asked again on a new one as a new result, moving nothing; one within a base or ignoring the filter is not", async () => {
+  const { map, session, call } = setup();
+  const changed: string[] = [];
+  map.onFilterChange((layerId) => changed.push(layerId));
+  map.filters.set("crimes", { where: "Year = 2015" });
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }]];
+  await call("queryFeatures", { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] });
+  assert.equal(resultDataModel(session.results.get("r1")!)["filter"], "Year = 2015");
+  assert.equal(session.isCurrent("r1"), true);
+
+  map.counts["Year = 2016"] = 70;
+  await session.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  assert.deepEqual(changed, ["crimes"], "a filter set is told, whoever set it");
+  assert.equal(session.isCurrent("r1"), false);
+  map.rows = [[{ Primary_Ty: "THEFT", count: 40 }]];
+  map.calls.length = 0;
+  const again = await session.requery("r1");
+  assert.deepEqual(methods(map), ["query"], "the map stays as the filter left it");
+  assert.equal(map.queries()[0]!.where, "Year = 2016");
+  assert.deepEqual({ id: again.id, rows: again.rows, filter: resultDataModel(again)["filter"] }, { id: "r2", rows: [{ ref: "r2/1", Primary_Ty: "THEFT", count: 40 }], filter: "Year = 2016" });
+  assert.equal(session.results.get("r1")!.rows[0]!["Primary_Ty"], "ROBBERY", "the earlier result is as it was");
+
+  map.rows = [[{ FID: 4 }]];
+  await call("queryFeatures", { layer: "crimes", description: "其中的", base: "r2/1" });
+  await call("queryFeatures", { layer: "crimes", description: "全部", ignoreFilter: true });
+  for (const id of ["r3", "r4"]) {
+    assert.equal(resultDataModel(session.results.get(id)!)["filter"], undefined);
+    await assert.rejects(session.requery(id), /did not run inside its layer's filter/);
+  }
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {

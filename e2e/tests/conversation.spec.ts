@@ -352,7 +352,7 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   // Pinned, the chart moves to a panel beside the map; the chat keeps its words and names the panel.
   const answer = page.locator(".chat-assistant", { hasText: "Cases per type, charted." });
   await answer.hover();
-  await answer.getByRole("button", { name: "Pin to workspace" }).click();
+  await answer.getByRole("button", { name: "Move to workspace" }).click();
   const panel = page.locator('.workspace-panel[data-panel="turn-1"]');
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(3);
   await expect(chart).toHaveCount(0);
@@ -370,7 +370,7 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   await expect(chart.locator("svg .mark-rect path")).toHaveCount(3);
   await expect(answer.locator(".chat-placed")).toHaveCount(0);
   await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(before!.width);
-  await expect(answer.getByRole("button", { name: "Pin to workspace" })).toBeAttached();
+  await expect(answer.getByRole("button", { name: "Move to workspace" })).toBeAttached();
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
@@ -411,11 +411,52 @@ test("a surface the model places moves to a workspace panel and the chat keeps i
   expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain('Closed by the user:\\n- key \\"cases-by-type\\": \\"Cases per type\\", showing r1');
 
   await answer.hover();
-  await answer.getByRole("button", { name: "Pin to workspace" }).click();
+  await answer.getByRole("button", { name: "Move to workspace" }).click();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
   await expect(answer.getByRole("button", { name: "Show in workspace" })).toBeAttached();
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(3);
+});
+
+test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which; the chat's answer keeps what it showed", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      {
+        call: "send_ui",
+        args: {
+          ui: [
+            'title = Text(formatString("Cases per type, ${/results/r1/filter}"))',
+            'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})',
+            "root = Column([title, chart])",
+          ].join("\n"),
+          say: "Cases per type, charted.",
+          place: { key: "cases-by-type", title: "Cases per type", refreshOn: ["filter"] },
+        },
+      },
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015" } },
+      { say: "The chart shows 2015 now." },
+    ],
+    statistics: (params) => params.get("where")?.includes("2015")
+      ? [{ Primary_Ty: "ROBBERY", count: 2 }]
+      : [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  }, "chart");
+  await ask(page, "Chart the cases by type.");
+  const panel = page.locator('.workspace-panel[data-panel="cases-by-type"]');
+  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
+  await expect(panel.locator(".workspace-note")).toHaveText(`Follows the map's filter on "ChicagoCr": none`);
+  await expect(panel.getByText("Cases per type, no filter")).toBeVisible();
+
+  await ask(page, "Only 2015.");
+  await expect(page.getByText("The chart shows 2015 now.")).toBeVisible();
+  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(1);
+  await expect(panel.locator(".workspace-note")).toHaveText(`Follows the map's filter on "ChicagoCr": Year = 2015`);
+  await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(4);
+
+  // Closed, the panel's answer is back in the chat as it was answered.
+  await page.locator(".dv-tab", { hasText: "Cases per type" }).locator(".dv-default-tab-action").click();
+  await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {

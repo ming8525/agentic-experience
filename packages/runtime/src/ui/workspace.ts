@@ -18,9 +18,16 @@ export interface WorkspacePanel<S> {
   readonly view: S;
   /** The answer it shows: its surface's id in the chat. */
   readonly from: string;
-  /** The results its surface binds. */
+  /** The results it shows now, in the order its surface binds them. */
   readonly shows: readonly string[];
+  /** Asked again when these layers' filters change (`place.refreshOn`). */
+  readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
+  /** Said by the Host on the panel: the filter its results are under, as it stands. */
+  readonly note?: string;
 }
+
+/** What a panel may be asked again on. */
+export type RefreshOn = "filter";
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
 export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;
@@ -40,6 +47,8 @@ export interface Workspace<S> {
   place(panel: WorkspacePanel<S>): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
+  /** An open panel's results asked again: what it shows now and what the Host says of it. */
+  refreshed(key: string, changes: Pick<WorkspacePanel<S>, "shows" | "note">): void;
   close(key: string): void;
   /** Closes every panel, for a new conversation. */
   clear(): void;
@@ -73,6 +82,10 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
     },
+    refreshed(key, changes) {
+      if (!state.panels.some((each) => each.key === key)) return;
+      update({ ...state, panels: state.panels.map((each) => (each.key === key ? { ...each, ...changes } : each)) });
+    },
     close(key) {
       const panel = state.panels.find((each) => each.key === key);
       if (!panel) return;
@@ -97,8 +110,9 @@ const CLOSED_TOLD = 5;
 
 /** The workspace as a turn is told it: what each panel is and shows, never where it is. */
 export function describeWorkspace(state: WorkspaceState<unknown>): string {
-  const line = (panel: ClosedPanel) =>
-    `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`;
+  const line = (panel: ClosedPanel & Pick<WorkspacePanel<unknown>, "refreshes">) =>
+    `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
+    + (panel.refreshes ? `, asked again when the filter of ${panel.refreshes.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "");
   return [
     state.panels.length
       ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")

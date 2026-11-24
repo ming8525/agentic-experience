@@ -54,6 +54,7 @@ export const STATION: PlaceCandidate = {
 /** `geocoder`: what every geocode answers; without it the portal names no geocoder. */
 export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?: readonly PlaceCandidate[]): FakeMap {
   const calls: { method: string; args: unknown[] }[] = [];
+  const filterListeners = new Set<(layerId: string) => void>();
   const view: ViewState = { extent: [-87.94, 41.64, -87.52, 42.02], scale: 144_448 };
   const fake: FakeMap = {
     layers,
@@ -80,6 +81,11 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "setFilter", args: [layerId, filter] });
       if (filter) fake.filters.set(layerId, filter);
       else fake.filters.delete(layerId);
+      for (const listener of filterListeners) listener(layerId);
+    },
+    onFilterChange(listener) {
+      filterListeners.add(listener);
+      return () => filterListeners.delete(listener);
     },
     filterOf: (layerId) => fake.filters.get(layerId) ?? null,
     async highlight(layerId, objectIds) {

@@ -325,6 +325,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const highlights: { remove(): void }[] = [];
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
   const filters = new Map<string, Condition>();
+  const filterListeners = new Set<(layerId: string) => void>();
 
   function layerOf(id: string): FeatureLayer {
     const layer = byId.get(id);
@@ -486,6 +487,11 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       if (filter) filters.set(layerId, filter);
       else filters.delete(layerId);
       (await view.whenLayerView(layer)).filter = filterView;
+      for (const listener of filterListeners) listener(layerId);
+    },
+    onFilterChange(listener) {
+      filterListeners.add(listener);
+      return () => filterListeners.delete(listener);
     },
     filterOf(layerId) {
       layerOf(layerId);
