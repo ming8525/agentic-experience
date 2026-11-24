@@ -10,12 +10,16 @@
  * never draws one needs none.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { AnswerToolbar } from "./AnswerToolbar.js";
 import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
 
 type Answer<S> = Extract<ChatEntry<S>, { kind: "assistant" }>;
+type Surface<S> = NonNullable<Answer<S>["surface"]>;
+
+/** `renderElsewhere` for this conversation's entries; an earlier conversation's panels are gone, so it gets none. */
+const ElsewhereRenderer = createContext<((surface: Surface<unknown>) => ReactNode) | undefined>(undefined);
 
 export interface ChatViewProps<S> {
   readonly source: ChatSource<S>;
@@ -26,6 +30,12 @@ export interface ChatViewProps<S> {
   /** The composer's accessible name; its placeholder is this with an ellipsis. */
   readonly composerLabel: string;
   readonly renderSurface?: (view: S, frame: (body: ReactNode, action?: ReactNode) => ReactNode) => ReactNode;
+  /**
+   * What stands in the chat for an answer's surface while it is shown somewhere
+   * else, such as a panel beside the chat; null while it is shown here. An answer
+   * is in one place at a time, and comes back here when it leaves the other.
+   */
+  readonly renderElsewhere?: (surface: Surface<S>) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
   readonly composerTools?: ReactNode;
   readonly composerContext?: ReactNode;
@@ -142,6 +152,7 @@ function SurfaceFrame({ id, children, action, foldable = true }: { readonly id: 
 
 function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Exclude<ChatEntry<S>, Step>; readonly renderSurface?: ChatViewProps<S>["renderSurface"]; readonly answerAction?: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
+  const renderElsewhere = useContext(ElsewhereRenderer);
   switch (entry.kind) {
     case "user":
       return <li className="chat-user">{entry.replyTo && <small className="chat-reply-source">Replying to: {entry.replyTo.question}</small>}{entry.text}</li>;
@@ -152,7 +163,7 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
     case "assistant": {
       const { surface } = entry;
       const body = <>
-        {surface && renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>)}
+        {surface && (renderElsewhere?.(surface as Surface<unknown>) ?? renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>))}
         {entry.text && <p>{entry.text}</p>}
         {entry.caveats?.map((caveat, index) => <p key={index} className="chat-caveat">{caveat}</p>)}
       </>;
@@ -223,7 +234,7 @@ function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: rea
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
@@ -256,9 +267,11 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
           <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">{changed[0]!.toUpperCase() + changed.slice(1)}. A new conversation starts here.</li>,
         ])}
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
-        {turnActions
-          ? <TurnEntries entries={state.entries} live={state.busy} renderSurface={renderSurface} turnActions={turnActions} />
-          : <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />}
+        <ElsewhereRenderer.Provider value={renderElsewhere as ((surface: Surface<unknown>) => ReactNode) | undefined}>
+          {turnActions
+            ? <TurnEntries entries={state.entries} live={state.busy} renderSurface={renderSurface} turnActions={turnActions} />
+            : <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />}
+        </ElsewhereRenderer.Provider>
         {state.busy && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>

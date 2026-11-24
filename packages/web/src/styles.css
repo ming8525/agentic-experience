@@ -607,6 +607,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-reference-button:hover:not(:disabled), .chat-reference-button:focus-visible { background: #e6f2f3; color: var(--accent); }
 .chat-reference-button:disabled { opacity: .45; cursor: default; }
 .chat-reference-button[data-pinned] { color: var(--accent); }
+.chat-placed { margin: 0; font-size: 12px; color: var(--muted); }
+.chat-placed strong { color: var(--ink); font-weight: 600; }
 .chat-reference {
   align-self: flex-start; min-width: 0; max-width: 100%; padding: 7px 10px;
   border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 8px;

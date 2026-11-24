@@ -23,8 +23,6 @@ export interface AnswerSurface<T extends ComponentApi = ComponentApi> {
   readonly catalog: Catalog<T>;
   readonly processor: MessageProcessor<T>;
   ingest(messages: readonly AgentToRendererMessage[]): void;
-  /** Everything ingested, in order: another surface given these shows the same answer. */
-  readonly messages: readonly AgentToRendererMessage[];
   /** The surface the messages created, once they have. */
   readonly surface: SurfaceModel<T> | undefined;
   dispose(): void;
@@ -39,13 +37,10 @@ const RECORD = "__a2uiRecord";
 
 export function createAnswerSurface<T extends ComponentApi>(catalog: Catalog<T>, handlers: AnswerSurfaceHandlers = {}): AnswerSurface<T> {
   const processor = new MessageProcessor<T>([catalog], (action) => handlers.onAction?.(action));
-  const ingested: AgentToRendererMessage[] = [];
   return {
     catalog,
     processor,
-    messages: ingested,
     ingest(messages) {
-      ingested.push(...structuredClone(messages));
       const record = (globalThis as Record<string, unknown>)[RECORD];
       if (Array.isArray(record)) record.push({ catalogId: catalog.id, messages: structuredClone(messages) });
       for (const { error } of processor.processMessagesWithErrors(messages)) {

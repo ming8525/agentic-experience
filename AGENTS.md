@@ -64,7 +64,10 @@ Turns and surfaces:
   results the session has.
 - An answer in the chat never changes. A workspace panel is a place: it holds its own surface under a
   key, and that key shows what was put there last. The map is always in the workspace and cannot be
-  closed; panels belong to one conversation and are never stored with the app.
+  closed; panels belong to one conversation and are never stored with the app. An answer shows in one
+  place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
+  panel (`send_ui`'s `place`); the Host gives one only while the page has room and the surface binds a
+  result. A turn is told the panels and the ones the user closed, never where they are.
 - An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches
