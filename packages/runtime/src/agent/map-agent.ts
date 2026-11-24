@@ -12,6 +12,10 @@
  * - the surface binds the results the session holds, by paths and columns
  *   they have, and writes no data (`result-bindings.ts`);
  * - a button names an action something answers (`actions.ts`).
+ *
+ * Where an accepted surface is shown is the Host's: the model may ask for a
+ * workspace panel (`place`), and gets one only while the page has a workspace
+ * and the surface binds a result — words and choices stay in the chat.
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
@@ -58,6 +62,42 @@ export interface MapTurnOutcome {
   readonly called: readonly string[];
   /** Conditions of earlier questions that what this answer presents keeps (`MapResult.kept`). */
   readonly kept: readonly KeptCondition[];
+  /** The workspace panel the surface goes to, when the model asked for one and the Host gave it. */
+  readonly place?: Placement;
+}
+
+/** A workspace panel, as the model names it. */
+export interface Placement {
+  readonly key: string;
+  readonly title: string;
+}
+
+const PLACE_KEY = /^[a-z][a-z0-9-]{0,31}$/;
+const PLACE_TITLE_LIMIT = 60;
+
+const PLACE_PARAMETER = {
+  type: "object",
+  description: "Show the surface in a workspace panel beside the map instead of the chat. A key already in the workspace is replaced.",
+  properties: {
+    key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
+    title: { type: "string", description: `The panel's title, in the user's language; at most ${PLACE_TITLE_LIMIT} characters.` },
+  },
+  required: ["key", "title"],
+  additionalProperties: false,
+};
+
+/** The placement a call asks for; throws what to fix when it is malformed. */
+function placementOf(args: unknown): Placement | undefined {
+  const place = (args as { place?: unknown } | null)?.place;
+  if (place === undefined || place === null) return undefined;
+  const { key, title } = place as { key?: unknown; title?: unknown };
+  if (typeof key !== "string" || !PLACE_KEY.test(key)) {
+    throw new Error(`place.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
+  }
+  if (typeof title !== "string" || !title.trim() || title.trim().length > PLACE_TITLE_LIMIT) {
+    throw new Error(`place.title must be a title of 1 to ${PLACE_TITLE_LIMIT} characters`);
+  }
+  return { key, title: title.trim() };
 }
 
 export interface MapAgent {
@@ -75,6 +115,7 @@ interface Submission {
   readonly called: string[];
   /** What the filters the model set kept of earlier questions. */
   readonly kept: KeptCondition[];
+  place?: Placement;
 }
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
@@ -83,6 +124,8 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     macros: catalog.macros,
     checks: [...resultBindingChecks(session.results, catalog), ...catalog.checks, knownActions],
   });
+  const base = sendUi.parameters as { properties: Record<string, unknown> };
+  const parameters = { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
   const systemPrompt = buildMapSystemPrompt({ intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples });
 
   const model = modelFor(options.model, connection, "a map agent");
@@ -92,10 +135,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     const send = new ContractTool({
       name: sendUi.name,
       description: sendUi.description,
-      schema: sendUi.parameters as unknown as typeof ANY_ARGUMENTS,
+      schema: parameters as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
         let messages: AgentToRendererMessage[];
+        let place: Placement | undefined;
         try {
+          place = placementOf(args);
           messages = sendUi.parse(args, turn.surfaceId);
           if (scope) {
             const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));
@@ -106,6 +151,8 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         }
         submission.accepted = messages;
         submission.said = sentenceOf(args);
+        // Words and choices stay in the chat, and so does everything while the page has no workspace.
+        if (place && turn.workspace !== undefined && boundResults(messages).length > 0) submission.place = place;
         // The turn ends here (`endWhen`): the sentence came with the surface.
         return "Surface accepted and shown.";
       },
@@ -156,6 +203,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         // What a surface presents is what it binds, and the map it filtered; a sentence rests on every query of the turn.
         kept: [...submission.results.filter((result) => !submission.accepted || bound.includes(result.id)).flatMap((result) => result.kept ?? []), ...submission.kept]
           .filter((entry, index, all) => all.findIndex((other) => other.from === entry.from && other.where === entry.where) === index),
+        ...(submission.accepted && submission.place ? { place: submission.place } : {}),
       };
     },
   };

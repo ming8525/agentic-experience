@@ -21,6 +21,7 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
+import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -48,7 +49,8 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
   };
 }
 
-function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[]) {
+function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
+  room?: { readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean }) {
   const map = createFakeMap();
   map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
@@ -67,7 +69,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     createSurface: () => {
       const surface = createHeadlessSurface(appCatalog.catalog);
       surfaces.push(surface);
-      return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); } };
+      return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); }, dispose: () => surface.dispose() };
     },
     readConnection: () => connection,
     createAgent: (settings, hooks) => {
@@ -75,6 +77,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       return createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
+    ...room,
   });
   return { map, model, runner, surfaces, ingested, built };
 }
@@ -343,4 +346,57 @@ test("an answer that keeps an earlier question's condition, by a query or a filt
     undefined, ["Kept from an earlier question: “2015 年的抢劫案” (Year = 2015)"], undefined,
     ["Kept from an earlier question: “2015 年的案件” (Year = 2015)"],
   ]);
+});
+
+test("a surface the model places goes to a workspace panel under its key while the page has room and it binds a result; and each turn is told the panels and the ones the user closed", async () => {
+  const placed = (key: string, title: string, step = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。")) =>
+    ({ ...step, args: { ...(step as { args: object }).args, place: { key, title } } }) as ScriptStep;
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  let wide = true;
+  const { runner, model, surfaces } = setup([
+    ROBBERIES, placed("Robbery List", "抢劫案"), placed("robberies", "2015 年的抢劫案"),
+    placed("note", "说明", { calls: "send_ui", args: { ui: 'root = Text("没有更多了。")' } }),
+    placed("robberies", "抢劫案（新）"),
+    placed("robberies", "抢劫案"),
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
+
+  await runner.ask("2015 年的抢劫案");
+  assert.match(model.seen[0]!, /The workspace beside the map has no panels\./);
+  // A malformed key is refused with what to fix, and the repaired call is placed.
+  assert.match(model.seen[2]!, /place\.key "Robbery List" is not a short lowercase slug/);
+  const [panel] = workspace.getState().panels;
+  assert.deepEqual({ key: panel!.key, title: panel!.title, from: panel!.from, shows: panel!.shows }, { key: "robberies", title: "2015 年的抢劫案", from: "turn-1", shows: ["r1"] });
+  const placedFrom = (surfaceId: string) => workspace.getState().panels.some((each) => each.from === surfaceId);
+  // The chat's surface and the panel's are two, given the same messages.
+  assert.equal(surfaces.length, 2);
+  assert.deepEqual(surfaces[1]!.tree(), surfaces[0]!.tree());
+
+  // Words stay in the chat, placed or not; the turn was told the panel, never where it is.
+  await runner.ask("还有吗？");
+  assert.match(model.seen[3]!, /Workspace panels beside the map[^\n]*\n- key "robberies": "2015 年的抢劫案", showing r1/);
+  assert.equal(placedFrom("turn-2"), false);
+  assert.equal(workspace.getState().panels.length, 1);
+
+  // Too narrow for a workspace: told so, and the answer stays in the chat.
+  wide = false;
+  await runner.ask("再列一次");
+  assert.match(model.seen[4]!, /There is no workspace on this screen/);
+  assert.equal(placedFrom("turn-3"), false);
+  assert.equal(workspace.getState().panels[0]!.from, "turn-1");
+
+  // A panel the user closed is told as closed until something is placed on its key again.
+  wide = true;
+  workspace.close("robberies");
+  await runner.ask("再列一次");
+  assert.match(model.seen[5]!, /no panels\.\nClosed by the user:\n- key "robberies": "2015 年的抢劫案", showing r1/);
+  assert.deepEqual(workspace.getState().closed, []);
+  assert.equal(workspace.getState().panels[0]!.from, "turn-4");
+
+  // Pinning an earlier answer sets it out again under its key; pinning the one shown brings it forward.
+  runner.pin("turn-1");
+  assert.equal(workspace.getState().panels[0]!.from, "turn-1");
+  const focus = workspace.getState().focus!.seq;
+  runner.pin("turn-1");
+  assert.equal(workspace.getState().focus!.seq, focus + 1);
+  assert.equal(workspace.getState().panels.length, 1);
 });

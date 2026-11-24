@@ -16,10 +16,19 @@ export interface WorkspacePanel<S> {
   /** Said by the Host, on the panel's tab. */
   readonly title: string;
   readonly view: S;
+  /** The answer it shows: its surface's id in the chat. */
+  readonly from: string;
+  /** The results its surface binds. */
+  readonly shows: readonly string[];
 }
+
+/** A panel the user closed, as the model is told it: what was there, not the surface. */
+export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;
 
 export interface WorkspaceState<S> {
   readonly panels: readonly WorkspacePanel<S>[];
+  /** Closed by the user since last placed, latest first. */
+  readonly closed: readonly ClosedPanel[];
   /** The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. */
   readonly focus?: { readonly key: string; readonly seq: number };
 }
@@ -37,7 +46,7 @@ export interface Workspace<S> {
 }
 
 export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
-  let state: WorkspaceState<S> = { panels: [] };
+  let state: WorkspaceState<S> = { panels: [], closed: [] };
   let seq = 0;
   const listeners = new Set<() => void>();
   function update(next: WorkspaceState<S>): void {
@@ -57,6 +66,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (before && before.view !== panel.view) before.view.dispose();
       update({
         panels: before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel],
+        closed: state.closed.filter((each) => each.key !== panel.key),
         focus: focusOn(panel.key),
       });
     },
@@ -67,12 +77,34 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const panel = state.panels.find((each) => each.key === key);
       if (!panel) return;
       panel.view.dispose();
-      update({ panels: state.panels.filter((each) => each !== panel), ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}) });
+      const { title, shows } = panel;
+      update({
+        panels: state.panels.filter((each) => each !== panel),
+        closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
+        ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}),
+      });
     },
     clear() {
-      if (state.panels.length === 0) return;
+      if (state.panels.length === 0 && state.closed.length === 0) return;
       for (const panel of state.panels) panel.view.dispose();
-      update({ panels: [] });
+      update({ panels: [], closed: [] });
     },
   };
+}
+
+/** How many closed panels a turn is told of. */
+const CLOSED_TOLD = 5;
+
+/** The workspace as a turn is told it: what each panel is and shows, never where it is. */
+export function describeWorkspace(state: WorkspaceState<unknown>): string {
+  const line = (panel: ClosedPanel) =>
+    `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`;
+  return [
+    state.panels.length
+      ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")
+      : "The workspace beside the map has no panels.",
+    ...(state.closed.length
+      ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]
+      : []),
+  ].join("\n");
 }

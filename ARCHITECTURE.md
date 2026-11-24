@@ -62,7 +62,11 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 
 Workspace（`Workspace.tsx`、`ui/workspace.ts`）：地图常驻、不可关闭，回答可以作为面板放在它周围（dockview）。
 chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内容，各自有自己的 surface。面板首次的位置由 Host 定，
-之后由用户拖动、调整、关闭。面板只属于当前对话，不随 app 保存；对话重置时清空。目前由用户 pin，模型的放置意图在后续任务。
+之后由用户拖动、调整、关闭。面板只属于当前对话，不随 app 保存；对话重置时清空。
+放进面板有两条路：模型在 `send_ui` 给 `place {key, title}`，或用户 pin。Host 决定是否给：页面够宽、surface 绑定了结果才放，
+否则留在 chat。一条回答同一时间只显示在一处：在面板里时，chat 只留它的文字和一行说明；
+面板关闭或被替换后，surface 回到 chat。每轮告诉模型有哪些面板（key、标题、绑定的结果）和用户关掉了哪些，
+不告诉位置。
 
 ## 4. 借鉴 Experience Builder 的部分
 

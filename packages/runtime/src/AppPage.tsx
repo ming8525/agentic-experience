@@ -89,7 +89,7 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
   readConnection.current = connection.read;
 
   const chat = useMemo(() => {
-    if (!definition || intent === undefined) return { runner: null, pin: null, error: null };
+    if (!definition || intent === undefined) return { runner: null, error: null };
     const { catalog, drawn } = pageCatalog(definition.catalogs);
     let runner: ChatRunner<SurfaceRuntime> | undefined;
     function createRuntime(): SurfaceRuntime {
@@ -110,16 +110,12 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
         // The model's code loads with the first question, not with the map.
         createAgent: async (settings, hooks) => (await import("./agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
         opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
+        workspace,
+        canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
       });
-      /** An answer set out in the workspace: the same messages, drawn by a surface of its own. */
-      const pin = (key: string, title: string, answer: SurfaceRuntime) => {
-        const view = createRuntime();
-        view.ingest(answer.messages);
-        workspace.place({ key, title, view });
-      };
-      return { runner, pin, error: null };
+      return { runner, error: null };
     } catch (error) {
-      return { runner: null, pin: null, error: error instanceof Error ? error.message : String(error) };
+      return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
   }, [opened, workspace, intent, guidance, catalogs, starters, captureExamples]);
 
@@ -167,8 +163,8 @@ function ChatPanel({ opened, workspace, definition, connection, review }: Pick<M
   if (!definition) return null;
   if (chat.resetState === "waiting") return <p className="chat-note" role="status">Preparing the updated preview…</p>;
   if (chat.resetState === "failed") return <p className="dialogue-error" role="alert">Could not reset the preview map. Reopen the map to try again.</p>;
-  if (!chat.runner || !chat.pin) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
-  return <AppConversation runner={chat.runner} workspace={workspace} pin={chat.pin} earlier={chat.earlier} connection={connection} review={review} />;
+  if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
+  return <AppConversation runner={chat.runner} workspace={workspace} earlier={chat.earlier} connection={connection} review={review} />;
 }
 
 /** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
@@ -185,9 +181,9 @@ function useMedia(query: string): boolean {
   );
 }
 
-function AppConversation({ runner, workspace, pin, earlier, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+function AppConversation({ runner, workspace, earlier, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
   runner: ChatRunner<SurfaceRuntime>; earlier: readonly (readonly ChatEntry<SurfaceRuntime>[])[];
-  workspace: Workspace<SurfaceRuntime>; pin: (key: string, title: string, answer: SurfaceRuntime) => void;
+  workspace: Workspace<SurfaceRuntime>;
 }) {
   const panels = useSyncExternalStore(workspace.subscribe, workspace.getState).panels;
   const wide = useMedia(WORKSPACE_MEDIA);
@@ -202,6 +198,11 @@ function AppConversation({ runner, workspace, pin, earlier, connection, review }
       emptyText="Ask about this map's data."
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
+      renderElsewhere={(surface) => {
+        // In a panel, the chat keeps the answer's words and names the panel; closed or replaced, the surface is back.
+        const panel = panels.find((each) => each.from === surface.id);
+        return panel ? <p className="chat-placed">In the workspace: <strong>{panel.title}</strong></p> : null;
+      }}
       composerTools={<ModelPicker connection={connection} />}
       inputRef={input}
       composerContext={selected && <MessageReference label="Replying to" message={selected} onRemove={() => select()} />}
@@ -209,9 +210,9 @@ function AppConversation({ runner, workspace, pin, earlier, connection, review }
       turnActions={({ quote, example, surface }) => ({
         answer: <>
           {quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />}
-          {surface && quote && wide && <PinButton
-            pinned={panels.some((panel) => panel.key === surface.id)}
-            onClick={() => panels.some((panel) => panel.key === surface.id) ? workspace.show(surface.id) : pin(surface.id, quote.question, surface.view)}
+          {surface && wide && <PinButton
+            pinned={panels.some((panel) => panel.from === surface.id)}
+            onClick={() => runner.pin(surface.id)}
           />}
         </>,
         exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example)} />,
