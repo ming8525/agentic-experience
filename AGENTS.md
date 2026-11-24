@@ -103,6 +103,8 @@ are posted: hosted servers refuse the header's preflight when the URL carries `f
   the next round needs.
 - `createDeepAgent({ tools: [] })` is not tool-free; both conversations build turns through
   `createTurnAgent` (`packages/core/src/model/turn-agent.ts`), which narrows the filesystem.
+- macOS paths are case-insensitive: a schema file and its React half need different names
+  (`table.ts`, `TableView.tsx`), or the import resolves to the wrong one.
 - pnpm only: two lockfiles load two signals copies and the renderer silently stops reacting.
 - `@arcgis/core` in dev needs the defines in `packages/web/src/vite-preset.ts`.
 - Theme answers only through `--a2ui-*` variables; look at answers on `/dev/gallery`.

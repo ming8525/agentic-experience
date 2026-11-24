@@ -26,6 +26,11 @@ item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share
 root = Column([Heading("<what is counted, by what>"), List(_template($/results/r2/rows, item))])`,
   },
   {
+    when: "Many rows compared on several values: a Table, numbers aligned to the end, a row click locating it. Say above it"
+      + " what the rows are and, if not all, how many of how many.",
+    express: `root = Column([Heading("<what these are>"), Text(formatString("<how chosen> · \${/results/r1/shown} of \${/results/r1/total}"), "caption"), Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId}))])`,
+  },
+  {
     when: "A few headline figures: Stats side by side, a caption for what they count.",
     express: `root = Column([Heading("<what is counted>"), Row([Stat(formatNumber($/results/r3/rows/0/count, 0, true), "<first>"), Stat(formatNumber($/results/r3/rows/1/count, 0, true), "<second>")]), Text("<what the figures mean>", "caption")])`,
   },

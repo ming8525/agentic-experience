@@ -121,7 +121,7 @@ test("a turn says what it is doing as it does it, lands its surface, its result 
     ["highlight", "crimes", [9]],
     ["goTo", "crimes", { objectIds: [9] }],
   ]);
-  assert.match(String((runner.getState().entries.at(-1) as { text: string }).text), /Zoomed to and highlighted 1 feature/);
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "a zoom is seen on the map, not said in the chat");
 });
 
 test("binding a result the conversation does not hold, or anything but results, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
@@ -290,6 +290,31 @@ test("a chart draws a result's rows, bound, by their columns; rows written out o
   assert.deepEqual(spec.data.values.map((row) => row.Primary_Ty), ["ROBBERY", "ROBBERY"]);
 });
 
+test("a table shows a result's rows, bound, by their columns; rows written out or a column they lack is refused; a row's click carries that row", async () => {
+  const table = (rows: string, key: string): ScriptStep => ({
+    calls: "send_ui",
+    args: { ui: `root = Table(rows=${rows}, columns=[{key: "Date", label: "日期"}, {key: "${key}", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))` },
+  });
+  const { runner, model, map, surfaces } = setup([
+    ROBBERIES,
+    table('[{Date: "2015-06-06"}]', "Primary_Ty"),
+    table("$/results/r1/rows", "Type"),
+    table("$/results/r1/rows", "Primary_Ty"),
+  ]);
+  await runner.ask("列成表");
+  assert.match(model.seen[2]!, /table "root" has rows that are not bound from the data model/);
+  assert.match(model.seen[3]!, /component "root" reads "Type" from each row of \/results\/r1\/rows, which its rows do not have/);
+  assert.equal(surfaces.length, 1, "only the repaired table is drawn");
+  const drawn = surfaces[0]!.nodes().find((node) => node["type"] === "Table")!;
+  assert.deepEqual((drawn["rows"] as { Date: string }[]).map((row) => row.Date), ["2015-06-06", "2015-05-02"]);
+
+  await surfaces[0]!.clickRow("root", 1);
+  const action = surfaces[0]!.actions.at(-1)!;
+  assert.deepEqual([action.name, action.context], ["zoomTo", { layer: "crimes", objectId: 9 }], "the second row's id, resolved against that row");
+  await runner.click(action.name, action.context);
+  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [9] }] });
+});
+
 test("a macro is expanded to primitives before the checks and the renderer see it: in a template it binds the row, and the model's own component at its end still acts on that row", async () => {
   const { runner, surfaces, ingested } = setup([
     ROBBERIES,
@@ -430,7 +455,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "ROBBERY"]);
-  assert.equal(workspace.getState().panels[0]!.note, 'Follows the map\'s filter on "ChicagoCr": Year = 2015');
+  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2015');
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
   const calls = model.calls;
@@ -442,7 +467,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "THEFT"]);
   assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
-  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Follows the map\'s filter on "ChicagoCr": Year = 2016' });
+  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": Year = 2016' });
 
   // The next turn is told what the panel shows now, and that it follows the filter.
   await runner.ask("2016 呢？");

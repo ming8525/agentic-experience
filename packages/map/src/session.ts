@@ -927,7 +927,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
       `Rows are at ${path}/rows, each with: ${quoteList(result.columns)}.`
       + ` ${path}/total is the count and ${path}/description the description`
-      + (result.layerFilter !== undefined ? `; ${path}/filter the layer's filter it ran inside.` : ".")
+      + (result.layerFilter !== undefined ? `; ${path}/filter the layer's filter it ran inside, empty when it had none.` : ".")
       + (features ? "" : " A row's ref names its features: zoomTo and setLayerFilter take { ref }."),
       `Bind these paths to show the values — one row's at ${path}/rows/<n>/<column> — rather than typing them; the words about them are yours.`,
       ...(presented.length > 0

@@ -77,7 +77,7 @@ const SURFACE_RULES: readonly string[] = [
   "Never say where on the screen a panel or the chat is: the user arranges them. A panel the user closed stays closed"
   + " unless they ask for it again.",
   "A panel about what the map draws — a breakdown or rows of a layer the user may filter — keeps up with the map with"
-  + ` place.refreshOn ["filter"]; say its filter by binding ${RESULT}/filter, never by typing it. When a filter such a panel`
+  + ' place.refreshOn ["filter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
   + " follows changes, the panel updates itself: do not draw it again.",
 ];
 

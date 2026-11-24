@@ -25,6 +25,7 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -92,12 +93,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
 
-  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer. */
+  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
   function filterNote(shows: readonly string[]): string {
-    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined);
+    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined && result.layerFilter !== NO_FILTER);
     return [...new Map(results.map((result) => [result.layerId, result])).values()].map((result) => {
       const title = session.port.layers.find((layer) => layer.id === result.layerId)?.title ?? result.layerId;
-      return `Follows the map's filter on "${title}": ${result.layerFilter === NO_FILTER ? "none" : result.layerFilter}`;
+      return `Map filter on "${title}": ${result.layerFilter}`;
     }).join(" · ");
   }
 
@@ -131,7 +132,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       version: "1.0",
       updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!), value: resultDataModel(session.results.get(shows[index]!)!) },
     })));
-    workspace.refreshed(key, { shows, note: filterNote(shows) + (failed.length > 0 ? ` (not asked again: ${failed.join("; ")})` : "") });
+    workspace.refreshed(key, { shows, note: [filterNote(shows), ...(failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : [])].filter(Boolean).join(" · ") });
   }
 
   function place(surfaceId: string): void {
@@ -142,8 +143,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     view.ingest(structuredClone(answer.messages));
     const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
+    // A table is wide: it reads best under the map.
+    const wide = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
     workspace.place({
-      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows,
+      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(wide ? { edge: "bottom" as const } : {}),
       ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
     });
     // Set out again after the filter changed: brought up to it.
@@ -253,7 +256,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     async click(name, context) {
       if (isMapAction(name)) {
         const outcome = await session.act(name, context);
-        append(outcome.ok ? { kind: "note", text: outcome.text } : { kind: "error", text: outcome.text });
+        // A zoom is seen on the map; a filter changes what later answers are about, so it is said; a failure always is.
+        if (!outcome.ok) append({ kind: "error", text: outcome.text });
+        else if (name !== "zoomTo") append({ kind: "note", text: outcome.text });
         return;
       }
       const asked = askedText(name, context);
