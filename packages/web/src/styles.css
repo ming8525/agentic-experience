@@ -631,3 +631,4 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-table[data-clickable] tbody tr { cursor: pointer; }
 .a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }
 .a2ui-table[data-clickable] tbody tr:focus-visible { outline: 2px solid var(--a2ui-color-primary, var(--accent)); outline-offset: -2px; }
+.a2ui-table tbody tr[data-selected] { background: color-mix(in srgb, var(--a2ui-color-primary, var(--accent)) 14%, transparent); box-shadow: inset 3px 0 0 var(--a2ui-color-primary, var(--accent)); }

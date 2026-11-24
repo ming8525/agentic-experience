@@ -72,6 +72,12 @@ chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内
 事件来自 map port），runner 用原参数在新 filter 下重查面板的结果，得到新结果（结果本身不可变），放到 surface 原来绑定的路径上。
 地图有 filter 时，Host 在面板上写出数据所在的 filter（没有就不写）；`/results/<id>/filter` 也可绑定，没有 filter 时为空；chat 里的回答不变。只有在图层 filter 内查询的结果
 （没有 base、ignoreFilter）能这样刷新，否则 `send_ui` 拒绝。
+随视图刷新的面板：`refreshOn: ["view"]`，地图停在新的范围时（port 的 `onViewChange`，拖动、缩放或 zoomTo 都算）按当前视图重查；
+只接受用 `spatial.view` 查询的结果。每个面板同时只有一次重查，期间的变化只留最后一次。
+在这种面板里点 zoomTo（行或按钮），Host 只选中、不移动视图（按点击来源的 surface 判断，模型不参与），否则面板会因自己的点击重查、只剩那一行。
+选中联动：选中就是地图的高亮。点表格的行、按钮、工具的 zoomTo，或用户在地图上点一个要素，都会选中；点地图空白处清除。
+查询自带的高亮只是展示答案，不算选中。面板放出时，Host 给其中显示要素结果的表格注入 `selected` 绑定
+（`/results/<id>/selected`，模型不写），选中变化时标出对应行并滚动到可见处；chat 里的回答不变。
 面板首次的位置由 Host 按内容定：含表格的放在地图下方（内容少时收缩到内容高度），其他放在右侧；同一边的面板合成标签页。
 
 ## 4. 借鉴 Experience Builder 的部分

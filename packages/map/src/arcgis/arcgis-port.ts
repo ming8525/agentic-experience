@@ -19,6 +19,7 @@
 
 import esriConfig from "@arcgis/core/config.js";
 import EsriError from "@arcgis/core/core/Error.js";
+import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
@@ -326,6 +327,32 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
   const filters = new Map<string, Condition>();
   const filterListeners = new Set<(layerId: string) => void>();
+  const viewListeners = new Set<() => void>();
+  const clickListeners = new Set<(hit: { readonly layerId: string; readonly objectId: number } | null) => void>();
+
+  // Once a pan or zoom ends, and only when it ends somewhere else: a view at rest is what a panel asks about.
+  let restedAt = JSON.stringify(view.extent.toJSON());
+  reactiveUtils.watch(() => view.stationary, (stationary) => {
+    if (!stationary) return;
+    const extent = JSON.stringify(view.extent.toJSON());
+    if (extent === restedAt) return;
+    restedAt = extent;
+    for (const listener of viewListeners) listener();
+  });
+  // The topmost feature of a layer the session knows, or nothing; a pan's drag is not a click.
+  view.on("click", (event) => {
+    if (clickListeners.size === 0) return;
+    void view.hitTest(event, { include: layers }).then(({ results }) => {
+      let hit: { layerId: string; objectId: number } | null = null;
+      for (const result of results) {
+        if (result.type !== "graphic") continue;
+        const layer = byId.get(String(result.graphic.layer?.id ?? ""));
+        const objectId = layer && result.graphic.attributes?.[layer.objectIdField];
+        if (layer && typeof objectId === "number") { hit = { layerId: layer.id, objectId }; break; }
+      }
+      for (const listener of clickListeners) listener(hit);
+    }, () => undefined);
+  });
 
   function layerOf(id: string): FeatureLayer {
     const layer = byId.get(id);
@@ -493,6 +520,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       filterListeners.add(listener);
       return () => filterListeners.delete(listener);
     },
+    onFeatureClick(listener) {
+      clickListeners.add(listener);
+      return () => clickListeners.delete(listener);
+    },
     filterOf(layerId) {
       layerOf(layerId);
       return filters.get(layerId) ?? null;
@@ -535,6 +566,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     viewExtent() {
       return view.extent.toJSON() as ViewExtent;
+    },
+    onViewChange(listener) {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
     },
   };
 

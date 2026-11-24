@@ -21,11 +21,14 @@
  * panel gets a surface of its own, given the same messages; the page shows the
  * answer in one place at a time, and the chat's surface is what it was answered with.
  * A panel placed with `refreshOn` asks its results again whenever their
- * layer's filter changes, whoever changed it; the chat's answer keeps what it showed.
+ * layer's filter changes or the view comes to rest, whoever moved it; the
+ * chat's answer keeps what it showed. A panel's tables mark the rows whose
+ * features are selected — by a row or a button, or clicked on the map; a
+ * query's highlight shows an answer, and selects nothing.
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { tableApi } from "@agentic-workspace/a2ui/table.js";
+import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -65,8 +68,8 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   ask(text: string, replyTo?: AnswerQuote): Promise<void>;
   /** Something the page saw that belongs in the transcript, such as a render error. */
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
-  /** A button in a generated surface. */
-  click(name: string, context: Record<string, unknown>): Promise<void>;
+  /** A button in a generated surface: `surfaceId` is the surface it was clicked on, when known. */
+  click(name: string, context: Record<string, unknown>, surfaceId?: string): Promise<void>;
   /**
    * Sets an answer out in the workspace, under the key it was placed on or its
    * own id, or brings its panel forward when the panel still shows it.
@@ -102,22 +105,61 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     }).join(" · ");
   }
 
-  /** Per panel, the refresh asked last, so one that ends late is dropped. */
-  const refreshing = new Map<string, number>();
+  /**
+   * The tables of an answer that show a feature result's rows, by the index of
+   * the result among those it binds: each marks the rows the map highlights.
+   */
+  function selectable(messages: readonly AgentToRendererMessage[], shows: readonly string[]) {
+    return componentsOf(messages).flatMap((component) => {
+      if (component.component !== tableApi.name) return [];
+      const index = shows.findIndex((id) => tableRowsPath(component) === resultPath(id, "rows"));
+      return index >= 0 && session.results.get(shows[index]!)?.kind === "features" ? [{ component, index }] : [];
+    });
+  }
+
+  /** Marks in a panel's tables the rows whose features are selected now. */
+  function markSelection(key: string): void {
+    const panel = workspace?.getState().panels.find((each) => each.key === key);
+    const answer = panel && answers.get(panel.from);
+    if (!panel || !answer) return;
+    const highlighted = session.highlighted();
+    const highlight = highlighted?.query === undefined ? highlighted : null;
+    const indices = [...new Set(selectable(answer.messages, answer.shows).map((table) => table.index))];
+    panel.view.ingest(indices.map((index) => {
+      const result = session.results.get(panel.shows[index]!);
+      const ids = new Set(highlight && result?.layerId === highlight.layerId ? highlight.objectIds : []);
+      const rows = (result?.rows ?? []).flatMap((row, at) => (ids.has(row["objectId"] as number) ? [at] : []));
+      return { version: "1.0", updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!, "selected"), value: rows } };
+    }));
+  }
+
+  /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
+  const running = new Set<string>();
+  const queued = new Set<string>();
+
+  function refresh(key: string): void {
+    if (running.has(key)) { queued.add(key); return; }
+    running.add(key);
+    void refreshPanel(key).finally(() => {
+      running.delete(key);
+      if (queued.delete(key)) refresh(key);
+    });
+  }
 
   /**
-   * Asks again the results a panel shows that ran under another filter than
-   * their layer's now, each as a new result, and puts each where the surface
+   * Asks again the results a panel shows that ran under another filter or view
+   * than the map's now, each as a new result, and puts each where the surface
    * binds the one it replaces: the surface is the answer's, its data the map's.
    */
   async function refreshPanel(key: string): Promise<void> {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     const answer = panel && answers.get(panel.from);
     if (!workspace || !panel?.refreshes || !answer) return;
-    const stale = panel.shows.flatMap((id, index) => (session.results.get(id)?.layerFilter !== undefined && !session.isCurrent(id) ? [index] : []));
+    const stale = panel.shows.flatMap((id, index) => {
+      const result = session.results.get(id);
+      return result && (result.layerFilter !== undefined || result.view) && !session.isCurrent(id) ? [index] : [];
+    });
     if (stale.length === 0) return;
-    const asked = (refreshing.get(key) ?? 0) + 1;
-    refreshing.set(key, asked);
     const shows = [...panel.shows];
     const failed: string[] = [];
     for (const index of stale) {
@@ -127,12 +169,13 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         failed.push(`${shows[index]}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    if (refreshing.get(key) !== asked || workspace.getState().panels.find((each) => each.key === key)?.view !== panel.view) return;
+    if (workspace.getState().panels.find((each) => each.key === key)?.view !== panel.view) return;
     panel.view.ingest(stale.filter((index) => shows[index] !== panel.shows[index]).map((index) => ({
       version: "1.0",
       updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!), value: resultDataModel(session.results.get(shows[index]!)!) },
     })));
     workspace.refreshed(key, { shows, note: [filterNote(shows), ...(failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : [])].filter(Boolean).join(" · ") });
+    markSelection(key);
   }
 
   function place(surfaceId: string): void {
@@ -140,7 +183,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     if (!workspace || !answer) return;
     const view = options.createSurface();
     // Its own copy: a renderer keeps the data model it is given, and a panel's may be asked again.
-    view.ingest(structuredClone(answer.messages));
+    const messages = structuredClone(answer.messages);
+    // Its tables show what the map selects, where the Host puts it.
+    for (const { component, index } of selectable(messages, answer.shows)) component["selected"] = { "@path": resultPath(answer.shows[index]!, "selected") };
+    view.ingest(messages);
     const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
     // A table is wide: it reads best under the map.
@@ -149,15 +195,24 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(wide ? { edge: "bottom" as const } : {}),
       ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
     });
-    // Set out again after the filter changed: brought up to it.
-    if (refreshes) void refreshPanel(answer.key);
+    markSelection(answer.key);
+    // Set out again after the map changed: brought up to it.
+    if (refreshes) refresh(answer.key);
   }
 
-  // A layer's filter changed, whoever changed it: the panels asked again on it are.
+  // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
   session.port.onFilterChange((layerId) => {
     for (const panel of workspace?.getState().panels ?? []) {
-      if (panel.refreshes?.on.includes("filter") && panel.refreshes.layers.includes(layerId)) void refreshPanel(panel.key);
+      if (panel.refreshes?.on.includes("filter") && panel.refreshes.layers.includes(layerId)) refresh(panel.key);
     }
+  });
+  session.port.onViewChange(() => {
+    for (const panel of workspace?.getState().panels ?? []) {
+      if (panel.refreshes?.on.includes("view")) refresh(panel.key);
+    }
+  });
+  session.onHighlightChange(() => {
+    for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
   });
   if (options.opening) {
     const view = options.createSurface();
@@ -253,9 +308,11 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     subscribe: transcript.subscribe,
     ask,
     report: append,
-    async click(name, context) {
+    async click(name, context, surfaceId) {
       if (isMapAction(name)) {
-        const outcome = await session.act(name, context);
+        // A panel that follows the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
+        const stay = workspace?.getState().panels.some((panel) => panel.from === surfaceId && panel.refreshes?.on.includes("view")) ?? false;
+        const outcome = await session.act(name, context, { stay });
         // A zoom is seen on the map; a filter changes what later answers are about, so it is said; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });
         else if (name !== "zoomTo") append({ kind: "note", text: outcome.text });

@@ -78,7 +78,8 @@ const SURFACE_RULES: readonly string[] = [
   + " unless they ask for it again.",
   "A panel about what the map draws — a breakdown or rows of a layer the user may filter — keeps up with the map with"
   + ' place.refreshOn ["filter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
-  + " follows changes, the panel updates itself: do not draw it again.",
+  + " follows changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"
+  + ' view — keeps up with the user\'s panning with refreshOn ["view"], or both.',
 ];
 
 const SHAPE_NOTES: readonly string[] = [

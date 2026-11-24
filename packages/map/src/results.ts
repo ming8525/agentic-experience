@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, Row } from "./port.js";
+import type { Condition, Row, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -63,6 +63,11 @@ export interface MapResult {
    * with one can be queried again on a new filter (`MapSession.requery`).
    */
   readonly layerFilter?: string;
+  /**
+   * The map's view it ran inside, when its place was the view: asked again,
+   * it runs inside the view as it is then (`MapSession.requery`).
+   */
+  readonly view?: ViewExtent;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Column names, in order. A feature row also has `objectId`. */

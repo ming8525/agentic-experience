@@ -277,7 +277,7 @@ test("a filter checks its clause, counts what it keeps, replaces the last one, a
   assert.equal(map.filterOf("crimes"), null);
 });
 
-test("a result queried inside its layer's filter says the filter, and is asked again on a new one as a new result, moving nothing; one within a base or ignoring the filter is not", async () => {
+test("a result queried inside its layer's filter or the view says so, and is asked again in a new one as a new result, moving nothing; one within a base or ignoring the filter is not", async () => {
   const { map, session, call } = setup();
   const changed: string[] = [];
   map.onFilterChange((layerId) => changed.push(layerId));
@@ -304,8 +304,21 @@ test("a result queried inside its layer's filter says the filter, and is asked a
   await call("queryFeatures", { layer: "crimes", description: "全部", ignoreFilter: true });
   for (const id of ["r3", "r4"]) {
     assert.equal(resultDataModel(session.results.get(id)!)["filter"], undefined);
-    await assert.rejects(session.requery(id), /did not run inside its layer's filter/);
+    await assert.rejects(session.requery(id), /ran inside neither its layer's filter nor the view/);
   }
+
+  // One in the view runs in the view as the user left it.
+  map.rows = [[{ FID: 4 }]];
+  await call("queryFeatures", { layer: "crimes", description: "视图内的", spatial: { view: true }, ignoreFilter: true });
+  assert.deepEqual(session.results.get("r5")!.view, VIEW_EXTENT);
+  assert.equal(session.isCurrent("r5"), true);
+  const panned = { ...VIEW_EXTENT, xmin: -87.7, xmax: -87.6 };
+  map.moveView(panned);
+  assert.equal(session.isCurrent("r5"), false);
+  map.calls.length = 0;
+  const moved = await session.requery("r5");
+  assert.deepEqual([methods(map), map.queries()[0]!.spatial], [["query", "count"], { source: { extent: panned }, relation: "intersects" }]);
+  assert.deepEqual(moved.view, panned);
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {
@@ -320,6 +333,29 @@ test("a click runs a map action directly, taking an id the way a data model hold
   const refused = await session.act("zoomTo", { layer: "crimes", objectId: "twelve" });
   assert.equal(refused.ok, false);
   assert.match(refused.text, /zoomTo was refused: "objectIds" must be/);
+});
+
+test("a feature the user clicks on the map is what the map highlights, told to the next turn and to whoever follows it; a click on nothing clears it", async () => {
+  const { map, session } = setup();
+  let told = 0;
+  session.onHighlightChange(() => { told += 1; });
+  await session.act("zoomTo", { layer: "crimes", objectId: 12 });
+  assert.deepEqual(session.highlighted(), { layerId: "crimes", objectIds: [12] });
+  map.rows = [[{ FID: 3 }]];
+  map.counts["1=1"] = 1;
+  await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "全部" });
+  assert.deepEqual(session.highlighted(), { layerId: "crimes", objectIds: [3], from: "result r1", query: "r1" });
+
+  map.click({ layerId: "crimes", objectId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(map.calls.at(-1), { method: "highlight", args: ["crimes", [7]] });
+  assert.deepEqual(session.highlighted()?.objectIds, [7]);
+  assert.match(await session.describeState(), /Highlighted: 1 feature\(s\) of layer "crimes" \(clicked on the map: objectId 7\)\./);
+
+  map.click(null);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([session.highlighted(), told], [null, 4]);
+  assert.doesNotMatch(await session.describeState(), /Highlighted/);
 });
 
 test("the state a turn is told: view, filter with its counts, highlight, earlier results", async () => {
