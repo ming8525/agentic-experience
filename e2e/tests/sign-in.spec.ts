@@ -79,7 +79,8 @@ test("a failed private map or layer ends loading without signing out; retry work
     await page.getByRole("textbox", { name: "Web map item id" }).fill(itemId);
     await page.getByRole("button", { name: "Open", exact: true }).click();
   };
-  const error = page.getByRole("alert");
+  // The workspace keeps an empty alert region of its own for layout announcements.
+  const error = page.getByRole("alert").filter({ hasText: "The map did not load" });
   await expect(error).toContainText("cannot access this map");
   await page.getByRole("textbox", { name: "App title" }).fill("Changed before the map loaded");
   await expect(page.getByRole("button", { name: /^Map: Could not load/ })).toBeVisible();

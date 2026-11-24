@@ -39,7 +39,7 @@ definition  app 定义的校验（parseDefinition）与存储
 chat        对话记录与 ChatView，app 和 builder 共用
 a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表
 map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
-runtime     MapApp（主地图 + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
+runtime     MapApp（workspace + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
 builder     BuilderPage：左边 builder 对话（先整份 proposeApp，再按部分修改，每次改动可撤销），
             右边预览即 app 本身；MapPicker、AppsPage。只从 runtime 取 app 的页面
@@ -59,6 +59,10 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 - `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型，结果作为一条记录写进对话。
 - `ask`：作为用户的下一句话发出。
 - 其他动作名在模型提交时就被拒绝。
+
+Workspace（`Workspace.tsx`、`ui/workspace.ts`）：地图常驻、不可关闭，回答可以作为面板放在它周围（dockview）。
+chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内容，各自有自己的 surface。面板首次的位置由 Host 定，
+之后由用户拖动、调整、关闭。面板只属于当前对话，不随 app 保存；对话重置时清空。目前由用户 pin，模型的放置意图在后续任务。
 
 ## 4. 借鉴 Experience Builder 的部分
 
