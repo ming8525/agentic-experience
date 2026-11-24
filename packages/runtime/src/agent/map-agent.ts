@@ -31,6 +31,7 @@ import { TurnError } from "./turn-error.js";
 export { TurnError };
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
+import type { RefreshOn } from "../ui/workspace.js";
 import { knownActions } from "./actions.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
@@ -70,6 +71,8 @@ export interface MapTurnOutcome {
 export interface Placement {
   readonly key: string;
   readonly title: string;
+  /** Ask its results again when their layer's filter changes. */
+  readonly refreshOn?: readonly RefreshOn[];
 }
 
 const PLACE_KEY = /^[a-z][a-z0-9-]{0,31}$/;
@@ -81,6 +84,13 @@ const PLACE_PARAMETER = {
   properties: {
     key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
     title: { type: "string", description: `The panel's title, in the user's language; at most ${PLACE_TITLE_LIMIT} characters.` },
+    refreshOn: {
+      type: "array",
+      items: { type: "string", enum: ["filter"] },
+      description: "filter: the panel asks its results again whenever their layer's filter changes, by you or the user,"
+        + " so it shows what the map draws; the chat's answer keeps what it showed. Only for results queried inside the"
+        + " layer's filter (no base, no ignoreFilter).",
+    },
   },
   required: ["key", "title"],
   additionalProperties: false,
@@ -90,14 +100,17 @@ const PLACE_PARAMETER = {
 function placementOf(args: unknown): Placement | undefined {
   const place = (args as { place?: unknown } | null)?.place;
   if (place === undefined || place === null) return undefined;
-  const { key, title } = place as { key?: unknown; title?: unknown };
+  const { key, title, refreshOn } = place as { key?: unknown; title?: unknown; refreshOn?: unknown };
   if (typeof key !== "string" || !PLACE_KEY.test(key)) {
     throw new Error(`place.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
   }
   if (typeof title !== "string" || !title.trim() || title.trim().length > PLACE_TITLE_LIMIT) {
     throw new Error(`place.title must be a title of 1 to ${PLACE_TITLE_LIMIT} characters`);
   }
-  return { key, title: title.trim() };
+  if (refreshOn !== undefined && !(Array.isArray(refreshOn) && refreshOn.every((each) => each === "filter"))) {
+    throw new Error('place.refreshOn takes ["filter"], or is left out');
+  }
+  return { key, title: title.trim(), ...(Array.isArray(refreshOn) && refreshOn.length > 0 ? { refreshOn: ["filter"] as const } : {}) };
 }
 
 export interface MapAgent {
@@ -142,6 +155,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         try {
           place = placementOf(args);
           messages = sendUi.parse(args, turn.surfaceId);
+          // A panel asked again on the filter shows nothing that would not be.
+          const fixed = place?.refreshOn ? boundResults(messages).filter((id) => session.results.get(id)?.layerFilter === undefined) : [];
+          if (fixed.length > 0) {
+            throw new Error(`place.refreshOn: ${fixed.join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
+              + " ask it again. Bind results queried inside the layer's filter, or leave refreshOn out.");
+          }
           if (scope) {
             const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));
             if (outside) throw new Error(scope.refusal(outside));

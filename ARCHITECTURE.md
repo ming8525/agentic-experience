@@ -67,6 +67,10 @@ chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内
 否则留在 chat。一条回答同一时间只显示在一处：在面板里时，chat 只留它的文字和一行说明；
 面板关闭或被替换后，surface 回到 chat。每轮告诉模型有哪些面板（key、标题、绑定的结果）和用户关掉了哪些，
 不告诉位置。
+随 filter 刷新的面板：`send_ui` 的 `place` 带 `refreshOn: ["filter"]` 时，图层 filter 一变（不论模型、点击还是以后的其他入口，
+事件来自 map port），runner 用原参数在新 filter 下重查面板的结果，得到新结果（结果本身不可变），放到 surface 原来绑定的路径上。
+Host 在面板上写出数据所在的 filter，`/results/<id>/filter` 可供绑定；chat 里的回答不变。只有在图层 filter 内查询的结果
+（没有 base、ignoreFilter）能这样刷新，否则 `send_ui` 拒绝。
 
 ## 4. 借鉴 Experience Builder 的部分
 

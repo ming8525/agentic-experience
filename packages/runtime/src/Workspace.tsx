@@ -37,7 +37,12 @@ function AnswerPanel({ params }: IDockviewPanelProps<{ readonly key: string }>) 
   const { workspace, renderPanel } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const panel = state.panels.find((each) => each.key === params.key);
-  return panel ? <div className="workspace-panel" data-panel={panel.key}>{renderPanel(panel.view)}</div> : null;
+  return panel
+    ? <div className="workspace-panel" data-panel={panel.key}>
+      {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
+      {renderPanel(panel.view)}
+    </div>
+    : null;
 }
 
 const COMPONENTS = { map: MapPanel, answer: AnswerPanel };

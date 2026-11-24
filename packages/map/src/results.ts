@@ -57,6 +57,12 @@ export interface MapResult {
    * group without anyone retyping its values.
    */
   readonly rowConditions?: readonly RowCondition[];
+  /**
+   * The layer's filter it ran inside, as a reply says it, or `NO_FILTER`.
+   * Absent when it ran within a base or ignoring the filter: only a result
+   * with one can be queried again on a new filter (`MapSession.requery`).
+   */
+  readonly layerFilter?: string;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Column names, in order. A feature row also has `objectId`. */
@@ -84,13 +90,17 @@ export function resultsDataModel(results: readonly MapResult[]): Record<string, 
   return { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
 }
 
-/** What a surface binds: the rows, and enough to label them honestly. */
+/** What `layerFilter` says when the layer had none. */
+export const NO_FILTER = "no filter";
+
+/** What a surface binds: the rows, and enough to label them honestly — with the filter they are under, when they are. */
 export function resultDataModel(result: MapResult): Record<string, unknown> {
   return {
     description: result.description,
     total: result.total,
     shown: result.rows.length,
     rows: result.rows,
+    ...(result.layerFilter !== undefined ? { filter: result.layerFilter } : {}),
   };
 }
 

@@ -164,6 +164,8 @@ export interface MapPort {
   setFilter(layerId: string, filter: Condition | null): Promise<void>;
   /** The filter this conversation set. The web map's own expression is the layer's scope, not a filter. */
   filterOf(layerId: string): Condition | null;
+  /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */
+  onFilterChange(listener: (layerId: string) => void): () => void;
   /** Replaces whatever is highlighted with these features. An empty list clears it. */
   highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
   /**
