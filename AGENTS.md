@@ -62,6 +62,9 @@ Turns and surfaces:
 - No HTML, JSX, CSS or JS from a model: every surface is compiled and checked by
   `createSendUi` before any renderer sees it. The data model is the Host's and holds only
   results the session has.
+- An answer in the chat never changes. A workspace panel is a place: it holds its own surface under a
+  key, and that key shows what was put there last. The map is always in the workspace and cannot be
+  closed; panels belong to one conversation and are never stored with the app.
 - An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches

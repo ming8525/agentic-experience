@@ -350,7 +350,15 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app-head { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .map-app-head .connection-badge { margin-left: auto; }
 .map-app-body { display: grid; grid-template-columns: minmax(0, 1fr) 440px; flex: 1; min-height: 0; }
-.map-app-map { position: relative; min-width: 0; }
+/* The workspace: the map, and the answers set out around it (`Workspace.tsx`). */
+.workspace { min-width: 0; min-height: 0; --dv-background-color: var(--paper); --dv-group-view-background-color: var(--paper);
+  --dv-tabs-and-actions-container-background-color: var(--chat-bg); --dv-activegroup-visiblepanel-tab-background-color: var(--paper);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--paper); --dv-activegroup-visiblepanel-tab-color: var(--ink);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--ink); --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted); --dv-separator-border: var(--line); --dv-paneview-header-border-color: var(--line);
+  --dv-tabs-and-actions-container-font-size: 12px; --dv-drag-over-background-color: rgb(8 127 140 / 12%); --dv-drag-over-border-color: var(--accent); }
+.map-app-map { position: relative; min-width: 0; height: 100%; }
+.workspace-panel { height: 100%; overflow: auto; padding: 12px 16px; font-size: 13px; line-height: 1.55; color: var(--ink); }
 .map-app-view { position: absolute; inset: 0; }
 .map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
 .map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--chat-bg); }
@@ -598,6 +606,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 }
 .chat-reference-button:hover:not(:disabled), .chat-reference-button:focus-visible { background: #e6f2f3; color: var(--accent); }
 .chat-reference-button:disabled { opacity: .45; cursor: default; }
+.chat-reference-button[data-pinned] { color: var(--accent); }
 .chat-reference {
   align-self: flex-start; min-width: 0; max-width: 100%; padding: 7px 10px;
   border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 8px;

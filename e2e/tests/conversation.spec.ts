@@ -232,7 +232,7 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
   await seedCredential(page);
   await page.goto(`/?webmap=${ITEM_ID}`);
 
-  await expect(page.getByRole("alert")).toHaveText(/The map did not load: this map cannot be used: "ChicagoCr" does not support statistics\./);
+  await expect(page.getByRole("alert").filter({ hasText: "The map did not load" })).toHaveText(/The map did not load: this map cannot be used: "ChicagoCr" does not support statistics\./);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(0);
 });
@@ -348,6 +348,26 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   for (const type of ["ROBBERY", "BATTERY", "THEFT"]) await expect(chart.locator("svg text", { hasText: type })).toHaveCount(1);
   await expect(chart.locator(".a2ui-vega-chart-error")).toHaveCount(0);
   expect(stubs.aborted, "the chart loaded nothing").toEqual([]);
+
+  // Pinned, the same chart is drawn again in a panel beside the map; the chat keeps its own.
+  const answer = page.locator(".chat-assistant", { has: chart });
+  await answer.hover();
+  await answer.getByRole("button", { name: "Pin to workspace" }).click();
+  const panel = page.locator('.workspace-panel[data-panel="turn-1"]');
+  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(3);
+  await expect(chart.locator("svg .mark-rect path")).toHaveCount(3);
+  await expect(page.locator(".dv-tab", { hasText: "Chart the cases by type." })).toBeVisible();
+  const map = page.getByTestId("map");
+  const before = await map.boundingBox();
+  expect(before!.width).toBeGreaterThan(300);
+  await expect(answer.getByRole("button", { name: "Show in workspace" })).toBeAttached();
+
+  // Closed, it is gone and the map takes its room back; nothing asked the model.
+  await page.locator(".dv-tab", { hasText: "Chart the cases by type." }).locator(".dv-default-tab-action").click();
+  await expect(panel).toHaveCount(0);
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(before!.width);
+  await expect(answer.getByRole("button", { name: "Pin to workspace" })).toBeAttached();
+  expect(stubs.modelRequests).toHaveLength(2);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
