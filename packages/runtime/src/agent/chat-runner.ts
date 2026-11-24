@@ -93,12 +93,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
 
-  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer. */
+  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
   function filterNote(shows: readonly string[]): string {
-    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined);
+    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined && result.layerFilter !== NO_FILTER);
     return [...new Map(results.map((result) => [result.layerId, result])).values()].map((result) => {
       const title = session.port.layers.find((layer) => layer.id === result.layerId)?.title ?? result.layerId;
-      return `Follows the map's filter on "${title}": ${result.layerFilter === NO_FILTER ? "none" : result.layerFilter}`;
+      return `Map filter on "${title}": ${result.layerFilter}`;
     }).join(" · ");
   }
 
@@ -132,7 +132,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       version: "1.0",
       updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!), value: resultDataModel(session.results.get(shows[index]!)!) },
     })));
-    workspace.refreshed(key, { shows, note: filterNote(shows) + (failed.length > 0 ? ` (not asked again: ${failed.join("; ")})` : "") });
+    workspace.refreshed(key, { shows, note: [filterNote(shows), ...(failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : [])].filter(Boolean).join(" · ") });
   }
 
   function place(surfaceId: string): void {

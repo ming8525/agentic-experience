@@ -93,14 +93,18 @@ export function resultsDataModel(results: readonly MapResult[]): Record<string, 
 /** What `layerFilter` says when the layer had none. */
 export const NO_FILTER = "no filter";
 
-/** What a surface binds: the rows, and enough to label them honestly — with the filter they are under, when they are. */
+/**
+ * What a surface binds: the rows, and enough to label them honestly — with the
+ * filter they are under, when they ran inside one; empty when the layer had
+ * none, so no words of the Host's land in an answer's language.
+ */
 export function resultDataModel(result: MapResult): Record<string, unknown> {
   return {
     description: result.description,
     total: result.total,
     shown: result.rows.length,
     rows: result.rows,
-    ...(result.layerFilter !== undefined ? { filter: result.layerFilter } : {}),
+    ...(result.layerFilter !== undefined ? { filter: result.layerFilter === NO_FILTER ? "" : result.layerFilter } : {}),
   };
 }
 

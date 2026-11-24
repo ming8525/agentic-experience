@@ -70,7 +70,7 @@ chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内
 不告诉位置。
 随 filter 刷新的面板：`send_ui` 的 `place` 带 `refreshOn: ["filter"]` 时，图层 filter 一变（不论模型、点击还是以后的其他入口，
 事件来自 map port），runner 用原参数在新 filter 下重查面板的结果，得到新结果（结果本身不可变），放到 surface 原来绑定的路径上。
-Host 在面板上写出数据所在的 filter，`/results/<id>/filter` 可供绑定；chat 里的回答不变。只有在图层 filter 内查询的结果
+地图有 filter 时，Host 在面板上写出数据所在的 filter（没有就不写）；`/results/<id>/filter` 也可绑定，没有 filter 时为空；chat 里的回答不变。只有在图层 filter 内查询的结果
 （没有 base、ignoreFilter）能这样刷新，否则 `send_ui` 拒绝。
 面板首次的位置由 Host 按内容定：含表格的放在地图下方（内容少时收缩到内容高度），其他放在右侧；同一边的面板合成标签页。
 

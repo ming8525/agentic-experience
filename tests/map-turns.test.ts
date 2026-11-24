@@ -455,7 +455,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "ROBBERY"]);
-  assert.equal(workspace.getState().panels[0]!.note, 'Follows the map\'s filter on "ChicagoCr": Year = 2015');
+  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2015');
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
   const calls = model.calls;
@@ -467,7 +467,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "THEFT"]);
   assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
-  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Follows the map\'s filter on "ChicagoCr": Year = 2016' });
+  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": Year = 2016' });
 
   // The next turn is told what the panel shows now, and that it follows the filter.
   await runner.ask("2016 呢？");

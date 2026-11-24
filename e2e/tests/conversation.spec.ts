@@ -441,13 +441,14 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await ask(page, "Chart the cases by type.");
   const panel = page.locator('.workspace-panel[data-panel="cases-by-type"]');
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
-  await expect(panel.locator(".workspace-note")).toHaveText(`Follows the map's filter on "ChicagoCr": none`);
-  await expect(panel.getByText("Cases per type, no filter")).toBeVisible();
+  // No filter, nothing to say; and a bound filter is empty rather than the Host's words.
+  await expect(panel.locator(".workspace-note")).toHaveCount(0);
+  await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
 
   await ask(page, "Only 2015.");
   await expect(page.getByText("The chart shows 2015 now.")).toBeVisible();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(1);
-  await expect(panel.locator(".workspace-note")).toHaveText(`Follows the map's filter on "ChicagoCr": Year = 2015`);
+  await expect(panel.locator(".workspace-note")).toHaveText(`Map filter on "ChicagoCr": Year = 2015`);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(4);
 
