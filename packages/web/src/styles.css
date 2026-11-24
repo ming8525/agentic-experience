@@ -623,3 +623,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-reference-question { font-weight: 600; }
 .chat-reference-excerpt { margin-top: 2px; color: var(--muted); }
 .chat-reference-notice { margin-top: 4px; color: var(--danger); font-size: 12px; }
+.a2ui-table-scroll { max-width: 100%; overflow-x: auto; }
+.a2ui-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface, var(--ink)); }
+.a2ui-table th { position: sticky; top: 0; padding: 6px 10px; text-align: start; font-weight: 500; font-size: 11px; color: var(--a2ui-text-caption-color, var(--muted)); background: var(--paper, #fff); border-bottom: 1px solid var(--a2ui-color-border, var(--line)); white-space: nowrap; }
+.a2ui-table td { padding: 6px 10px; border-bottom: 1px solid color-mix(in srgb, var(--a2ui-color-border, #ddd) 60%, transparent); overflow-wrap: anywhere; }
+.a2ui-table [data-align="end"] { text-align: end; }
+.a2ui-table[data-clickable] tbody tr { cursor: pointer; }
+.a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }
+.a2ui-table[data-clickable] tbody tr:focus-visible { outline: 2px solid var(--a2ui-color-primary, var(--accent)); outline-offset: -2px; }

@@ -24,6 +24,8 @@ export interface WorkspacePanel<S> {
   readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
+  /** Which edge of the map it first goes to, as the Host chose for what it shows: wide things below. Right when absent. */
+  readonly edge?: "bottom";
 }
 
 /** What a panel may be asked again on. */

@@ -10,6 +10,7 @@
     "./IconButton.js": "./src/IconButton.tsx",
     "./DisplayComponents.js": "./src/DisplayComponents.tsx",
     "./VegaChart.js": "./src/VegaChart.tsx",
+    "./TableView.js": "./src/TableView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

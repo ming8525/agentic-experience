@@ -121,7 +121,7 @@ test("a turn says what it is doing as it does it, lands its surface, its result 
     ["highlight", "crimes", [9]],
     ["goTo", "crimes", { objectIds: [9] }],
   ]);
-  assert.match(String((runner.getState().entries.at(-1) as { text: string }).text), /Zoomed to and highlighted 1 feature/);
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "a zoom is seen on the map, not said in the chat");
 });
 
 test("binding a result the conversation does not hold, or anything but results, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
@@ -288,6 +288,31 @@ test("a chart draws a result's rows, bound, by their columns; rows written out o
   assert.equal(surfaces.length, 1, "only the repaired chart is drawn");
   const spec = surfaces[0]!.nodes().find((node) => node["type"] === "VegaChart")!["spec"] as { data: { values: { Primary_Ty: string }[] } };
   assert.deepEqual(spec.data.values.map((row) => row.Primary_Ty), ["ROBBERY", "ROBBERY"]);
+});
+
+test("a table shows a result's rows, bound, by their columns; rows written out or a column they lack is refused; a row's click carries that row", async () => {
+  const table = (rows: string, key: string): ScriptStep => ({
+    calls: "send_ui",
+    args: { ui: `root = Table(rows=${rows}, columns=[{key: "Date", label: "日期"}, {key: "${key}", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))` },
+  });
+  const { runner, model, map, surfaces } = setup([
+    ROBBERIES,
+    table('[{Date: "2015-06-06"}]', "Primary_Ty"),
+    table("$/results/r1/rows", "Type"),
+    table("$/results/r1/rows", "Primary_Ty"),
+  ]);
+  await runner.ask("列成表");
+  assert.match(model.seen[2]!, /table "root" has rows that are not bound from the data model/);
+  assert.match(model.seen[3]!, /component "root" reads "Type" from each row of \/results\/r1\/rows, which its rows do not have/);
+  assert.equal(surfaces.length, 1, "only the repaired table is drawn");
+  const drawn = surfaces[0]!.nodes().find((node) => node["type"] === "Table")!;
+  assert.deepEqual((drawn["rows"] as { Date: string }[]).map((row) => row.Date), ["2015-06-06", "2015-05-02"]);
+
+  await surfaces[0]!.clickRow("root", 1);
+  const action = surfaces[0]!.actions.at(-1)!;
+  assert.deepEqual([action.name, action.context], ["zoomTo", { layer: "crimes", objectId: 9 }], "the second row's id, resolved against that row");
+  await runner.click(action.name, action.context);
+  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [9] }] });
 });
 
 test("a macro is expanded to primitives before the checks and the renderer see it: in a template it binds the row, and the model's own component at its end still acts on that row", async () => {

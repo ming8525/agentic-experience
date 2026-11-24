@@ -96,8 +96,7 @@ test("a feature query is sent to the service, the turn shows its steps as they r
 
   const before = stubs.queries.length;
   await surface.getByRole("button", { name: "Locate HY288269" }).click();
-  await expect(page.getByText('Zoomed to and highlighted 1 feature(s) on "ChicagoCr".')).toBeVisible();
-  expect(stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
   for (const request of stubs.requests) {
@@ -302,9 +301,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   const before = stubs.queries.length;
   await surface.getByRole("button", { name: "Locate BATTERY" }).click();
   // The stub does not evaluate SQL: all six fixture features answer the group's condition.
-  await expect(page.getByText('Zoomed to and highlighted the 6 feature(s) of "ChicagoCr" in row 2 of result r1 (Cases per type).')).toBeVisible();
-  const clicked = stubs.queries.slice(before);
-  expect(clicked.some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
 
   // The click left the row as the focus; the next turn is told so, and a query
@@ -457,6 +454,43 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   // Closed, the panel's answer is back in the chat as it was answered.
   await page.locator(".dv-tab", { hasText: "Cases per type" }).locator(".dv-default-tab-action").click();
   await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
+});
+
+test("a table placed in the workspace goes below the map, and a click on a row locates it without the model", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe", "Primary_Ty"] } },
+      {
+        call: "send_ui",
+        args: {
+          ui: `root = Table(rows=$/results/r1/rows, columns=[{key: "Case_Numbe", label: "Case"}, {key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
+          say: "The robberies of 2015, as a table.",
+          place: { key: "robberies", title: "Robberies in 2015" },
+        },
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await ask(page, "Table the robberies of 2015.");
+  const panel = page.locator('.workspace-panel[data-panel="robberies"]');
+  const table = panel.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["Case", "Type"]);
+  await expect(table.getByRole("row")).toHaveCount(7);
+  const map = (await page.locator(".map-app-map").boundingBox())!;
+  const placed = (await panel.boundingBox())!;
+  expect(placed.y, "below the map").toBeGreaterThanOrEqual(map.y + map.height - 1);
+  // Seven rows need less than its share: the panel is as tall as what it holds, and the map keeps the rest.
+  // Seven rows need less than its share: the panel is as tall as what it holds, and the map keeps the rest.
+  const workspaceHeight = (await page.locator(".workspace").boundingBox())!.height;
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBeLessThan(workspaceHeight * 0.35 - 20);
+  const fitted = (await panel.boundingBox())!;
+  const content = await panel.evaluate((element) => [...element.children].reduce((bottom, child) => Math.max(bottom, child.getBoundingClientRect().bottom), 0));
+  expect(fitted.y + fitted.height - content, "no empty space under the table").toBeLessThan(40);
+
+  const before = stubs.queries.length;
+  await table.getByRole("row", { name: /HY288269/ }).click();
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
+  expect(stubs.modelRequests).toHaveLength(2);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {

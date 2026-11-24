@@ -13,9 +13,10 @@
  * be built at a convenient moment.
  */
 
-import { getValue, NodeResolver, type Catalog, type ComponentApi, type ComponentNode } from "@a2ui/web_core/v1_0";
+import { ComponentContext, getValue, NodeResolver, type Catalog, type ComponentApi, type ComponentNode } from "@a2ui/web_core/v1_0";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type ActionPayload, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { clickRow } from "@agentic-workspace/a2ui/table.js";
 
 export interface HeadlessSurface {
   readonly answer: AnswerSurface;
@@ -28,6 +29,8 @@ export interface HeadlessSurface {
   nodes(): Record<string, unknown>[];
   /** Clicks the node whose component id and data scope match. */
   click(componentId: string, dataPath?: string): Promise<void>;
+  /** Clicks one row of a table, as the page's table does. */
+  clickRow(componentId: string, index: number): Promise<void>;
   dispose(): void;
 }
 
@@ -96,6 +99,11 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
         if (typeof action !== "function") throw new Error(`${componentId} has no action`);
         await (action as () => void | Promise<void>)();
       });
+    },
+    clickRow(componentId, index) {
+      const surface = answer.surface;
+      if (!surface) throw new Error("no surface");
+      return clickRow(new ComponentContext(surface, componentId), index);
     },
     dispose: () => answer.dispose(),
   };

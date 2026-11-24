@@ -23,8 +23,6 @@ r1 = Row([Field("案件编号", $/results/r5/rows/0/Case_Numbe), Field("场所",
 r2 = Row([Field("警区", $/results/r5/rows/0/District), Field("巡区", $/results/r5/rows/0/Beat), Field("社区", $/results/r5/rows/0/Community)])
 root = Column([head, when, Divider(), r1, r2, Text("全部记录中案发日期最近的一起；数据没有具体时刻。", "caption")])`,
 
-  6: `zoom = IconButton("locate", formatString("定位 District \${District}"), Event("zoomTo", {ref: $ref}))
-rate = formatString("\${formatNumber(value:\${arrest_rate}, decimals:1)}% arrested")
-item = ListItem(title=formatString("District \${District}"), subtitle=formatString("\${arrest_count} with an arrest"), badge=rate, badgeTone="info", value=formatNumber($case_count, 0, true), trailing=zoom)
-root = Column([Heading("District comparison"), Text("All recorded cases, by case count. Arrest rate is the share marked Arrest = TRUE.", "caption"), List(_template($/results/r7/rows, item))])`,
+  6: `table = Table(rows=$/results/r7/rows, columns=[{key: "District", label: "District"}, {key: "case_count", label: "Cases", align: "end"}, {key: "arrest_count", label: "With an arrest", align: "end"}, {key: "arrest_rate", label: "Arrested %", align: "end", decimals: 1}], action=Event("zoomTo", {ref: $ref}))
+root = Column([Heading("District comparison"), Text("All recorded cases, by case count. Arrest rate is the share marked Arrest = TRUE. Click a district to see it.", "caption"), table])`,
 };

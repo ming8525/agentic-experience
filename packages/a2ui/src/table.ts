@@ -1,0 +1,113 @@
+/**
+ * A table: rows from the data model, one per item, under named columns.
+ *
+ * The basic catalog has none, and its maintainers are not adding components to
+ * it now (a2ui-project/a2ui#2674); without one, columns are a Row per line that
+ * never line up. This follows the shape proposed there — columns by `key` and
+ * `label`, rows bound by path — so the structure is the model's and every value
+ * is the data model's: the rows can change without the table being sent again.
+ *
+ * A row may be clicked: `action` is an Event like any button's, its context
+ * resolved against the clicked row, so `{ref: $ref}` is that row's ref. It is
+ * resolved here rather than by the binder, which resolves a property once,
+ * against the component.
+ *
+ * Schema here, React half in `TableView.tsx`, so headless code checks against what
+ * the browser draws.
+ */
+
+import { type ComponentContext } from "@a2ui/web_core/v1_0";
+
+import type { CatalogPart, SurfaceCheck } from "./catalog.js";
+import { CommonSchemas, z } from "./catalog.js";
+import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
+
+export const tableApi = {
+  name: "Table" as const,
+  schema: z.object({
+    rows: CommonSchemas.DynamicValue.describe("The rows: an array in the data model, bound with $."),
+    columns: z.array(z.object({
+      key: z.string().describe("The column of each row it shows, named exactly."),
+      label: z.string().describe("Its heading, in the user's language."),
+      align: z.enum(["start", "end"]).describe("end for numbers. Defaults to start.").optional(),
+      decimals: z.number().int().min(0).max(4).describe("A number shown with this many decimals. Numbers are grouped either way.").optional(),
+    }).strict()).min(1).describe("The columns, in order."),
+    action: CommonSchemas.Action.describe("Runs when a row is clicked; paths in its context are relative to that row.").optional(),
+  }).strict().describe("Rows as a table under named columns."),
+};
+
+export interface TableColumn {
+  readonly key: string;
+  readonly label: string;
+  readonly align?: "start" | "end";
+  readonly decimals?: number;
+}
+
+/** The path a table's rows are bound at, or undefined when they are not bound. */
+export function tableRowsPath(component: SurfaceComponent | Record<string, unknown>): string | undefined {
+  const path = (component["rows"] as { "@path"?: unknown } | undefined)?.["@path"];
+  return typeof path === "string" ? path : undefined;
+}
+
+/** The relative paths an action's context reads from its row. */
+function actionReads(action: unknown): string[] {
+  const context = (action as { event?: { context?: Record<string, unknown> } } | undefined)?.event?.context ?? {};
+  return Object.values(context).flatMap((value) => {
+    const path = (value as { "@path"?: unknown } | null)?.["@path"];
+    return typeof path === "string" && !path.startsWith("/") ? [path.split("/")[0]!] : [];
+  });
+}
+
+/** Rows written out are values typed by the model. */
+const boundRows: SurfaceCheck = (messages) => {
+  const unbound = componentsOf(messages).filter((component) => component.component === tableApi.name && tableRowsPath(component) === undefined);
+  return unbound.length > 0
+    ? {
+      reason: `table ${unbound.map((component) => `"${component.id}"`).join(", ")} has rows that are not bound from the data model`,
+      advice: "A table's rows are bound — rows=$<path of the rows> — and each column's key is one of their columns, named exactly.",
+    }
+    : undefined;
+};
+
+/** The columns a table reads from each of its rows: its columns' keys and what its action's context binds. */
+function tableReads(component: SurfaceComponent): ItemReads[] {
+  if (component.component !== tableApi.name) return [];
+  const path = tableRowsPath(component);
+  if (!path) return [];
+  const columns = Array.isArray(component["columns"]) ? component["columns"] as { key?: unknown }[] : [];
+  const names = [...columns.flatMap((column) => (typeof column.key === "string" ? [column.key] : [])), ...actionReads(component["action"])];
+  return [{ path, bindings: [...new Set(names)].map((name) => ({ componentId: component.id, name })) }];
+}
+
+/**
+ * Runs a table's action for one of its rows: its context resolved against
+ * that row. Nothing when the table has no action or its rows are not bound.
+ */
+export async function clickRow(context: ComponentContext, index: number): Promise<void> {
+  const properties = context.componentModel.properties as Record<string, unknown>;
+  const rows = tableRowsPath(properties);
+  if (!properties["action"] || rows === undefined) return;
+  const row = context.dataContext.nested(`${rows}/${index}`, index);
+  const resolved = row.resolveAction(properties["action"] as never, { userActivation: true });
+  if (resolved !== undefined) await context.dispatchAction(resolved as never);
+}
+
+/** How a cell shows its value: numbers grouped, with a column's decimals; nothing as a dash. */
+export function cellText(value: unknown, column: Pick<TableColumn, "decimals">, locale?: string): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "number") {
+    return new Intl.NumberFormat(locale, column.decimals === undefined ? {} : { minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals }).format(value);
+  }
+  return String(value);
+}
+
+/** Tables of rows. */
+export const TABLE: CatalogPart = {
+  components: [tableApi],
+  checks: [boundRows],
+  reads: tableReads,
+  instructions: "Table shows rows under named columns: Table(rows=$/rows, columns=[{key: \"<column>\", label: \"<heading>\"},"
+    + " {key: \"<number column>\", label: \"<heading>\", align: \"end\", decimals: 1}], action=Event(...)). Its rows are bound with $;"
+    + " each key is one of their columns. Its action runs when a row is clicked, with paths in its context relative to"
+    + " that row. Use it to compare several values across many rows; a few items read better as a List.",
+};

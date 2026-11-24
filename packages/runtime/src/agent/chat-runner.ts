@@ -25,6 +25,7 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -142,8 +143,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     view.ingest(structuredClone(answer.messages));
     const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
+    // A table is wide: it reads best under the map.
+    const wide = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
     workspace.place({
-      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows,
+      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(wide ? { edge: "bottom" as const } : {}),
       ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
     });
     // Set out again after the filter changed: brought up to it.
@@ -253,7 +256,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     async click(name, context) {
       if (isMapAction(name)) {
         const outcome = await session.act(name, context);
-        append(outcome.ok ? { kind: "note", text: outcome.text } : { kind: "error", text: outcome.text });
+        // A zoom is seen on the map; a filter changes what later answers are about, so it is said; a failure always is.
+        if (!outcome.ok) append({ kind: "error", text: outcome.text });
+        else if (name !== "zoomTo") append({ kind: "note", text: outcome.text });
         return;
       }
       const asked = askedText(name, context);

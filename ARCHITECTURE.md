@@ -37,7 +37,7 @@ apps/app    一个部署、一个文档：/login、/（app 列表）、/build、
 web         登录（PKCE，凭证在 tab 的 sessionStorage，到期前续期）、导航、Web Map 搜索
 definition  app 定义的校验（parseDefinition）与存储
 chat        对话记录与 ChatView，app 和 builder 共用
-a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表
+a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表、表格（官方没有 Table，按 a2ui#2674 的形状：columns 的 key/label，rows 绑定）
 map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
 runtime     MapApp（workspace + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
@@ -56,7 +56,8 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 5. runner 为这一轮新建 surface：模型的组件，加上它绑定的结果（本轮的或更早的）作为数据模型，一条消息写入。
 
 点击 surface 里的按钮：
-- `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型，结果作为一条记录写进对话。
+- `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型。缩放只在地图上体现；筛选会影响之后的回答，写一条记录进对话；失败总会写。
+  这些记录不进模型的对话历史，模型每轮从地图状态（筛选、高亮、焦点）得知点击的结果。
 - `ask`：作为用户的下一句话发出。
 - 其他动作名在模型提交时就被拒绝。
 
@@ -71,6 +72,7 @@ chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内
 事件来自 map port），runner 用原参数在新 filter 下重查面板的结果，得到新结果（结果本身不可变），放到 surface 原来绑定的路径上。
 Host 在面板上写出数据所在的 filter，`/results/<id>/filter` 可供绑定；chat 里的回答不变。只有在图层 filter 内查询的结果
 （没有 base、ignoreFilter）能这样刷新，否则 `send_ui` 拒绝。
+面板首次的位置由 Host 按内容定：含表格的放在地图下方（内容少时收缩到内容高度），其他放在右侧；同一边的面板合成标签页。
 
 ## 4. 借鉴 Experience Builder 的部分
 
