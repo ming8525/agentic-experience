@@ -95,7 +95,7 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
     function createRuntime(): SurfaceRuntime {
       return createAnswerSurface(drawn, {
         // The same path the headless tests drive.
-        onAction: (action) => void runner?.click(action.name, action.context),
+        onAction: (action) => void runner?.click(action.name, action.context, action.surfaceId),
         onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
       });
     }

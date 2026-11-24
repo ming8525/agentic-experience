@@ -494,6 +494,65 @@ test("a table placed in the workspace goes below the map, and a click on a row l
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
+test("a table of what is in view follows the view: a pan asks again once, without the model; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      // Centres the view on a feature, so the test knows where it is on screen.
+      { call: "zoomTo", args: { layer: LAYER_ID, objectIds: [2] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in view", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false } },
+      {
+        call: "send_ui",
+        args: {
+          ui: `root = Table(rows=$/results/r1/rows, columns=[{key: "Case_Numbe", label: "Case"}, {key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
+          say: "The cases in view.",
+          place: { key: "in-view", title: "Cases in view", refreshOn: ["view"] },
+        },
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await ask(page, "Which cases are in view?");
+  const table = page.locator('.workspace-panel[data-panel="in-view"]').getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(7);
+  const marked = table.locator("tbody tr[data-selected]");
+  await expect(marked, "a query's highlight selects nothing").toHaveCount(0);
+
+  // A row selects its feature and the view stays, so the table keeps its rows. (The panel set out below
+  // shrinks the map, which is a new view the panel is asked again on; that is over first.)
+  const inView = () => stubs.queries.filter((params) => params.has("geometry") && params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
+  await page.waitForTimeout(1500);
+  const asked = inView().length;
+  const zooms = () => stubs.queries.filter((params) => params.get("returnExtentOnly") === "true").length;
+  const zoomed = zooms();
+  await table.getByRole("row", { name: /HY288269/ }).click();
+  await expect(marked).toHaveText(/HY288269/);
+  await page.waitForTimeout(1000);
+  expect(zooms(), "no zoom").toBe(zoomed);
+  expect(inView().length).toBe(asked);
+  await expect(table.getByRole("row")).toHaveCount(7);
+
+  // On the map: a click on nothing clears it; on the feature, once the view is centred on it, selects it again.
+  const view = page.getByTestId("map");
+  const box = (await view.boundingBox())!;
+  await view.click({ position: { x: box.width * 0.85, y: box.height * 0.3 } });
+  await expect(marked).toHaveCount(0);
+  await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(marked).toHaveText(/HY288269/);
+
+  // A pan comes to rest once: the panel's query is asked once more, inside the new view.
+  const before = inView();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => inView().length).toBe(before.length + 1);
+  expect(inView().at(-1)!.get("geometry")).not.toBe(before.at(-1)!.get("geometry"));
+  await page.waitForTimeout(1500);
+  expect(inView().length, "one query per pan").toBe(before.length + 1);
+  await expect(table.getByRole("row")).toHaveCount(7);
+  expect(stubs.modelRequests).toHaveLength(3);
+});
+
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [

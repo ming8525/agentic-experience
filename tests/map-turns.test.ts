@@ -473,3 +473,53 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.ask("2016 呢？");
   assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
 });
+
+test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const tableOf = (result: string): ScriptStep => ({
+    calls: "send_ui",
+    args: {
+      ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))`,
+      place: { key: "in-view", title: "视图内的案件", refreshOn: ["view"] },
+    },
+  });
+  const { runner, map, model, surfaces } = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "视图内的案件", spatial: { view: true } } },
+    tableOf("r1"),
+    tableOf("r2"),
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  await runner.ask("视图里有哪些案件");
+  // A result that did not run in the view would never change with it, which is refused with what to do.
+  assert.match(model.seen[3]!, /place\.refreshOn: r1 did not run inside the view/);
+  const [chat, panel] = surfaces;
+  const table = (surface: HeadlessSurface) => surface.nodes().find((node) => node["type"] === "Table")!;
+  const selected = (surface: HeadlessSurface) => table(surface)["selected"];
+  assert.deepEqual(selected(panel!), [], "the query highlighted its rows, which selects none of them");
+
+  // Selected on the map, or by a row: the panel marks it; the chat's answer never changes.
+  map.click({ layerId: "crimes", objectId: 9 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(selected(panel!), [1]);
+  assert.equal(selected(chat!), undefined);
+  // A row of a panel that follows the view selects without moving it, or the panel would be asked again on its own zoom.
+  await panel!.clickRow("root", 0);
+  const action = panel!.actions.at(-1)!;
+  map.calls.length = 0;
+  await runner.click(action.name, action.context, action.surfaceId);
+  assert.deepEqual(selected(panel!), [0]);
+  assert.deepEqual(map.calls.map((call) => call.method), ["highlight"]);
+
+  // Two pans while the first is asked: two queries, the last view's rows, still marked.
+  const queries = map.queries().length;
+  map.rows = [[{ FID: 4, Primary_Ty: "THEFT" }]];
+  map.moveView({ ...map.viewExtent(), xmin: -87.8 });
+  map.moveView({ ...map.viewExtent(), xmin: -87.7 });
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  const spatial = map.queries().at(-1)!.spatial;
+  assert.deepEqual([map.queries().length - queries, spatial && "extent" in spatial.source ? spatial.source.extent.xmin : undefined], [2, -87.7]);
+  assert.deepEqual((table(panel!)["rows"] as { Primary_Ty: string }[]).map((row) => row.Primary_Ty), ["THEFT"]);
+  assert.deepEqual(selected(panel!), [0], "feature 4 is still the one highlighted");
+  assert.deepEqual(workspace.getState().panels[0]!.shows, ["r4"]);
+  assert.equal((table(chat!)["rows"] as unknown[]).length, 2, "the chat's answer is what it was answered with");
+});

@@ -12,6 +12,9 @@
  * resolved here rather than by the binder, which resolves a property once,
  * against the component.
  *
+ * `selected` is the Host's: the rows to show as selected — in a workspace
+ * panel, those whose features the user selected. A model leaves it out.
+ *
  * Schema here, React half in `TableView.tsx`, so headless code checks against what
  * the browser draws.
  */
@@ -33,6 +36,7 @@ export const tableApi = {
       decimals: z.number().int().min(0).max(4).describe("A number shown with this many decimals. Numbers are grouped either way.").optional(),
     }).strict()).min(1).describe("The columns, in order."),
     action: CommonSchemas.Action.describe("Runs when a row is clicked; paths in its context are relative to that row.").optional(),
+    selected: CommonSchemas.DynamicValue.describe("Set by the app; leave it out.").optional(),
   }).strict().describe("Rows as a table under named columns."),
 };
 
@@ -90,6 +94,11 @@ export async function clickRow(context: ComponentContext, index: number): Promis
   const row = context.dataContext.nested(`${rows}/${index}`, index);
   const resolved = row.resolveAction(properties["action"] as never, { userActivation: true });
   if (resolved !== undefined) await context.dispatchAction(resolved as never);
+}
+
+/** The rows a table shows as selected, by position. */
+export function selectedRows(value: unknown): ReadonlySet<number> {
+  return new Set(Array.isArray(value) ? value.filter((index): index is number => typeof index === "number") : []);
 }
 
 /** How a cell shows its value: numbers grouped, with a column's decimals; nothing as a dash. */

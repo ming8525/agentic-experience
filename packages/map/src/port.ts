@@ -166,6 +166,11 @@ export interface MapPort {
   filterOf(layerId: string): Condition | null;
   /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */
   onFilterChange(listener: (layerId: string) => void): () => void;
+  /**
+   * Calls `listener` each time the user clicks the map: with the feature of a
+   * layer the click hit, topmost first, or with null when it hit none.
+   */
+  onFeatureClick(listener: (hit: { readonly layerId: string; readonly objectId: number } | null) => void): () => void;
   /** Replaces whatever is highlighted with these features. An empty list clears it. */
   highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
   /**
@@ -177,6 +182,8 @@ export interface MapPort {
   viewState(): ViewState;
   /** The view's extent now, to keep as a spatial source. */
   viewExtent(): ViewExtent;
+  /** Calls `listener` each time the view comes to rest somewhere new, whoever moved it. */
+  onViewChange(listener: () => void): () => void;
   /**
    * Candidates for one name from the portal's geocoder, best first, weighted
    * toward the view; absent when the portal names no geocoder. One name per

@@ -39,6 +39,10 @@ export interface FakeMap extends MapPort {
   failNext: Error | null;
   filters: Map<string, Condition>;
   queries(): PortQuery[];
+  /** The view comes to rest on `extent`, as a pan would leave it. */
+  moveView(extent: ViewExtent): void;
+  /** The user clicks the map, on a feature or on nothing. */
+  click(hit: { readonly layerId: string; readonly objectId: number } | null): void;
 }
 
 /** A geocoder's best answer for a landmark near the sample map: a point, with an extent to show it in. */
@@ -55,6 +59,9 @@ export const STATION: PlaceCandidate = {
 export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?: readonly PlaceCandidate[]): FakeMap {
   const calls: { method: string; args: unknown[] }[] = [];
   const filterListeners = new Set<(layerId: string) => void>();
+  const viewListeners = new Set<() => void>();
+  const clickListeners = new Set<(hit: { readonly layerId: string; readonly objectId: number } | null) => void>();
+  let extent = VIEW_EXTENT;
   const view: ViewState = { extent: [-87.94, 41.64, -87.52, 42.02], scale: 144_448 };
   const fake: FakeMap = {
     layers,
@@ -88,6 +95,13 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       return () => filterListeners.delete(listener);
     },
     filterOf: (layerId) => fake.filters.get(layerId) ?? null,
+    onFeatureClick(listener) {
+      clickListeners.add(listener);
+      return () => clickListeners.delete(listener);
+    },
+    click(hit) {
+      for (const listener of clickListeners) listener(hit);
+    },
     async highlight(layerId, objectIds) {
       calls.push({ method: "highlight", args: [layerId, objectIds] });
     },
@@ -95,7 +109,15 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "goTo", args: [layerId, target] });
     },
     viewState: () => view,
-    viewExtent: () => VIEW_EXTENT,
+    viewExtent: () => extent,
+    onViewChange(listener) {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
+    },
+    moveView(to) {
+      extent = to;
+      for (const listener of viewListeners) listener();
+    },
     ...(geocoder ? {
       async geocode(text: string) {
         calls.push({ method: "geocode", args: [text] });
@@ -108,6 +130,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async reset() {
       calls.push({ method: "reset", args: [] });
       fake.filters.clear();
+      extent = VIEW_EXTENT;
     },
   };
   return fake;

@@ -128,6 +128,15 @@ export interface ActionOutcome {
   readonly text: string;
 }
 
+export interface Highlight {
+  readonly layerId: string;
+  readonly objectIds: readonly number[];
+  /** What selected them, as a turn is told. */
+  readonly from?: string;
+  /** The result whose query highlighted them: that shows an answer, it does not select. */
+  readonly query?: string;
+}
+
 export interface MapSessionHooks {
   /** A query produced a result; the turn's surface needs it in its data model. */
   onResult?(result: MapResult): void;
@@ -144,18 +153,29 @@ export interface MapSession {
   readonly results: ResultStore;
   /** The model's tools. Built per turn, so a turn's hooks, and the layers it described, never outlive it. */
   tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
-  /** Runs a click. */
-  act(name: MapActionName, args: Record<string, unknown>): Promise<ActionOutcome>;
+  /**
+   * Runs a click. `stay`: a zoom selects its features and leaves the view where
+   * it is, for a click from something that follows the view.
+   */
+  act(name: MapActionName, args: Record<string, unknown>, options?: { readonly stay?: boolean }): Promise<ActionOutcome>;
   /** The map as a turn should know it: the view, the filters, what is highlighted, the results so far. */
   describeState(selected?: readonly string[]): Promise<string>;
   /**
-   * Asks a result's query again, inside its layer's filter as it is now, as a
-   * new result; nothing on the map moves. Only for a result that ran inside the
-   * filter (`MapResult.layerFilter`); a refusal or a failure is thrown.
+   * Asks a result's query again, inside its layer's filter and the view as they
+   * are now, as a new result; nothing on the map moves. Only for a result that
+   * ran inside the filter or the view (`MapResult.layerFilter`, `MapResult.view`);
+   * a refusal or a failure is thrown.
    */
   requery(id: string): Promise<MapResult>;
-  /** Whether a result ran inside its layer's filter as it is now. */
+  /** Whether a result ran inside its layer's filter, and the view it followed, as they are now. */
   isCurrent(id: string): boolean;
+  /**
+   * The features the map highlights: those of a query, or what a zoom or the
+   * user's click on the map selected, whichever came last. Null when none is.
+   */
+  highlighted(): Highlight | null;
+  /** Calls `listener` each time what the map highlights changes. */
+  onHighlightChange(listener: () => void): () => void;
 }
 
 // --- reading a model's arguments ------------------------------------------
@@ -356,15 +376,30 @@ const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) =
 export function createMapSession(port: MapPort, options: MapSessionOptions = {}): MapSession {
   const results = createResultStore();
   const describeFirst = new Set(options.describeFirst ?? []);
-  /** What is highlighted now, so a turn can be told. */
-  let highlighted: { readonly layerId: string; readonly count: number; readonly from?: string } | null = null;
+  /** What is highlighted now, so a turn can be told and a panel can mark it. */
+  let highlighted: Highlight | null = null;
+  const highlightListeners = new Set<() => void>();
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();
   let focus: Focus | null = null;
   /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
   const places: FoundPlace[] = [];
-  /** What each result that ran inside its layer's filter was asked with, to ask it again. */
+  /** What each result that ran inside its layer's filter or the view was asked with, to ask it again. */
   const askedWith = new Map<string, Record<string, unknown>>();
+
+  /** Highlights these features, none clearing it, and says so to whoever follows it. */
+  async function mark(next: Highlight): Promise<void> {
+    await port.highlight(next.layerId, next.objectIds);
+    highlighted = next.objectIds.length > 0 ? next : null;
+    for (const listener of highlightListeners) listener();
+  }
+
+  // A feature the user clicks on the map is selected, as a row clicked would be; a click on nothing clears it.
+  port.onFeatureClick((hit) => {
+    const next = hit ? { layerId: hit.layerId, objectIds: [hit.objectId], from: `clicked on the map: objectId ${hit.objectId}` }
+      : highlighted && { layerId: highlighted.layerId, objectIds: [] };
+    if (next) void mark(next).catch(() => undefined);
+  });
 
   function placeNamed(id: string): FoundPlace {
     const found = places.find((entry) => entry.id === id.trim());
@@ -888,21 +923,19 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       ...(kept.length > 0 ? { kept } : {}),
       ...(rowConditions ? { rowConditions } : {}),
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
+      ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       total,
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
     });
-    if (result.layerFilter !== undefined) askedWith.set(result.id, args);
+    if (result.layerFilter !== undefined || result.view) askedWith.set(result.id, args);
     hooks.onResult?.(result);
 
     let mapNote = "";
     if (features && (highlight || zoom)) {
       // What is highlighted and zoomed to is the features this result kept.
       const ids = presented.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
-      if (highlight) {
-        await port.highlight(layer.id, ids);
-        highlighted = { layerId: layer.id, count: ids.length, from: `result ${result.id}` };
-      }
+      if (highlight) await mark({ layerId: layer.id, objectIds: ids, from: `result ${result.id}`, query: result.id });
       // Features found near a place are shown with it, not zoomed away from it.
       const around = spatial && "point" in spatial.condition.source ? spatial.condition.source.point : undefined;
       if (zoom && ids.length > 0) await port.goTo(layer.id, { objectIds: ids, ...(around ? { around } : {}) });
@@ -1161,7 +1194,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     };
   }
 
-  async function zoomTo(args: Record<string, unknown>): Promise<Outcome> {
+  /** `stay`: the features are selected and the view does not move, for a click from what follows the view. */
+  async function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
     const placeId = optionalString(args, "place");
     if (placeId !== undefined) {
       const place = placeNamed(placeId);
@@ -1172,8 +1206,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     if (!target) {
       const layer = layerNamed(requiredString(args, "layer"));
       const ids = objectIdsOf(args);
-      await port.highlight(layer.id, ids);
-      highlighted = { layerId: layer.id, count: ids.length };
+      await mark({ layerId: layer.id, objectIds: ids });
+      if (stay) return { text: `Highlighted ${ids.length} feature(s) on "${layer.title}"; the view stayed.` };
       await port.goTo(layer.id, { objectIds: ids });
       return { text: `Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".` };
     }
@@ -1187,14 +1221,13 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     if (matched <= MAX_HIGHLIGHT) {
       const found = await port.query(layer.id, { ...condition, outFields: [], num: MAX_HIGHLIGHT });
       const ids = found.map((row) => row[layer.objectIdField]).filter((id): id is number => typeof id === "number");
-      await port.highlight(layer.id, ids);
-      highlighted = { layerId: layer.id, count: ids.length, ...(from ? { from } : {}) };
-      text = `Zoomed to and highlighted the ${ids.length} feature(s) of "${layer.title}" in ${from}.`;
+      await mark({ layerId: layer.id, objectIds: ids, ...(from ? { from } : {}) });
+      text = `${stay ? "Highlighted" : "Zoomed to and highlighted"} the ${ids.length} feature(s) of "${layer.title}" in ${from}.`;
     } else {
-      await port.highlight(layer.id, []);
-      highlighted = null;
-      text = `Zoomed to the ${matched} features of "${layer.title}" in ${from}; more than ${MAX_HIGHLIGHT}, so none is highlighted.`;
+      await mark({ layerId: layer.id, objectIds: [] });
+      text = `${stay ? "Found" : "Zoomed to"} the ${matched} features of "${layer.title}" in ${from}; more than ${MAX_HIGHLIGHT}, so none is highlighted.`;
     }
+    if (stay) return { ...(aimed ? { focus: aimed } : {}), text: `${text} The view stayed.` };
     await port.goTo(layer.id, condition);
     return { ...(aimed ? { focus: aimed } : {}), text };
   }
@@ -1312,21 +1345,28 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       };
       return toolContracts(port.geocode !== undefined, describeFirst.size > 0).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
     },
-    async act(name, args) {
-      return guarded(name, () => ACTIONS[name](args));
+    async act(name, args, options) {
+      return guarded(name, () => (name === "zoomTo" ? zoomTo(args, options?.stay) : ACTIONS[name](args)));
     },
     async requery(id) {
       const before = results.get(id);
       const args = askedWith.get(id);
-      if (!before || !args) throw new Error(`${id} did not run inside its layer's filter, so it cannot be asked again on a new one`);
+      if (!before || !args) throw new Error(`${id} ran inside neither its layer's filter nor the view, so nothing new would change it`);
       let found: MapResult | undefined;
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
       return found!;
     },
     isCurrent(id) {
       const result = results.get(id);
-      const filter = result && port.filterOf(result.layerId);
-      return result?.layerFilter === (filter ? filterText(result.layerId, filter) : NO_FILTER);
+      if (!result) return false;
+      const filter = port.filterOf(result.layerId);
+      return (result.layerFilter === undefined || result.layerFilter === (filter ? filterText(result.layerId, filter) : NO_FILTER))
+        && (!result.view || JSON.stringify(result.view) === JSON.stringify(port.viewExtent()));
+    },
+    highlighted: () => highlighted,
+    onHighlightChange(listener) {
+      highlightListeners.add(listener);
+      return () => highlightListeners.delete(listener);
     },
     async describeState(selected) {
       const view = port.viewState();
@@ -1346,7 +1386,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         lines.push(`Layer "${layer.id}": filtered to ${filterText(layer.id, filter)} — ${matched} of ${all} features drawn.`);
       }
       if (highlighted) {
-        lines.push(`Highlighted: ${highlighted.count} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
+        lines.push(`Highlighted: ${highlighted.objectIds.length} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
       }
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);

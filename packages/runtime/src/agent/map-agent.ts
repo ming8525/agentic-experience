@@ -31,7 +31,7 @@ import { TurnError } from "./turn-error.js";
 export { TurnError };
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
-import type { RefreshOn } from "../ui/workspace.js";
+import { REFRESH_ON, type RefreshOn } from "../ui/workspace.js";
 import { knownActions } from "./actions.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
@@ -71,7 +71,7 @@ export interface MapTurnOutcome {
 export interface Placement {
   readonly key: string;
   readonly title: string;
-  /** Ask its results again when their layer's filter changes. */
+  /** Ask its results again when their layer's filter changes, or the view. */
   readonly refreshOn?: readonly RefreshOn[];
 }
 
@@ -86,10 +86,11 @@ const PLACE_PARAMETER = {
     title: { type: "string", description: `The panel's title, in the user's language; at most ${PLACE_TITLE_LIMIT} characters.` },
     refreshOn: {
       type: "array",
-      items: { type: "string", enum: ["filter"] },
+      items: { type: "string", enum: [...REFRESH_ON] },
       description: "filter: the panel asks its results again whenever their layer's filter changes, by you or the user,"
-        + " so it shows what the map draws; the chat's answer keeps what it showed. Only for results queried inside the"
-        + " layer's filter (no base, no ignoreFilter).",
+        + " so it shows what the map draws — only for results queried inside the layer's filter (no base, no ignoreFilter)."
+        + " view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
+        + " The chat's answer keeps what it showed.",
     },
   },
   required: ["key", "title"],
@@ -107,10 +108,11 @@ function placementOf(args: unknown): Placement | undefined {
   if (typeof title !== "string" || !title.trim() || title.trim().length > PLACE_TITLE_LIMIT) {
     throw new Error(`place.title must be a title of 1 to ${PLACE_TITLE_LIMIT} characters`);
   }
-  if (refreshOn !== undefined && !(Array.isArray(refreshOn) && refreshOn.every((each) => each === "filter"))) {
-    throw new Error('place.refreshOn takes ["filter"], or is left out');
+  if (refreshOn !== undefined && !(Array.isArray(refreshOn) && refreshOn.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
+    throw new Error(`place.refreshOn takes some of ${JSON.stringify(REFRESH_ON)}, or is left out`);
   }
-  return { key, title: title.trim(), ...(Array.isArray(refreshOn) && refreshOn.length > 0 ? { refreshOn: ["filter"] as const } : {}) };
+  const on = REFRESH_ON.filter((each) => Array.isArray(refreshOn) && refreshOn.includes(each));
+  return { key, title: title.trim(), ...(on.length > 0 ? { refreshOn: on } : {}) };
 }
 
 export interface MapAgent {
@@ -155,11 +157,17 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         try {
           place = placementOf(args);
           messages = sendUi.parse(args, turn.surfaceId);
-          // A panel asked again on the filter shows nothing that would not be.
-          const fixed = place?.refreshOn ? boundResults(messages).filter((id) => session.results.get(id)?.layerFilter === undefined) : [];
+          // A panel asked again on a change shows nothing that the change would not change.
+          const bound = boundResults(messages).map((id) => session.results.get(id));
+          const fixed = place?.refreshOn?.includes("filter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
           if (fixed.length > 0) {
-            throw new Error(`place.refreshOn: ${fixed.join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
+            throw new Error(`place.refreshOn: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
               + " ask it again. Bind results queried inside the layer's filter, or leave refreshOn out.");
+          }
+          const still = place?.refreshOn?.includes("view") ? bound.filter((result) => result && !result.view) : [];
+          if (still.length > 0) {
+            throw new Error(`place.refreshOn: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
+              + ' cannot change it. Query with spatial {"view": true} for a panel that follows the view, or leave "view" out.');
           }
           if (scope) {
             const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));

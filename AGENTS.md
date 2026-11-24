@@ -58,7 +58,8 @@ Map tools (the reader is a model):
 Turns and surfaces:
 
 - The map changes only through tools and the three click actions (`zoomTo`,
-  `setLayerFilter`, `clearLayerFilter`), which run with no model. `ask` sends its text.
+  `setLayerFilter`, `clearLayerFilter`), which run with no model, and the user's own hand on it: a pan,
+  and a feature clicked, which is highlighted as a row's zoom would be. `ask` sends its text.
 - No HTML, JSX, CSS or JS from a model: every surface is compiled and checked by
   `createSendUi` before any renderer sees it. The data model is the Host's and holds only
   results the session has.
@@ -68,9 +69,15 @@ Turns and surfaces:
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
   panel (`send_ui`'s `place`) or the user moves an answer there; either way only while the page has room
   and the surface binds a result. A turn is told the panels and the ones the user closed, never where they are.
-- Results never change. A panel placed with `refreshOn: ["filter"]` asks its results again, as new
-  results, whenever their layer's filter changes (`MapPort.onFilterChange`, whoever changed it), moving
-  nothing, and says the filter they are under; it binds only results queried inside the filter.
+- Results never change. A panel placed with `refreshOn` asks its results again, as new results, moving
+  nothing: `"filter"` whenever their layer's filter changes (`MapPort.onFilterChange`, whoever changed it),
+  saying the filter they are under; `"view"` whenever the view comes to rest somewhere new
+  (`MapPort.onViewChange`). It binds only results the change can change (queried inside the filter; with
+  `spatial.view`), and asks one refresh at a time per panel, the latest pending. A zoom clicked in a panel
+  that follows the view selects and leaves the view, or the panel would be asked again on its own click.
+- A panel's tables mark the rows whose features are selected — by a row, a button, a tool's zoom or a
+  click on the map (`MapSession.highlighted`); a query's highlight shows an answer and selects nothing.
+  The Host binds the mark (`Table.selected`); the model never writes it, and the chat's answers never move.
 - An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches

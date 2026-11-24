@@ -20,7 +20,7 @@ export interface WorkspacePanel<S> {
   readonly from: string;
   /** The results it shows now, in the order its surface binds them. */
   readonly shows: readonly string[];
-  /** Asked again when these layers' filters change (`place.refreshOn`). */
+  /** Asked again when these layers' filters change, or the view (`place.refreshOn`). */
   readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
@@ -28,8 +28,9 @@ export interface WorkspacePanel<S> {
   readonly edge?: "bottom";
 }
 
-/** What a panel may be asked again on. */
-export type RefreshOn = "filter";
+/** What a panel may be asked again on: its layers' filters, the map's view. */
+export type RefreshOn = "filter" | "view";
+export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
 export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;
@@ -114,7 +115,8 @@ const CLOSED_TOLD = 5;
 export function describeWorkspace(state: WorkspaceState<unknown>): string {
   const line = (panel: ClosedPanel & Pick<WorkspacePanel<unknown>, "refreshes">) =>
     `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
-    + (panel.refreshes ? `, asked again when the filter of ${panel.refreshes.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "");
+    + (panel.refreshes?.on.includes("filter") ? `, asked again when the filter of ${panel.refreshes.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
+    + (panel.refreshes?.on.includes("view") ? ", asked again when the view moves" : "");
   return [
     state.panels.length
       ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")
