@@ -40,6 +40,7 @@ import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-wor
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
 import type { BuilderDraft } from "./agent/builder-agent.js";
+import { mapFit } from "./agent/map-fit.js";
 import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createProposals } from "./agent/builder-proposal.js";
@@ -207,6 +208,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     }
   }
 
+  const fit = useMemo(() => openedMap ? mapFit(openedMap.layers) : null, [openedMap]);
+
   const saveState = !binding
     ? "No map yet"
     : saved === null ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
@@ -249,6 +252,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         <ConnectionBadge connection={connection} />
       </header>
       {problem && <p className="dialogue-error builder-problem" role="alert">{problem}</p>}
+      {fit && <p className="builder-map-fit" role="note">{fit}</p>}
       <div className="builder-body">
         <section className="builder-conversation" aria-label="Build the app">
           {intent.trim() && <div className="builder-summary">

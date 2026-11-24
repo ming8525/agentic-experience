@@ -237,9 +237,12 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
   expect(stubs.modelRequests).toHaveLength(0);
 });
 
-test("a definition expression the web map gives a layer is the layer: every query is within it, and no filter clears it", async ({ page }) => {
+test("a definition expression the web map gives a layer is the layer: every query is within it, and no filter clears it; its pop-up's labels and the service's descriptions say what fields mean", async ({ page }) => {
   const stubs = await openMap(page, {
     scope: "Year = 2015",
+    popupInfo: { title: "{Case_Numbe}", fieldInfos: [{ fieldName: "Primary_Ty", label: "Offense type", visible: false }] },
+    layer: (layer) => ({ ...layer, fields: layer.fields.map((field) => field.name === "Arrest"
+      ? { ...field, description: JSON.stringify({ value: "Whether an arrest was made.", fieldValueType: "binary" }) } : field) }),
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies", where: "Primary_Ty = 'ROBBERY'", highlight: false, zoom: false } },
       { say: "Found them." },
@@ -253,6 +256,9 @@ test("a definition expression the web map gives a layer is the layer: every quer
   const told = JSON.stringify(stubs.modelRequests[0]!.body.input);
   expect(told).toContain("The map keeps only features where Year = 2015");
   expect(told).toMatch(/no filter; the 6 features the map keeps are drawn/);
+  // A label is read whether or not the pop-up shows the field.
+  expect(told).toContain('Primary_Ty \\"Offense type\\": string');
+  expect(told).toContain('Arrest: string — \\"Whether an arrest was made.\\"');
   sent(stubs, (params) => params.get("where") === "(Year = 2015) AND (Primary_Ty = 'ROBBERY')" && !params.has("returnCountOnly"));
 
   await ask(page, "Only arrests, then all again.");

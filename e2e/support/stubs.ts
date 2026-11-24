@@ -85,6 +85,8 @@ export interface StubOptions {
   readonly statistics?: (params: URLSearchParams) => readonly Record<string, unknown>[];
   /** A definition expression the web map gives its layer. */
   readonly scope?: string;
+  /** The web map's pop-up for its layer. */
+  readonly popupInfo?: unknown;
   /** How long the model takes to answer, so a running turn can be seen. */
   readonly modelDelayMs?: number;
 }
@@ -221,9 +223,13 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       return json(route, { error: { code: 499, message: "A Portal credential is required." } });
     }
     if (address === `${portal}/content/items/${ITEM_ID}`) return json(route, { ...ITEM, ...(options.privateMap ? { access: "private" } : {}) });
-    if (address === `${portal}/content/items/${ITEM_ID}/data`) return json(route, options.scope
-      ? { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({ ...layer, layerDefinition: { definitionExpression: options.scope } })) }
-      : ITEM_DATA);
+    if (address === `${portal}/content/items/${ITEM_ID}/data`) {
+      return json(route, { ...ITEM_DATA, operationalLayers: ITEM_DATA.operationalLayers.map((layer) => ({
+        ...layer,
+        ...(options.scope ? { layerDefinition: { definitionExpression: options.scope } } : {}),
+        ...(options.popupInfo ? { popupInfo: options.popupInfo } : {}),
+      })) });
+    }
     if (address === `${LAYER_SERVER}/info`) return json(route, { currentVersion: 12, owningSystemUrl: PORTAL });
     if (options.privateLayers && (address.startsWith(LAYER_URL) || address.startsWith(OTHER_LAYER_URL))
       && request.headers()["x-esri-authorization"] !== `Bearer ${STUB_TOKEN}`) {

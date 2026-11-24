@@ -20,6 +20,10 @@ export interface FieldInfo {
   readonly name: string;
   /** Only when it says more than the name; many services alias a field to itself. */
   readonly alias?: string;
+  /** The web map's name for it (its pop-up's label), when it says more than the name and the alias. */
+  readonly label?: string;
+  /** What the service says the field holds, when it says anything. */
+  readonly description?: string;
   readonly type: FieldType;
   /** A coded-value domain, when the field has one: the stored code and what it means. */
   readonly codes?: readonly { readonly code: string | number; readonly name: string }[];

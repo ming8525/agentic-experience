@@ -220,7 +220,7 @@ test("an app is first written whole: the builder asks with choices, proposes the
   assert.equal(open.writtenFor, "crimes2024");
 });
 
-test("a value a starter names is read from the open map, with the map's own tool, which only queries it; a schema past its budget is given as the app's model gets it, field names to describe", async () => {
+test("a value a starter names is read from the open map, with the map's own tool, which only queries it; a schema past its budget is given as the app's model gets it, a layer found by search", async () => {
   const port = createFakeMap([CRIMES]);
   port.rows = [[{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "BATTERY", count: 25 }]];
   const { runner, model } = builderRunning([
@@ -238,7 +238,7 @@ test("a value a starter names is read from the open map, with the map's own tool
   ], { port: createFakeMap([CENSUS]) });
   census.open.itemId = "census";
   await census.runner.ask("这张地图适合做什么？");
-  assert.match(census.model.seen[0]!, /fields' names only[^]*\n {4}fields: M_0, M_1, M_2/);
+  assert.match(census.model.seen[0]!, /layer "census"[^\n]*\n {4}400 fields, too many to list: find the ones a question needs with describeLayer's search/);
   assert.doesNotMatch(census.model.seen[0]!, /Measure 0 of households/);
   assert.ok(census.model.boundTools.includes("describeLayer"));
   assert.match(census.model.seen[1]!, / {4}M_3 "Measure 3 of households in the area": double/);
@@ -333,4 +333,14 @@ test("an idea offer cannot supply its own button action", async () => {
   const agent = createBuilderAgent({ draft: access, proposals, model });
   await assert.rejects(agent.generate({ surfaceId: "builder-1", userText: "Explore app ideas", history: [], exploreIdeas: true }), /invalid app ideas/);
   assert.equal(proposals.pending("crimes"), undefined);
+});
+
+test("the author is told when the app's model sees the map only in part — which layers and how — and when it is too large to see at all; nothing when it sees it whole", async () => {
+  const { mapFit } = await import("@agentic-workspace/builder/agent/map-fit.js");
+  assert.equal(mapFit([CRIMES]), null);
+  const bare: LayerInfo = { ...CENSUS, id: "codes", title: "Codes", fields: [CENSUS.fields[0]!, ...Array.from({ length: 1500 }, (_, i) => ({ name: `M_${i}`, type: "double" as const }))] };
+  assert.match(mapFit([CRIMES, CENSUS])!, /^The app's assistant sees part of this map at a time[^]*: “Census areas” \(400 fields\) only by searching what the fields mean\. To help, remove layers/);
+  assert.match(mapFit([CRIMES, bare])!, /“Codes” \(1500 fields\) by field names[^]* 1500 of their fields say nothing but their names\./);
+  const many = Array.from({ length: 60 }, (_, i) => ({ ...CENSUS, id: `c${i}`, title: `Census ${i}` }));
+  assert.match(mapFit(many)!, /^This map is too large for the app's assistant: even outlined, its 60 layers do not fit[^]*the largest are “Census 0” \(400 fields\), “Census 1” \(400 fields\), “Census 2” \(400 fields\)\.$/);
 });

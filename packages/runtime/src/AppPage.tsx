@@ -97,7 +97,7 @@ function useChat(opened: OpenedMap, definition: MapAppDefinition | null, connect
     }
     try {
       const schema = createSchemaIndex(opened.port.layers);
-      const session = createMapSession(opened.port, { catalog: schema.catalog });
+      const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
       runner = createChatRunner({
         session,
         schema, captureExamples,

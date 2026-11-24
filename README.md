@@ -34,8 +34,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), count per area of another layer (`groupByArea`), look past a filter
   (`ignoreFilter`), or run within an earlier result (`base`). A map whose schema is too large for a
-  turn is given as its layers and field names; a layer is described (`describeLayer`) before a
-  query or filter uses it, and the builder sees the map the same way. Answers are A2UI with layout and
+  turn gives its largest layers by field names and meanings, or outlined for a search of what the
+  fields mean; such a layer is described (`describeLayer`) before a query or filter uses it, the
+  builder sees the map the same way, and tells its author which layers and how to help. Answers are A2UI with layout and
   the map's buttons, plus the app's catalogs: `chart` (Vega-Lite) and `format` (dates, money,
   plurals).
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
@@ -201,14 +202,18 @@ REST.
   Ward 8 (10,807, after reading the ward names with `getFieldValues`); schools per ward by
   `groupByArea` (11, 12, 11, 18, 14, 14, 21, 22, as the service's rows hold them).
 
-### DC, seven layers — two of 156 demographic fields, a 23.4k-character schema
+### DC, seven layers — two of 156 coded demographic fields, a 23.4k-character schema
 
-(11-23) Past the inline budget, so turns get the catalog of field names. Each question described
-only the fields it used (4 of a demographic layer; 1 and 2 across two layers, in parallel), and no
-query was refused for an undescribed layer. The answers matched the four-layer map. In the
-builder, ideas named 311 requests and building records from field names alone; a ward comparison
-draft described the layer before writing starters on income, unemployment and poverty. Its first
-starter ranked all eight wards (Ward 3 $141,849 … Ward 8 $50,931). Not checked against REST.
+(11-23) Past the inline budget: one ward layer is given by its fields' codes (`DP03_0062E`) and
+aliases, its copy outlined, the small layers whole. Eight questions with near-miss fields, each
+described first and checked against REST: median household income (Ward 3 $141,849, not the
+mean), lowest per-capita income (Ward 8 $37,065), unemployment rate per ward (rate, not count),
+people in poverty (Ward 8 26.8%, not families), children under 5 in poverty (Ward 8 32%), transit
+and uninsured shares computed by the service (Ward 8 30.8%, Ward 7 4.5%), and the widest male–female
+full-time earnings gap (Ward 3 $34,648). With names alone the model got the same answers from its
+memory of census codes; a map with in-house codes would have had nothing to go on. In the builder,
+a ward comparison draft described the layer before writing starters on income, unemployment and
+poverty.
 
 ## Dependencies
 

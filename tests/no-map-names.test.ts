@@ -41,7 +41,7 @@ const MAP_NAMES = [
 ];
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
-  const session = createMapSession(createFakeMap([]), { catalog: true });
+  const session = createMapSession(createFakeMap([]), { describeFirst: ["x"] });
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);

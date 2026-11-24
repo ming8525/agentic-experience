@@ -33,8 +33,8 @@ function contract(name: MapToolName, description: string, schema: Record<string,
 
 /**
  * The tools in the order a model is given them; `findPlace` and places only
- * where the portal names a geocoder, `describeLayer` only where the schema is
- * a catalog of field names (`schema-index.ts`).
+ * where the portal names a geocoder, `describeLayer` only where a layer is not
+ * given whole (`schema-index.ts`).
  */
 export function toolContracts(geocode: boolean, catalog = false): MapToolContract[] {
   const LAYER = { type: "string", description: "The layer's id, as listed in the schema." } as const;
@@ -66,14 +66,16 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
   return [
     ...(catalog ? [contract(
       "describeLayer",
-      "A layer's fields in full: each one's type, alias and coded values. The schema gives only field names; a query"
-      + " or filter on a layer is refused until the layer is described in this turn. Describe each layer you will use,"
-      + " in parallel; a layer with too many fields to describe at once needs the ones you will use named.",
+      "A layer's fields in full: each one's type, names, description and coded values. A query or filter on a layer the"
+      + " schema does not give whole is refused until the layer is described in this turn. Describe each layer you will"
+      + " use, in parallel. Name the fields you will use, or search for them by words of what they mean — in the"
+      + " language the fields are named in, with other words if none match; omit both for all, where a layer is small enough.",
       {
         type: "object",
         properties: {
           layer: LAYER,
-          fields: { type: "array", items: { type: "string" }, description: "Only these fields, by name from the schema. Omit for all." },
+          fields: { type: "array", items: { type: "string" }, description: "These fields, by name." },
+          search: { type: "string", description: "Words of what the fields mean, e.g. a measure and who or what it counts. Fields holding more of them come first." },
         },
         required: ["layer"],
       },
