@@ -123,7 +123,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   assert.equal(produced[0]!.kind, "statistics");
   // A group with no value has no label a surface could word, so it is shown as one, and its ref still stands for those features.
   assert.deepEqual(produced[0]!.rows, [{ ref: "r1/1", Primary_Ty: "ROBBERY", count: 59, first: "2015-06-06" }, { ref: "r1/2", Primary_Ty: NO_VALUE, count: 3, first: "2015-06-06" }]);
-  assert.equal(produced[0]!.rowConditions![1]!.condition.where, "(1=1) AND (Primary_Ty IS NULL)");
+  assert.equal(produced[0]!.rowConditions![1]!.condition.where, "Primary_Ty IS NULL");
   assert.match(text, /A Primary_Ty of "—" is the group of features with no value there: word it for the user\./);
   assert.deepEqual(produced[0]!.columns, ["ref", "Primary_Ty", "count", "first"]);
   assert.ok(!methods(map).includes("highlight") && !methods(map).includes("goTo"));
@@ -132,7 +132,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
 
   // A click on the row: the session writes the group's condition, finds the
   // features again, highlights them and moves the view; a filter takes the same.
-  const robbery = { where: "(1=1) AND (Primary_Ty = 'ROBBERY')" };
+  const robbery = { where: "Primary_Ty = 'ROBBERY'" };
   map.calls.length = 0;
   map.counts[robbery.where] = 2;
   map.rows = [[{ FID: 4 }, { FID: 9 }]];
@@ -155,7 +155,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ FID: 4, Arrest: "false" }]];
   const narrowed = await call("queryFeatures", { layer: "crimes", description: "其中未逮捕的", base: "r1/1", where: "Arrest = 'false'" });
-  assert.equal(map.queries().at(-1)!.where, "((1=1) AND (Primary_Ty = 'ROBBERY')) AND (Arrest = 'false')");
+  assert.equal(map.queries().at(-1)!.where, "(Primary_Ty = 'ROBBERY') AND (Arrest = 'false')");
   assert.match(narrowed, /It ran within row 1 of result r1 \(各类型案件数\) rather than the layer's filter/);
   assert.match(await session.describeState(), /Focus \("these", "of them"; a query's base\): r2 — 其中未逮捕的\./);
   assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r7" }), /base "r7" is not a result\. Results so far: r1, r2/);
@@ -186,7 +186,7 @@ test("a date field groups by a period the service extracts, named <field>_<part>
 
   map.calls.length = 0;
   await session.act("setLayerFilter", { ref: "r1/1" });
-  assert.deepEqual(map.filterOf("crimes"), { where: "(1=1) AND (EXTRACT(YEAR FROM Date) = 2015 AND EXTRACT(MONTH FROM Date) = 5)" });
+  assert.deepEqual(map.filterOf("crimes"), { where: "EXTRACT(YEAR FROM Date) = 2015 AND EXTRACT(MONTH FROM Date) = 5" });
 
   const refused = (groupBy: unknown) => call("queryFeatures", { layer: "crimes", description: "x", groupBy, statistics: [{ type: "count", as: "count" }] });
   assert.match(await refused([{ field: "Year", part: "month" }]), /groupBy part takes a date field; "Year" is not one\. Date fields: Date/);
@@ -261,8 +261,8 @@ test("a clause that matches nothing is told which compared values the layer does
   assert.equal(map.queries().length, 1, "a clause that matched is not checked");
 });
 
-test("a filter checks its clause, counts what it keeps, replaces the last one, and clears", async () => {
-  const { map, call } = setup();
+test("a filter checks its clause, counts what it keeps, replaces the last one, and clears; the statistics row it is set to is chosen", async () => {
+  const { map, session, call } = setup();
   map.counts["Arrest = 'FALSE'"] = 105;
   map.counts["1=1"] = 134;
   map.filters.set("crimes", { where: "Year = 2015" });
@@ -275,6 +275,15 @@ test("a filter checks its clause, counts what it keeps, replaces the last one, a
   const cleared = await call("clearLayerFilter", { layer: "crimes" });
   assert.match(cleared, /Filter Arrest = 'FALSE' cleared/);
   assert.equal(map.filterOf("crimes"), null);
+
+  // The row a statistics result's filter is set to is the one chosen, whoever set it; another filter chooses none.
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]];
+  await call("queryFeatures", { layer: "crimes", description: "各类型", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] });
+  assert.deepEqual(session.chosenRows("r1"), []);
+  await session.act("setLayerFilter", { ref: "r1/2" });
+  assert.deepEqual(session.chosenRows("r1"), [1]);
+  await call("setLayerFilter", { layer: "crimes", where: "Arrest = 'FALSE'" });
+  assert.deepEqual(session.chosenRows("r1"), []);
 });
 
 test("a result queried inside its layer's filter or the view says so, and is asked again in a new one as a new result, moving nothing; one within a base or ignoring the filter is not", async () => {
@@ -345,16 +354,21 @@ test("a feature the user clicks on the map is what the map highlights, told to t
   map.counts["1=1"] = 1;
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "全部" });
   assert.deepEqual(session.highlighted(), { layerId: "crimes", objectIds: [3], from: "result r1", query: "r1" });
+  assert.deepEqual(session.chosenRows("r1"), [], "a query's highlight shows an answer and chooses nothing");
 
   map.click({ layerId: "crimes", objectId: 7 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(map.calls.at(-1), { method: "highlight", args: ["crimes", [7]] });
   assert.deepEqual(session.highlighted()?.objectIds, [7]);
+  await session.act("zoomTo", { layer: "crimes", objectId: 3 });
+  assert.deepEqual(session.chosenRows("r1"), [0]);
+  map.click({ layerId: "crimes", objectId: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(await session.describeState(), /Highlighted: 1 feature\(s\) of layer "crimes" \(clicked on the map: objectId 7\)\./);
 
   map.click(null);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual([session.highlighted(), told], [null, 4]);
+  assert.deepEqual([session.highlighted(), told], [null, 6]);
   assert.doesNotMatch(await session.describeState(), /Highlighted/);
 });
 

@@ -301,7 +301,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   const before = stubs.queries.length;
   await surface.getByRole("button", { name: "Locate BATTERY" }).click();
   // The stub does not evaluate SQL: all six fixture features answer the group's condition.
-  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "(1=1) AND (Primary_Ty = 'BATTERY')" && params.get("returnExtentOnly") === "true")).toBe(true);
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
 
   // The click left the row as the focus; the next turn is told so, and a query
@@ -314,7 +314,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
   expect(stubs.modelRequests[2]!.url).toBe("https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1/responses");
   expect(stubs.modelRequests[2]!.body["model"]).toBe("gpt-6-astra");
-  expect(stubs.queries.some((params) => params.get("where") === "((1=1) AND (Primary_Ty = 'BATTERY')) AND (Year = 2015)")).toBe(true);
+  expect(stubs.queries.some((params) => params.get("where") === "(Primary_Ty = 'BATTERY') AND (Year = 2015)")).toBe(true);
 
   await ask(page, "Only 2015, near case 2.");
   await expect(page.getByText("Filtered.")).toBeVisible();
@@ -518,9 +518,9 @@ test("a table of what is in view follows the view: a pan asks again once, withou
   await expect(marked, "a query's highlight selects nothing").toHaveCount(0);
 
   // A row selects its feature and the view stays, so the table keeps its rows. (The panel set out below
-  // shrinks the map, which is a new view the panel is asked again on; that is over first.)
+  // shrinks the map, which is a new view the panel is asked again on, once; under load that comes late, so it is awaited.)
   const inView = () => stubs.queries.filter((params) => params.has("geometry") && params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
-  await page.waitForTimeout(1500);
+  await expect.poll(() => inView().length).toBe(2);
   const asked = inView().length;
   const zooms = () => stubs.queries.filter((params) => params.get("returnExtentOnly") === "true").length;
   const zoomed = zooms();
@@ -551,6 +551,37 @@ test("a table of what is in view follows the view: a pan asks again once, withou
   expect(inView().length, "one query per pan").toBe(before.length + 1);
   await expect(table.getByRole("row")).toHaveCount(7);
   expect(stubs.modelRequests).toHaveLength(3);
+});
+
+test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      {
+        call: "send_ui",
+        args: {
+          ui: 'root = Filter(options=$/results/r1/rows, key="Primary_Ty", detail="count", all="All types")',
+          say: "Choose a type to draw.",
+          place: { key: "types", title: "Case types" },
+        },
+      },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  });
+  await ask(page, "Let me pick a type.");
+  const control = page.locator('.workspace-panel[data-panel="types"]').getByRole("group");
+  const option = (name: string) => control.getByRole("button", { name: new RegExp(name) });
+  const pressed = () => control.locator('[aria-pressed="true"]');
+  await expect(pressed()).toHaveText(["All types"]);
+
+  const before = stubs.queries.length;
+  await option("BATTERY").click();
+  await expect(pressed()).toHaveText([/BATTERY/]);
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'")).toBe(true);
+  await option("All types").click();
+  await expect(pressed()).toHaveText(["All types"]);
+  expect(stubs.modelRequests).toHaveLength(2);
+  await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {

@@ -75,9 +75,13 @@ Turns and surfaces:
   (`MapPort.onViewChange`). It binds only results the change can change (queried inside the filter; with
   `spatial.view`), and asks one refresh at a time per panel, the latest pending. A zoom clicked in a panel
   that follows the view selects and leaves the view, or the panel would be asked again on its own click.
-- A panel's tables mark the rows whose features are selected — by a row, a button, a tool's zoom or a
-  click on the map (`MapSession.highlighted`); a query's highlight shows an answer and selects nothing.
-  The Host binds the mark (`Table.selected`); the model never writes it, and the chat's answers never move.
+- A panel's tables and filter controls mark the rows the map has chosen (`MapSession.chosenRows`): features
+  selected — by a row, a button, a tool's zoom or a click on the map; a query's highlight shows an answer
+  and selects nothing — and the statistics row a layer's filter is set to, whoever set it. The Host binds
+  the mark (`Table.selected`, `Filter.selected`); the model never writes it, and the chat's answers never
+  move. A panel that sets a filter is not asked again on it, or its own click would leave one option.
+- A `Filter` control's options are a breakdown's rows; what its clicks do — the filter to a row's ref, or
+  cleared — is the Host's (`filter-control.ts`), and a model that writes it is refused.
 - An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches

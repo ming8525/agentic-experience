@@ -333,7 +333,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   // Once a pan or zoom ends, and only when it ends somewhere else: a view at rest is what a panel asks about.
   let restedAt = JSON.stringify(view.extent.toJSON());
   reactiveUtils.watch(() => view.stationary, (stationary) => {
-    if (!stationary) return;
+    // A view being destroyed, as when another map opens, has no extent left.
+    if (!stationary || !view.extent) return;
     const extent = JSON.stringify(view.extent.toJSON());
     if (extent === restedAt) return;
     restedAt = extent;

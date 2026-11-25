@@ -11,7 +11,8 @@
  *
  * - the surface binds the results the session holds, by paths and columns
  *   they have, and writes no data (`result-bindings.ts`);
- * - a button names an action something answers (`actions.ts`).
+ * - a button names an action something answers (`actions.ts`);
+ * - a filter control's options are a breakdown's rows (`filter-control.ts`), which also gives it its actions.
  *
  * Where an accepted surface is shown is the Host's: the model may ask for a
  * workspace panel (`place`), and gets one only while the page has a workspace
@@ -23,6 +24,8 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { filterApi } from "@agentic-workspace/a2ui/filter.js";
+import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
@@ -33,6 +36,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { REFRESH_ON, type RefreshOn } from "../ui/workspace.js";
 import { knownActions } from "./actions.js";
+import { filterOptionChecks, withFilterActions } from "./filter-control.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
 
@@ -137,7 +141,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { catalog, session, intent, connection } = options;
   const sendUi = createSendUi(catalog.catalog, {
     macros: catalog.macros,
-    checks: [...resultBindingChecks(session.results, catalog), ...catalog.checks, knownActions],
+    checks: [...resultBindingChecks(session.results, catalog), ...catalog.checks, filterOptionChecks(session.results), knownActions],
   });
   const base = sendUi.parameters as { properties: Record<string, unknown> };
   const parameters = { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
@@ -164,6 +168,13 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
             throw new Error(`place.refreshOn: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
               + " ask it again. Bind results queried inside the layer's filter, or leave refreshOn out.");
           }
+          // Its own click would ask it again, and it would show only what was chosen.
+          const components = componentsOf(messages);
+          if (place?.refreshOn?.includes("filter")
+            && (eventNames(components).includes("setLayerFilter") || components.some((component) => component.component === filterApi.name))) {
+            throw new Error("place.refreshOn: the surface sets a layer's filter, so a panel asked again on the filter would be asked again"
+              + ' on its own click and show only what was chosen. Leave "filter" out: the panel marks what the filter is set to.');
+          }
           const still = place?.refreshOn?.includes("view") ? bound.filter((result) => result && !result.view) : [];
           if (still.length > 0) {
             throw new Error(`place.refreshOn: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
@@ -176,7 +187,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         } catch (error) {
           return submission.attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
-        submission.accepted = messages;
+        submission.accepted = withFilterActions(messages, session.results);
         submission.said = sentenceOf(args);
         // Words and choices stay in the chat, and so does everything while the page has no workspace.
         if (place && turn.workspace !== undefined && boundResults(messages).length > 0) submission.place = place;

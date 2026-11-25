@@ -16,6 +16,7 @@
 import { ComponentContext, getValue, NodeResolver, type Catalog, type ComponentApi, type ComponentNode } from "@a2ui/web_core/v1_0";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type ActionPayload, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { clickAll } from "@agentic-workspace/a2ui/filter.js";
 import { clickRow } from "@agentic-workspace/a2ui/table.js";
 
 export interface HeadlessSurface {
@@ -29,8 +30,10 @@ export interface HeadlessSurface {
   nodes(): Record<string, unknown>[];
   /** Clicks the node whose component id and data scope match. */
   click(componentId: string, dataPath?: string): Promise<void>;
-  /** Clicks one row of a table, as the page's table does. */
-  clickRow(componentId: string, index: number): Promise<void>;
+  /** Clicks one row of a table, or of what `property` binds with its `action` (a filter's options), as the page does. */
+  clickRow(componentId: string, index: number, property?: string, action?: string): Promise<void>;
+  /** Clicks a filter's option for every group. */
+  clickAll(componentId: string): Promise<void>;
   dispose(): void;
 }
 
@@ -100,10 +103,15 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
         await (action as () => void | Promise<void>)();
       });
     },
-    clickRow(componentId, index) {
+    clickRow(componentId, index, property, action) {
       const surface = answer.surface;
       if (!surface) throw new Error("no surface");
-      return clickRow(new ComponentContext(surface, componentId), index);
+      return clickRow(new ComponentContext(surface, componentId), index, property, action);
+    },
+    clickAll(componentId) {
+      const surface = answer.surface;
+      if (!surface) throw new Error("no surface");
+      return clickAll(new ComponentContext(surface, componentId));
     },
     dispose: () => answer.dispose(),
   };

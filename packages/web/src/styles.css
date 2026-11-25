@@ -632,3 +632,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }
 .a2ui-table[data-clickable] tbody tr:focus-visible { outline: 2px solid var(--a2ui-color-primary, var(--accent)); outline-offset: -2px; }
 .a2ui-table tbody tr[data-selected] { background: color-mix(in srgb, var(--a2ui-color-primary, var(--accent)) 14%, transparent); box-shadow: inset 3px 0 0 var(--a2ui-color-primary, var(--accent)); }
+.a2ui-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.a2ui-filter-option { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--a2ui-color-on-surface, var(--ink)); background: var(--a2ui-color-secondary, #eef3f6); border: 1px solid transparent; border-radius: 999px; cursor: pointer; }
+.a2ui-filter-option:hover { border-color: var(--a2ui-color-border, var(--line)); }
+.a2ui-filter-option:focus-visible { outline: 2px solid var(--a2ui-color-primary, var(--accent)); outline-offset: 1px; }
+.a2ui-filter-option[aria-pressed="true"] { color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary, var(--accent)); }
+.a2ui-filter-detail { font-variant-numeric: tabular-nums; opacity: .72; }

@@ -47,14 +47,19 @@ export interface TableColumn {
   readonly decimals?: number;
 }
 
-/** The path a table's rows are bound at, or undefined when they are not bound. */
-export function tableRowsPath(component: SurfaceComponent | Record<string, unknown>): string | undefined {
-  const path = (component["rows"] as { "@path"?: unknown } | undefined)?.["@path"];
+/** The path a component's `property` is bound at, or undefined when it is not bound. */
+export function boundPath(component: SurfaceComponent | Record<string, unknown>, property: string): string | undefined {
+  const path = (component[property] as { "@path"?: unknown } | undefined)?.["@path"];
   return typeof path === "string" ? path : undefined;
 }
 
+/** The path a table's rows are bound at, or undefined when they are not bound. */
+export function tableRowsPath(component: SurfaceComponent | Record<string, unknown>): string | undefined {
+  return boundPath(component, "rows");
+}
+
 /** The relative paths an action's context reads from its row. */
-function actionReads(action: unknown): string[] {
+export function actionReads(action: unknown): string[] {
   const context = (action as { event?: { context?: Record<string, unknown> } } | undefined)?.event?.context ?? {};
   return Object.values(context).flatMap((value) => {
     const path = (value as { "@path"?: unknown } | null)?.["@path"];
@@ -84,15 +89,16 @@ function tableReads(component: SurfaceComponent): ItemReads[] {
 }
 
 /**
- * Runs a table's action for one of its rows: its context resolved against
- * that row. Nothing when the table has no action or its rows are not bound.
+ * Runs a component's action for one of the rows it binds at `property` (a
+ * table's rows, a filter's options): its context resolved against that row.
+ * Nothing when it has no such action or the rows are not bound.
  */
-export async function clickRow(context: ComponentContext, index: number): Promise<void> {
+export async function clickRow(context: ComponentContext, index: number, property = "rows", action = "action"): Promise<void> {
   const properties = context.componentModel.properties as Record<string, unknown>;
-  const rows = tableRowsPath(properties);
-  if (!properties["action"] || rows === undefined) return;
+  const rows = boundPath(properties, property);
+  if (!properties[action] || rows === undefined) return;
   const row = context.dataContext.nested(`${rows}/${index}`, index);
-  const resolved = row.resolveAction(properties["action"] as never, { userActivation: true });
+  const resolved = row.resolveAction(properties[action] as never, { userActivation: true });
   if (resolved !== undefined) await context.dispatchAction(resolved as never);
 }
 

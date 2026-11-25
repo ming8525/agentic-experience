@@ -37,7 +37,7 @@ apps/app    一个部署、一个文档：/login、/（app 列表）、/build、
 web         登录（PKCE，凭证在 tab 的 sessionStorage，到期前续期）、导航、Web Map 搜索
 definition  app 定义的校验（parseDefinition）与存储
 chat        对话记录与 ChatView，app 和 builder 共用
-a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表、表格（官方没有 Table，按 a2ui#2674 的形状：columns 的 key/label，rows 绑定）
+a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表、表格（官方没有 Table，按 a2ui#2674 的形状：columns 的 key/label，rows 绑定）、Filter 控件
 map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
 runtime     MapApp（workspace + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
@@ -56,7 +56,7 @@ app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host �
 5. runner 为这一轮新建 surface：模型的组件，加上它绑定的结果（本轮的或更早的）作为数据模型，一条消息写入。
 
 点击 surface 里的按钮：
-- `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型。缩放只在地图上体现；筛选会影响之后的回答，写一条记录进对话；失败总会写。
+- `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型。缩放只在地图上体现；chat 里点的筛选会影响之后的回答，写一条记录进对话（面板里点的不写，面板自己标出选择）；失败总会写。
   这些记录不进模型的对话历史，模型每轮从地图状态（筛选、高亮、焦点）得知点击的结果。
 - `ask`：作为用户的下一句话发出。
 - 其他动作名在模型提交时就被拒绝。
@@ -76,8 +76,12 @@ chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内
 只接受用 `spatial.view` 查询的结果。每个面板同时只有一次重查，期间的变化只留最后一次。
 在这种面板里点 zoomTo（行或按钮），Host 只选中、不移动视图（按点击来源的 surface 判断，模型不参与），否则面板会因自己的点击重查、只剩那一行。
 选中联动：选中就是地图的高亮。点表格的行、按钮、工具的 zoomTo，或用户在地图上点一个要素，都会选中；点地图空白处清除。
-查询自带的高亮只是展示答案，不算选中。面板放出时，Host 给其中显示要素结果的表格注入 `selected` 绑定
-（`/results/<id>/selected`，模型不写），选中变化时标出对应行并滚动到可见处；chat 里的回答不变。
+查询自带的高亮只是展示答案，不算选中。面板放出时，Host 给其中绑定结果行的表格和 Filter 控件注入 `selected` 绑定
+（`/results/<id>/selected`，模型不写），选中或 filter 变化时标出对应行（表格还会滚动到可见处）；chat 里的回答不变。
+Filter 控件（对应 ExB 的 Filter widget，但选项来自数据）：选项必须是统计结果的行，外加一个“全部”。点击的动作由 Host 在接受时
+放进去（按行的 ref `setLayerFilter`，“全部”是 `clearLayerFilter`），模型不写。当前选择是图层 filter 正好等于那一行条件的选项
+（`MapSession.chosenRows`），没有 filter 时是“全部”，不论 filter 是谁设的。它会替换图层原有的 filter，不做条件组合。
+含 Filter 或 `setLayerFilter` 的 surface 不能用 `refreshOn: ["filter"]`，否则点一下就重查，只剩一个选项。
 面板首次的位置由 Host 按内容定：含表格的放在地图下方（内容少时收缩到内容高度），其他放在右侧；同一边的面板合成标签页。
 
 ## 4. 借鉴 Experience Builder 的部分

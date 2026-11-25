@@ -1,6 +1,6 @@
 /**
  * What an app's answers may be drawn with: what every map app has — the
- * layout part, the display primitives (`display.ts`), a table, an icon button with
+ * layout part, the display primitives (`display.ts`), a table, a filter control, an icon button with
  * the map's icons and glyphs (`map-icons.ts`) — plus the catalogs its
  * definition names. The agent passes the schemas, the page its React
  * implementations of them by name; both compose the catalog from the same
@@ -17,6 +17,7 @@ import { DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
+import { FILTER } from "@agentic-workspace/a2ui/filter.js";
 import { TABLE } from "@agentic-workspace/a2ui/table.js";
 import type { AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 
@@ -41,6 +42,7 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     LAYOUT,
     DISPLAY,
     TABLE,
+    FILTER,
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },

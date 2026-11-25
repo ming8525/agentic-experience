@@ -80,6 +80,8 @@ const SURFACE_RULES: readonly string[] = [
   + ' place.refreshOn ["filter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
   + " follows changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"
   + ' view — keeps up with the user\'s panning with refreshOn ["view"], or both.',
+  "When the user wants to choose which group of a breakdown the map draws, and come back to it, answer with a Filter over"
+  + ' the breakdown and place it in the workspace, without refreshOn ["filter"]; the app marks the group the filter is set to.',
 ];
 
 const SHAPE_NOTES: readonly string[] = [

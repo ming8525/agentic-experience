@@ -502,6 +502,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(selected(panel!), [1]);
   assert.equal(selected(chat!), undefined);
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the choice; the chat is not told it");
   // A row of a panel that follows the view selects without moving it, or the panel would be asked again on its own zoom.
   await panel!.clickRow("root", 0);
   const action = panel!.actions.at(-1)!;
@@ -522,4 +523,57 @@ test("a table panel placed to refresh on the view asks again when the view comes
   assert.deepEqual(selected(panel!), [0], "feature 4 is still the one highlighted");
   assert.deepEqual(workspace.getState().panels[0]!.shows, ["r4"]);
   assert.equal((table(chat!)["rows"] as unknown[]).length, 2, "the chat's answer is what it was answered with");
+});
+
+test("a filter control chooses which group of a breakdown the map draws, by what the app gives it, and in a panel marks the group the filter is set to or all, whoever set it", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const filterOf = (result: string, extra = "", refreshOn?: readonly string[]): ScriptStep => ({
+    calls: "send_ui",
+    args: {
+      ui: `root = Filter(options=$/results/${result}/rows, key="Primary_Ty", ${result === "r2" ? 'detail="count", ' : ""}all="全部类型"${extra})`,
+      place: { key: "types", title: "案件类型", ...(refreshOn ? { refreshOn } : {}) },
+    },
+  });
+  const { runner, map, model, surfaces } = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    filterOf("r1"),
+    filterOf("r2", ', choose=Event("ask", {text: "x"})'),
+    filterOf("r2", "", ["filter"]),
+    filterOf("r2"),
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }], [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]];
+  await runner.ask("按类型看");
+  // Each refused with what to do: options of features, a click the model wrote, a panel its own click would ask again.
+  assert.match(model.seen[3]!, /filter "root" binds options that are not the rows of a breakdown/);
+  assert.match(model.seen[4]!, /a filter sets choose, which the app sets/);
+  assert.match(model.seen[5]!, /place\.refreshOn: the surface sets a layer's filter/);
+  const [chat, panel] = surfaces;
+  const state = (surface: HeadlessSurface) => {
+    const node = surface.nodes().find((each) => each["type"] === "Filter")!;
+    return { selected: node["selected"], unfiltered: node["unfiltered"] };
+  };
+  assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
+
+  // A group chosen in the panel: the filter is set with no model, the group marked, nothing said in the chat.
+  const calls = model.calls;
+  const click = async () => {
+    const action = panel!.actions.at(-1)!;
+    await runner.click(action.name, action.context, action.surfaceId);
+  };
+  await panel!.clickRow("root", 1, "options", "choose");
+  await click();
+  assert.equal(model.calls, calls);
+  assert.deepEqual(map.filterOf("crimes"), { where: "Primary_Ty = 'THEFT'" });
+  assert.deepEqual(state(panel!), { selected: [1], unfiltered: false });
+  assert.deepEqual(state(chat!), { selected: undefined, unfiltered: undefined }, "the chat's answer never changes");
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the choice; the chat is not told it");
+
+  // Set elsewhere to something that is no group: neither a group nor all. Then all, from the panel.
+  await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2015" });
+  assert.deepEqual(state(panel!), { selected: [], unfiltered: false });
+  await panel!.clickAll("root");
+  await click();
+  assert.equal(map.filterOf("crimes"), null);
+  assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
