@@ -44,6 +44,7 @@ import type {
   Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
+import { addMapTools } from "./map-tools.js";
 import { authorizePortal, type PortalCredential } from "./portal-request.js";
 
 export interface OpenedMap {
@@ -317,6 +318,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
 /** Loads a web map into a container and returns the port over its feature layers. */
 export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
   const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
+  addMapTools(view);
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -324,6 +326,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
   const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
   const highlights: { remove(): void }[] = [];
+  /** Which layers the web map shows, as it came; the user may change it in the layer list. */
+  const shownAtStart = new Map(map.allLayers.toArray().map((layer) => [layer, layer.visible]));
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
   const filters = new Map<string, Condition>();
   const filterListeners = new Set<(layerId: string) => void>();
@@ -490,6 +494,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       for (const handle of highlights.splice(0)) handle.remove();
       view.graphics.removeAll();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
+      for (const [layer, visible] of shownAtStart) layer.visible = visible;
       await view.goTo(start);
     },
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
@@ -524,6 +529,13 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     onFeatureClick(listener) {
       clickListeners.add(listener);
       return () => clickListeners.delete(listener);
+    },
+    isVisible(layerId) {
+      // Hidden itself, or in a group the user hid.
+      for (let at: { visible?: boolean; parent?: unknown } | undefined = layerOf(layerId); at; at = at.parent as typeof at) {
+        if (at.visible === false) return false;
+      }
+      return true;
     },
     filterOf(layerId) {
       layerOf(layerId);

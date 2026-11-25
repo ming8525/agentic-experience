@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@agentic-workspace/core": "workspace:*",
-    "@arcgis/core": "5.2.0"
+    "@arcgis/core": "5.2.0",
+    "@arcgis/map-components": "5.2.0",
+    "@esri/calcite-components": "5.2.1"
   }
 }

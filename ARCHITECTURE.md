@@ -38,7 +38,7 @@ web         登录（PKCE，凭证在 tab 的 sessionStorage，到期前续期�
 definition  app 定义的校验（parseDefinition）与存储
 chat        对话记录与 ChatView，app 和 builder 共用
 a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表、表格（官方没有 Table，按 a2ui#2674 的形状：columns 的 key/label，rows 绑定）、Filter 控件
-map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方
+map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方，map-tools.ts 是地图自带的图例和图层列表
 runtime     MapApp（workspace + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
             map-prompt、answer-catalog（app 的 catalog）
 builder     BuilderPage：左边 builder 对话（先整份 proposeApp，再按部分修改，每次改动可撤销），

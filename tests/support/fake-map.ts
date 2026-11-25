@@ -38,6 +38,8 @@ export interface FakeMap extends MapPort {
   /** Thrown by the next query, once. */
   failNext: Error | null;
   filters: Map<string, Condition>;
+  /** Layers the user hid in the layer list. */
+  hidden: Set<string>;
   queries(): PortQuery[];
   /** The view comes to rest on `extent`, as a pan would leave it. */
   moveView(extent: ViewExtent): void;
@@ -70,6 +72,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     counts: {},
     failNext: null,
     filters: new Map(),
+    hidden: new Set(),
     queries: () => calls.filter((call) => call.method === "query").map((call) => call.args[1] as PortQuery),
     async query(layerId, query) {
       calls.push({ method: "query", args: [layerId, query] });
@@ -95,6 +98,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       return () => filterListeners.delete(listener);
     },
     filterOf: (layerId) => fake.filters.get(layerId) ?? null,
+    isVisible: (layerId) => !fake.hidden.has(layerId),
     onFeatureClick(listener) {
       clickListeners.add(listener);
       return () => clickListeners.delete(listener);
@@ -130,6 +134,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async reset() {
       calls.push({ method: "reset", args: [] });
       fake.filters.clear();
+      fake.hidden.clear();
       extent = VIEW_EXTENT;
     },
   };
