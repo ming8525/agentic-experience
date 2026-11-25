@@ -176,6 +176,12 @@ export interface MapSession {
   highlighted(): Highlight | null;
   /** Calls `listener` each time what the map highlights changes. */
   onHighlightChange(listener: () => void): () => void;
+  /**
+   * The rows of a result the map has chosen now, by position: a feature row
+   * whose feature is selected (`highlighted`, not by a query), a statistics row
+   * whose features are exactly what its layer's filter keeps.
+   */
+  chosenRows(id: string): number[];
 }
 
 // --- reading a model's arguments ------------------------------------------
@@ -894,7 +900,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
         if (!features) {
           rowConditions = rows.map((row) => ({
-            condition: placed(groupBy ? `(${where}) AND (${groupClause(layer, row, groupBy, calculated)})` : where, spatial),
+            condition: placed(groupBy ? and(where, groupClause(layer, row, groupBy, calculated)) : where, spatial),
             ...(spatial ? { place: spatial.text } : {}),
           }));
         }
@@ -1364,6 +1370,20 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         && (!result.view || JSON.stringify(result.view) === JSON.stringify(port.viewExtent()));
     },
     highlighted: () => highlighted,
+    chosenRows(id) {
+      const result = results.get(id);
+      if (!result) return [];
+      if (result.kind === "statistics") {
+        const filter = JSON.stringify(port.filterOf(result.layerId));
+        return result.rows.flatMap((row, at) => {
+          const n = /\/(\d+)$/.exec(String(row["ref"] ?? ""))?.[1];
+          const condition = n === undefined ? undefined : result.rowConditions?.[Number(n) - 1]?.condition;
+          return condition && JSON.stringify(condition) === filter ? [at] : [];
+        });
+      }
+      const ids = new Set(highlighted && highlighted.query === undefined && highlighted.layerId === result.layerId ? highlighted.objectIds : []);
+      return result.rows.flatMap((row, at) => (ids.has(row["objectId"] as number) ? [at] : []));
+    },
     onHighlightChange(listener) {
       highlightListeners.add(listener);
       return () => highlightListeners.delete(listener);

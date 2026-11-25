@@ -24,11 +24,13 @@
  * layer's filter changes or the view comes to rest, whoever moved it; the
  * chat's answer keeps what it showed. A panel's tables mark the rows whose
  * features are selected — by a row or a button, or clicked on the map; a
- * query's highlight shows an answer, and selects nothing.
+ * query's highlight shows an answer, and selects nothing; its filter controls
+ * mark the option the layer's filter is set to.
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
+import { filterApi } from "@agentic-workspace/a2ui/filter.js";
+import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -106,30 +108,29 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   /**
-   * The tables of an answer that show a feature result's rows, by the index of
-   * the result among those it binds: each marks the rows the map highlights.
+   * The tables and filter controls of an answer that show a result's rows, by the
+   * index of the result among those it binds: each marks the rows the map has
+   * chosen (`MapSession.chosenRows`).
    */
   function selectable(messages: readonly AgentToRendererMessage[], shows: readonly string[]) {
     return componentsOf(messages).flatMap((component) => {
-      if (component.component !== tableApi.name) return [];
-      const index = shows.findIndex((id) => tableRowsPath(component) === resultPath(id, "rows"));
-      return index >= 0 && session.results.get(shows[index]!)?.kind === "features" ? [{ component, index }] : [];
+      const property = component.component === tableApi.name ? "rows" : component.component === filterApi.name ? "options" : undefined;
+      const path = property && boundPath(component, property);
+      const index = path ? shows.findIndex((id) => path === resultPath(id, "rows")) : -1;
+      return index >= 0 ? [{ component, index }] : [];
     });
   }
 
-  /** Marks in a panel's tables the rows whose features are selected now. */
+  /** Marks in a panel's tables and filter controls the rows the map has chosen now. */
   function markSelection(key: string): void {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     const answer = panel && answers.get(panel.from);
     if (!panel || !answer) return;
-    const highlighted = session.highlighted();
-    const highlight = highlighted?.query === undefined ? highlighted : null;
     const indices = [...new Set(selectable(answer.messages, answer.shows).map((table) => table.index))];
-    panel.view.ingest(indices.map((index) => {
-      const result = session.results.get(panel.shows[index]!);
-      const ids = new Set(highlight && result?.layerId === highlight.layerId ? highlight.objectIds : []);
-      const rows = (result?.rows ?? []).flatMap((row, at) => (ids.has(row["objectId"] as number) ? [at] : []));
-      return { version: "1.0", updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!, "selected"), value: rows } };
+    panel.view.ingest(indices.flatMap((index) => {
+      const layerId = session.results.get(panel.shows[index]!)?.layerId;
+      const at = (part: string, value: unknown) => ({ version: "1.0" as const, updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!, part), value } });
+      return [at("selected", session.chosenRows(panel.shows[index]!)), at("unfiltered", layerId !== undefined && session.port.filterOf(layerId) === null)];
     }));
   }
 
@@ -184,8 +185,11 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     const view = options.createSurface();
     // Its own copy: a renderer keeps the data model it is given, and a panel's may be asked again.
     const messages = structuredClone(answer.messages);
-    // Its tables show what the map selects, where the Host puts it.
-    for (const { component, index } of selectable(messages, answer.shows)) component["selected"] = { "@path": resultPath(answer.shows[index]!, "selected") };
+    // Its tables and filter controls show what the map has chosen, where the Host puts it.
+    for (const { component, index } of selectable(messages, answer.shows)) {
+      component["selected"] = { "@path": resultPath(answer.shows[index]!, "selected") };
+      if (component.component === filterApi.name) component["unfiltered"] = { "@path": resultPath(answer.shows[index]!, "unfiltered") };
+    }
     view.ingest(messages);
     const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
@@ -203,6 +207,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
   session.port.onFilterChange((layerId) => {
     for (const panel of workspace?.getState().panels ?? []) {
+      markSelection(panel.key);
       if (panel.refreshes?.on.includes("filter") && panel.refreshes.layers.includes(layerId)) refresh(panel.key);
     }
   });
@@ -310,12 +315,14 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     report: append,
     async click(name, context, surfaceId) {
       if (isMapAction(name)) {
+        const panel = workspace?.getState().panels.find((each) => each.from === surfaceId);
         // A panel that follows the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
-        const stay = workspace?.getState().panels.some((panel) => panel.from === surfaceId && panel.refreshes?.on.includes("view")) ?? false;
+        const stay = panel?.refreshes?.on.includes("view") ?? false;
         const outcome = await session.act(name, context, { stay });
-        // A zoom is seen on the map; a filter changes what later answers are about, so it is said; a failure always is.
+        // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
+        // answers are about, so it is said there; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });
-        else if (name !== "zoomTo") append({ kind: "note", text: outcome.text });
+        else if (name !== "zoomTo" && !panel) append({ kind: "note", text: outcome.text });
         return;
       }
       const asked = askedText(name, context);

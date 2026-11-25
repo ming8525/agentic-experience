@@ -11,6 +11,7 @@
     "./DisplayComponents.js": "./src/DisplayComponents.tsx",
     "./VegaChart.js": "./src/VegaChart.tsx",
     "./TableView.js": "./src/TableView.tsx",
+    "./FilterView.js": "./src/FilterView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {
