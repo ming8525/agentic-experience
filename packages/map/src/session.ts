@@ -1405,6 +1405,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         const [matched, all] = await Promise.all([port.count(layer.id, filter.where, filter.spatial), port.count(layer.id, "1=1")]);
         lines.push(`Layer "${layer.id}": filtered to ${filterText(layer.id, filter)} — ${matched} of ${all} features drawn.`);
       }
+      const hidden = port.layers.filter((layer) => !port.isVisible(layer.id));
+      if (hidden.length > 0) {
+        lines.push(`Hidden by the user in the map's layer list, so nothing of them is drawn; they are still queried and filtered: ${hidden.map((layer) => `"${layer.id}"`).join(", ")}.`);
+      }
       if (highlighted) {
         lines.push(`Highlighted: ${highlighted.objectIds.length} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
       }

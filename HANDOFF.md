@@ -22,7 +22,10 @@ not written elsewhere.
 
 1. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
    Embeddings (Experience Builder's way) behind the same search only if it does not.
-2. Later candidates: apps as Portal items; streaming.
+2. The map's own tools (legend, layer list, later others) by chat: the user asks to show, hide or
+   open them, and layers' visibility, through map tools the model calls. Today every map has the
+   legend and the layer list, and only the user's hand changes visibility.
+3. Later candidates: apps as Portal items; streaming.
 
 ## Live runs
 

@@ -584,6 +584,21 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
+test("a layer hidden in the map's layer list is hidden without the model, and the next turn is told so", async ({ page }) => {
+  const stubs = await openMap(page, { model: [{ say: "It is hidden." }, { say: "It is shown." }] });
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.getByRole("button", { name: "Hide ChicagoCr" }).click();
+  expect(stubs.modelRequests).toHaveLength(0);
+  await ask(page, "Where did the cases go?");
+  await expect(page.getByText("It is hidden.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`Hidden by the user in the map's layer list`);
+
+  await page.getByRole("button", { name: "Show ChicagoCr" }).click();
+  await ask(page, "And now?");
+  await expect(page.getByText("It is shown.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[1]!.body.input)).not.toContain("Hidden by the user");
+});
+
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [

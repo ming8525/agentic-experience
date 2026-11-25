@@ -12,8 +12,8 @@
  *   is kept. The layers' server is the portal's own, as `rest/info` says.
  * - The portal's geocoder: `findAddressCandidates` answers one landmark;
  *   every request is kept, and nothing else of the geocoder is answered.
- * - The ArcGIS SDK's assets (workers, wasm), which it loads from its CDN, are
- *   served from the installed `@arcgis/core`.
+ * - The ArcGIS SDK's assets (workers, wasm, the map components' strings),
+ *   which it loads from its CDN, are served from the installed packages.
  *
  * Anything else outside the origin is aborted, so a test cannot pass by
  * reaching the network.
@@ -104,10 +104,19 @@ export interface Stubs {
   readonly aborted: string[];
 }
 
-async function sdkAssets(): Promise<{ dir: string; prefix: string }> {
-  const root = await realpath(fileURLToPath(new URL("../../apps/app/node_modules/@arcgis/core", import.meta.url)));
+/** Where an installed package keeps its assets, and the CDN address the SDK asks them at. */
+async function installedAssets(from: string, name: string, assets: string): Promise<{ dir: string; prefix: string }> {
+  const root = await realpath(fileURLToPath(new URL(`${from}/node_modules/@arcgis/${name}`, import.meta.url)));
   const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as { version: string };
-  return { dir: path.join(root, "assets"), prefix: `https://js.arcgis.com/${version}/@arcgis/core/assets/` };
+  return { dir: path.join(root, assets), prefix: `https://js.arcgis.com/${version}/${name === "core" ? "@arcgis/core" : name}/assets/` };
+}
+
+/** The SDK's assets and its map components' (their strings), each served from its package. */
+function sdkAssets(): Promise<{ dir: string; prefix: string }[]> {
+  return Promise.all([
+    installedAssets("../../apps/app", "core", "assets"),
+    installedAssets("../../packages/map", "map-components", "dist/cdn/assets"),
+  ]);
 }
 
 /** The REST root of the layers' server. */
@@ -198,9 +207,10 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
     const address = `${url.origin}${url.pathname}`;
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: PREFLIGHT });
 
-    if (request.url().startsWith(assets.prefix)) {
-      const file = path.join(assets.dir, decodeURIComponent(url.pathname.slice(new URL(assets.prefix).pathname.length)));
-      if (!file.startsWith(assets.dir)) return route.abort();
+    const served = assets.find((each) => request.url().startsWith(each.prefix));
+    if (served) {
+      const file = path.join(served.dir, decodeURIComponent(url.pathname.slice(new URL(served.prefix).pathname.length)));
+      if (!file.startsWith(served.dir)) return route.abort();
       try {
         return await route.fulfill({ status: 200, headers: { ...CORS, "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }, body: await readFile(file) });
       } catch {

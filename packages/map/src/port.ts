@@ -164,6 +164,11 @@ export interface MapPort {
   setFilter(layerId: string, filter: Condition | null): Promise<void>;
   /** The filter this conversation set. The web map's own expression is the layer's scope, not a filter. */
   filterOf(layerId: string): Condition | null;
+  /**
+   * Whether the layer is shown: the user may hide it, or a group holding it,
+   * in the map's layer list. A hidden layer is still queried; nothing of it is drawn.
+   */
+  isVisible(layerId: string): boolean;
   /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */
   onFilterChange(listener: (layerId: string) => void): () => void;
   /**
@@ -194,7 +199,7 @@ export interface MapPort {
   showPlace(place: PlaceCandidate): Promise<void>;
   /**
    * The map as it opened, for a new conversation: no filter, highlight or
-   * place mark, and the web map's own view. Each layer keeps its scope.
+   * place mark, the web map's own view and layers shown. Each layer keeps its scope.
    */
   reset(): Promise<void>;
 }

@@ -372,7 +372,7 @@ test("a feature the user clicks on the map is what the map highlights, told to t
   assert.doesNotMatch(await session.describeState(), /Highlighted/);
 });
 
-test("the state a turn is told: view, filter with its counts, highlight, earlier results", async () => {
+test("the state a turn is told: view, filter with its counts, layers the user hid, highlight, earlier results", async () => {
   const { map, session, call } = setup();
   map.rows = [[{ FID: 3 }]];
   map.counts["Year = 2015"] = 9;
@@ -385,6 +385,10 @@ test("the state a turn is told: view, filter with its counts, highlight, earlier
   assert.match(state, /Layer "crimes": filtered to Year = 2015 — 9 of 134 features drawn\./);
   assert.match(state, /Highlighted: 1 feature\(s\) of layer "crimes" \(result r1\)\./);
   assert.match(state, /r1 — 2015 年的案件: 9 features, where Year = 2015/);
+  assert.doesNotMatch(state, /Hidden/);
+
+  map.hidden.add("crimes");
+  assert.match(await session.describeState(), /Hidden by the user in the map's layer list, .*: "crimes"\./);
 });
 
 /** A layer of many described fields, as a demographic layer has. */

@@ -59,7 +59,8 @@ Turns and surfaces:
 
 - The map changes only through tools and the three click actions (`zoomTo`,
   `setLayerFilter`, `clearLayerFilter`), which run with no model, and the user's own hand on it: a pan,
-  and a feature clicked, which is highlighted as a row's zoom would be. `ask` sends its text.
+  a feature clicked, which is highlighted as a row's zoom would be, and a layer shown or hidden in the
+  map's layer list (`map-tools.ts`), which a turn is told. `ask` sends its text.
 - No HTML, JSX, CSS or JS from a model: every surface is compiled and checked by
   `createSendUi` before any renderer sees it. The data model is the Host's and holds only
   results the session has.
