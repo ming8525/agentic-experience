@@ -354,11 +354,10 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const { runner, model, access, surfaces, texts, click, openMap } = builderRunning([
-    { calls: "draftWidget", args: { instructions: "各类型案件数" } },
+    { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }] } },
     // The app's assistant, in author mode.
     { calls: "queryFeatures", args: BY_TYPE },
-    { calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" } } },
-    { says: "已添加“各类型案件”。" },
+    { calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say: "按类型列出案件数。" } },
     { calls: "removeWidget", args: { key: "types" } },
     { says: "已移除。" },
   ], { intent: INTENT, port });
@@ -371,6 +370,10 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   assert.deepEqual(access.layout(), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
+  // Written, the widget ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.
+  assert.equal(model.seen.length, 3);
+  const said = runner.getState().entries.at(-1);
+  assert.equal(said?.kind === "assistant" ? said.text : undefined, "按类型列出案件数。");
 
   await runner.ask("不要这个组件了");
   assert.deepEqual([access.widgets(), access.layout()], [[], undefined]);
@@ -381,4 +384,36 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   openMap("crimes2024");
   assert.deepEqual([access.widgets(), access.layout(), access.writtenFor()], [[], undefined, "crimes2024"]);
   assert.match(texts().join(" "), /Its widget was made from the other map's layers/);
+});
+
+test("widgets asked for together are made side by side, each by its own run of the app's assistant, and written as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {
+  const port = createFakeMap();
+  port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
+  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say } });
+  const { runner, model, access, node } = builderRunning([
+    { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }, { instructions: "各类型案件数，表格" }] } },
+    // Two runs of the app's assistant, side by side: each asks, then sends.
+    { calls: "queryFeatures", args: BY_TYPE },
+    { calls: "queryFeatures", args: BY_TYPE },
+    made("一。"),
+    made("二。"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "不存在的图层" }] } },
+    { says: "地图上没有这个图层。" },
+    { says: "地图上没有这个图层，请换一个说法。" },
+  ], { intent: INTENT, port });
+  await runner.ask("加两个组件");
+  // Both written, the second under a key of its own, as one change; the builder is not asked again.
+  assert.deepEqual(access.widgets().map((widget) => widget.key), ["types", "types-2"]);
+  assert.deepEqual(access.layout(), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "types-2"], share: 40 }] });
+  assert.equal(model.seen.length, 5);
+  const said = runner.getState().entries.at(-1);
+  assert.equal(said?.kind === "assistant" ? said.text : undefined, "一。 二。");
+  assert.ok(node("undo"));
+
+  // Not made: the builder says why.
+  await runner.ask("再加一个");
+  assert.equal(access.widgets().length, 2);
+  const told = runner.getState().entries.filter((entry) => entry.kind === "assistant").at(-1);
+  assert.equal(told?.kind === "assistant" ? told.text : undefined, "地图上没有这个图层，请换一个说法。");
 });

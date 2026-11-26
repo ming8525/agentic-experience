@@ -18,11 +18,13 @@
  * written for the open map — none yet, or one for the map it was on before.
  *
  * Widgets are made by the app's own assistant, not by this one: `draftWidget`
- * runs the app's agent in author mode (`app-agent/map-agent.ts`) on a session
+ * runs the app's agent in author mode, once per widget asked and all at once, (`app-agent/map-agent.ts`) on a session
  * of the open map that leaves it still, given the definition and the
  * instructions only, never this conversation. What it accepts is held to what
  * a widget must be — nothing true only today — and is written to the draft at
  * once, like any part, with an Undo; the preview then opens it as the app will.
+ * Widgets all written end the turn with the app's assistant's sentences: the
+ * change's card shows what was written, so the builder has nothing to add.
  *
  * A turn ends in words, in a surface the model writes (`send_ui`, for a
  * question with choices; its buttons only ask), or in a proposal the Host
@@ -43,8 +45,9 @@ import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
+import type { MapPort } from "@agentic-workspace/map/port.js";
 import { layoutKeys, normalLayout, withWidget } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
@@ -128,6 +131,8 @@ const OTHER_MAP = `The app was written for another web map. The author may keep 
 interface Submission {
   surface: AgentToRendererMessage[] | null;
   said?: string;
+  /** What the app's assistant said of each widget written this turn, which ends it. */
+  readonly drafted: string[];
   readonly attempts: Attempts;
   readonly called: string[];
 }
@@ -183,18 +188,14 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const widgetKeys = () => draft.widgets().map((widget) => `"${widget.key}" (${widget.title})`).join(", ") || "none";
 
   /**
-   * Asks the app's assistant, in author mode, for one widget — or to change
-   * the one `key` names — and writes what it makes to the draft.
+   * The app's assistant, in author mode, making one widget from `instructions` — or changing `revise` — told the
+   * app's widgets `have`: the widget, and what it said; or why it made none.
    */
-  async function draftWidget(instructions: string, key: string | undefined): Promise<string> {
-    const map = draft.map()!;
-    if (!map.port) return `${DRAFT_WIDGET_TOOL} was refused: the map is still opening. Try again once it has.`;
-    const have = draft.widgets();
-    const revise = key === undefined ? undefined : have.find((widget) => widget.key === key);
-    if (key !== undefined && !revise) return `${DRAFT_WIDGET_TOOL} was refused: the app has no widget "${key}". Its widgets: ${widgetKeys()}.`;
-    if (!revise && have.length >= MAX_WIDGETS) return `${DRAFT_WIDGET_TOOL} was refused: the app has ${MAX_WIDGETS} widgets, the most it may. Remove one first.`;
+  async function makeWidget(
+    map: BuilderMapContext & { readonly port: MapPort }, instructions: string, revise: Widget | undefined, have: readonly Widget[],
+  ): Promise<{ readonly widget: Widget; readonly said: string } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
-    // Its own session, so nothing it asks is this conversation's or moves the preview's map.
+    // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
     const agent = createMapAgent({
       mode: "author", catalog: answerCatalog(draft.catalogs()), session, intent: draft.intent(),
@@ -202,27 +203,63 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
       onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
     });
-    let outcome: Awaited<ReturnType<typeof agent.generate>>;
     try {
-      outcome = await agent.generate({
+      const outcome = await agent.generate({
         userText: instructions, history: [], schema: await schema.describe(instructions), mapState: await session.describeState(),
         surfaceId: "builder-widget", widgets: { have, ...(revise ? { revise } : {}) },
       });
+      return outcome.widget ? { widget: outcome.widget, said: outcome.text } : { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
-      return `${DRAFT_WIDGET_TOOL} made no widget: ${error instanceof Error ? error.message : String(error)}${detail}`;
+      return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
     }
-    const { widget } = outcome;
-    if (!widget) return `${DRAFT_WIDGET_TOOL} made no widget. The app's assistant said: ${outcome.text || "nothing"}`;
-    // A new one opens with the app, beside the map, until the author moves or closes it in the preview.
-    draft.setWidgets(revise ? have.map((each) => (each.key === widget.key ? widget : each)) : [...have, widget], revise ? draft.layout() : withWidget(draft.layout(), widget.key));
-    const opens = layoutKeys(draft.layout()).includes(widget.key);
-    return [
-      `${revise ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
-      `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-      opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
-      ...(outcome.text ? [`The app's assistant said: ${outcome.text}`] : []),
-    ].join("\n");
+  }
+
+  /**
+   * Asks the app's assistant for each widget asked — new, or one to change by key — all at once, and writes what it
+   * makes to the draft as one change. Every one written ends the turn (`Submission.drafted`).
+   */
+  async function draftWidgets(asked: readonly { readonly instructions: string; readonly key?: string }[], submission: Submission): Promise<string> {
+    const map = draft.map()!;
+    const port = map.port;
+    if (!port) return `${DRAFT_WIDGET_TOOL} was refused: the map is still opening. Try again once it has.`;
+    const have = draft.widgets();
+    const unknown = asked.find(({ key }) => key !== undefined && !have.some((widget) => widget.key === key));
+    if (unknown) return `${DRAFT_WIDGET_TOOL} was refused: the app has no widget "${unknown.key}". Its widgets: ${widgetKeys()}.`;
+    const keys = asked.flatMap(({ key }) => key ?? []);
+    if (new Set(keys).size < keys.length) return `${DRAFT_WIDGET_TOOL} was refused: a widget is changed once per call; give all its changes in one instructions.`;
+    if (have.length + asked.length - keys.length > MAX_WIDGETS) {
+      return `${DRAFT_WIDGET_TOOL} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
+    }
+    const made = await Promise.all(asked.map(({ instructions, key }) =>
+      makeWidget({ ...map, port }, instructions, have.find((widget) => widget.key === key), have)));
+    let widgets = [...have];
+    let layout = draft.layout();
+    const lines = made.map((outcome, index) => {
+      const { instructions, key: revised } = asked[index]!;
+      if ("problem" in outcome) return `For "${instructions}", ${DRAFT_WIDGET_TOOL} made no widget: ${outcome.problem}`;
+      let { widget } = outcome;
+      if (revised) {
+        widgets = widgets.map((each) => (each.key === revised ? widget : each));
+      } else {
+        // Made side by side, two new ones may choose one key.
+        for (let n = 2; widgets.some((each) => each.key === widget.key); n++) widget = { ...outcome.widget, key: `${outcome.widget.key}-${n}` };
+        widgets.push(widget);
+        // A new one opens with the app, beside the map, until the author moves or closes it in the preview.
+        layout = withWidget(layout, widget.key);
+      }
+      const opens = layoutKeys(layout).includes(widget.key);
+      return [
+        `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
+        `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
+        opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
+        ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
+      ].join("\n");
+    });
+    if (made.some((outcome) => "widget" in outcome)) draft.setWidgets(widgets, layout);
+    // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
+    if (made.every((outcome) => "widget" in outcome)) submission.drafted.push(...made.map((outcome) => ("said" in outcome ? outcome.said : "")));
+    return lines.join("\n\n");
   }
 
   function buildAgent(turn: BuilderTurn, submission: Submission) {
@@ -312,24 +349,41 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         }, submission),
       new ContractTool({
         name: DRAFT_WIDGET_TOOL,
-        description: "Asks the app's assistant to make one widget from your instructions, or to change the widget key names, and writes it to the app at once;"
-          + " the preview shows it. Takes as long as an answer in the app.",
+        description: "Asks the app's assistant to make widgets from your instructions, or to change ones by key, all at once, and writes them to the app;"
+          + " the preview shows them. Takes as long as an answer in the app. Widgets written end your turn.",
         schema: {
           type: "object",
           properties: {
-            instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
-            key: { type: "string", description: "The widget to change; leave it out for a new one." },
+            widgets: {
+              type: "array",
+              minItems: 1,
+              maxItems: MAX_WIDGETS,
+              description: "One entry per widget, everything the author asked for at once.",
+              items: {
+                type: "object",
+                properties: {
+                  instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
+                  key: { type: "string", description: "The widget to change; leave it out for a new one." },
+                },
+                required: ["instructions"],
+                additionalProperties: false,
+              },
+            },
           },
-          required: ["instructions"],
+          required: ["widgets"],
           additionalProperties: false,
         } as unknown as typeof ANY_ARGUMENTS,
         func: async (args: unknown) => {
           called.push(DRAFT_WIDGET_TOOL);
-          const input = (args ?? {}) as Record<string, unknown>;
-          const instructions = typeof input["instructions"] === "string" ? input["instructions"].trim() : "";
-          const key = typeof input["key"] === "string" && input["key"].trim() ? input["key"].trim() : undefined;
+          const entries = (args as { widgets?: unknown } | null)?.widgets;
+          const asked = Array.isArray(entries) ? entries.map((entry) => {
+            const { instructions, key } = (entry ?? {}) as Record<string, unknown>;
+            return { instructions: typeof instructions === "string" ? instructions.trim() : "", ...(typeof key === "string" && key.trim() ? { key: key.trim() } : {}) };
+          }) : [];
           const text = notYet(DRAFT_WIDGET_TOOL)
-            ?? (instructions ? await draftWidget(instructions, key) : `${DRAFT_WIDGET_TOOL} was refused: instructions are empty; say what the widget shows.`);
+            ?? (asked.length === 0 || asked.some(({ instructions }) => !instructions)
+              ? `${DRAFT_WIDGET_TOOL} was refused: give widgets, each with instructions that say what it shows.`
+              : await draftWidgets(asked, submission));
           report(DRAFT_WIDGET_TOOL, text);
           return text;
         },
@@ -367,7 +421,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") : [];
     return createTurnAgent({
       model, systemPrompt, tools: [...(turn.example ? [propose] : tools), ...reads],
-      done: () => submission.surface !== null,
+      done: () => submission.surface !== null || submission.drafted.length > 0,
       onActivity: (activity) => options.onActivity?.(activity),
     });
   }
@@ -384,7 +438,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
-      const submission: Submission = { surface: null, attempts: new Attempts(), called: [] };
+      const submission: Submission = { surface: null, attempts: new Attempts(), called: [], drafted: [] };
       const pending = proposals.pending(map?.itemId);
       const message = buildBuilderTurnMessage({
         ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), widgets: draft.widgets(), layout: draft.layout(),
@@ -392,7 +446,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         ...(pending ? { proposal: pending } : {}),
       });
       const result = await buildAgent(turn, submission).invoke({ messages: [new HumanMessage(message)] }, signal ? { signal } : undefined);
-      const text = submission.surface ? submission.said ?? "" : lastText(result.messages as BaseMessage[]).trim();
+      const text = submission.surface ? submission.said ?? ""
+        : submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ") : lastText(result.messages as BaseMessage[]).trim();
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
       return { text, surface: submission.surface ?? [], called: submission.called };
     },
