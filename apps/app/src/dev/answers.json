@@ -42,9 +42,9 @@
   ]
  },
  {
-  "user": "哪种犯罪最多？",
+  "user": "Which type of crime is most common?",
   "notes": [],
-  "text": "可点击定位按钮查看这些案件的分布。",
+  "text": "Use the locate buttons to see where these cases are.",
   "catalogId": "map-app+chart+format",
   "messages": [
    {
@@ -57,7 +57,7 @@
        "id": "locate",
        "component": "IconButton",
        "icon": "locate",
-       "label": "在地图上查看抢劫案件",
+       "label": "Show robbery cases on the map",
        "action": {
         "event": {
          "name": "zoomTo",
@@ -113,7 +113,7 @@
       {
        "id": "item_subtitle",
        "component": "Text",
-       "text": "抢劫",
+       "text": "Robbery",
        "variant": "caption"
       },
       {
@@ -137,12 +137,12 @@
       {
        "id": "root_children_0",
        "component": "Heading",
-       "text": "案件数最多的犯罪类型"
+       "text": "Crime types by case count"
       },
       {
        "id": "root_children_1",
        "component": "Text",
-       "text": "按图层全部案件统计，单位：起",
+       "text": "All cases in the layer, counted by case",
        "variant": "caption"
       },
       {
@@ -157,7 +157,7 @@
      "dataModel": {
       "results": {
        "r1": {
-        "description": "按犯罪类型统计的案件数",
+        "description": "Cases by crime type",
         "total": 1,
         "shown": 1,
         "rows": [
@@ -175,14 +175,14 @@
   ]
  },
  {
-  "user": "一共有多少起案件？",
+  "user": "How many cases are there in total?",
   "notes": [],
-  "text": "数据中一共有 134 起案件。"
+  "text": "There are 134 cases in the data."
  },
  {
-  "user": "已逮捕和未逮捕各多少？",
+  "user": "How many cases had an arrest, and how many did not?",
   "notes": [],
-  "text": "以上按案件的逮捕记录统计，并非被逮捕人数。",
+  "text": "Counted by each case's arrest flag, not by the number of people arrested.",
   "catalogId": "map-app+chart+format",
   "messages": [
    {
@@ -204,7 +204,7 @@
          "grouping": true
         }
        },
-       "label": "已逮捕案件"
+       "label": "Cases with an arrest"
       },
       {
        "id": "no",
@@ -219,7 +219,7 @@
          "grouping": true
         }
        },
-       "label": "未逮捕案件"
+       "label": "Cases without an arrest"
       },
       {
        "id": "root",
@@ -232,7 +232,7 @@
       {
        "id": "root_children_0",
        "component": "Heading",
-       "text": "案件逮捕情况"
+       "text": "Arrests in cases"
       },
       {
        "id": "root_children_1",
@@ -246,7 +246,7 @@
      "dataModel": {
       "results": {
        "r3": {
-        "description": "按逮捕状态统计的案件数",
+        "description": "Cases by arrest status",
         "total": 2,
         "shown": 2,
         "rows": [
@@ -269,9 +269,9 @@
   ]
  },
  {
-  "user": "列出最近的 5 起抢劫案",
+  "user": "List the 5 most recent robberies",
   "notes": [],
-  "text": "已在地图上高亮这 5 起案件，可点击定位按钮逐一查看。",
+  "text": "These 5 cases are highlighted on the map; use the locate buttons to see each one.",
   "catalogId": "map-app+chart+format",
   "messages": [
    {
@@ -287,7 +287,7 @@
        "label": {
         "@call": "formatString",
         "args": {
-         "value": "定位案件 ${Case_Numbe}"
+         "value": "Locate case ${Case_Numbe}"
         }
        },
        "action": {
@@ -362,7 +362,7 @@
       {
        "id": "root_children_0",
        "component": "Heading",
-       "text": "最近的 5 起抢劫案"
+       "text": "The 5 most recent robberies"
       },
       {
        "id": "root_children_1",
@@ -370,7 +370,7 @@
        "text": {
         "@call": "formatString",
         "args": {
-         "value": "按案件日期从新到旧排列 · 共 ${formatNumber(value:${/results/r4/total}, decimals:0)} 起抢劫案，列出最近 5 起"
+         "value": "Newest first by case date · the latest 5 of ${formatNumber(value:${/results/r4/total}, decimals:0)} robberies"
         }
        },
        "variant": "caption"
@@ -387,7 +387,7 @@
      "dataModel": {
       "results": {
        "r4": {
-        "description": "按案件日期从新到旧排列的最近5起抢劫案",
+        "description": "The 5 most recent robberies, newest first by case date",
         "total": 59,
         "shown": 5,
         "rows": [
@@ -435,9 +435,9 @@
   ]
  },
  {
-  "user": "最近一起案件的详细信息",
+  "user": "Details of the most recent case",
   "notes": [],
-  "text": "已在地图上高亮此案件，详情中的逮捕状态指案件记录，并非人数。",
+  "text": "The case is highlighted on the map. Its arrest status is the case record's, not a number of people.",
   "catalogId": "map-app+chart+format",
   "messages": [
    {
@@ -458,7 +458,7 @@
       {
        "id": "when",
        "component": "Field",
-       "label": "案件日期",
+       "label": "Case date",
        "value": {
         "@call": "formatDate",
         "args": {
@@ -489,7 +489,7 @@
       {
        "id": "details",
        "component": "Field",
-       "label": "案情描述（原始记录）",
+       "label": "Description (as recorded)",
        "value": {
         "@path": "/results/r5/rows/0/Descriptio"
        }
@@ -497,7 +497,7 @@
       {
        "id": "location",
        "component": "Field",
-       "label": "场所类型（原始记录）",
+       "label": "Location type (as recorded)",
        "value": {
         "@path": "/results/r5/rows/0/Location_D"
        }
@@ -515,7 +515,7 @@
       {
        "id": "updated",
        "component": "Field",
-       "label": "记录更新时间",
+       "label": "Record updated",
        "value": {
         "@path": "/results/r5/rows/0/Updated_On"
        }
@@ -539,19 +539,19 @@
       {
        "id": "head_children_0",
        "component": "Heading",
-       "text": "最近一起案件"
+       "text": "Most recent case"
       },
       {
        "id": "head_children_1",
        "component": "Badge",
-       "text": "未逮捕",
+       "text": "No arrest",
        "tone": "warning"
       },
       {
        "id": "head_children_2",
        "component": "IconButton",
        "icon": "locate",
-       "label": "定位此案件",
+       "label": "Locate this case",
        "action": {
         "event": {
          "name": "zoomTo",
@@ -567,7 +567,7 @@
       {
        "id": "ids_children_0",
        "component": "Field",
-       "label": "案件编号",
+       "label": "Case number",
        "value": {
         "@path": "/results/r5/rows/0/Case_Numbe"
        }
@@ -575,7 +575,7 @@
       {
        "id": "ids_children_1",
        "component": "Field",
-       "label": "记录 ID",
+       "label": "Record ID",
        "value": {
         "@path": "/results/r5/rows/0/ID"
        }
@@ -583,7 +583,7 @@
       {
        "id": "type_children_0",
        "component": "Field",
-       "label": "犯罪类型（原始记录）",
+       "label": "Crime type (as recorded)",
        "value": {
         "@path": "/results/r5/rows/0/Primary_Ty"
        }
@@ -591,7 +591,7 @@
       {
        "id": "type_children_1",
        "component": "Field",
-       "label": "IUCR 代码",
+       "label": "IUCR code",
        "value": {
         "@path": "/results/r5/rows/0/IUCR"
        }
@@ -599,7 +599,7 @@
       {
        "id": "type_children_2",
        "component": "Field",
-       "label": "FBI 代码",
+       "label": "FBI code",
        "value": {
         "@path": "/results/r5/rows/0/FBI_Code"
        }
@@ -607,7 +607,7 @@
       {
        "id": "areas_children_0",
        "component": "Field",
-       "label": "警区",
+       "label": "District",
        "value": {
         "@path": "/results/r5/rows/0/District"
        }
@@ -615,7 +615,7 @@
       {
        "id": "areas_children_1",
        "component": "Field",
-       "label": "巡区",
+       "label": "Beat",
        "value": {
         "@path": "/results/r5/rows/0/Beat"
        }
@@ -623,7 +623,7 @@
       {
        "id": "areas_children_2",
        "component": "Field",
-       "label": "选区",
+       "label": "Ward",
        "value": {
         "@path": "/results/r5/rows/0/Ward"
        }
@@ -631,7 +631,7 @@
       {
        "id": "areas_children_3",
        "component": "Field",
-       "label": "社区编号",
+       "label": "Community area",
        "value": {
         "@path": "/results/r5/rows/0/Community"
        }
@@ -639,7 +639,7 @@
       {
        "id": "root_children_1",
        "component": "Text",
-       "text": "从全部案件中按案件日期从新到旧选取一条；日期相同时按记录对象 ID 降序选取。",
+       "text": "The newest of all cases by case date; on the same date, the highest object id.",
        "variant": "caption"
       },
       {
@@ -650,7 +650,7 @@
      "dataModel": {
       "results": {
        "r5": {
-        "description": "全部案件中按案件日期排序的最近一起案件",
+        "description": "The most recent of all cases by case date",
         "total": 134,
         "shown": 1,
         "rows": [
@@ -1156,9 +1156,9 @@
   ]
  },
  {
-  "user": "2015 年每月的案件数，画个图",
+  "user": "Chart the cases per month in 2015",
   "notes": [],
-  "text": "已按月份绘制案件数柱状图。",
+  "text": "Cases per month, as a bar chart.",
   "catalogId": "map-app+chart+format",
   "messages": [
    {
@@ -1171,7 +1171,7 @@
        "id": "chart",
        "component": "VegaChart",
        "spec": {
-        "title": "2015 年每月案件数",
+        "title": "Cases per month, 2015",
         "data": {
          "values": {
           "@path": "/results/r8/rows"
@@ -1185,7 +1185,7 @@
          "x": {
           "field": "Date_month",
           "type": "ordinal",
-          "title": "月份",
+          "title": "Month",
           "scale": {
            "domain": [
             1,
@@ -1206,7 +1206,7 @@
          "y": {
           "field": "count",
           "type": "quantitative",
-          "title": "案件数",
+          "title": "Cases",
           "axis": {
            "tickMinStep": 1
           }
@@ -1215,12 +1215,12 @@
           {
            "field": "Date_month",
            "type": "ordinal",
-           "title": "月份"
+           "title": "Month"
           },
           {
            "field": "count",
            "type": "quantitative",
-           "title": "案件数",
+           "title": "Cases",
            "format": ",.0f"
           }
          ]
@@ -1239,14 +1239,14 @@
       {
        "id": "root_children_1",
        "component": "Text",
-       "text": "按案件日期统计当前图层中的记录；无柱子的月份没有匹配记录，不代表全市当月没有犯罪。",
+       "text": "Records in this layer by case date; a month with no bar has no matching records, not no crime in the city.",
        "variant": "caption"
       }
      ],
      "dataModel": {
       "results": {
        "r8": {
-        "description": "2015 年按案件日期月份统计的案件数",
+        "description": "Cases in 2015 by month of case date",
         "total": 5,
         "shown": 5,
         "rows": [
@@ -1284,8 +1284,8 @@
   ]
  },
  {
-  "user": "只显示 2014 年的盗窃案",
+  "user": "Show only the thefts in 2014",
   "notes": [],
-  "text": "数据中没有“盗窃”类别，只有抢劫、殴打和袭击案件，因此无法显示 2014 年的盗窃案。地图保持不变。"
+  "text": "The data has no theft category, only robbery, battery and assault, so there are no 2014 thefts to show. The map is unchanged."
  }
 ]
