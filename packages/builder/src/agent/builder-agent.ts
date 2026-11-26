@@ -216,8 +216,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   }
 
   /**
-   * Asks the app's assistant for each widget asked — new, or one to change by key — all at once, and writes what it
-   * makes to the draft as one change. Every one written ends the turn (`Submission.drafted`).
+   * Asks the app's assistant for each widget asked — new, or one to change by key — all at once, and writes each to
+   * the draft as it is made. Every one written ends the turn (`Submission.drafted`).
    */
   async function draftWidgets(asked: readonly { readonly instructions: string; readonly key?: string }[], submission: Submission): Promise<string> {
     const map = draft.map()!;
@@ -231,34 +231,37 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (have.length + asked.length - keys.length > MAX_WIDGETS) {
       return `${DRAFT_WIDGET_TOOL} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
     }
-    const made = await Promise.all(asked.map(({ instructions, key }) =>
-      makeWidget({ ...map, port }, instructions, have.find((widget) => widget.key === key), have)));
-    let widgets = [...have];
-    let layout = draft.layout();
-    const lines = made.map((outcome, index) => {
-      const { instructions, key: revised } = asked[index]!;
-      if ("problem" in outcome) return `For "${instructions}", ${DRAFT_WIDGET_TOOL} made no widget: ${outcome.problem}`;
+    // Each is written as soon as it is made, so the preview opens it while the others are still being made; the runner
+    // reads the turn's writes as one change.
+    const made = await Promise.all(asked.map(async ({ instructions, key: revised }) => {
+      const outcome = await makeWidget({ ...map, port }, instructions, have.find((widget) => widget.key === revised), have);
+      if ("problem" in outcome) return { ...outcome, line: `For "${instructions}", ${DRAFT_WIDGET_TOOL} made no widget: ${outcome.problem}` };
+      const widgets = draft.widgets();
       let { widget } = outcome;
+      let layout = draft.layout();
       if (revised) {
-        widgets = widgets.map((each) => (each.key === revised ? widget : each));
+        draft.setWidgets(widgets.map((each) => (each.key === revised ? widget : each)), layout);
       } else {
         // Made side by side, two new ones may choose one key.
         for (let n = 2; widgets.some((each) => each.key === widget.key); n++) widget = { ...outcome.widget, key: `${outcome.widget.key}-${n}` };
-        widgets.push(widget);
         // A new one opens with the app, beside the map, until the author moves or closes it in the preview.
         layout = withWidget(layout, widget.key);
+        draft.setWidgets([...widgets, widget], layout);
       }
       const opens = layoutKeys(layout).includes(widget.key);
-      return [
-        `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
-        `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-        opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
-        ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
-      ].join("\n");
-    });
-    if (made.some((outcome) => "widget" in outcome)) draft.setWidgets(widgets, layout);
+      return {
+        ...outcome,
+        line: [
+          `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
+          `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
+          opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
+          ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
+        ].join("\n"),
+      };
+    }));
     // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
     if (made.every((outcome) => "widget" in outcome)) submission.drafted.push(...made.map((outcome) => ("said" in outcome ? outcome.said : "")));
+    const lines = made.map((outcome) => outcome.line);
     return lines.join("\n\n");
   }
 

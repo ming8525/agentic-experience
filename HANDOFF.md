@@ -35,8 +35,8 @@ conversation can still make anything else. Decided:
   place; a query near a found place. A base of a whole breakdown is its condition, and is kept.
 - **Made in the builder's conversation.** `draftWidget(widgets: [{instructions, key?}])` runs the app's agent
   in author mode (`packages/app-agent`) once per widget, side by side, each on a session that moves nothing,
-  given the definition and the instructions only. It writes them at once as one change, with an Undo, like
-  any part; the preview opens with them. All written, the builder's turn ends on the change's card and the
+  given the definition and the instructions only. It writes each as soon as it is made, the turn's writes
+  one change with an Undo, like any part; the preview opens each as it lands. All written, the builder's turn ends on the change's card and the
   app's assistant's sentences; one not made leaves the builder to say why.
 - **The author lays them out in the preview by hand**; the arrangement is the layout. A new widget goes
   beside the map; one closed there opens only from the Widgets menu.
@@ -55,9 +55,10 @@ widgets); two live took 23 s and 8 requests.
 Next, in order:
 
 1. `draftWidget` still makes 3 model requests in a row for one widget (the builder's call, the app's query
-   and `send_ui`), 4–5 when an author-mode check refuses, and nothing shows until all are written. Next
-   candidates if it still feels slow: show each widget in the preview as it is written; a smaller
-   author-mode prompt.
+   and `send_ui`), 4–5 when an author-mode check refuses. Each widget now shows in the preview as it is
+   written, but each write reopens the preview, which asks every widget's queries again (~2.5 s live).
+   Next candidates if it still feels slow: a smaller author-mode prompt; a preview that opens only what
+   a write added.
 2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
