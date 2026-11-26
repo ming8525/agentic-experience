@@ -72,7 +72,10 @@ Turns and surfaces:
   closed; panels belong to one conversation. A widget (`app-agent/widgets.ts`) is a surface's source
   that needs nothing outside itself: the layout's widgets are made again as the app opens, with no model
   and nothing moved on the map, through the session's and `send_ui`'s checks; one that fails is left out,
-  said, and told to the turn. Any other opens from the Widgets menu the same way. The layout is ours
+  said, and told to the turn. Any other opens from the Widgets menu the same way. A turn is told the
+  widgets; the model opens one by key (`send_ui`'s `widget`), made the same way, with no ui written. What a
+  turn sets out on a widget's key is what that widget shows for the rest of the conversation, the menu
+  included, until the model opens the widget by key again; it is never kept with the app. The layout is ours
   (`definition/layout.ts`), not the layout library's; set out, it never mounts the map again. A widget refuses what is true only the day it was made: a number its
   queries do not ask, a fixed date, features or a row by id, a found place. An answer shows in one
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a

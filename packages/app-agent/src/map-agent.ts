@@ -16,7 +16,9 @@
  *
  * Where an accepted surface is shown is the Host's: the model may ask for a
  * workspace panel (`place`), and gets one only while the page has a workspace
- * and the surface binds a result — words and choices stay in the chat.
+ * and the surface binds a result — words and choices stay in the chat. The
+ * app's widgets are offered by key: one the model opens is made again as the
+ * app opens it, with no ui written, and goes under its own key.
  *
  * In author mode the same agent makes one widget for the app's author, from
  * their instructions (`MapAgentOptions.mode`): the surface names its widget
@@ -42,7 +44,7 @@ import { answerSendUi, refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapAgentMode, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
-import { captureWidget } from "./widgets.js";
+import { captureWidget, openWidget } from "./widgets.js";
 
 export interface MapAgentOptions {
   /**
@@ -84,6 +86,8 @@ export interface MapTurnOutcome {
   readonly place?: Placement;
   /** In author mode, the widget the accepted surface makes. */
   readonly widget?: Widget;
+  /** In a conversation, the app's widget the surface is, opened by its key with no ui written. */
+  readonly opened?: string;
 }
 
 /** A workspace panel, as the model names it. */
@@ -130,6 +134,29 @@ const WIDGET_PARAMETER = {
   required: ["key", "title", "purpose"],
   additionalProperties: false,
 };
+
+/** For a conversation's `send_ui`, when the app has widgets: one to open instead of writing ui. */
+const openParameter = (widgets: readonly Widget[]) => ({
+  type: "string",
+  enum: widgets.map((widget) => widget.key),
+  description: "One of the app's widgets, by key, to show as its author made it instead of writing ui: it is made again from the"
+    + " map's data and goes where the app puts its widgets, so place is not needed.",
+});
+
+/** The app's widget a call opens, if it names one; throws what to fix when it names none of them, or writes ui too. */
+function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined {
+  const { widget: key, ui } = (args as { widget?: unknown; ui?: unknown } | null) ?? {};
+  if (key === undefined || key === null) return undefined;
+  const widget = widgets.find((each) => each.key === key);
+  if (!widget) {
+    throw new Error(`widget ${JSON.stringify(key)} is not one of the app's widgets: ${widgets.map((each) => `"${each.key}"`).join(", ") || "it has none"}`);
+  }
+  if (ui !== undefined) {
+    throw new Error("give either ui, to draw a surface, or widget, to show one of the app's widgets as its author made it, not both."
+      + " To show a widget differently, draw it and place it on the widget's key.");
+  }
+  return widget;
+}
 
 /** The widget a call names; throws what to fix when it is missing or malformed. */
 function widgetOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows"> {
@@ -189,6 +216,7 @@ interface Submission {
   readonly kept: KeptCondition[];
   place?: Placement;
   widget?: Widget;
+  opened?: string;
 }
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
@@ -196,9 +224,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   const author = mode === "author";
   const sendUi = answerSendUi(catalog, session.results);
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
-  const parameters = author
+  // In a conversation, the app's widgets open by key, with no ui.
+  const parametersFor = (widgets: readonly Widget[]) => author
     ? { ...base, properties: { ...base.properties, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "widget"] }
-    : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
+    : widgets.length > 0
+      ? { ...base, properties: { ...base.properties, place: PLACE_PARAMETER, widget: openParameter(widgets) }, required: [] }
+      : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
   const systemPrompt = buildMapSystemPrompt({
     mode, intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples,
   });
@@ -207,21 +238,34 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
 
   function buildAgent(turn: MapTurnContext, submission: Submission) {
     const scope = turn.reply && replyScope(session.results, turn.reply.targets);
+    const widgets = author ? [] : turn.widgets?.have ?? [];
     const send = new ContractTool({
       name: sendUi.name,
       description: sendUi.description,
-      schema: parameters as unknown as typeof ANY_ARGUMENTS,
+      schema: parametersFor(widgets) as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
         let messages: AgentToRendererMessage[];
         let place: Placement | undefined;
         let widget: Widget | undefined;
-        const ui = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+        let ui = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+        let opened: Widget | undefined;
         try {
           const named = author ? widgetOf(args) : undefined;
-          place = author ? undefined : placementOf(args);
-          messages = sendUi.parse(args, turn.surfaceId);
+          opened = author || typeof args === "string" ? undefined : openedOf(args, widgets);
+          if (opened) {
+            // Made again as the app opens it, under its own key, wherever the model asked for it.
+            const made = await openWidget(opened, session, sendUi, turn.surfaceId).catch((error: unknown) => {
+              throw new Error(`the widget "${opened!.key}" could not be made: ${error instanceof Error ? error.message : String(error)}`);
+            });
+            ui = made.ui;
+            messages = [...made.messages];
+            place = { key: opened.key, title: opened.title, ...(opened.follows ? { refreshOn: opened.follows } : {}) };
+          } else {
+            place = author ? undefined : placementOf(args);
+            messages = sendUi.parse(args, turn.surfaceId);
+          }
           // A panel asked again on a change shows nothing that the change would not change.
-          const unrefreshable = refreshProblem(named ? named.follows : place?.refreshOn, messages, session.results, named ? "widget.follows" : undefined);
+          const unrefreshable = !opened && refreshProblem(named ? named.follows : place?.refreshOn, messages, session.results, named ? "widget.follows" : undefined);
           if (unrefreshable) throw new Error(unrefreshable);
           if (named) {
             // A new widget takes a key of its own; a changed one keeps its own.
@@ -245,6 +289,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         submission.accepted = withFilterActions(messages, session.results);
         if (typeof ui === "string") submission.ui = ui;
         if (widget) submission.widget = widget;
+        if (opened) submission.opened = opened.key;
         submission.said = sentenceOf(args);
         // Words and choices stay in the chat, and so does everything while the page has no workspace.
         if (place && turn.workspace !== undefined && boundResults(messages).length > 0) submission.place = place;
@@ -275,7 +320,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     async generate(turn, signal) {
       const submission: Submission = { accepted: null, attempts: new Attempts(), results: [], targets: new Set(), called: [], kept: [] };
       const result = await buildAgent(turn, submission).invoke(
-        { messages: [new HumanMessage(buildMapTurnMessage(turn))] },
+        { messages: [new HumanMessage(buildMapTurnMessage(turn, mode))] },
         signal ? { signal } : undefined,
       );
       const text = submission.accepted ? submission.said ?? "" : lastText(result.messages as BaseMessage[]).trim();
@@ -301,6 +346,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           .filter((entry, index, all) => all.findIndex((other) => other.from === entry.from && other.where === entry.where) === index),
         ...(submission.accepted && submission.place ? { place: submission.place } : {}),
         ...(submission.accepted && submission.widget ? { widget: submission.widget } : {}),
+        ...(submission.accepted && submission.opened ? { opened: submission.opened } : {}),
       };
     },
   };
