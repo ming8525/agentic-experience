@@ -633,11 +633,57 @@ test("a widget is made in author mode from how its surface was made, never what 
   // Then its panel is the conversation's: the turn is told it, and the widget that did not open.
   await opened.runner.ask("这些是什么？");
   assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
-  assert.match(opened.model.seen[0]!, /The app's widget "gone" \("旧组件"\) did not open/);
+  assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
 
   // Closed, it opens again from the Widgets menu, made again with no model.
   room.close("types");
   await opened.runner.openWidget("types");
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "widget-3" }]);
   assert.equal(opened.model.seen.length, 1);
+});
+
+test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is what it shows for the rest of the conversation, the Widgets menu included, until the widget is opened by key again", async () => {
+  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
+  const types: Widget = {
+    key: "types", title: "案件类型", purpose: "各类型的案件数",
+    queries: [{ id: "r1", args: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
+  };
+  const room = createWorkspace<Room>();
+  const { model, runner } = setup([
+    { calls: "send_ui", args: { widget: "nope" } },
+    { calls: "send_ui", args: { widget: "types", ui: 'root = Text("类型")' } },
+    { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } },
+    ROBBERIES,
+    { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
+    { calls: "send_ui", args: { widget: "types" } },
+  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [types] } });
+  const panel = () => room.getState().panels.map(({ key, from, title }) => ({ key, from, title }));
+
+  // Told the widgets and how to show one; a key that is none of them, or ui written too, is refused with what to do.
+  await runner.ask("有哪些类型？");
+  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数\n.*send_ui with widget, its key/);
+  assert.match(model.seen.join("\n"), /widget "nope" is not one of the app's widgets: "types"/);
+  assert.match(model.seen.join("\n"), /give either ui, to draw a surface, or widget/);
+  // Opened by key, it is the answer, made again from its queries and set out under its own key.
+  assert.deepEqual(panel(), [{ key: "types", from: "turn-1", title: "案件类型" }]);
+  const answered = runner.getState().entries.at(-1);
+  assert.equal(answered?.kind === "assistant" ? answered.text : "", "各类型的案件数。");
+
+  // A surface the conversation draws on the widget's key is what the widget shows, and the Widgets menu brings it back, with no model.
+  await runner.ask("只看抢劫案");
+  assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
+  room.close("types");
+  const asked = model.seen.length;
+  await runner.openWidget("types");
+  assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
+  assert.equal(model.seen.length, asked);
+
+  // The turn is told so; opened by key, the widget is its author's again, and so is what the menu opens.
+  await runner.ask("还原");
+  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数 \(in this conversation it shows one you drew: "抢劫案"\)/);
+  assert.deepEqual(panel(), [{ key: "types", from: "turn-3", title: "案件类型" }]);
+  room.close("types");
+  await runner.openWidget("types");
+  assert.deepEqual(panel(), [{ key: "types", from: "widget-1", title: "案件类型" }]);
 });

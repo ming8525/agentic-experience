@@ -31,7 +31,10 @@
  * made again here from their queries as the conversation starts, with no
  * model, set out together as the layout says, and then the conversation's
  * like any other panel. Any of its widgets opens again the same way when
- * the user asks for it (`openWidget`).
+ * the user asks for it (`openWidget`). Each turn is told the widgets, and
+ * the model may open one by key; an answer it draws and sets out on a
+ * widget's key is what that widget shows for the rest of the conversation,
+ * the Widgets menu included, until the widget itself is opened there again.
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -114,6 +117,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }>();
   /** Widgets of the layout that did not open, as each turn is told. */
   let widgetsFailed: readonly { readonly key: string; readonly title: string; readonly reason: string }[] = [];
+  /**
+   * The answer an app's widget shows in this conversation instead of its own, by key: the last drawn by a turn and set out
+   * on that key, until the widget itself is opened there again. Never kept with the app.
+   */
+  const variants = new Map<string, string>();
+  const widgetOf = (key: string) => options.widgets?.widgets.find((widget) => widget.key === key);
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
 
@@ -202,6 +211,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     const panel = panelOf(surfaceId);
     if (!workspace || !panel) return;
     workspace.place(panel);
+    if (widgetOf(panel.key)) {
+      if (answers.get(surfaceId)!.widget === panel.key) variants.delete(panel.key);
+      else variants.set(panel.key, surfaceId);
+    }
     settle(panel);
   }
 
@@ -347,24 +360,32 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const [schemaText, mapState] = await Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]);
-      const told = workspace && canPlace()
-        ? [describeWorkspace(workspace.getState()), ...widgetsFailed.map((widget) => `The app's widget "${widget.key}" (${JSON.stringify(widget.title)}) did not open: ${widget.reason}`)].join("\n")
-        : undefined;
+      const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
+      const notes = Object.fromEntries([
+        // Until it opens after all.
+        ...widgetsFailed.filter(({ key }) => ![...answers.values()].some((answer) => answer.widget === key))
+          .map(({ key, reason }) => [key, `it did not open with the app: ${reason}`]),
+        ...[...variants].map(([key, from]) => [key, `in this conversation it shows one you drew: ${JSON.stringify(answers.get(from)!.title)}`]),
+      ]);
       const outcome = await (await agentFor(connection)).generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
+        ...(options.widgets?.widgets.length ? { widgets: { have: options.widgets.widgets, notes } } : {}),
       });
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
+      const opened = outcome.opened !== undefined ? widgetOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
         const messages = withResults(outcome.surface, outcome.results);
         const view = options.createSurface();
         view.ingest(messages);
         surface = { id: surfaceId, view };
+        // A widget opened in the chat is still that widget: set out later, it goes under its key.
+        const refreshOn = placed ? placed.refreshOn : opened?.follows;
         answers.set(surfaceId, {
-          messages, title: placed?.title ?? text, key: placed?.key ?? surfaceId, shows: boundResults(outcome.surface),
-          ...(placed?.refreshOn ? { refreshOn: placed.refreshOn } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}),
+          messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId, shows: boundResults(outcome.surface),
+          ...(refreshOn ? { refreshOn } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}), ...(opened ? { widget: opened.key } : {}),
         });
       }
       const components = componentsOf(outcome.surface);
@@ -419,8 +440,14 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     },
     async openWidget(key) {
       await started;
-      const widget = options.widgets?.widgets.find((each) => each.key === key);
+      const widget = widgetOf(key);
       if (!widget || transcript.getState().busy) return;
+      // What this conversation drew on its key is what it shows, until a turn opens the widget itself.
+      const variant = variants.get(key);
+      if (variant && canPlace()) {
+        place(variant);
+        return;
+      }
       transcript.setBusy(true);
       try {
         const outcome = await made(widget, options.widgets!.sendUi);

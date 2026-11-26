@@ -127,7 +127,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-26): 97/97 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
+**Automated** (2026-11-26): 98/98 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
 (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
@@ -147,6 +147,11 @@ last seen.
   boundary moved and "Arrests" closed; the preview's conversation and map stayed. Saved as
   `row[column[map 50, Last 30 days 50] 45, Crime types 55]`; the app opened so, and "Arrests"
   came back from the Widgets menu (FALSE 105, TRUE 29), with no model request on the page.
+- **Widgets in turns** (11-26): "How often does an arrest follow a crime?" opened the closed
+  "Arrests" widget by key in one model request (`send_ui {widget: "arrests"}`, 53 output tokens).
+  "for robberies only, in the Arrests panel" drew a variant on its key (59: 4 with an arrest, 55
+  without, as REST says); closed, the Widgets menu brought the variant back with no model request;
+  "go back to the original" opened the widget by key again in one request.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,

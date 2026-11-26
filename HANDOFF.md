@@ -1,6 +1,6 @@
 # HANDOFF — 2026-11-26
 
-`develop` holds everything through PR #49. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #52. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -44,17 +44,17 @@ conversation can still make anything else. Decided:
 Done: widgets, author mode, `draftWidget` and `removeWidget`, opening with no model (slice 1); the
 layout as a tree we own (splits with shares, tab groups, the map once), written by the author's hand in
 the preview and set out as the app opens; a Widgets menu in the chat opens any widget with no model
-(slice 2). An app saved with the earlier list layout is refused.
+(slice 2). An app saved with the earlier list layout is refused. A turn is told the widgets; `send_ui`
+takes `widget: key` to open one with no ui written; a variant placed on a widget's key lasts the
+conversation, the Widgets menu included (slice 3).
 
 Next, in order:
 
-1. **Widgets beyond startup.** A turn is told the widgets; `send_ui` takes `widget: key` to open one with
-   no UI generated; a variant placed on a widget's key lasts the session.
-2. **A faster `draftWidget`** (agreed to do once widgets are done). It makes at least 4 model requests in
+1. **A faster `draftWidget`** (agreed to do once widgets are done). It makes at least 4 model requests in
    a row (the builder's call, the app's query and `send_ui`, the builder's reply) where an answer in the
    app makes 2, and 5–6 live when an author-mode check refuses; nothing shows until the builder replies.
    First step: end the builder's turn on a drafted widget with a Host-drawn card, as a proposal does.
-3. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
+2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

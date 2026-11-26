@@ -82,7 +82,10 @@ their queries in order (no highlight, no zoom), compiles the Express again throu
 fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
 map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in the preview, and what their hand leaves is
 read back as the layout, keeping only the app's widgets, with no model and without restarting the preview's conversation (`runtime/ui/arrangement.ts`). It is
-set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout opens from the chat's Widgets menu. From then on they belong to the conversation like any other panel; a user's changes are not kept. Widgets name layers by id, so an
+set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout opens from the chat's Widgets menu. From then on they belong to the conversation like any other panel; a user's changes are not kept.
+Each turn is told the widgets (key, title, purpose); `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
+longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is the
+widget's variant: the runner keeps it for the conversation, the Widgets menu reopens it, and the turn is told, until the widget is opened by key again. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
