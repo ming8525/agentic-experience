@@ -155,6 +155,8 @@ last seen.
 - **Two widgets at once** (11-26): "Add two widgets: crimes per district, and the ten most recent
   crimes" made both side by side in one builder turn, 23 s and 8 model requests, ending on the
   change's card with no builder reply; the district breakdown's 22 rows sum to the layer's 134.
+  Written as made, the first showed in the preview at 18 s, before the turn ended (22 s); the second
+  at 24 s, the preview reopening with every widget's queries.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,
