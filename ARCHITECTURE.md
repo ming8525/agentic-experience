@@ -1,114 +1,130 @@
-# 架构综述（供评审）
+# Architecture overview (for review)
 
-规则与理由在 [`AGENTS.md`](AGENTS.md)，运行与实测在 [`README.md`](README.md)。本文只讲结构，以及哪些地方还没想清楚。
+Rules and their reasons are in [`AGENTS.md`](AGENTS.md); running it and live results are in [`README.md`](README.md). This document covers only the structure, and what is not yet settled.
 
-## 1. 目标
+## 1. Goal
 
-用户通过对话完成地图相关的任务：查询和统计数据、查找并定位要素、筛选地图显示的内容。
-agent 的回答用 A2UI 渲染在 chat 中，地图操作落在主地图上。先在小场景上验证，再扩展；
-已用真实模型在三张地图上跑过（ChicagoCr、USA_FeatureLayers、USA Census states）。
+Users do map tasks through a conversation: query and summarise data, find and locate features, filter what the map draws.
+The agent's answers are drawn with A2UI in the chat, and map operations land on the main map. Proven on small scenarios first, then extended;
+run with real models on three maps (ChicagoCr, USA_FeatureLayers, USA Census states).
 
-## 2. 三层
+## 2. Three layers
 
-| 层 | 内容 | 由谁决定 | 存放位置 |
+| Layer | What it holds | Decided by | Where it lives |
 | --- | --- | --- | --- |
-| 能力 | 对"一张地图"能做的事，只认识图层和字段 | 代码 | `packages/map` |
-| 绑定 | 用哪张 WebMap（portal + itemId）、app 的用途（intent）、答案可用的 catalog | builder | app 定义 |
-| 数据知识 | 图层、字段、类型、取值 | 运行时从地图读取 | 不存储 |
+| Capability | What can be done with "a map"; knows only layers and fields | Code | `packages/map` |
+| Binding | Which web map (portal + itemId), what the app is for (intent), which catalogs answers may use | Builder | App definition |
+| Data knowledge | Layers, fields, types, values | Read from the map at runtime | Not stored |
 
-app 只存 itemId，不记录它依赖哪些字段，也不在加载时校验。等真的出现"地图被改、app 悄悄答错"的情况再加。
+An app stores only the itemId. It does not record which fields it depends on, nor check them on load; that waits until a map really changes under an app and the app silently answers wrong.
 
 ```json
 { "id": "…", "version": 1, "savedAt": "…",
-  "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 位十六进制>" },
-                  "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"] } }
+  "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 hexadecimal characters>" },
+                  "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"],
+                  "widgets": [{ "key": "…", "title": "…", "purpose": "…",
+                                "queries": [{ "id": "r1", "args": { /* queryFeatures' arguments */ } }],
+                                "ui": "<Express>", "follows": ["filter"] }],
+                  "layout": ["…"] } }
 ```
 
-目前存在浏览器的 `localStorage`，每个 app 一个 key。要分享时，把同一份 JSON 存成 Portal item，格式不变。
+Apps are stored in the browser's `localStorage`, one key per app. To share one, the same JSON is stored as a Portal item; the format does not change.
 
-## 3. 整体结构
+## 3. Structure
 
 ```
-apps/app ─→ builder ─→ runtime ─→ definition ─→ map, web ─→ core
-                               └→ a2ui, chat（不依赖其他包）
-            依赖方向由 tests/boundaries.test.ts 检查
+apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→ map, web ─→ core
+            builder ─→ app-agent (drafts widgets); app-agent ─→ a2ui, chat (depend on no other package)
+            dependency direction checked by tests/boundaries.test.ts
 
-apps/app    一个部署、一个文档：/login、/（app 列表）、/build、/?app=id，页面间不刷新
-web         登录（PKCE，凭证在 tab 的 sessionStorage，到期前续期）、导航、Web Map 搜索
-definition  app 定义的校验（parseDefinition）与存储
-chat        对话记录与 ChatView，app 和 builder 共用
-a2ui        官方 A2UI v1.0 包的唯一入口：catalog 组合、send_ui（Express）、surface、图表、表格（官方没有 Table，按 a2ui#2674 的形状：columns 的 key/label，rows 绑定）、Filter 控件
-map         port.ts 地图接口；session.ts 工具、点击动作、每轮的地图状态；arcgis/ 唯一用 SDK 的地方，map-tools.ts 是地图自带的图例和图层列表
-runtime     MapApp（workspace + chat）、chat-runner（每轮一个 surface）、map-agent（send_ui 的检查与修复）、
-            map-prompt、answer-catalog（app 的 catalog）
-builder     BuilderPage：左边 builder 对话（先整份 proposeApp，再按部分修改，每次改动可撤销），
-            右边预览即 app 本身；MapPicker、AppsPage。只从 runtime 取 app 的页面
+apps/app    one deployment, one document: /login, / (the apps), /build, /?app=id, no reload between pages
+web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation, web map search
+definition  checking (parseDefinition) and storing app definitions
+chat        the transcript and ChatView, shared by the app and the builder
+a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
+map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list
+app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
+            map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
+            answer-catalog (the app's catalog, as the model is told it)
+runtime     MapApp (workspace + chat), chat-runner (one surface per turn; opens the layout's widgets)
+builder     BuilderPage: the builder conversation on the left (an app proposed whole with proposeApp, then changed part by part, each change undoable;
+            widgets drafted by the app's agent in author mode), the preview on the right, which is the app itself; MapPicker, AppsPage.
+            Takes only the app's page from runtime
 ```
 
-app 打开时，runner 先放一个第 0 轮 surface（`turn-0`）：由 Host 写，列出地图的图层，起手问题是 `ask` 按钮，不调用模型。
+When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
 
-一轮对话：
+One turn:
 
-1. 用户输入一句话。
-2. agent 调用 0 到 N 个地图工具。查询结果存成句柄 `r1`…，地图上同步高亮并缩放。
-3. 视需要调用一次 `send_ui`（A2UI Express），被拒时在同一轮内修复后重新提交。
-4. 回复一句话。
-5. runner 为这一轮新建 surface：模型的组件，加上它绑定的结果（本轮的或更早的）作为数据模型，一条消息写入。
+1. The user writes a sentence.
+2. The agent calls zero to N map tools. Query results are kept as handles `r1`…, highlighted and zoomed to on the map as they arrive.
+3. If needed, it calls `send_ui` once (A2UI Express); a refused surface is repaired and sent again within the same turn.
+4. It answers in a sentence.
+5. The runner makes this turn's surface: the model's components, with the results they bind (this turn's or earlier ones) as the data model, written as one message.
 
-点击 surface 里的按钮：
-- `zoomTo`、设置/清除筛选：直接在地图上执行，不调用模型。缩放只在地图上体现；chat 里点的筛选会影响之后的回答，写一条记录进对话（面板里点的不写，面板自己标出选择）；失败总会写。
-  这些记录不进模型的对话历史，模型每轮从地图状态（筛选、高亮、焦点）得知点击的结果。
-- `ask`：作为用户的下一句话发出。
-- 其他动作名在模型提交时就被拒绝。
+Clicking a button in a surface:
+- `zoomTo`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
+  These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, highlight, focus).
+- `ask`: sent as the user's next message.
+- Any other action name is refused when the model submits the surface.
 
-Workspace（`Workspace.tsx`、`ui/workspace.ts`）：地图常驻、不可关闭，回答可以作为面板放在它周围（dockview）。
-chat 里的回答不变；面板有 key，同一 key 显示最后放进去的内容，各自有自己的 surface。面板首次的位置由 Host 定，
-之后由用户拖动、调整、关闭。面板只属于当前对话，不随 app 保存；对话重置时清空。
-放进面板有两条路：模型在 `send_ui` 给 `place {key, title}`，或用户 pin。Host 决定是否给：页面够宽、surface 绑定了结果才放，
-否则留在 chat。一条回答同一时间只显示在一处：在面板里时，chat 只留它的文字和一行说明；
-面板关闭或被替换后，surface 回到 chat。每轮告诉模型有哪些面板（key、标题、绑定的结果）和用户关掉了哪些，
-不告诉位置。
-随 filter 刷新的面板：`send_ui` 的 `place` 带 `refreshOn: ["filter"]` 时，图层 filter 一变（不论模型、点击还是以后的其他入口，
-事件来自 map port），runner 用原参数在新 filter 下重查面板的结果，得到新结果（结果本身不可变），放到 surface 原来绑定的路径上。
-地图有 filter 时，Host 在面板上写出数据所在的 filter（没有就不写）；`/results/<id>/filter` 也可绑定，没有 filter 时为空；chat 里的回答不变。只有在图层 filter 内查询的结果
-（没有 base、ignoreFilter）能这样刷新，否则 `send_ui` 拒绝。
-随视图刷新的面板：`refreshOn: ["view"]`，地图停在新的范围时（port 的 `onViewChange`，拖动、缩放或 zoomTo 都算）按当前视图重查；
-只接受用 `spatial.view` 查询的结果。每个面板同时只有一次重查，期间的变化只留最后一次。
-在这种面板里点 zoomTo（行或按钮），Host 只选中、不移动视图（按点击来源的 surface 判断，模型不参与），否则面板会因自己的点击重查、只剩那一行。
-选中联动：选中就是地图的高亮。点表格的行、按钮、工具的 zoomTo，或用户在地图上点一个要素，都会选中；点地图空白处清除。
-查询自带的高亮只是展示答案，不算选中。面板放出时，Host 给其中绑定结果行的表格和 Filter 控件注入 `selected` 绑定
-（`/results/<id>/selected`，模型不写），选中或 filter 变化时标出对应行（表格还会滚动到可见处）；chat 里的回答不变。
-Filter 控件（对应 ExB 的 Filter widget，但选项来自数据）：选项必须是统计结果的行，外加一个“全部”。点击的动作由 Host 在接受时
-放进去（按行的 ref `setLayerFilter`，“全部”是 `clearLayerFilter`），模型不写。当前选择是图层 filter 正好等于那一行条件的选项
-（`MapSession.chosenRows`），没有 filter 时是“全部”，不论 filter 是谁设的。它会替换图层原有的 filter，不做条件组合。
-含 Filter 或 `setLayerFilter` 的 surface 不能用 `refreshOn: ["filter"]`，否则点一下就重查，只剩一个选项。
-面板首次的位置由 Host 按内容定：含表格的放在地图下方（内容少时收缩到内容高度），其他放在右侧；同一边的面板合成标签页。
+Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
+An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
+after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
+Widgets (`app-agent/widgets.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
+outside itself, with a key, a title and a purpose, stored with the app. The author asks for one in the builder's conversation; `draftWidget` runs the app's agent
+in author mode on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget, and is refused unless
+the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
+on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
+The widget is written to the draft at once, with an Undo, and the preview opens with it. When the app opens, the runner opens the layout's widgets: it reruns
+their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out; one that fails is skipped, with a note,
+and the next turn is told. From then on they belong to the conversation like any other panel; a user's changes are not kept. Widgets name layers by id, so an
+app moved to another map is written without them.
+An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
+otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
+once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results) and which the user closed,
+never where they are.
+Panels that refresh on the filter: when `send_ui`'s `place` has `refreshOn: ["filter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
+the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
+While the map has a filter, the Host writes on the panel which filter its data is under (nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
+(no base, no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
+Panels that refresh on the view: `refreshOn: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
+only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
+A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
+Selection: selected means highlighted on the map. A table row, a button, a tool's zoomTo, or the user clicking a feature on the map selects; clicking empty map clears.
+A query's own highlight shows an answer and is not a selection. When a panel is set out, the Host gives its tables and Filter controls that bind a result's rows a `selected` binding
+(`/results/<id>/selected`, never written by the model) and marks the matching rows when the selection or the filter changes (a table also scrolls them into view); the chat's answers do not change.
+The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
+(`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
+(`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
+A surface with a Filter or `setLayerFilter` cannot use `refreshOn: ["filter"]`, or one click would refresh it down to a single option.
+Where a panel first goes is decided by the Host from its content: one with a table goes below the map (shrunk to its content when that is short), others to the right; panels on the same edge become tabs.
 
-## 4. 借鉴 Experience Builder 的部分
+## 4. What we took from Experience Builder
 
-参考 `ExperienceBuilder/client/jimu-ai`。它的 AI 功能和 widget 耦合，所以只取机制，不取结构：
+From `ExperienceBuilder/client/jimu-ai`. Its AI features are tied to widgets, so we took mechanisms, not structure:
 
-- **结果作为句柄。** 查询结果存成带描述的数据，渲染时只传 id。
-- **查询顺带操作地图。** 查询默认高亮并缩放，不作为单独的一步让模型规划。
-- **查询参数的形状**沿用 ArcGIS query 的语义。
-- **按问题检索 schema。** 它先为字段生成描述，再用 embedding 检索。我们没有用：它要依赖一个服务、要存向量，还可能漏选查询要用的字段。我们让模型自己查：schema 放不下时，最大的图层依次降级为"字段名加含义"、再到"只给概要"，用到这类图层前先 `describeLayer`，按名字或按含义的词搜索字段。字段的含义来自别名、地图 popup 的显示名和字段说明。检索藏在 search 后面，以后可以换成 embedding。
+- **Results as handles.** A query result is kept as data with a description; rendering passes only its id.
+- **Queries act on the map.** A query highlights and zooms by default, rather than being a separate step the model plans.
+- **The shape of query arguments** follows the semantics of an ArcGIS query.
+- **Retrieving the schema by question.** It generates descriptions for fields first, then retrieves with embeddings. We did not: that needs a service and stored vectors, and may miss a field a query needs. We let the model look it up: when the schema does not fit, the largest layers are reduced step by step to "field names with meanings", then to "a summary only", and such a layer is described with `describeLayer` before use, searching fields by name or by words of their meaning. A field's meaning comes from its alias, the map's pop-up label and the field's description. The retrieval sits behind search and can become embeddings later.
 
-没有借鉴：多 agent 的 planner/evaluator 图（在不回放 reasoning 的 transport 上，每次往返都是成本）、
-以 widget 为动作分组、由 manifest 驱动的 renderer。
+Not taken: the multi-agent planner/evaluator graph (on a transport that does not replay reasoning, every round trip is a cost),
+grouping actions by widget, and a manifest-driven renderer.
 
-## 5. 已知的薄弱处
+## 5. Known weak points
 
-- **上下文带偏。** 有歧义的追问可能沿用上一轮的条件（例如"哪里最需要关注"沿用 30 天范围）。代码无法判断用户是否想要沿用，所以不拒绝，只保证不沉默：沿用的条件会写在答案下方。条件换了写法（例如另一个日期）时检测不到。
-- **app 只存在本浏览器**（`localStorage`），换浏览器或分享都打不开。需要 Portal item 存储。
-- **私有图层只支持 Portal 自己或联合的服务器。** 其他服务器上的私有服务（需要另一次登录或订阅）仍打不开。
-- **登录只能续到 refresh token 过期**（devext 上一小时），之后回到登录页，页面上的对话会丢。
-- **schema 的上限。** 图层多到连概要都放不下（几十个大图层）时仍会拒绝，builder 会告诉作者删哪些图层。按词搜索依赖字段有可读的含义：字段名是编号、又没有别名或显示名时，只能按名字找。
-- **没有写操作和编辑**（需要先有确认卡片），开场是 Host 写的固定 surface（图层 + 起手问题），不由模型生成；没有流式渲染。
-- **测试用假实现。** 单元测试用假 port 和脚本化模型，e2e 用桩服务；只有 `arcgis/` 的行为和缩放比例要在真实浏览器里看。
+- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. A condition written differently (e.g. another date) is not detected.
+- **Apps live only in this browser** (`localStorage`); another browser, or sharing, cannot open them. Needs Portal item storage.
+- **Private layers only on the Portal's own or federated servers.** Private services elsewhere (needing another sign-in or a subscription) still do not open.
+- **The sign-in renews only until the refresh token expires** (an hour on devext); then it returns to the sign-in page, and the conversation on the page is lost.
+- **The schema's limit.** With so many layers that even summaries do not fit (dozens of large layers), it still refuses, and the builder tells the author which layers to remove. Searching by words needs fields with readable meanings: a field named by a code, with no alias or pop-up label, can only be found by name.
+- **No writes or edits** (they need a confirmation card first); the opening is a fixed surface written by the Host (layers + starters), not generated by the model; no streaming rendering.
+- **Tests use fakes.** Unit tests use a fake port and a scripted model, e2e uses stubbed services; only `arcgis/`'s behaviour and zoom scales need a look in a real browser.
 
-## 6. 希望评审回答的问题
+## 6. Questions for reviewers
 
-1. 三层的划分，以及"只存 itemId"，在多图层、多张地图时是否还站得住？
-2. 点击地图动作时绕过模型。将来需要对点击做出解释时，应该放在哪一层？
-3. embedding 检索应该在什么规模下引入？字段描述在 builder 里生成，还是运行时生成？
-4. intent 现在是一段自由文本，直接进系统提示词。是否需要结构化（目标用户、常见问题、开场白）？
+1. Do the three layers, and "store only the itemId", still hold with many layers and many maps?
+2. Map action clicks bypass the model. When a click needs explaining someday, which layer should do it?
+3. At what scale should embedding retrieval come in? Should field descriptions be generated in the builder or at runtime?
+4. The intent is free text that goes straight into the system prompt. Should it be structured (audience, common questions, an opening line)?

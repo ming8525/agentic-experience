@@ -17,15 +17,18 @@
  * Where an accepted surface is shown is the Host's: the model may ask for a
  * workspace panel (`place`), and gets one only while the page has a workspace
  * and the surface binds a result — words and choices stay in the chat.
+ *
+ * In author mode the same agent makes one widget for the app's author, from
+ * their instructions (`MapAgentOptions.mode`): the surface names its widget
+ * instead of a place, and is refused unless it makes one that holds on any
+ * day (`captureWidget`); the tools that change the map are not offered.
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
-import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { filterApi } from "@agentic-workspace/a2ui/filter.js";
-import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
+import { sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
@@ -34,13 +37,21 @@ import { TurnError } from "./turn-error.js";
 export { TurnError };
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
-import { REFRESH_ON, type RefreshOn } from "../ui/workspace.js";
-import { knownActions } from "./actions.js";
-import { filterOptionChecks, withFilterActions } from "./filter-control.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
-import { boundResults, resultBindingChecks, surfaceTargets } from "./result-bindings.js";
+import { MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, PANEL_KEY, REFRESH_ON, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { answerSendUi, refreshProblem } from "./answer-checks.js";
+import { withFilterActions } from "./filter-control.js";
+import { buildMapSystemPrompt, buildMapTurnMessage, type MapAgentMode, type MapTurnContext } from "./map-prompt.js";
+import { boundResults, surfaceTargets } from "./result-bindings.js";
+import { captureWidget } from "./widgets.js";
 
 export interface MapAgentOptions {
+  /**
+   * "answer" (the default): a conversation with the app's user. "author": a run
+   * that makes one widget for the app's author, from their instructions; it
+   * neither filters nor zooms the map, and its surface must make a widget
+   * (`captureWidget`) or it is refused.
+   */
+  readonly mode?: MapAgentMode;
   /** What answers are drawn with; the agent needs its schemas, not its implementations. */
   readonly catalog: ComposedCatalog<ComponentApi>;
   readonly session: MapSession;
@@ -60,6 +71,8 @@ export interface MapTurnOutcome {
   readonly text: string;
   /** The surface to draw — a `createSurface` with its components — or empty when the turn answered in words. */
   readonly surface: readonly AgentToRendererMessage[];
+  /** The surface in Express, as the model sent it, before the Host added to it. */
+  readonly ui?: string;
   /** What the surface's data model holds: this turn's results, in order, then any earlier one it binds. */
   readonly results: readonly MapResult[];
   /** What this answer presents, or the successful operations behind a text answer. Never the incidental map focus. */
@@ -69,6 +82,8 @@ export interface MapTurnOutcome {
   readonly kept: readonly KeptCondition[];
   /** The workspace panel the surface goes to, when the model asked for one and the Host gave it. */
   readonly place?: Placement;
+  /** In author mode, the widget the accepted surface makes. */
+  readonly widget?: Widget;
 }
 
 /** A workspace panel, as the model names it. */
@@ -79,15 +94,12 @@ export interface Placement {
   readonly refreshOn?: readonly RefreshOn[];
 }
 
-const PLACE_KEY = /^[a-z][a-z0-9-]{0,31}$/;
-const PLACE_TITLE_LIMIT = 60;
-
 const PLACE_PARAMETER = {
   type: "object",
   description: "Show the surface in a workspace panel beside the map instead of the chat. A key already in the workspace is replaced.",
   properties: {
     key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
-    title: { type: "string", description: `The panel's title, in the user's language; at most ${PLACE_TITLE_LIMIT} characters.` },
+    title: { type: "string", description: `The panel's title, in the user's language; at most ${MAX_PANEL_TITLE} characters.` },
     refreshOn: {
       type: "array",
       items: { type: "string", enum: [...REFRESH_ON] },
@@ -101,16 +113,56 @@ const PLACE_PARAMETER = {
   additionalProperties: false,
 };
 
+const WIDGET_PARAMETER = {
+  type: "object",
+  description: "The widget this surface makes: required.",
+  properties: {
+    key: { type: "string", description: "What the widget shows, as a short lowercase slug: letters, digits and hyphens." },
+    title: { type: "string", description: `Its tab, in the language of the author's instructions; at most ${MAX_PANEL_TITLE} characters.` },
+    purpose: { type: "string", description: `What it answers, in one sentence; at most ${MAX_WIDGET_PURPOSE} characters.` },
+    follows: {
+      type: "array",
+      items: { type: "string", enum: [...REFRESH_ON] },
+      description: "filter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
+        + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
+    },
+  },
+  required: ["key", "title", "purpose"],
+  additionalProperties: false,
+};
+
+/** The widget a call names; throws what to fix when it is missing or malformed. */
+function widgetOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows"> {
+  const widget = (args as { widget?: unknown } | null)?.widget;
+  if (!widget || typeof widget !== "object") throw new Error("widget is missing: give widget {key, title, purpose} with the surface");
+  const { key, title, purpose, follows } = widget as Record<string, unknown>;
+  if (typeof key !== "string" || !PANEL_KEY.test(key)) {
+    throw new Error(`widget.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
+  }
+  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) throw new Error(`widget.title must be a title of 1 to ${MAX_PANEL_TITLE} characters`);
+  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
+    throw new Error(`widget.purpose must say in one sentence of at most ${MAX_WIDGET_PURPOSE} characters what the widget answers`);
+  }
+  if (follows !== undefined && !(Array.isArray(follows) && follows.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
+    throw new Error(`widget.follows takes some of ${JSON.stringify(REFRESH_ON)}, or is left out`);
+  }
+  const on = REFRESH_ON.filter((each) => Array.isArray(follows) && follows.includes(each));
+  return { key, title: title.trim(), purpose: purpose.trim(), ...(on.length > 0 ? { follows: on } : {}) };
+}
+
+/** What a run in author mode may not do: the map is the app's users'. */
+const NOT_FOR_AUTHORS = new Set(["setLayerFilter", "clearLayerFilter", "zoomTo", "findPlace"]);
+
 /** The placement a call asks for; throws what to fix when it is malformed. */
 function placementOf(args: unknown): Placement | undefined {
   const place = (args as { place?: unknown } | null)?.place;
   if (place === undefined || place === null) return undefined;
   const { key, title, refreshOn } = place as { key?: unknown; title?: unknown; refreshOn?: unknown };
-  if (typeof key !== "string" || !PLACE_KEY.test(key)) {
+  if (typeof key !== "string" || !PANEL_KEY.test(key)) {
     throw new Error(`place.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
   }
-  if (typeof title !== "string" || !title.trim() || title.trim().length > PLACE_TITLE_LIMIT) {
-    throw new Error(`place.title must be a title of 1 to ${PLACE_TITLE_LIMIT} characters`);
+  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) {
+    throw new Error(`place.title must be a title of 1 to ${MAX_PANEL_TITLE} characters`);
   }
   if (refreshOn !== undefined && !(Array.isArray(refreshOn) && refreshOn.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
     throw new Error(`place.refreshOn takes some of ${JSON.stringify(REFRESH_ON)}, or is left out`);
@@ -126,6 +178,7 @@ export interface MapAgent {
 
 interface Submission {
   accepted: AgentToRendererMessage[] | null;
+  ui?: string;
   /** The sentence the accepted call said under its surface. */
   said?: string;
   readonly attempts: Attempts;
@@ -135,17 +188,20 @@ interface Submission {
   /** What the filters the model set kept of earlier questions. */
   readonly kept: KeptCondition[];
   place?: Placement;
+  widget?: Widget;
 }
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
-  const { catalog, session, intent, connection } = options;
-  const sendUi = createSendUi(catalog.catalog, {
-    macros: catalog.macros,
-    checks: [...resultBindingChecks(session.results, catalog), ...catalog.checks, filterOptionChecks(session.results), knownActions],
+  const { catalog, session, intent, connection, mode = "answer" } = options;
+  const author = mode === "author";
+  const sendUi = answerSendUi(catalog, session.results);
+  const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
+  const parameters = author
+    ? { ...base, properties: { ...base.properties, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "widget"] }
+    : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
+  const systemPrompt = buildMapSystemPrompt({
+    mode, intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples,
   });
-  const base = sendUi.parameters as { properties: Record<string, unknown> };
-  const parameters = { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
-  const systemPrompt = buildMapSystemPrompt({ intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: catalog.examples });
 
   const model = modelFor(options.model, connection, "a map agent");
 
@@ -158,27 +214,26 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       func: async (args: unknown) => {
         let messages: AgentToRendererMessage[];
         let place: Placement | undefined;
+        let widget: Widget | undefined;
+        const ui = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
         try {
-          place = placementOf(args);
+          const named = author ? widgetOf(args) : undefined;
+          place = author ? undefined : placementOf(args);
           messages = sendUi.parse(args, turn.surfaceId);
           // A panel asked again on a change shows nothing that the change would not change.
-          const bound = boundResults(messages).map((id) => session.results.get(id));
-          const fixed = place?.refreshOn?.includes("filter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
-          if (fixed.length > 0) {
-            throw new Error(`place.refreshOn: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
-              + " ask it again. Bind results queried inside the layer's filter, or leave refreshOn out.");
-          }
-          // Its own click would ask it again, and it would show only what was chosen.
-          const components = componentsOf(messages);
-          if (place?.refreshOn?.includes("filter")
-            && (eventNames(components).includes("setLayerFilter") || components.some((component) => component.component === filterApi.name))) {
-            throw new Error("place.refreshOn: the surface sets a layer's filter, so a panel asked again on the filter would be asked again"
-              + ' on its own click and show only what was chosen. Leave "filter" out: the panel marks what the filter is set to.');
-          }
-          const still = place?.refreshOn?.includes("view") ? bound.filter((result) => result && !result.view) : [];
-          if (still.length > 0) {
-            throw new Error(`place.refreshOn: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
-              + ' cannot change it. Query with spatial {"view": true} for a panel that follows the view, or leave "view" out.');
+          const unrefreshable = refreshProblem(named ? named.follows : place?.refreshOn, messages, session.results, named ? "widget.follows" : undefined);
+          if (unrefreshable) throw new Error(unrefreshable);
+          if (named) {
+            // A new widget takes a key of its own; a changed one keeps its own.
+            const revised = turn.widgets?.revise?.key;
+            const key = revised ?? named.key;
+            if (!revised && turn.widgets?.have.some((other) => other.key === key)) {
+              throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
+            }
+            const { follows, ...meta } = named;
+            const taken = captureWidget({ ui: typeof ui === "string" ? ui : "", messages, shows: boundResults(messages), ...(follows ? { follows } : {}) }, { ...meta, key }, session);
+            if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+            widget = taken.widget;
           }
           if (scope) {
             const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));
@@ -188,11 +243,13 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           return submission.attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
         submission.accepted = withFilterActions(messages, session.results);
+        if (typeof ui === "string") submission.ui = ui;
+        if (widget) submission.widget = widget;
         submission.said = sentenceOf(args);
         // Words and choices stay in the chat, and so does everything while the page has no workspace.
         if (place && turn.workspace !== undefined && boundResults(messages).length > 0) submission.place = place;
         // The turn ends here (`endWhen`): the sentence came with the surface.
-        return "Surface accepted and shown.";
+        return widget ? `Widget "${widget.key}" accepted.` : "Surface accepted and shown.";
       },
     });
 
@@ -204,7 +261,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         submission.called.push(name);
         options.onCalled?.(name, text.split("\n")[0] ?? "");
       },
-    }, scope);
+    }, scope).filter((tool) => !author || !NOT_FOR_AUTHORS.has(tool.name));
 
     return createTurnAgent({
       model, systemPrompt, tools: [send, ...tools],
@@ -235,6 +292,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       return {
         text,
         surface: submission.accepted ?? [],
+        ...(submission.accepted && submission.ui ? { ui: submission.ui } : {}),
         results: [...submission.results, ...earlier],
         targets: displayed.length ? displayed : [...submission.targets],
         called: submission.called,
@@ -242,6 +300,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         kept: [...submission.results.filter((result) => !submission.accepted || bound.includes(result.id)).flatMap((result) => result.kept ?? []), ...submission.kept]
           .filter((entry, index, all) => all.findIndex((other) => other.from === entry.from && other.where === entry.where) === index),
         ...(submission.accepted && submission.place ? { place: submission.place } : {}),
+        ...(submission.accepted && submission.widget ? { widget: submission.widget } : {}),
       };
     },
   };

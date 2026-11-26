@@ -5,23 +5,23 @@
  */
 
 export const REWRITES: Readonly<Record<number, string>> = {
-  1: `zoom = IconButton("locate", formatString("定位 \${Primary_Ty} 案件"), Event("zoomTo", {ref: $ref}))
+  1: `zoom = IconButton("locate", formatString("Locate \${Primary_Ty} cases"), Event("zoomTo", {ref: $ref}))
 item = ListItem(title=$Primary_Ty, value=formatNumber($count, 0, true), trailing=zoom)
-root = Column([Heading("各类案件数量"), Text("统计范围：整个图层，按记录数从多到少。", "caption"), List(_template($/results/r1/rows, item))])`,
+root = Column([Heading("Cases by type"), Text("The whole layer, most cases first.", "caption"), List(_template($/results/r1/rows, item))])`,
 
-  3: `unarrested = Stat(formatNumber($/results/r3/rows/0/count, 0, true), "未逮捕")
-arrested = Stat(formatNumber($/results/r3/rows/1/count, 0, true), "已逮捕")
-root = Column([Heading("逮捕情况"), Row([unarrested, arrested]), Text("按记录中的逮捕标记统计，不代表定罪。", "caption")])`,
+  3: `unarrested = Stat(formatNumber($/results/r3/rows/0/count, 0, true), "No arrest")
+arrested = Stat(formatNumber($/results/r3/rows/1/count, 0, true), "Arrested")
+root = Column([Heading("Arrests"), Row([unarrested, arrested]), Text("Counted by each record's arrest flag; not convictions.", "caption")])`,
 
-  4: `zoom = IconButton("locate", formatString("定位 \${Case_Numbe}"), Event("zoomTo", {layer: "ChicagoCr_6172", objectId: $objectId}))
+  4: `zoom = IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "ChicagoCr_6172", objectId: $objectId}))
 item = ListItem(title=$Descriptio, subtitle=formatString("\${Date} · \${Case_Numbe}"), badge=$Location_D, trailing=zoom)
-root = Column([Heading("最近 5 起抢劫案"), Text(formatString("按案发日期倒序 · 共 \${/results/r4/total} 起中的 5 起"), "caption"), List(_template($/results/r4/rows, item))])`,
+root = Column([Heading("The 5 most recent robberies"), Text(formatString("Newest first · 5 of \${/results/r4/total}"), "caption"), List(_template($/results/r4/rows, item))])`,
 
-  5: `head = Row([Column([Heading($/results/r5/rows/0/Descriptio, 2), Text(formatString("\${/results/r5/rows/0/Primary_Ty} · \${/results/r5/rows/0/Date}"), "caption")], weight=1), Badge("未逮捕", "warning"), IconButton("locate", "定位这起案件", Event("zoomTo", {layer: "ChicagoCr_6172", objectId: $/results/r5/rows/0/objectId}))], align="center")
+  5: `head = Row([Column([Heading($/results/r5/rows/0/Descriptio, 2), Text(formatString("\${/results/r5/rows/0/Primary_Ty} · \${/results/r5/rows/0/Date}"), "caption")], weight=1), Badge("No arrest", "warning"), IconButton("locate", "Locate this case", Event("zoomTo", {layer: "ChicagoCr_6172", objectId: $/results/r5/rows/0/objectId}))], align="center")
 when = Row([Glyph("date"), Text($/results/r5/rows/0/Date, "caption"), Glyph("place"), Text($/results/r5/rows/0/Location_D, "caption")], align="center")
-r1 = Row([Field("案件编号", $/results/r5/rows/0/Case_Numbe), Field("场所", $/results/r5/rows/0/Location_D), Field("IUCR", $/results/r5/rows/0/IUCR)])
-r2 = Row([Field("警区", $/results/r5/rows/0/District), Field("巡区", $/results/r5/rows/0/Beat), Field("社区", $/results/r5/rows/0/Community)])
-root = Column([head, when, Divider(), r1, r2, Text("全部记录中案发日期最近的一起；数据没有具体时刻。", "caption")])`,
+r1 = Row([Field("Case number", $/results/r5/rows/0/Case_Numbe), Field("Location", $/results/r5/rows/0/Location_D), Field("IUCR", $/results/r5/rows/0/IUCR)])
+r2 = Row([Field("District", $/results/r5/rows/0/District), Field("Beat", $/results/r5/rows/0/Beat), Field("Community area", $/results/r5/rows/0/Community)])
+root = Column([head, when, Divider(), r1, r2, Text("The newest of all records by case date; the data has no time of day.", "caption")])`,
 
   6: `table = Table(rows=$/results/r7/rows, columns=[{key: "District", label: "District"}, {key: "case_count", label: "Cases", align: "end"}, {key: "arrest_count", label: "With an arrest", align: "end"}, {key: "arrest_rate", label: "Arrested %", align: "end", decimals: 1}], action=Event("zoomTo", {ref: $ref}))
 root = Column([Heading("District comparison"), Text("All recorded cases, by case count. Arrest rate is the share marked Arrest = TRUE. Click a district to see it.", "caption"), table])`,

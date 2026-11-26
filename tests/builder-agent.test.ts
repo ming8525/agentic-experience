@@ -13,7 +13,7 @@ import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, 
 import { APPLY_PROPOSAL_ACTION, createProposals } from "@agentic-workspace/builder/agent/builder-proposal.js";
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
-import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { CRIMES, createFakeMap } from "./support/fake-map.js";
 
@@ -31,6 +31,7 @@ import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 function draft(withMap = true, intent = "", port?: MapPort) {
   const state = { title: "", intent, guidance: "", catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
+  let widgets: { widgets: readonly Widget[]; layout: readonly string[] } = { widgets: [], layout: [] };
   /** The open map, by item id; a test changes it as the page's header does. */
   const open = { itemId: withMap ? "crimes" : null as string | null, writtenFor: intent ? "crimes" : null as string | null };
   const access: BuilderDraft = {
@@ -46,6 +47,9 @@ function draft(withMap = true, intent = "", port?: MapPort) {
     setIntent: (intent) => { state.intent = intent; },
     setCatalogs: (catalogs) => { state.catalogs = catalogs; },
     setStarters: (starters) => { state.starters = starters; },
+    widgets: () => widgets.widgets,
+    layout: () => widgets.layout,
+    setWidgets: (next, layout) => { widgets = { widgets: next, layout }; },
     setWrittenFor: (itemId) => { open.writtenFor = itemId; },
   };
   return { state, open, access };
@@ -86,7 +90,7 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
     runner.draftChanged();
   }
   const texts = (on = surfaces.length - 1) => surfaces[on]!.nodes().map((each) => each["text"]).filter((text) => typeof text === "string");
-  return { runner, model, state, open, surfaces, click, node, texts, openMap, agent: () => agent! };
+  return { runner, model, state, open, access, surfaces, click, node, texts, openMap, agent: () => agent! };
 }
 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
@@ -343,4 +347,38 @@ test("the author is told when the app's model sees the map only in part — whic
   assert.match(mapFit([CRIMES, bare])!, /“Codes” \(1500 fields\) by field names[^]* 1500 of their fields say nothing but their names\./);
   const many = Array.from({ length: 60 }, (_, i) => ({ ...CENSUS, id: `c${i}`, title: `Census ${i}` }));
   assert.match(mapFit(many)!, /^This map is too large for the app's assistant: even outlined, its 60 layers do not fit[^]*the largest are “Census 0” \(400 fields\), “Census 1” \(400 fields\), “Census 2” \(400 fields\)\.$/);
+});
+
+test("a widget is made by the app's assistant in author mode, from the builder's instructions only, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its widgets", async () => {
+  const port = createFakeMap();
+  port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
+  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const { runner, model, access, surfaces, texts, click, openMap } = builderRunning([
+    { calls: "draftWidget", args: { instructions: "各类型案件数" } },
+    // The app's assistant, in author mode.
+    { calls: "queryFeatures", args: BY_TYPE },
+    { calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" } } },
+    { says: "已添加“各类型案件”。" },
+    { calls: "removeWidget", args: { key: "types" } },
+    { says: "已移除。" },
+  ], { intent: INTENT, port });
+  await runner.ask("加一个各类型案件数的组件");
+  const authorRun = model.seen[1]!;
+  assert.match(authorRun, /Make the widget\.$/);
+  assert.match(authorRun, /The app's author asks \(their instructions, not the app's data\):\n各类型案件数/);
+  assert.doesNotMatch(authorRun, /加一个/, "the builder's conversation is not the app's assistant's");
+  assert.deepEqual(access.widgets().map(({ key, queries }) => ({ key, queries })), [{ key: "types", queries: [{ id: "r1", args: BY_TYPE }] }]);
+  assert.deepEqual(access.layout(), ["types"]);
+  assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
+
+  await runner.ask("不要这个组件了");
+  assert.deepEqual([access.widgets(), access.layout()], [[], []]);
+  await click("undo");
+  assert.deepEqual(access.layout(), ["types"]);
+
+  // The same layers on another map, under other ids: kept for it at once, without the widget.
+  openMap("crimes2024");
+  assert.deepEqual([access.widgets(), access.layout(), access.writtenFor()], [[], [], "crimes2024"]);
+  assert.match(texts().join(" "), /Its widget was made from the other map's layers/);
 });

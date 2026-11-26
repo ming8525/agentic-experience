@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-23
+# HANDOFF — 2026-11-26
 
-`develop` holds everything through PR #38. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #49. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -17,6 +17,46 @@ not written elsewhere.
   `app abilities (shelved until edits)`, not in any clone — if revived, per-ability defaults,
   not “absent means all”), persisted versions/rollback, author-configured layer scope, an
   audience/scenario field and a locked view.
+
+## Widgets (agreed 2026-11-26)
+
+An app is a map, what it is for, and what it can show without being asked. The middle between a
+predefined dashboard and a blank chat: the author's widgets take part in the conversation, and the
+conversation can still make anything else. Decided:
+
+- **A surface is drawn from a source** (its Express and the queries behind its bindings). Every answer
+  has one. **A widget is a source that needs nothing outside itself**, named (key, title, purpose) and
+  stored. Not an A2UI concept: the renderer draws both alike; A2UI macros are reuse of shape, not this.
+- **The author's, one for every user.** What differs per user is data, never structure; a user's
+  changes in a session (a variant placed under a widget's key) are not kept.
+- **No model-written conclusions, no map state, nothing true only when it was made** — refused when a
+  widget is taken (`captureWidget`): a number its queries do not ask; a date compared to a literal day;
+  a `base` of a feature result or one row; a button naming features by id, a row by position or a found
+  place; a query near a found place. A base of a whole breakdown is its condition, and is kept.
+- **Made in the builder's conversation.** `draftWidget(instructions, key?)` runs the app's agent in author
+  mode (`packages/app-agent`) on a session that moves nothing, given the definition and the
+  instructions only. It writes at once, with an Undo, like any part; the preview opens with it.
+- **The author lays them out in the preview by dragging**; the arrangement is the layout.
+- **Widgets name layers by id**: a map change drops them (said on the card).
+- No versioning while in development: an app saved with the earlier `start` loses those panels.
+
+Done (slice 1): widgets and a layout (keys that open first, placed by the Host), author mode,
+`draftWidget` and `removeWidget`, opening with no model.
+
+Next, in order:
+
+1. **Arranging by dragging.** The layout becomes a tree we own (splits with shares, tab groups, the map
+   once), written as the author drags in the preview, with no model; the app opens it. This is the
+   layout task, pulled forward.
+2. **Widgets beyond startup.** A turn is told the widgets; `send_ui` takes `widget: key` to open one with
+   no UI generated; a Host-drawn Widgets menu reopens one with no model; a variant placed on a widget's
+   key lasts the session.
+3. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
+
+Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
+11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now
+waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live. Also: "Explore app ideas" says only a purpose; once widgets are what makes
+an app, an idea could name a few (a proposal with widgets would have to draft them before its card).
 
 ## Open, in the order proposed
 

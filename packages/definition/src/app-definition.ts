@@ -1,7 +1,8 @@
 /**
  * What an app is: a web map, what the app is for, which catalogs its answers
- * may draw with beyond the ones every map app has, and the questions it opens
- * with.
+ * may draw with beyond the ones every map app has, the questions it opens
+ * with, and its widgets — what it can show without generating — with the ones
+ * it opens with.
  *
  * That is all an app stores. The map's layers and fields are read from the map
  * when the app opens, and the view and filters belong to a conversation — so
@@ -32,7 +33,52 @@ export interface MapAppDefinition {
    * asks it. Written for the user, in the app's language.
    */
   readonly starters?: readonly string[];
+  /** What the app can show without generating: each made again from its queries, with no model, when it opens. */
+  readonly widgets?: readonly Widget[];
+  /** The widgets the app opens with, by key, in order. */
+  readonly layout?: readonly string[];
 }
+
+/**
+ * A widget: how to make a surface, never what it showed — its queries and its
+ * Express, needing nothing outside itself. Its queries are numbered r1…rn in
+ * the order they run, so that running them in order mints the same ids; one
+ * may name an earlier one by its `base` or `spatial.result`, and the Express
+ * binds them. Whether a query or the surface still holds is checked each time
+ * it opens, against the map as it is then, by the checks a turn's own are held to.
+ */
+export interface Widget {
+  /** What it is for, as a short slug; the key of its panel when it is open. */
+  readonly key: string;
+  /** Its panel's tab. */
+  readonly title: string;
+  /** What it answers, in a sentence: how the app's assistant and its users choose it. */
+  readonly purpose: string;
+  readonly queries: readonly WidgetQuery[];
+  /** The surface in A2UI Express, as the model sent it: what the Host adds is added again each time. */
+  readonly ui: string;
+  /** Asked again when its layers' filters change, or the view. */
+  readonly follows?: readonly RefreshOn[];
+}
+
+export interface WidgetQuery {
+  readonly id: string;
+  /** What `queryFeatures` was called with. */
+  readonly args: Readonly<Record<string, unknown>>;
+}
+
+/** What a panel may be asked again on: its layers' filters, the map's view. */
+export type RefreshOn = "filter" | "view";
+export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
+/** A panel's key: what it is for, as a short slug. */
+export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
+export const MAX_PANEL_TITLE = 60;
+export const MAX_WIDGETS = 12;
+/** Widgets an app opens with at most: more would not fit beside the map. */
+export const MAX_LAYOUT = 6;
+export const MAX_WIDGET_QUERIES = 8;
+export const MAX_WIDGET_PURPOSE = 240;
+export const MAX_WIDGET_UI = 16000;
 
 /**
  * Catalogs an app may add. Each is a set of components and functions the
@@ -99,6 +145,8 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
+  const widgets = value["widgets"] === undefined ? [] : checkWidgets(value["widgets"]);
+  const layout = value["layout"] === undefined ? [] : checkLayout(value["layout"], widgets);
   return {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
@@ -106,7 +154,66 @@ export function parseDefinition(value: unknown): MapAppDefinition {
     ...(guidance ? { guidance } : {}),
     ...(catalogs.length > 0 ? { catalogs } : {}),
     ...(starters.length > 0 ? { starters } : {}),
+    ...(widgets.length > 0 ? { widgets } : {}),
+    ...(layout.length > 0 ? { layout } : {}),
   };
+}
+
+/** A result's id in a surface's paths and in another query's handles. */
+const NAMED_RESULT = /\/results\/(r\d+)(?![\w])/g;
+
+/**
+ * Widgets as they will be saved: each its own key, within the limits. Their
+ * shape is checked here; whether their queries and surfaces hold is the map's
+ * to say when they open.
+ */
+export function checkWidgets(value: unknown): Widget[] {
+  if (!Array.isArray(value) || value.length > MAX_WIDGETS) throw new AppDefinitionError(`widgets must be a list of at most ${MAX_WIDGETS}.`);
+  const widgets = value.map((widget, index) => checkWidget(widget, `widgets[${index}]`));
+  const repeated = widgets.find((widget, index) => widgets.findIndex((other) => other.key === widget.key) !== index);
+  if (repeated) throw new AppDefinitionError(`widgets has the key "${repeated.key}" more than once.`);
+  return widgets;
+}
+
+/** One widget as it will be saved; `at` says where it is, in what a refusal says. */
+export function checkWidget(value: unknown, at = "widget"): Widget {
+  if (!isRecord(value)) throw new AppDefinitionError(`${at} is not a widget.`);
+  const { key, title, purpose, queries, ui, follows } = value;
+  if (typeof key !== "string" || !PANEL_KEY.test(key)) throw new AppDefinitionError(`${at}.key must be a short lowercase slug of letters, digits and hyphens, starting with a letter.`);
+  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) throw new AppDefinitionError(`${at}.title must be 1 to ${MAX_PANEL_TITLE} characters.`);
+  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
+    throw new AppDefinitionError(`${at}.purpose must say in 1 to ${MAX_WIDGET_PURPOSE} characters what the widget answers.`);
+  }
+  if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
+    throw new AppDefinitionError(`${at}.queries must be a list of 1 to ${MAX_WIDGET_QUERIES} queries: a widget shows what it asks.`);
+  }
+  const checkedQueries = queries.map((query, index): WidgetQuery => {
+    const id = `r${index + 1}`;
+    if (!isRecord(query) || query["id"] !== id) throw new AppDefinitionError(`${at}.queries[${index}] must have id "${id}": queries are numbered in order.`);
+    if (!isRecord(query["args"])) throw new AppDefinitionError(`${at}.queries[${index}].args must be the query's arguments.`);
+    const named = [...JSON.stringify(query["args"]).matchAll(/"(?:base|result)":"(r\d+)/g)].map((match) => match[1]!);
+    const later = named.find((other) => Number(other.slice(1)) > index);
+    if (later) throw new AppDefinitionError(`${at}.queries[${index}] names ${later}, which is not an earlier query.`);
+    return { id, args: query["args"] };
+  });
+  if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_WIDGET_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_WIDGET_UI} characters.`);
+  const unknown = [...ui.matchAll(NAMED_RESULT)].map((match) => match[1]!).find((id) => Number(id.slice(1)) > checkedQueries.length || id === "r0");
+  if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its queries do not make.`);
+  if (follows !== undefined && !(Array.isArray(follows) && follows.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
+    throw new AppDefinitionError(`${at}.follows takes some of ${REFRESH_ON.join(", ")}.`);
+  }
+  const on = REFRESH_ON.filter((each) => Array.isArray(follows) && follows.includes(each));
+  return { key, title: title.trim(), purpose: purpose.trim(), queries: checkedQueries, ui, ...(on.length > 0 ? { follows: on } : {}) };
+}
+
+/** The widgets an app opens with: keys of its widgets, each once, within the limit. */
+export function checkLayout(value: unknown, widgets: readonly Widget[]): string[] {
+  if (!Array.isArray(value) || value.length > MAX_LAYOUT) throw new AppDefinitionError(`layout must be a list of at most ${MAX_LAYOUT} widget keys.`);
+  const unknown = value.find((key) => typeof key !== "string" || !widgets.some((widget) => widget.key === key));
+  if (unknown !== undefined) throw new AppDefinitionError(`layout names ${JSON.stringify(unknown)}, which is not one of the app's widgets.`);
+  const repeated = value.find((key, index) => value.indexOf(key) !== index);
+  if (repeated !== undefined) throw new AppDefinitionError(`layout names "${repeated}" more than once.`);
+  return value as string[];
 }
 
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */

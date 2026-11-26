@@ -17,6 +17,13 @@
  * so the tools that write one part refuse until the draft has an intent
  * written for the open map — none yet, or one for the map it was on before.
  *
+ * Widgets are made by the app's own assistant, not by this one: `draftWidget`
+ * runs the app's agent in author mode (`app-agent/map-agent.ts`) on a session
+ * of the open map that leaves it still, given the definition and the
+ * instructions only, never this conversation. What it accepts is held to what
+ * a widget must be — nothing true only today — and is written to the draft at
+ * once, like any part, with an Undo; the preview then opens it as the app will.
+ *
  * A turn ends in words, in a surface the model writes (`send_ui`, for a
  * question with choices; its buttons only ask), or in a proposal the Host
  * draws. Either surface ends it (`endWhen`): its sentence came with it.
@@ -32,14 +39,20 @@ import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
+import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, type AppCatalogName,
+  MAX_INTENT_CHARACTERS, MAX_LAYOUT, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName,
 } from "@agentic-workspace/definition/app-definition.js";
+import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
-import { buildBuilderSystemPrompt, buildBuilderTurnMessage, mapSchema, PROPOSE_TOOL, VALUES_TOOL, type BuilderMapContext, type BuilderTurnContext } from "./builder-prompt.js";
+import {
+  buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, PROPOSE_TOOL, REMOVE_WIDGET_TOOL, VALUES_TOOL,
+  type BuilderMapContext, type BuilderTurnContext,
+} from "./builder-prompt.js";
 import { changedParts, readParts, type ChangeTarget } from "./builder-changes.js";
 import { checkProposal, proposalCard, type ProposalTarget, type Proposals } from "./builder-proposal.js";
 
@@ -100,7 +113,7 @@ export interface BuilderTurnOutcome {
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
-export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "proposal"> & { readonly surfaceId: string; readonly exploreIdeas?: boolean };
+export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "widgets" | "layout" | "proposal"> & { readonly surfaceId: string; readonly exploreIdeas?: boolean };
 
 export interface BuilderAgent {
   readonly systemPrompt: string;
@@ -130,6 +143,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     options.onCalled?.(name, text.split("\n")[0] ?? "");
   }
 
+  /** Why a tool that writes one part cannot yet, or undefined: there is an app, written for the map open. */
+  function notYet(name: string): string | undefined {
+    const map = draft.map();
+    if (!map) return `${name} was refused: ${NO_MAP}`;
+    if (!draft.intent()) return `${name} was refused: ${NO_DRAFT}`;
+    if (draft.writtenFor() !== map.itemId) return `${name} was refused: ${OTHER_MAP}`;
+    return undefined;
+  }
+
   function tool(name: string, description: string, property: Part, write: (value: unknown) => string, { called }: Submission) {
     return new ContractTool({
       name,
@@ -142,15 +164,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       } as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
         called.push(name);
-        let text: string;
-        const map = draft.map();
-        if (!map) {
-          text = `${name} was refused: ${NO_MAP}`;
-        } else if (!draft.intent()) {
-          text = `${name} was refused: ${NO_DRAFT}`;
-        } else if (draft.writtenFor() !== map.itemId) {
-          text = `${name} was refused: ${OTHER_MAP}`;
-        } else {
+        let text = notYet(name);
+        if (text === undefined) {
           try {
             text = write((args as Record<string, unknown> | null)?.[property]);
           } catch (error) {
@@ -161,6 +176,52 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return text;
       },
     });
+  }
+
+  /** The app's widgets, as a refusal names them. */
+  const widgetKeys = () => draft.widgets().map((widget) => `"${widget.key}" (${widget.title})`).join(", ") || "none";
+
+  /**
+   * Asks the app's assistant, in author mode, for one widget — or to change
+   * the one `key` names — and writes what it makes to the draft.
+   */
+  async function draftWidget(instructions: string, key: string | undefined): Promise<string> {
+    const map = draft.map()!;
+    if (!map.port) return `${DRAFT_WIDGET_TOOL} was refused: the map is still opening. Try again once it has.`;
+    const have = draft.widgets();
+    const revise = key === undefined ? undefined : have.find((widget) => widget.key === key);
+    if (key !== undefined && !revise) return `${DRAFT_WIDGET_TOOL} was refused: the app has no widget "${key}". Its widgets: ${widgetKeys()}.`;
+    if (!revise && have.length >= MAX_WIDGETS) return `${DRAFT_WIDGET_TOOL} was refused: the app has ${MAX_WIDGETS} widgets, the most it may. Remove one first.`;
+    const schema = createSchemaIndex(map.layers);
+    // Its own session, so nothing it asks is this conversation's or moves the preview's map.
+    const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
+    const agent = createMapAgent({
+      mode: "author", catalog: answerCatalog(draft.catalogs()), session, intent: draft.intent(),
+      ...(draft.guidance() ? { guidance: draft.guidance() } : {}),
+      ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
+      onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
+    });
+    let outcome: Awaited<ReturnType<typeof agent.generate>>;
+    try {
+      outcome = await agent.generate({
+        userText: instructions, history: [], schema: await schema.describe(instructions), mapState: await session.describeState(),
+        surfaceId: "builder-widget", widgets: { have, ...(revise ? { revise } : {}) },
+      });
+    } catch (error) {
+      const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
+      return `${DRAFT_WIDGET_TOOL} made no widget: ${error instanceof Error ? error.message : String(error)}${detail}`;
+    }
+    const { widget } = outcome;
+    if (!widget) return `${DRAFT_WIDGET_TOOL} made no widget. The app's assistant said: ${outcome.text || "nothing"}`;
+    const layout = draft.layout();
+    const opens = layout.includes(widget.key) || layout.length < MAX_LAYOUT;
+    draft.setWidgets(revise ? have.map((each) => (each.key === widget.key ? widget : each)) : [...have, widget], opens && !layout.includes(widget.key) ? [...layout, widget.key] : layout);
+    return [
+      `${revise ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
+      `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
+      opens ? "It opens with the app; the preview shows it." : `It does not open with the app: ${MAX_LAYOUT} widgets already do.`,
+      ...(outcome.text ? [`The app's assistant said: ${outcome.text}`] : []),
+    ].join("\n");
   }
 
   function buildAgent(turn: BuilderTurn, submission: Submission) {
@@ -248,6 +309,51 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           draft.setStarters(starters);
           return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;
         }, submission),
+      new ContractTool({
+        name: DRAFT_WIDGET_TOOL,
+        description: "Asks the app's assistant to make one widget from your instructions, or to change the widget key names, and writes it to the app at once;"
+          + " the preview shows it. Takes as long as an answer in the app.",
+        schema: {
+          type: "object",
+          properties: {
+            instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
+            key: { type: "string", description: "The widget to change; leave it out for a new one." },
+          },
+          required: ["instructions"],
+          additionalProperties: false,
+        } as unknown as typeof ANY_ARGUMENTS,
+        func: async (args: unknown) => {
+          called.push(DRAFT_WIDGET_TOOL);
+          const input = (args ?? {}) as Record<string, unknown>;
+          const instructions = typeof input["instructions"] === "string" ? input["instructions"].trim() : "";
+          const key = typeof input["key"] === "string" && input["key"].trim() ? input["key"].trim() : undefined;
+          const text = notYet(DRAFT_WIDGET_TOOL)
+            ?? (instructions ? await draftWidget(instructions, key) : `${DRAFT_WIDGET_TOOL} was refused: instructions are empty; say what the widget shows.`);
+          report(DRAFT_WIDGET_TOOL, text);
+          return text;
+        },
+      }),
+      new ContractTool({
+        name: REMOVE_WIDGET_TOOL,
+        description: "Takes one widget away from the app, at once.",
+        schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false } as unknown as typeof ANY_ARGUMENTS,
+        func: async (args: unknown) => {
+          called.push(REMOVE_WIDGET_TOOL);
+          const key = (args as Record<string, unknown> | null)?.["key"];
+          let text = notYet(REMOVE_WIDGET_TOOL);
+          if (text === undefined) {
+            const gone = draft.widgets().find((widget) => widget.key === key);
+            if (!gone) {
+              text = `${REMOVE_WIDGET_TOOL} was refused: the app has no widget ${JSON.stringify(key)}. Its widgets: ${widgetKeys()}.`;
+            } else {
+              draft.setWidgets(draft.widgets().filter((widget) => widget !== gone), draft.layout().filter((each) => each !== gone.key));
+              text = `Removed widget "${gone.key}" (${gone.title}). The app's widgets: ${widgetKeys()}.`;
+            }
+          }
+          report(REMOVE_WIDGET_TOOL, text);
+          return text;
+        },
+      }),
     ];
     // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over a session
     // of this map that nothing else uses.
@@ -280,7 +386,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const submission: Submission = { surface: null, attempts: new Attempts(), called: [] };
       const pending = proposals.pending(map?.itemId);
       const message = buildBuilderTurnMessage({
-        ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(),
+        ...turn, map, title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), widgets: draft.widgets(), layout: draft.layout(),
         elsewhere: map !== null && draft.intent() !== "" && draft.writtenFor() !== map.itemId,
         ...(pending ? { proposal: pending } : {}),
       });

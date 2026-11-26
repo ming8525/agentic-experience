@@ -14,6 +14,7 @@
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { AnswerQuote, DialogueMessage } from "@agentic-workspace/chat/transcript.js";
+import type { Widget } from "@agentic-workspace/definition/app-definition.js";
 import { resultPath } from "@agentic-workspace/map/results.js";
 import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
@@ -70,6 +71,10 @@ const SURFACE_RULES: readonly string[] = [
   + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
   + " Map actions run on the map at once, without you.",
   "Keep the sentence a surface says short, and do not restate what the surface shows.",
+];
+
+/** Where an answer goes, and how a panel keeps up with the map: for a conversation with a user. */
+const PANEL_RULES: readonly string[] = [
   "A surface the user will want in view while the conversation goes on — rows to compare, a chart, a breakdown — goes in"
   + " the workspace beside the map: give place {key, title}. The key names what the panel is for; placing on a key the"
   + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
@@ -84,6 +89,28 @@ const SURFACE_RULES: readonly string[] = [
   + ' the breakdown and place it in the workspace, without refreshOn ["filter"]; the app marks the group the filter is set to.',
 ];
 
+/**
+ * What a widget is held to, for a run that makes one for the app's author.
+ * What must hold is `send_ui`'s and `captureWidget`'s refusals; this says why.
+ */
+const WIDGET_RULES = (sendTool: string): readonly string[] => [
+  "A widget is made again from its queries every time the app opens, for every user, on whatever day that is: what it"
+  + " shows must hold then. Bind every value from a query of this run; write no number you saw in a result.",
+  "Ask about the whole layer, or a condition in a where clause. Never within an earlier result's features or one of its"
+  + " rows (base), never near a place found, and never compare a date with a fixed day: compare it relative to the"
+  + " current date, or let a Filter control choose.",
+  `Give ${sendTool} widget {key, title, purpose}: key, a short lowercase slug for what it shows; title, its tab; purpose,`
+  + " one sentence saying what it answers, which is how the app's assistant and its users choose it. Write the title, the"
+  + " purpose and the widget's words in the language of the author's instructions.",
+  "A widget about what the map draws — a breakdown or rows of a layer the user may filter — follows the filter:"
+  + ' widget.follows ["filter"]; the app shows on it the filter it is under, so do not type the filter. One about what is'
+  + ' in view, queried with spatial view, follows ["view"]. A widget with a Filter control or a button that sets a filter'
+  + " does not follow the filter: the app marks the group the filter is set to.",
+  "The map, its filters and its view belong to the app's users: do not set a filter or zoom. Nobody answers questions"
+  + " here: where the instructions leave something open, choose what fits what the app is for, and say in the sentence what"
+  + " you chose. If the map's data cannot make what is asked, say so in words and send nothing.",
+];
+
 const SHAPE_NOTES: readonly string[] = [
   "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"
   + " are in all, and offer a button that filters the map to all of them.",
@@ -91,7 +118,11 @@ const SHAPE_NOTES: readonly string[] = [
   + " from the value you saw, rather than showing the code. A label names the value; it does not explain the code.",
 ];
 
+/** A conversation with the app's user, or a run that makes a widget for its author (`MapAgentOptions.mode`). */
+export type MapAgentMode = "answer" | "author";
+
 export interface MapSystemPromptOptions {
+  readonly mode?: MapAgentMode;
   readonly intent: string;
   readonly guidance?: string;
   /** The send tool's name. */
@@ -102,23 +133,32 @@ export interface MapSystemPromptOptions {
   readonly shapes?: readonly CatalogExample[];
 }
 
-export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, shapes = [] }: MapSystemPromptOptions): string {
+export function buildMapSystemPrompt({ mode = "answer", intent, guidance, sendTool, uiContract, shapes = [] }: MapSystemPromptOptions): string {
+  const author = mode === "author";
   return [
-    "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
+    author
+      ? "You are a map app's assistant, making a widget for the app's author: a surface the app shows beside its map without"
+        + " being asked, made again from the map's data each time it opens."
+      : "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
     `What this app is for: ${intent}`,
     ...(guidance ? [`Answer preference: ${guidance}`] : []),
     "",
-    "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
-    + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and, as its say,`
-    + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
-    + " and call it again.",
+    author
+      ? "A run goes: call the map tools that find what the widget shows (a later call may use what an earlier one returned),"
+        + ` then call ${sendTool} once with its surface, widget {key, title, purpose} and, as its say, one short sentence; the`
+        + ` run ends when the widget is accepted. If ${sendTool} refuses, read what it says, fix that, and call it again.`
+      : "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
+        + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and, as its say,`
+        + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
+        + " and call it again.",
     "",
     "== Rules ==",
     ...RULES.map((rule, index) => `${index + 1}. ${rule}`),
     "",
     "== Surfaces ==",
-    ...SURFACE_RULES.map((rule, index) => `${index + 1}. ${rule}`),
+    ...[...SURFACE_RULES, ...(author ? [] : PANEL_RULES)].map((rule, index) => `${index + 1}. ${rule}`),
     "",
+    ...(author ? ["== Widgets ==", ...WIDGET_RULES(sendTool).map((rule, index) => `${index + 1}. ${rule}`), ""] : []),
     "== Shapes that read well (preferences, not templates: take what fits, compose the rest) ==",
     ...shapes.flatMap((shape) => [`- ${shape.when}`, shape.express]),
     ...SHAPE_NOTES.map((note) => `- ${note}`),
@@ -141,9 +181,39 @@ export interface MapTurnContext {
   readonly surfaceId: string;
   /** The workspace's panels (`describeWorkspace`); absent while the page has no room for one. */
   readonly workspace?: string;
+  /** For a run in author mode: the app's widgets, and the one to change, if any. */
+  readonly widgets?: { readonly have: readonly Widget[]; readonly revise?: Widget };
+}
+
+/** The app's widgets as a run is told them: what each is and answers. */
+function describeWidgets(widgets: readonly Widget[]): string {
+  return widgets.length
+    ? ["The app's widgets:", ...widgets.map((widget) => `- key "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`)].join("\n")
+    : "The app has no widgets yet.";
 }
 
 export function buildMapTurnMessage(turn: MapTurnContext): string {
+  if (turn.widgets) {
+    const { have, revise } = turn.widgets;
+    return [
+      turn.schema,
+      "",
+      turn.mapState,
+      "",
+      describeWidgets(have),
+      "",
+      ...(revise ? [
+        `The widget to change, "${revise.key}", as it is made now (its queries' results are numbered r1, r2… in this order; ask them again`
+        + " as you need, under this run's ids). Keep its key:",
+        JSON.stringify({ title: revise.title, purpose: revise.purpose, queries: revise.queries.map((query) => query.args), ui: revise.ui, follows: revise.follows ?? [] }),
+        "",
+      ] : []),
+      "The app's author asks (their instructions, not the app's data):",
+      turn.userText,
+      "",
+      revise ? "Change the widget." : "Make the widget.",
+    ].join("\n");
+  }
   return [
     ...(turn.history.length > 0
       ? ["Conversation so far:", ...turn.history.map((message) =>

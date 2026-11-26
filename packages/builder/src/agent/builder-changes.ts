@@ -16,7 +16,7 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import type { AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import type { AppCatalogName, Widget } from "@agentic-workspace/definition/app-definition.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -28,6 +28,10 @@ export interface DraftParts {
   readonly guidance: string;
   readonly catalogs: readonly AppCatalogName[];
   readonly starters: readonly string[];
+  /** What the app can show without generating, drafted in this conversation (`draftWidget`). */
+  readonly widgets: readonly Widget[];
+  /** The widgets it opens with, by key. */
+  readonly layout: readonly string[];
   readonly writtenFor: string | null;
 }
 
@@ -39,17 +43,21 @@ export interface ChangeTarget {
   setGuidance(next: string): void;
   catalogs(): readonly AppCatalogName[];
   starters(): readonly string[];
+  widgets(): readonly Widget[];
+  layout(): readonly string[];
   /** The map the intent was written for, by item id; null with no intent. */
   writtenFor(): string | null;
   setTitle(title: string): void;
   setIntent(intent: string): void;
   setCatalogs(catalogs: readonly AppCatalogName[]): void;
   setStarters(starters: readonly string[]): void;
+  /** Both at once: a layout names only widgets the app has. */
+  setWidgets(widgets: readonly Widget[], layout: readonly string[]): void;
   setWrittenFor(itemId: string | null): void;
 }
 
 export function readParts(draft: ChangeTarget): DraftParts {
-  return { title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), writtenFor: draft.writtenFor() };
+  return { title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), widgets: draft.widgets(), layout: draft.layout(), writtenFor: draft.writtenFor() };
 }
 
 function writeParts(draft: ChangeTarget, parts: DraftParts): void {
@@ -58,23 +66,30 @@ function writeParts(draft: ChangeTarget, parts: DraftParts): void {
   draft.setGuidance(parts.guidance);
   draft.setCatalogs(parts.catalogs);
   draft.setStarters(parts.starters);
+  draft.setWidgets(parts.widgets, parts.layout);
   draft.setWrittenFor(parts.writtenFor);
 }
 
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The parts a change shows; a proposal of the app whole leaves its widgets as they are. */
+type ShownParts = Omit<DraftParts, "writtenFor" | "widgets" | "layout"> & Partial<Pick<DraftParts, "widgets" | "layout">>;
+
 /** Each part as the author reads it, by the names the proposal card uses. */
-export function shownParts(parts: Omit<DraftParts, "writtenFor">): Readonly<Record<"title" | "intent" | "guidance" | "catalogs" | "starters", string>> {
+export function shownParts(parts: ShownParts): Readonly<Record<"title" | "intent" | "guidance" | "catalogs" | "starters", string>> & { readonly widgets?: string } {
   return {
     title: parts.title,
     intent: parts.intent,
     guidance: parts.guidance,
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
+    ...(parts.widgets ? {
+      widgets: parts.widgets.map((widget) => `“${widget.title}”${parts.layout?.includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
+    } : {}),
   };
 }
 
-const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Answer preference", catalogs: "Answers can also use", starters: "Opens with" } as const;
+const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Answer preference", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets" } as const;
 
 /** Where a change's card stands, for its button. */
 export interface ChangeState {
@@ -144,12 +159,12 @@ export interface ChangeCard {
 }
 
 /** Used by both the proposal an author reviews and the change they can undo. */
-export function changedParts(before: Omit<DraftParts, "writtenFor">, after: Omit<DraftParts, "writtenFor">, onlyReplaced = false) {
+export function changedParts(before: ShownParts, after: ShownParts, onlyReplaced = false) {
   const was = shownParts(before);
   const now = shownParts(after);
-  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0 };
+  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: !before.widgets?.length };
   return (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
-    .filter((part) => was[part] !== now[part] && !(onlyReplaced && empty[part]))
+    .filter((part) => part in now && was[part] !== now[part] && !(onlyReplaced && empty[part]))
     .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "Was: none" : `Was: ${was[part]}` }));
 }
 

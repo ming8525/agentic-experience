@@ -19,8 +19,9 @@ pnpm dev                      # :5175, needs a human sign-in
   included (`tests/no-map-names.test.ts`; add each new map's names there).
 - Prefer the service's own query language, gated by the layer's advertised capabilities, over
   computing in the session or letting the model work around a missing operation.
-- An app stores only `portal` + `itemId`, intent and the author's text; layers, fields and
-  values are read at runtime, view state belongs to the session. Stored apps are read back
+- An app stores only `portal` + `itemId`, intent, the author's text and its widgets: how each is
+  made (queries and Express, never what they showed) and which open first; layers, fields and values
+  are read at runtime, view state belongs to the session. Stored apps are read back
   through `parseDefinition`, which refuses rather than guesses.
 - For a new map tool, check how Experience Builder's data-source agent
   (`ExperienceBuilder/client/jimu-ai`) did it; take mechanisms, not structure.
@@ -30,7 +31,9 @@ pnpm dev                      # :5175, needs a human sign-in
 - Only `packages/map/src/arcgis/` imports `@arcgis/core`; decisions live in
   `packages/map/src/session.ts`, tested against `tests/support/fake-map.ts`.
 - Only `packages/a2ui` imports the `@a2ui/*` packages.
-- The runtime never imports the builder; the builder takes only the app's page.
+- The app's agent, its prompt, its checks and its catalog live in `packages/app-agent`, with no page:
+  the runtime runs its turns, the builder drafts widgets with it. The runtime never imports the
+  builder; the builder takes only the app's page from the runtime.
 
 ## Invariants a change must keep
 
@@ -66,7 +69,11 @@ Turns and surfaces:
   results the session has.
 - An answer in the chat never changes. A workspace panel is a place: it holds its own surface under a
   key, and that key shows what was put there last. The map is always in the workspace and cannot be
-  closed; panels belong to one conversation and are never stored with the app. An answer shows in one
+  closed; panels belong to one conversation. A widget (`app-agent/widgets.ts`) is a surface's source
+  that needs nothing outside itself: the layout's widgets are made again as the app opens, with no model
+  and nothing moved on the map, through the session's and `send_ui`'s checks; one that fails is left out,
+  said, and told to the turn. A widget refuses what is true only the day it was made: a number its
+  queries do not ask, a fixed date, features or a row by id, a found place. An answer shows in one
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
   panel (`send_ui`'s `place`) or the user moves an answer there; either way only while the page has room
   and the surface binds a result. A turn is told the panels and the ones the user closed, never where they are.
@@ -95,6 +102,9 @@ Builder:
 - Its write tools share the save-time checks. An app is first written whole (`proposeApp`,
   applied by the author with no model); part tools refuse until the draft is written for the
   open map. Apply and Undo run with no model.
+- Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
+  the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
+  Widgets name layers by id, so an app moved to another map, kept or rewritten, loses them, and says so.
 - Choosing a map or opening an app makes no model request.
 - A previous preview conversation is never carried to the model.
 

@@ -32,6 +32,7 @@ import {
   portalMismatch,
   type AppCatalogName,
   type MapAppDefinition,
+  type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -49,8 +50,8 @@ import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
 /** What decides "saved": the definition as it would be written, compared as text. */
-function savedForm(definition: { readonly map: WebMapBinding; readonly intent: string; readonly guidance?: string; readonly title?: string; readonly catalogs?: readonly string[]; readonly starters?: readonly string[] }): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [] });
+function savedForm(definition: Pick<MapAppDefinition, "map" | "intent" | "guidance" | "title" | "catalogs" | "starters" | "widgets" | "layout">): string {
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? [] });
 }
 
 type BuilderSurface = AnswerSurface<ReactCatalogComponent>;
@@ -72,6 +73,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [guidance, setGuidanceState] = useState(existing?.guidance ?? "");
   const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
   const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
+  const [widgets, setWidgetsState] = useState<{ readonly widgets: readonly Widget[]; readonly layout: readonly string[] }>({ widgets: existing?.widgets ?? [], layout: existing?.layout ?? [] });
   // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
   const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
   const [map, setMap] = useState<BuilderMapContext | null>(null);
@@ -84,8 +86,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const composer = useRef<HTMLInputElement>(null);
 
   // The builder's tools read and write the definition between renders.
-  const current = useRef({ map, title, intent, guidance, catalogs, starters, writtenFor });
-  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, guidance, catalogs, starters, writtenFor };
+  const current = useRef({ map, title, intent, guidance, catalogs, starters, widgets, writtenFor });
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, guidance, catalogs, starters, widgets, writtenFor };
   const latestConnection = useRef(connection);
   latestConnection.current = connection;
   const hasPreview = !!binding && !!intent.trim() && writtenFor === binding.itemId;
@@ -122,6 +124,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         current.current = { ...current.current, starters: next };
         setStartersState(next);
       },
+      widgets: () => current.current.widgets.widgets,
+      layout: () => current.current.widgets.layout,
+      setWidgets: (nextWidgets, nextLayout) => {
+        const next = { widgets: nextWidgets, layout: nextLayout };
+        current.current = { ...current.current, widgets: next };
+        setWidgetsState(next);
+      },
       setWrittenFor: (next) => {
         current.current = { ...current.current, writtenFor: next };
         setWrittenForState(next);
@@ -149,7 +158,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
   const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
-  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters]);
+  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, widgets]);
   // Selecting a map updates only the Host's opening. The first model request belongs to the author.
   const openedMap = current.current.map;
   useEffect(() => {
@@ -157,7 +166,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }, [conversation, openedMap, binding, mapFailed]);
   // A proposal applies only on the map it was made for; a change is undone only while the app is as it left it.
   const openItemId = openedMap?.itemId ?? null;
-  useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, guidance, catalogs, starters, writtenFor]);
+  useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, guidance, catalogs, starters, widgets, writtenFor]);
 
   if (appId && !existing) {
     return (
@@ -173,10 +182,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const mismatch = existing ? portalMismatch(existing.map.portal, connection.portal) : null;
   if (mismatch) return <OtherPortalPage reason={mismatch} connection={connection} />;
 
-  const parts: DraftParts = { title, intent, guidance, catalogs, starters, writtenFor };
+  const parts: DraftParts = { title, intent, guidance, catalogs, starters, widgets: widgets.widgets, layout: widgets.layout, writtenFor };
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
-  const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}) };
+  const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}),
+    ...(widgets.widgets.length > 0 ? { widgets: widgets.widgets } : {}), ...(widgets.layout.length > 0 ? { layout: widgets.layout } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
@@ -262,6 +272,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
+            {widgets.widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
           </div>}
           <ChatView
             source={conversation}

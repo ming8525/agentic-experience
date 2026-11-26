@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@agentic-workspace/a2ui": "workspace:*",
+    "@agentic-workspace/app-agent": "workspace:*",
     "@agentic-workspace/chat": "workspace:*",
     "@agentic-workspace/core": "workspace:*",
     "@agentic-workspace/definition": "workspace:*",

@@ -8,8 +8,14 @@
  * closing or replacing one leaves the answer it came from as it was.
  *
  * Panels belong to one conversation and live as long as it does: nothing here
- * is stored with the app. Where a panel sits on screen is the page's.
+ * is stored with the app, whose widgets are made again as they open
+ * (`app-agent/widgets.ts`). Where a panel sits on screen is the page's.
  */
+
+import type { RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+
+/** What a panel may be asked again on: its layers' filters, the map's view. */
+export { REFRESH_ON, type RefreshOn } from "@agentic-workspace/definition/app-definition.js";
 
 export interface WorkspacePanel<S> {
   readonly key: string;
@@ -24,13 +30,10 @@ export interface WorkspacePanel<S> {
   readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
-  /** Which edge of the map it first goes to, as the Host chose for what it shows: wide things below. Right when absent. */
+  /** Which edge of the map it first goes to, as the Host chose for what it shows (wide things below). Right when absent. */
   readonly edge?: "bottom";
 }
 
-/** What a panel may be asked again on: its layers' filters, the map's view. */
-export type RefreshOn = "filter" | "view";
-export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
 export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;

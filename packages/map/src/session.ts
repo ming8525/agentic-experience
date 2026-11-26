@@ -167,6 +167,13 @@ export interface MapSession {
    * a refusal or a failure is thrown.
    */
   requery(id: string): Promise<MapResult>;
+  /** What a query was called with, for the app to keep how a result is made (a `Widget`). */
+  askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
+  /**
+   * Runs a query the app kept, as the model would call it, as a new result;
+   * nothing on the map moves. A refusal or a failure is thrown.
+   */
+  replay(args: Readonly<Record<string, unknown>>): Promise<MapResult>;
   /** Whether a result ran inside its layer's filter, and the view it followed, as they are now. */
   isCurrent(id: string): boolean;
   /**
@@ -371,6 +378,8 @@ async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<
 export interface MapSessionOptions {
   /** Layers the schema does not give whole (`SchemaIndex.describeFirst`): each is described before it is used. */
   readonly describeFirst?: readonly string[];
+  /** The map is someone else's to move: queries neither highlight nor zoom (the builder drafting a widget beside the preview). */
+  readonly still?: boolean;
 }
 
 /** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
@@ -390,7 +399,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   let focus: Focus | null = null;
   /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
   const places: FoundPlace[] = [];
-  /** What each result that ran inside its layer's filter or the view was asked with, to ask it again. */
+  /** What each result was asked with, to ask it again. */
   const askedWith = new Map<string, Record<string, unknown>>();
 
   /** Highlights these features, none clearing it, and says so to whoever follows it. */
@@ -769,8 +778,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       + ` The user is shown this under the answer. If the question did not ask for it, ${what === "query" ? "query" : "set the filter"} again without it.`];
   }
 
-  /** `again`: the result this asks again, keeping what it kept and leaving the map alone. */
-  async function query(args: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult): Promise<Outcome> {
+  /** `again`: the result this asks again, keeping what it kept; `still`: the map is left alone, as it is by `again`. */
+  async function query(args: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const description = requiredString(args, "description");
     const asked = optionalString(args, "where");
@@ -809,8 +818,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: groups?.calculated ?? [] };
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
-    const highlight = !again && (optionalBoolean(args, "highlight") ?? true);
-    const zoom = !again && (optionalBoolean(args, "zoom") ?? true);
+    const highlight = !still && !options.still && (optionalBoolean(args, "highlight") ?? true);
+    const zoom = !still && !options.still && (optionalBoolean(args, "zoom") ?? true);
     const limitValue = args["limit"];
     if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
       throw new Refusal('"limit" must be a positive integer');
@@ -934,7 +943,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
     });
-    if (result.layerFilter !== undefined || result.view) askedWith.set(result.id, args);
+    askedWith.set(result.id, args);
     hooks.onResult?.(result);
 
     let mapNote = "";
@@ -1357,9 +1366,15 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     async requery(id) {
       const before = results.get(id);
       const args = askedWith.get(id);
-      if (!before || !args) throw new Error(`${id} ran inside neither its layer's filter nor the view, so nothing new would change it`);
+      if (!before || !args || (before.layerFilter === undefined && !before.view)) throw new Error(`${id} ran inside neither its layer's filter nor the view, so nothing new would change it`);
       let found: MapResult | undefined;
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
+      return found!;
+    },
+    askedOf: (id) => askedWith.get(id),
+    async replay(args) {
+      let found: MapResult | undefined;
+      await query({ ...args }, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, undefined, true);
       return found!;
     },
     isCurrent(id) {

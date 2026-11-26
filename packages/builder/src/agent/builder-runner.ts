@@ -15,6 +15,9 @@
  * Whatever moved the draft — a turn's tools, or an Apply — is drawn after it as
  * a change, with an Undo the runner also answers (`builder-changes.ts`).
  *
+ * Widgets hold the layers of the map they were made on, by id: when the app
+ * moves to another map, kept or rewritten, its widgets go, and its card says so.
+ *
  * A map opened that the app was not written for is drawn as a card asking
  * whether to keep the app for it or rewrite it (`builder-map-change.ts`); the
  * runner remembers the layers of the map the app was written for while it is
@@ -100,6 +103,12 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     append(openingEntry);
   }
 
+  /** The app is written for another map now: its widgets were made on the one before. */
+  function moveTo(itemId: string): void {
+    if (draft.widgets().length > 0) draft.setWidgets([], []);
+    draft.setWrittenFor(itemId);
+  }
+
   /** The map open now, against the one the app was written for: remembered when they are one, a card when they are not. */
   function noticeMap(): void {
     const map = draft.map();
@@ -114,11 +123,11 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const change = mapChanges.add(from, map.itemId);
     const { surfaceId } = change;
     const view = options.createSurface();
-    view.ingest(mapChangeCard(catalog, change.id, differences, surfaceId));
+    view.ingest(mapChangeCard(catalog, change.id, differences, surfaceId, draft.widgets().length));
     surfaces.set(surfaceId, view);
     append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
     if (differences?.length === 0) {
-      draft.setWrittenFor(map.itemId);
+      moveTo(map.itemId);
       change.kept = true;
       known = map;
     }
@@ -268,7 +277,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         if (transcript.getState().busy) return;
         const change = mapChanges.get(context);
         if (change && draft.map()?.itemId === change.to && draft.writtenFor() === change.from) {
-          draft.setWrittenFor(change.to);
+          moveTo(change.to);
           change.kept = true;
         } else {
           append({ kind: "error", text: "That map is not open, or the app is no longer written for the map before it." });

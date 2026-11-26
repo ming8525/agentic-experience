@@ -2,11 +2,11 @@
  * The layers, and which way their imports may point.
  *
  * ```
- * builder ─→ runtime ─→ map ─→ core
- *    │          ├─────→ web ──↑
- *    ├──────────┼─────→ definition ─→ map, web
- *    ├──────────┼─────→ chat
- *    └──────────┴─────→ a2ui
+ * builder ─→ runtime ─→ app-agent ─→ map ─→ core
+ *    │          │           ├─────→ definition ─→ map, web
+ *    ├──────────┼───────────┼─────→ chat, a2ui
+ *    ├──────────┴───────────┘
+ *    └──────────────────────→ web ──→ core
  * ```
  *
  * `core` is what every program must agree on — the model transport — and has
@@ -17,7 +17,9 @@
  * `arcgis/` directory touches the SDK. `web` is the browser half: sign-in and
  * page chrome. `definition` is what an app is, the contract the builder writes
  * and the runtime reads; `chat` is a conversation as a transcript and on
- * screen, shared by both. `runtime` is the app. `builder` binds an app to a
+ * screen, shared by both. `app-agent` is an app's model at work on a map, with
+ * no page in it: the app runs its turns, and the builder drafts widgets with
+ * it, held to the same checks. `runtime` is the app. `builder` binds an app to a
  * map and previews it with the runtime's own page, and takes nothing else from
  * it; the runtime never imports the builder, so an app can be deployed without
  * it.
@@ -42,7 +44,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "@agentic-workspace/";
 
-type Layer = "core" | "web" | "map" | "definition" | "chat" | "a2ui" | "runtime" | "builder";
+type Layer = "core" | "web" | "map" | "definition" | "chat" | "a2ui" | "app-agent" | "runtime" | "builder";
 
 /** Who each layer is allowed to import from, itself aside. */
 const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
@@ -52,8 +54,9 @@ const MAY_IMPORT: Record<Layer, readonly Layer[]> = {
   definition: ["map", "web"],
   chat: [],
   a2ui: [],
-  runtime: ["core", "web", "map", "definition", "chat", "a2ui"],
-  builder: ["core", "web", "map", "definition", "chat", "a2ui", "runtime"],
+  "app-agent": ["core", "map", "definition", "chat", "a2ui"],
+  runtime: ["core", "web", "map", "definition", "chat", "a2ui", "app-agent"],
+  builder: ["core", "web", "map", "definition", "chat", "a2ui", "app-agent", "runtime"],
 };
 
 /**

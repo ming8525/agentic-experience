@@ -18,8 +18,8 @@ import { builderQuestions } from "@agentic-workspace/builder/agent/builder-openi
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { buildMapSystemPrompt } from "@agentic-workspace/runtime/agent/map-prompt.js";
-import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { buildMapSystemPrompt } from "@agentic-workspace/app-agent/map-prompt.js";
+import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [
