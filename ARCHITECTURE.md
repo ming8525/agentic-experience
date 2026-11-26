@@ -73,11 +73,12 @@ Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cann
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
 after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
 Widgets (`app-agent/widgets.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
-outside itself, with a key, a title and a purpose, stored with the app. The author asks for one in the builder's conversation; `draftWidget` runs the app's agent
-in author mode on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget, and is refused unless
+outside itself, with a key, a title and a purpose, stored with the app. The author asks for them in the builder's conversation; `draftWidget` runs the app's agent
+in author mode once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget, and is refused unless
 the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-The widget is written to the draft at once, with an Undo, and the preview opens with it. When the app opens, the runner opens the layout's widgets: it reruns
+The widgets are written to the draft at once, as one change with an Undo, and the preview opens with them; all written, the builder's turn ends there, its words
+the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's widgets: it reruns
 their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out together as the layout says; one that
 fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
 map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in the preview, and what their hand leaves is

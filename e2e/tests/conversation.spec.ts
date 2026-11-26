@@ -649,16 +649,15 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo; saved, the app opens with it made again from the service before any model call", async ({ page }) => {
+test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo, ending the builder's turn; saved, the app opens with it made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/widgets";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
     model: [
-      { call: "draftWidget", args: { instructions: "How many cases there are of each type." } },
+      { call: "draftWidget", args: { widgets: [{ instructions: "How many cases there are of each type." }] } },
       // The app's assistant, in author mode.
       { call: "queryFeatures", args: byType },
-      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
-      { say: "Added a widget of cases per type." },
+      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -670,9 +669,12 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID } });
   await page.goto("/build?app=widgets");
   const preview = page.locator(".builder-preview"), builder = page.locator(".builder-conversation");
+  // A widget is made on the open map: until it has loaded, draftWidget refuses.
+  await expect(page.getByRole("button", { name: /^Map: / })).toHaveText(/^Map: (?!Loading|Could not load|Choose a map)/);
   const ask = builder.getByRole("textbox", { name: "Ask the builder" });
   await ask.fill("Show the cases per type beside the map."); await ask.press("Enter");
-  await expect(builder.getByText("Added a widget of cases per type.")).toBeVisible();
+  // The turn ends on the widget written: the app's assistant's sentence and the change's card, with no reply of the builder's.
+  await expect(builder.getByText("Cases per type, most first.")).toBeVisible();
   await expect(builder.getByText("Widgets: “Cases per type”")).toBeVisible();
   await expect(builder.getByRole("button", { name: "Undo" })).toBeVisible();
   // The app's assistant was given the instructions, not the builder's conversation.
@@ -689,7 +691,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
   await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
-  expect(stubs.modelRequests, "only the builder's one turn asked the model").toHaveLength(4);
+  expect(stubs.modelRequests, "only the builder's one turn asked the model").toHaveLength(3);
 });
 
 test("what the author arranges in the preview is the app's layout: a widget dragged below the map opens there, one closed opens only from the Widgets menu, and none of it asks the model", async ({ page }) => {

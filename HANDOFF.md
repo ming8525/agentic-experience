@@ -33,9 +33,11 @@ conversation can still make anything else. Decided:
   widget is taken (`captureWidget`): a number its queries do not ask; a date compared to a literal day;
   a `base` of a feature result or one row; a button naming features by id, a row by position or a found
   place; a query near a found place. A base of a whole breakdown is its condition, and is kept.
-- **Made in the builder's conversation.** `draftWidget(instructions, key?)` runs the app's agent in author
-  mode (`packages/app-agent`) on a session that moves nothing, given the definition and the
-  instructions only. It writes at once, with an Undo, like any part; the preview opens with it.
+- **Made in the builder's conversation.** `draftWidget(widgets: [{instructions, key?}])` runs the app's agent
+  in author mode (`packages/app-agent`) once per widget, side by side, each on a session that moves nothing,
+  given the definition and the instructions only. It writes them at once as one change, with an Undo, like
+  any part; the preview opens with them. All written, the builder's turn ends on the change's card and the
+  app's assistant's sentences; one not made leaves the builder to say why.
 - **The author lays them out in the preview by hand**; the arrangement is the layout. A new widget goes
   beside the map; one closed there opens only from the Widgets menu.
 - **Widgets name layers by id**: a map change drops them (said on the card).
@@ -46,14 +48,16 @@ layout as a tree we own (splits with shares, tab groups, the map once), written 
 the preview and set out as the app opens; a Widgets menu in the chat opens any widget with no model
 (slice 2). An app saved with the earlier list layout is refused. A turn is told the widgets; `send_ui`
 takes `widget: key` to open one with no ui written; a variant placed on a widget's key lasts the
-conversation, the Widgets menu included (slice 3).
+conversation, the Widgets menu included (slice 3). A faster `draftWidget`: widgets asked together are made
+side by side, and the builder no longer replies after them (one model request fewer, and none between
+widgets); two live took 23 s and 8 requests.
 
 Next, in order:
 
-1. **A faster `draftWidget`** (agreed to do once widgets are done). It makes at least 4 model requests in
-   a row (the builder's call, the app's query and `send_ui`, the builder's reply) where an answer in the
-   app makes 2, and 5–6 live when an author-mode check refuses; nothing shows until the builder replies.
-   First step: end the builder's turn on a drafted widget with a Host-drawn card, as a proposal does.
+1. `draftWidget` still makes 3 model requests in a row for one widget (the builder's call, the app's query
+   and `send_ui`), 4–5 when an author-mode check refuses, and nothing shows until all are written. Next
+   candidates if it still feels slow: show each widget in the preview as it is written; a smaller
+   author-mode prompt.
 2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
