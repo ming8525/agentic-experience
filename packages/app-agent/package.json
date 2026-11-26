@@ -1,0 +1,22 @@
+{
+  "name": "@agentic-workspace/app-agent",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "An app's model at work on a map: its turns, the checks every surface it sends is held to, and widgets made again from what they were made of. Shared by the app and the builder, which drafts widgets with it.",
+  "exports": {
+    "./*.js": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentic-workspace/a2ui": "workspace:*",
+    "@agentic-workspace/chat": "workspace:*",
+    "@agentic-workspace/core": "workspace:*",
+    "@agentic-workspace/definition": "workspace:*",
+    "@agentic-workspace/map": "workspace:*",
+    "@esri/calcite-ui-icons": "4.6.0",
+    "@langchain/core": "1.3.4"
+  }
+}

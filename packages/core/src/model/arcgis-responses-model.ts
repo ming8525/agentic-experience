@@ -4,8 +4,8 @@
  * `ChatOpenAI({ useResponsesApi: true })` owns the protocol: tool conversion,
  * message history, tool-call pairing and output parsing. Everything this file
  * adds is the part an SDK cannot do for us — ArcGIS header auth with a per-call
- * token, an exact-token echo guard in both directions, hard size limits, a fixed
- * safe error vocabulary, fail-closed validation of the raw response before the
+ * token, an exact-token echo guard in both directions, hard size limits, a few
+ * waits for a busy service (429), a fixed safe error vocabulary, fail-closed validation of the raw response before the
  * SDK is allowed to parse it, and dropping reasoning from the replayed history
  * because the ArcGIS gateway cannot verify its own encrypted reasoning
  * (`stripReasoningFromReplay`).
@@ -142,6 +142,33 @@ function assertConformingRequest(body: unknown): Set<string> {
 
 interface TransportState { calls: number; toolNames: string[] }
 
+/** How long a busy service (429) is waited for when it does not say, before each of the requests that follow. */
+const BUSY_WAITS_MS = [2_000, 4_000, 8_000];
+/** A service that asks for a longer wait is not waited for: the turn says to try again. */
+const MAX_BUSY_WAIT_MS = 30_000;
+
+/** The service answered 429; `waitMs` is its `Retry-After`, when it gave one. Never leaves the hardened fetch. */
+class ServiceBusy {
+  constructor(readonly waitMs: number | undefined) {}
+}
+
+/** `Retry-After` as milliseconds from now: delay-seconds or an HTTP date. */
+function retryAfterMs(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const ms = /^\s*\d+\s*$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
+}
+
+/** Resolves after `ms`, or at once when `signal` aborts; the caller checks which. */
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+    if (signal?.aborted) done();
+  }).then(() => assertNotAborted(signal));
+}
+
 function createHardenedFetch(
   config: ArcGISResponsesConfig,
   endpoint: string,
@@ -160,16 +187,25 @@ function createHardenedFetch(
     try { parsed = JSON.parse(body); } catch { fail("unsupported_options"); }
     state.toolNames = [...assertConformingRequest(parsed)];
 
-    // A refused token gets one refresh and one retry; the body is a string, so it can be resent as is.
-    for (let attempt = 0; ; attempt++) {
+    // A refused token gets one refresh and one retry; a busy service is asked again after the wait it names, or a
+    // growing one, a few times. The body is a string, so it can be resent as is.
+    let refreshed = false;
+    for (let busy = 0; ;) {
       const token = await readToken(signal);
       try { return await send(token); }
       catch (error) {
+        if (error instanceof ServiceBusy) {
+          const wait = error.waitMs ?? BUSY_WAITS_MS[busy];
+          if (busy++ === BUSY_WAITS_MS.length || wait === undefined || wait > MAX_BUSY_WAIT_MS) throw new ArcGISResponsesError("rate_limited");
+          await pause(wait, signal);
+          continue;
+        }
         if (!(error instanceof ArcGISResponsesError) || error.code !== "authentication" || !config.onAuthenticationRejected) throw error;
         let retry = false;
         try { retry = await config.onAuthenticationRejected(token); } catch { /* No retry. */ }
         assertNotAborted(signal);
-        if (!retry || attempt > 0) throw error;
+        if (!retry || refreshed) throw error;
+        refreshed = true;
       }
     }
 
@@ -193,6 +229,7 @@ function createHardenedFetch(
         throw new ArcGISResponsesError("network");
       }
       assertNotAborted(signal);
+      if (response.status === 429) throw new ServiceBusy(retryAfterMs(response.headers.get("retry-after")));
       if (!response.ok) {
         // Do not read error bodies, statusText or the response URL into an error.
         throw new ArcGISResponsesError(isPermissionCode(response.status) ? "permission" : isAuthenticationCode(response.status) ? "authentication" : "http_error");

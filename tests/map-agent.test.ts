@@ -12,11 +12,11 @@ import test from "node:test";
 
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { MAX_ATTEMPTS } from "@agentic-workspace/core/model/turn-agent.js";
-import { createMapAgent, TurnError } from "@agentic-workspace/runtime/agent/map-agent.js";
-import type { MapTurnContext } from "@agentic-workspace/runtime/agent/map-prompt.js";
+import { createMapAgent, TurnError } from "@agentic-workspace/app-agent/map-agent.js";
+import type { MapTurnContext } from "@agentic-workspace/app-agent/map-prompt.js";
 import { composeCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
-import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createFakeMap } from "./support/fake-map.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 

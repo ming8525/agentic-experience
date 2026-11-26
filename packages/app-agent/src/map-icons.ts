@@ -14,7 +14,7 @@ import {
 
 import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
 import type { IconSet } from "@agentic-workspace/a2ui/icon-button.js";
-import type { ClickableAction } from "../agent/actions.js";
+import type { ClickableAction } from "./actions.js";
 
 export const MAP_ICONS = {
   locate: { meaning: "zoom to a feature", path: gpsOn24 },

@@ -26,22 +26,28 @@
  * features are selected — by a row or a button, or clicked on the map; a
  * query's highlight shows an answer, and selects nothing; its filter controls
  * mark the option the layer's filter is set to.
+ *
+ * An app opens with the widgets its layout names (`app-agent/widgets.ts`):
+ * made again here from their queries as the conversation starts, with no
+ * model, and then the conversation's like any other panel.
  */
 
-import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
+import type { Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
 import { describeWorkspace, type RefreshOn, type Workspace } from "../ui/workspace.js";
-import type { MapAgent } from "./map-agent.js";
-import { TurnError } from "./turn-error.js";
-import { boundResults, withResults } from "./result-bindings.js";
+import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
+import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
+import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
+import { openWidget } from "@agentic-workspace/app-agent/widgets.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface TurnSurface {
@@ -64,6 +70,8 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly workspace?: Workspace<S>;
   /** Whether the page has room for the workspace now; asked each turn and each pin. */
   canPlace?(): boolean;
+  /** The app's widgets, the ones it opens with (`layout`), and what their surfaces are compiled and checked by, as a turn's are. */
+  readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout: readonly string[]; readonly sendUi: SendUi };
 }
 
 export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
@@ -94,7 +102,13 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const answers = new Map<string, {
     readonly messages: readonly AgentToRendererMessage[]; readonly title: string; readonly shows: readonly string[]; readonly key: string;
     readonly refreshOn?: readonly RefreshOn[];
+    /** The Express it was accepted from: with `shows`, how it was made. */
+    readonly ui?: string;
+    /** The app's widget it was opened from. */
+    readonly widget?: string;
   }>();
+  /** Widgets of the layout that did not open, as each turn is told. */
+  let widgetsFailed: readonly { readonly key: string; readonly title: string; readonly reason: string }[] = [];
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
 
@@ -194,9 +208,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
     // A table is wide: it reads best under the map.
-    const wide = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
+    const below = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
     workspace.place({
-      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(wide ? { edge: "bottom" as const } : {}),
+      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(below ? { edge: "bottom" as const } : {}),
       ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
     });
     markSelection(answer.key);
@@ -227,6 +241,42 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
   }
 
+  /** The widgets the app opens with, made again before anyone asks; without room for them, they are answers in the chat. */
+  async function openLayout({ widgets, layout, sendUi }: NonNullable<ChatRunnerOptions<S>["widgets"]>): Promise<void> {
+    transcript.setBusy(true);
+    const failed: { key: string; title: string; reason: string }[] = [];
+    try {
+      for (const [index, key] of layout.entries()) {
+        const widget = widgets.find((each) => each.key === key);
+        if (!widget) continue;
+        const surfaceId = `widget-${index + 1}`;
+        try {
+          const opened = await openWidget(widget, session, sendUi, surfaceId);
+          const results = opened.shows.flatMap((id) => session.results.get(id) ?? []);
+          answers.set(surfaceId, {
+            messages: withResults(opened.messages, results), title: widget.title, key: widget.key, shows: opened.shows, ui: opened.ui, widget: widget.key,
+            ...(widget.follows ? { refreshOn: widget.follows } : {}),
+          });
+        } catch (error) {
+          failed.push({ key: widget.key, title: widget.title, reason: error instanceof Error ? error.message : String(error) });
+          continue;
+        }
+        if (canPlace()) {
+          place(surfaceId);
+        } else {
+          const view = options.createSurface();
+          view.ingest(answers.get(surfaceId)!.messages);
+          append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
+        }
+      }
+      for (const { title, reason } of failed) append({ kind: "note", text: `The widget "${title}" did not open: ${reason}` });
+    } finally {
+      widgetsFailed = failed;
+      transcript.setBusy(false);
+    }
+  }
+  const started = options.widgets && options.widgets.layout.length > 0 ? openLayout(options.widgets) : Promise.resolve();
+
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
     if (agent?.model !== connection.model) {
@@ -239,6 +289,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
+    await started;
     if (transcript.getState().busy) return;
     const targets = replyTo && references.get(replyTo);
     if (replyTo && !targets) {
@@ -264,7 +315,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const [schemaText, mapState] = await Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]);
-      const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
+      const told = workspace && canPlace()
+        ? [describeWorkspace(workspace.getState()), ...widgetsFailed.map((widget) => `The app's widget "${widget.key}" (${JSON.stringify(widget.title)}) did not open: ${widget.reason}`)].join("\n")
+        : undefined;
       const outcome = await (await agentFor(connection)).generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
@@ -279,7 +332,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         surface = { id: surfaceId, view };
         answers.set(surfaceId, {
           messages, title: placed?.title ?? text, key: placed?.key ?? surfaceId, shows: boundResults(outcome.surface),
-          ...(placed?.refreshOn ? { refreshOn: placed.refreshOn } : {}),
+          ...(placed?.refreshOn ? { refreshOn: placed.refreshOn } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}),
         });
       }
       const components = componentsOf(outcome.surface);

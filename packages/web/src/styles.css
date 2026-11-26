@@ -405,7 +405,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-steps summary:hover { color: var(--ink); }
 .chat-elapsed { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.7; }
 .chat-steps ol { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; overflow-wrap: anywhere; }
-.chat-error { padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
+.chat-error { white-space: pre-wrap; padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
 /* One box: what you write on top, how it is sent underneath. */
 .chat-composer { padding: 10px 14px 14px; }
 .chat-composer-box { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); box-shadow: 0 1px 2px rgb(18 46 69 / 6%); transition: border-color 120ms, box-shadow 120ms; }

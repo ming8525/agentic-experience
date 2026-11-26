@@ -21,7 +21,11 @@ An app stores only the itemId. It does not record which fields it depends on, no
 ```json
 { "id": "…", "version": 1, "savedAt": "…",
   "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 hexadecimal characters>" },
-                  "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"] } }
+                  "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"],
+                  "widgets": [{ "key": "…", "title": "…", "purpose": "…",
+                                "queries": [{ "id": "r1", "args": { /* queryFeatures' arguments */ } }],
+                                "ui": "<Express>", "follows": ["filter"] }],
+                  "layout": ["…"] } }
 ```
 
 Apps are stored in the browser's `localStorage`, one key per app. To share one, the same JSON is stored as a Portal item; the format does not change.
@@ -29,8 +33,8 @@ Apps are stored in the browser's `localStorage`, one key per app. To share one, 
 ## 3. Structure
 
 ```
-apps/app ─→ builder ─→ runtime ─→ definition ─→ map, web ─→ core
-                               └→ a2ui, chat (depend on no other package)
+apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→ map, web ─→ core
+            builder ─→ app-agent (drafts widgets); app-agent ─→ a2ui, chat (depend on no other package)
             dependency direction checked by tests/boundaries.test.ts
 
 apps/app    one deployment, one document: /login, / (the apps), /build, /?app=id, no reload between pages
@@ -39,10 +43,13 @@ definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
 map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list
-runtime     MapApp (workspace + chat), chat-runner (one surface per turn), map-agent (send_ui's checks and repair),
-            map-prompt, answer-catalog (the app's catalog)
-builder     BuilderPage: the builder conversation on the left (an app proposed whole with proposeApp, then changed part by part, each change undoable),
-            the preview on the right, which is the app itself; MapPicker, AppsPage. Takes only the app's page from runtime
+app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
+            map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
+            answer-catalog (the app's catalog, as the model is told it)
+runtime     MapApp (workspace + chat), chat-runner (one surface per turn; opens the layout's widgets)
+builder     BuilderPage: the builder conversation on the left (an app proposed whole with proposeApp, then changed part by part, each change undoable;
+            widgets drafted by the app's agent in author mode), the preview on the right, which is the app itself; MapPicker, AppsPage.
+            Takes only the app's page from runtime
 ```
 
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
@@ -63,7 +70,16 @@ Clicking a button in a surface:
 
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
-after that the user drags, resizes and closes it. Panels belong to the current conversation, are never stored with the app, and are cleared when it resets.
+after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
+Widgets (`app-agent/widgets.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
+outside itself, with a key, a title and a purpose, stored with the app. The author asks for one in the builder's conversation; `draftWidget` runs the app's agent
+in author mode on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget, and is refused unless
+the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
+on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
+The widget is written to the draft at once, with an Undo, and the preview opens with it. When the app opens, the runner opens the layout's widgets: it reruns
+their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out; one that fails is skipped, with a note,
+and the next turn is told. From then on they belong to the conversation like any other panel; a user's changes are not kept. Widgets name layers by id, so an
+app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
 once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results) and which the user closed,

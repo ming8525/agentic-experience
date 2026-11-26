@@ -22,13 +22,14 @@ import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/chat/transcript.js";
-import { portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import { portalMismatch, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink } from "@agentic-workspace/web/navigation.js";
+import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
@@ -85,6 +86,7 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
   // By value: a preview passes a new definition object every render.
   const catalogs = (definition?.catalogs ?? []).join(",");
   const starters = JSON.stringify(definition?.starters ?? []);
+  const widgets = JSON.stringify({ widgets: definition?.widgets ?? [], layout: definition?.layout ?? [] });
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
@@ -108,16 +110,17 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
         createSurface: createRuntime,
         readConnection: () => readConnection.current(),
         // The model's code loads with the first question, not with the map.
-        createAgent: async (settings, hooks) => (await import("./agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
+        createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
         opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
         workspace,
         canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
+        widgets: { ...(JSON.parse(widgets) as { widgets: Widget[]; layout: string[] }), sendUi: answerSendUi(catalog, session.results) },
       });
       return { runner, error: null };
     } catch (error) {
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [opened, workspace, intent, guidance, catalogs, starters, captureExamples]);
+  }, [opened, workspace, intent, guidance, catalogs, starters, widgets, captureExamples]);
 
   // A changed app is a new conversation (the builder's preview, once the app
   // is edited): the one before stays above it to read, and is never carried
@@ -191,7 +194,7 @@ function AppConversation({ runner, workspace, earlier, connection, review }: Pic
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
   const selected = attachment?.runner === runner ? attachment.quote : undefined;
   const select = (quote?: AnswerQuote) => { setAttachment(quote && { runner, quote }); input.current?.focus(); };
-  return (
+  return (<>
     <ChatView
       source={runner}
       ready={connection.ready}
@@ -219,7 +222,7 @@ function AppConversation({ runner, workspace, earlier, connection, review }: Pic
       })}
       earlier={earlier}
     />
-  );
+  </>);
 }
 
 /** Moves an answer out to the workspace, or brings forward the panel it already is. */

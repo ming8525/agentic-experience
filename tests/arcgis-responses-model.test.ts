@@ -222,7 +222,7 @@ test('the current token never reaches fetch, and a response that echoes it fails
   }
 });
 
-test('HTTP, network, JSON and embedded errors become controlled summaries, read no body and never retry', async () => {
+test('HTTP, network, JSON and embedded errors become controlled summaries, read no body and are not retried, but for a refused token or a busy service', async () => {
   for (const status of [401, 403, 498, 500, 302]) {
     let calls = 0;
     let reads = 0;
@@ -249,6 +249,26 @@ test('HTTP, network, JSON and embedded errors become controlled summaries, read 
     assert.deepEqual(requests.map((r) => (r.init.headers as Record<string, string>)['x-Esri-Authorization']), [`Bearer ${TOKEN}-1`, `Bearer ${TOKEN}-2`]);
     assert.deepEqual(rejected, refused.map((_, i) => `${TOKEN}-${i + 1}`));
   }
+  // A busy service (429) is asked again, the same request, after the wait it names, three times at most; a longer
+  // wait than the transport keeps a turn for, or a cancel while waiting, ends it.
+  const busy = (after: string) => () => new Response(null, { status: 429, headers: { 'Retry-After': after } });
+  for (const [queue, made, outcome] of [
+    [[busy('0'), busy('0'), completed([textItem()])], 3, null],
+    [[busy('0'), busy('0'), busy('0'), busy('0')], 4, 'rate_limited'],
+    [[busy('120')], 1, 'rate_limited'],
+  ] as const) {
+    const { fetch, requests } = stubFetch([...queue]);
+    const reply = createModel({ fetch }).invoke([user()], { callbacks: [] });
+    if (outcome) await assert.rejects(reply, safeError(outcome));
+    else assert.equal((await reply).text, 'Done.');
+    assert.equal(requests.length, made);
+    assert.equal(new Set(requests.map((request) => request.init.body)).size, 1);
+  }
+  const cancel = new AbortController();
+  const { fetch: waiting, requests: waited } = stubFetch([() => { setTimeout(() => cancel.abort(), 0); return busy('20')(); }]);
+  await assert.rejects(createModel({ fetch: waiting }).invoke([user()], { signal: cancel.signal, callbacks: [] }), safeError('aborted'));
+  assert.equal(waited.length, 1);
+
   const offline = createModel({ fetch: async () => { throw new TypeError(`CORS/redirect ${TOKEN}`, { cause: TOKEN }); } });
   await assert.rejects(offline.invoke([user()], { callbacks: [] }), safeError('network'));
   await assert.rejects(createModel({ fetch: async () => new Response(`not JSON ${TOKEN}`) }).invoke([user()], { callbacks: [] }), safeError('invalid_json'));

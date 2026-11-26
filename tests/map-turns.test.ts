@@ -16,10 +16,11 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
-import { createMapAgent } from "@agentic-workspace/runtime/agent/map-agent.js";
+import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
-import { answerCatalog } from "@agentic-workspace/runtime/ui/answer-catalog.js";
+import { APP_CATALOGS, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
+import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
@@ -50,7 +51,10 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
 }
 
 function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
-  room?: { readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean }) {
+  room?: {
+    readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
+    readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout: readonly string[] };
+  }) {
   const map = createFakeMap();
   map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
@@ -77,7 +81,8 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       return createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
-    ...room,
+    ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
+    ...(room?.widgets ? { widgets: { ...room.widgets, sendUi: answerSendUi(appCatalog, session.results) } } : {}),
   });
   return { map, model, runner, surfaces, ingested, built };
 }
@@ -576,4 +581,54 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   await click();
   assert.equal(map.filterOf("crimes"), null);
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
+});
+
+test("a widget is made in author mode from how its surface was made, never what it showed, and nothing true only that day; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
+  const widget = (key: string, title: string, ui: string): ScriptStep => ({ calls: "send_ui", args: { ui, widget: { key, title, purpose: `${title}，按类型` } } });
+  // A number the question asked, said in its description, is not one the answer saw.
+  const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const map = createFakeMap();
+  map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
+  const model = new ScriptedModel([
+    ROBBERIES,
+    widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])'),
+    { calls: "queryFeatures", args: { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" } },
+    widget("recent", "六月以来", "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))"),
+    { calls: "queryFeatures", args: BY_TYPE },
+    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = List(_template($/results/r3/rows, row))'),
+  ]);
+  const author = createMapAgent({ mode: "author", catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
+  const outcome = await author.generate({ userText: "各类型案件数，可筛选", history: [], schema: "", mapState: "", surfaceId: "w", widgets: { have: [] } });
+
+  // The map is the app's users': not filtered, zoomed or moved, and no place is found.
+  assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "findPlace"].includes(name)), false);
+  assert.equal(map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  // What would be true only today is refused, each with what to do, and repaired in the run.
+  const told = model.seen.join("\n");
+  assert.match(told, /a "zoomTo" button names features by their ids/);
+  assert.match(told, /its words state 2, which its queries do not ask for/);
+  assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= DATE '2015-06-01'\)/);
+  // Kept: the query as the model called it and the Express as it sent it, numbered from r1.
+  assert.ok(outcome.widget);
+  assert.deepEqual(outcome.widget.queries, [{ id: "r1", args: BY_TYPE }]);
+  assert.deepEqual([outcome.widget.key, outcome.widget.title, outcome.widget.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
+  assert.match(outcome.widget.ui, /_template\(\$\/results\/r1\/rows, row\)/);
+
+  // Opening: made again with no model and nothing moved on the map; a widget whose query fails is left out, and said.
+  const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
+  const room = createWorkspace<Room>();
+  const opened = setup([{ says: "好的。" }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout: ["types", "gone"] } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);
+  assert.deepEqual(opened.built, [], "no model was asked");
+  assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  assert.deepEqual(opened.surfaces[0]!.errors, []);
+  const note = opened.runner.getState().entries.find((entry) => entry.kind === "note");
+  assert.match(note?.kind === "note" ? note.text : "", /The widget "旧组件" did not open: "已删除的图层" could not be asked/);
+
+  // Then its panel is the conversation's: the turn is told it, and the widget that did not open.
+  await opened.runner.ask("这些是什么？");
+  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
+  assert.match(opened.model.seen[0]!, /The app's widget "gone" \("旧组件"\) did not open/);
 });

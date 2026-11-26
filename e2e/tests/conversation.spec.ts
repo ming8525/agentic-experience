@@ -649,6 +649,49 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
+test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo; saved, the app opens with it made again from the service before any model call", async ({ page }) => {
+  const key = "agentic-workspace/app/widgets";
+  const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  const stubs = await stub(page, {
+    model: [
+      { call: "draftWidget", args: { instructions: "How many cases there are of each type." } },
+      // The app's assistant, in author mode.
+      { call: "queryFeatures", args: byType },
+      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
+      { say: "Added a widget of cases per type." },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "widgets", savedAt: new Date().toISOString(), version: 1, definition: { title: "Case desk", intent: "Help residents follow cases.", map },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID } });
+  await page.goto("/build?app=widgets");
+  const preview = page.locator(".builder-preview"), builder = page.locator(".builder-conversation");
+  const ask = builder.getByRole("textbox", { name: "Ask the builder" });
+  await ask.fill("Show the cases per type beside the map."); await ask.press("Enter");
+  await expect(builder.getByText("Added a widget of cases per type.")).toBeVisible();
+  await expect(builder.getByText("Widgets: “Cases per type”")).toBeVisible();
+  await expect(builder.getByRole("button", { name: "Undo" })).toBeVisible();
+  // The app's assistant was given the instructions, not the builder's conversation.
+  const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
+  expect(authoring).toContain("How many cases there are of each type.");
+  expect(authoring).not.toContain("Show the cases per type beside the map.");
+  // The preview opens as the app will, with the widget made again.
+  const panel = preview.locator('.workspace-panel[data-panel="types"]');
+  await expect(panel).toContainText("BATTERY");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
+  expect(stored.widgets).toEqual([expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] })]);
+  expect(stored.layout).toEqual(["types"]);
+  await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
+  await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
+  expect(stubs.modelRequests, "only the builder's one turn asked the model").toHaveLength(4);
+});
+
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
   const ideas = "Explore app ideas";
   const directions = [
