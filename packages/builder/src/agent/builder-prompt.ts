@@ -24,8 +24,9 @@
 
 import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import {
-  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_LAYOUT, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type Widget,
+  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
+import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { schemaOf, type Schema } from "@agentic-workspace/map/schema-index.js";
 import type { AppProposal } from "./builder-proposal.js";
@@ -53,7 +54,7 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "- the catalogs the app's answers may draw with. Every app's answers have text, lists, cards and the map's buttons; a catalog adds:",
     ...APP_CATALOGS.map((name) => `  - ${name}: ${APP_CATALOG_USES[name]}`),
     `- the starters (at most ${MAX_STARTERS}): when the app opens, its users see what the map holds and these as buttons, and a click asks one. They are how a user who does not know what to ask begins.`,
-    `- the widgets (at most ${MAX_WIDGETS}): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. The first ${MAX_LAYOUT} open with the app; the author arranges them in the preview. The app's assistant can still answer anything else in the chat.`,
+    `- the widgets (at most ${MAX_WIDGETS}): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; the author arranges them around the map in the preview, by hand, and one they close there opens only when a user picks it from the app's Widgets menu. The app's assistant can still answer anything else in the chat.`,
     "",
     "Tools:",
     `- ${PROPOSE_TOOL} shows the author the whole app as a card they apply. An app without an intent, or written for another web map, is written this way first; the tools below refuse until the author has applied one for the map open.`,
@@ -130,7 +131,7 @@ export interface BuilderTurnContext {
   readonly starters: readonly string[];
   /** What the app shows without being asked, and the ones it opens with, by key. */
   readonly widgets: readonly Widget[];
-  readonly layout: readonly string[];
+  readonly layout: LayoutNode | undefined;
   /** The last proposal, while the author has not applied it. */
   readonly proposal?: { readonly id: string; readonly proposal: AppProposal };
 }
@@ -152,7 +153,7 @@ export function buildBuilderTurnMessage(turn: BuilderTurnContext): string {
     `guidance: ${turn.guidance || "(none)"}`,
     `catalogs: ${turn.catalogs.join(", ") || "(none)"}`,
     `starters: ${turn.starters.map((text) => JSON.stringify(text)).join(", ") || "(none)"}`,
-    `widgets: ${turn.widgets.map((widget) => `"${widget.key}" ${JSON.stringify(widget.title)} — ${widget.purpose}${turn.layout.includes(widget.key) ? " (opens with the app)" : ""}`).join("; ") || "(none)"}`,
+    `widgets: ${turn.widgets.map((widget) => `"${widget.key}" ${JSON.stringify(widget.title)} — ${widget.purpose}${layoutKeys(turn.layout).includes(widget.key) ? " (opens with the app)" : ""}`).join("; ") || "(none)"}`,
     ...(turn.proposal
       ? [
         "",

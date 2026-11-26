@@ -27,7 +27,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
   intent, guidance?, catalogs?, starters?, widgets?, layout? } }` — how each widget is made (its
-  queries and Express), never what the map held.
+  queries and Express), never what the map held, and where the ones it opens with go, as the
+  author arranged them by hand in the preview.
 - **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously.
@@ -98,7 +99,8 @@ Covered, one journey per rule: sign-in across reloads, private layers given the 
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 `base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a widget drafted in the builder from the instructions only and
-opened with the saved app before any model call; choosing a map with no model call, app ideas, and a
+opened with the saved app before any model call; a widget dragged below the map in the preview
+opening there, and one closed there opening from the Widgets menu, with no model call; choosing a map with no model call, app ideas, and a
 draft request; a layer lacking a baseline capability; quoting an earlier answer.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
@@ -125,7 +127,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-26): 96/96 tests pass (`pnpm test`), 26/26 stubbed browser journeys pass
+**Automated** (2026-11-26): 97/97 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
 (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
@@ -141,6 +143,10 @@ last seen.
   "the last 30 days, from whatever day the app opens" was stored as `Date >= CURRENT_TIMESTAMP -
   INTERVAL '30' DAY AND Date < CURRENT_TIMESTAMP`, which the hosted service takes (0, the data ending
   in 2015). Saved and reopened, the app showed it before any model request.
+- **Arranging widgets** (11-26): in the preview, "Last 30 days" dragged below the map, the
+  boundary moved and "Arrests" closed; the preview's conversation and map stayed. Saved as
+  `row[column[map 50, Last 30 days 50] 45, Crime types 55]`; the app opened so, and "Arrests"
+  came back from the Widgets menu (FALSE 105, TRUE 29), with no model request on the page.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,

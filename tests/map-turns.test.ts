@@ -18,7 +18,7 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { APP_CATALOGS, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { APP_CATALOGS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
@@ -53,7 +53,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
 function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
   room?: {
     readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
-    readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout: readonly string[] };
+    readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode };
   }) {
   const map = createFakeMap();
   map.rows = [[
@@ -618,9 +618,12 @@ test("a widget is made in author mode from how its surface was made, never what 
   // Opening: made again with no model and nothing moved on the map; a widget whose query fails is left out, and said.
   const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
   const room = createWorkspace<Room>();
-  const opened = setup([{ says: "好的。" }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout: ["types", "gone"] } });
+  const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
+  const opened = setup([{ says: "好的。" }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
+  // Opened together, to be set out as the layout says.
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);
+  assert.deepEqual(room.getState().arrangement?.layout, layout);
   assert.deepEqual(opened.built, [], "no model was asked");
   assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.deepEqual(opened.surfaces[0]!.errors, []);
@@ -631,4 +634,10 @@ test("a widget is made in author mode from how its surface was made, never what 
   await opened.runner.ask("这些是什么？");
   assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
   assert.match(opened.model.seen[0]!, /The app's widget "gone" \("旧组件"\) did not open/);
+
+  // Closed, it opens again from the Widgets menu, made again with no model.
+  room.close("types");
+  await opened.runner.openWidget("types");
+  assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "widget-3" }]);
+  assert.equal(opened.model.seen.length, 1);
 });

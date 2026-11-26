@@ -81,7 +81,12 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, widgets: [{ ...widget, ui: "root = List(_template($/results/r2/rows, row))" }] }, /binds r2, which its queries do not make/);
   refused({ ...CHICAGO, widgets: [{ ...widget, purpose: " " }] }, /purpose must say/);
   refused({ ...CHICAGO, widgets: [widget, widget] }, /the key "types" more than once/);
-  refused({ ...CHICAGO, widgets: [widget], layout: ["other"] }, /layout names "other", which is not one of the app's widgets/);
+  const beside = (...parts: unknown[]) => ({ ...CHICAGO, widgets: [widget], layout: { split: "row", parts } });
+  refused(beside({ map: true, share: 60 }, { tabs: ["other"], share: 40 }), /layout names "other", which is not one of the app's widgets/);
+  refused(beside({ map: true, share: 60 }, { tabs: ["types"], share: 30 }), /layout's shares add up to 90, not 100/);
+  refused(beside({ map: true, share: 50 }, { map: true, share: 50 }), /the map once; it has it 2 times/);
+  refused(beside({ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["types"], share: 50 }, { map: true, share: 50 }] }), /a row inside a row/);
+  refused({ ...CHICAGO, widgets: [widget], layout: ["types"] }, /layout is not a map, a tab group or a split/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
 
   // A trailing slash, an upper-case id, surrounding space.

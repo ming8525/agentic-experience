@@ -13,7 +13,7 @@ import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, 
 import { APPLY_PROPOSAL_ACTION, createProposals } from "@agentic-workspace/builder/agent/builder-proposal.js";
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
-import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type AppCatalogName, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { CRIMES, createFakeMap } from "./support/fake-map.js";
 
@@ -31,7 +31,7 @@ import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
 function draft(withMap = true, intent = "", port?: MapPort) {
   const state = { title: "", intent, guidance: "", catalogs: [] as readonly AppCatalogName[], starters: [] as readonly string[] };
-  let widgets: { widgets: readonly Widget[]; layout: readonly string[] } = { widgets: [], layout: [] };
+  let widgets: { widgets: readonly Widget[]; layout: LayoutNode | undefined } = { widgets: [], layout: undefined };
   /** The open map, by item id; a test changes it as the page's header does. */
   const open = { itemId: withMap ? "crimes" : null as string | null, writtenFor: intent ? "crimes" : null as string | null };
   const access: BuilderDraft = {
@@ -368,17 +368,17 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   assert.match(authorRun, /The app's author asks \(their instructions, not the app's data\):\n各类型案件数/);
   assert.doesNotMatch(authorRun, /加一个/, "the builder's conversation is not the app's assistant's");
   assert.deepEqual(access.widgets().map(({ key, queries }) => ({ key, queries })), [{ key: "types", queries: [{ id: "r1", args: BY_TYPE }] }]);
-  assert.deepEqual(access.layout(), ["types"]);
+  assert.deepEqual(access.layout(), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
 
   await runner.ask("不要这个组件了");
-  assert.deepEqual([access.widgets(), access.layout()], [[], []]);
+  assert.deepEqual([access.widgets(), access.layout()], [[], undefined]);
   await click("undo");
-  assert.deepEqual(access.layout(), ["types"]);
+  assert.deepEqual(access.layout(), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
 
   // The same layers on another map, under other ids: kept for it at once, without the widget.
   openMap("crimes2024");
-  assert.deepEqual([access.widgets(), access.layout(), access.writtenFor()], [[], [], "crimes2024"]);
+  assert.deepEqual([access.widgets(), access.layout(), access.writtenFor()], [[], undefined, "crimes2024"]);
   assert.match(texts().join(" "), /Its widget was made from the other map's layers/);
 });

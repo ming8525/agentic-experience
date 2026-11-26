@@ -29,7 +29,9 @@
  *
  * An app opens with the widgets its layout names (`app-agent/widgets.ts`):
  * made again here from their queries as the conversation starts, with no
- * model, and then the conversation's like any other panel.
+ * model, set out together as the layout says, and then the conversation's
+ * like any other panel. Any of its widgets opens again the same way when
+ * the user asks for it (`openWidget`).
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -38,12 +40,13 @@ import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import type { Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
+import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
-import { describeWorkspace, type RefreshOn, type Workspace } from "../ui/workspace.js";
+import { describeWorkspace, type RefreshOn, type Workspace, type WorkspacePanel } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
@@ -70,8 +73,8 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly workspace?: Workspace<S>;
   /** Whether the page has room for the workspace now; asked each turn and each pin. */
   canPlace?(): boolean;
-  /** The app's widgets, the ones it opens with (`layout`), and what their surfaces are compiled and checked by, as a turn's are. */
-  readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout: readonly string[]; readonly sendUi: SendUi };
+  /** The app's widgets, where the ones it opens with go (`layout`), and what their surfaces are compiled and checked by, as a turn's are. */
+  readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode; readonly sendUi: SendUi };
 }
 
 export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
@@ -87,6 +90,8 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   pin(surfaceId: string): void;
   /** Whether an answer may be set out: it binds a result, as one the model places must. */
   canPin(surfaceId: string): boolean;
+  /** Opens one of the app's widgets again, made with no model, as the Host places a panel; not while a turn runs. */
+  openWidget(key: string): Promise<void>;
 }
 
 export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptions<S>): ChatRunner<S> {
@@ -194,8 +199,16 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   function place(surfaceId: string): void {
+    const panel = panelOf(surfaceId);
+    if (!workspace || !panel) return;
+    workspace.place(panel);
+    settle(panel);
+  }
+
+  /** An answer as a panel would show it, drawn afresh. */
+  function panelOf(surfaceId: string): WorkspacePanel<S> | undefined {
     const answer = answers.get(surfaceId);
-    if (!workspace || !answer) return;
+    if (!workspace || !answer) return undefined;
     const view = options.createSurface();
     // Its own copy: a renderer keeps the data model it is given, and a panel's may be asked again.
     const messages = structuredClone(answer.messages);
@@ -209,13 +222,16 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
     // A table is wide: it reads best under the map.
     const below = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
-    workspace.place({
+    return {
       key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(below ? { edge: "bottom" as const } : {}),
       ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
-    });
-    markSelection(answer.key);
-    // Set out again after the map changed: brought up to it.
-    if (refreshes) refresh(answer.key);
+    };
+  }
+
+  /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
+  function settle(panel: WorkspacePanel<S>): void {
+    markSelection(panel.key);
+    if (panel.refreshes) refresh(panel.key);
   }
 
   // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
@@ -241,33 +257,49 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
   }
 
-  /** The widgets the app opens with, made again before anyone asks; without room for them, they are answers in the chat. */
+  let widgetsOpened = 0;
+  /** A widget made again as an answer, under the next widget surface; why not, when it no longer holds. */
+  async function made(widget: Widget, sendUi: SendUi): Promise<{ readonly surfaceId: string } | { readonly reason: string }> {
+    const surfaceId = `widget-${++widgetsOpened}`;
+    try {
+      const opened = await openWidget(widget, session, sendUi, surfaceId);
+      const results = opened.shows.flatMap((id) => session.results.get(id) ?? []);
+      answers.set(surfaceId, {
+        messages: withResults(opened.messages, results), title: widget.title, key: widget.key, shows: opened.shows, ui: opened.ui, widget: widget.key,
+        ...(widget.follows ? { refreshOn: widget.follows } : {}),
+      });
+      return { surfaceId };
+    } catch (error) {
+      return { reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** Without room for a workspace, a widget is an answer in the chat. */
+  function inChat(surfaceId: string): void {
+    const view = options.createSurface();
+    view.ingest(answers.get(surfaceId)!.messages);
+    append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
+  }
+
+  /** The widgets the app opens with, made again before anyone asks and set out together as its layout says. */
   async function openLayout({ widgets, layout, sendUi }: NonNullable<ChatRunnerOptions<S>["widgets"]>): Promise<void> {
     transcript.setBusy(true);
     const failed: { key: string; title: string; reason: string }[] = [];
     try {
-      for (const [index, key] of layout.entries()) {
+      const opened: string[] = [];
+      for (const key of layoutKeys(layout)) {
         const widget = widgets.find((each) => each.key === key);
         if (!widget) continue;
-        const surfaceId = `widget-${index + 1}`;
-        try {
-          const opened = await openWidget(widget, session, sendUi, surfaceId);
-          const results = opened.shows.flatMap((id) => session.results.get(id) ?? []);
-          answers.set(surfaceId, {
-            messages: withResults(opened.messages, results), title: widget.title, key: widget.key, shows: opened.shows, ui: opened.ui, widget: widget.key,
-            ...(widget.follows ? { refreshOn: widget.follows } : {}),
-          });
-        } catch (error) {
-          failed.push({ key: widget.key, title: widget.title, reason: error instanceof Error ? error.message : String(error) });
-          continue;
-        }
-        if (canPlace()) {
-          place(surfaceId);
-        } else {
-          const view = options.createSurface();
-          view.ingest(answers.get(surfaceId)!.messages);
-          append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
-        }
+        const outcome = await made(widget, sendUi);
+        if ("reason" in outcome) failed.push({ key, title: widget.title, reason: outcome.reason });
+        else opened.push(outcome.surfaceId);
+      }
+      if (workspace && layout && canPlace()) {
+        const panels = opened.flatMap((surfaceId) => panelOf(surfaceId) ?? []);
+        workspace.open(panels, layout);
+        panels.forEach(settle);
+      } else {
+        opened.forEach(inChat);
       }
       for (const { title, reason } of failed) append({ kind: "note", text: `The widget "${title}" did not open: ${reason}` });
     } finally {
@@ -275,7 +307,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       transcript.setBusy(false);
     }
   }
-  const started = options.widgets && options.widgets.layout.length > 0 ? openLayout(options.widgets) : Promise.resolve();
+  const started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
@@ -384,6 +416,20 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         return;
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });
+    },
+    async openWidget(key) {
+      await started;
+      const widget = options.widgets?.widgets.find((each) => each.key === key);
+      if (!widget || transcript.getState().busy) return;
+      transcript.setBusy(true);
+      try {
+        const outcome = await made(widget, options.widgets!.sendUi);
+        if ("reason" in outcome) append({ kind: "note", text: `The widget "${widget.title}" did not open: ${outcome.reason}` });
+        else if (canPlace()) place(outcome.surfaceId);
+        else inChat(outcome.surfaceId);
+      } finally {
+        transcript.setBusy(false);
+      }
     },
     canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
     pin(surfaceId) {

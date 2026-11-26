@@ -9,10 +9,11 @@
  *
  * Panels belong to one conversation and live as long as it does: nothing here
  * is stored with the app, whose widgets are made again as they open
- * (`app-agent/widgets.ts`). Where a panel sits on screen is the page's.
+ * (`app-agent/widgets.ts`). Where a panel sits on screen is the page's, but
+ * for the app's layout, which the panels opened with it are set out by.
  */
 
-import type { RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
 export { REFRESH_ON, type RefreshOn } from "@agentic-workspace/definition/app-definition.js";
@@ -44,6 +45,8 @@ export interface WorkspaceState<S> {
   readonly closed: readonly ClosedPanel[];
   /** The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. */
   readonly focus?: { readonly key: string; readonly seq: number };
+  /** How the panels last opened together are to be set out around the map (`open`); `seq` tells one opening from the next. */
+  readonly arrangement?: { readonly layout: LayoutNode; readonly seq: number };
 }
 
 export interface Workspace<S> {
@@ -51,6 +54,8 @@ export interface Workspace<S> {
   subscribe(listener: () => void): () => void;
   /** Shows `panel` under its key, replacing what the key showed. */
   place(panel: WorkspacePanel<S>): void;
+  /** Shows `panels` at once, set out around the map as `layout` says: an app's widgets as it opens. */
+  open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
@@ -85,6 +90,16 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         focus: focusOn(panel.key),
       });
     },
+    open(panels, layout) {
+      const keys = new Set(panels.map((panel) => panel.key));
+      for (const before of state.panels) if (keys.has(before.key)) before.view.dispose();
+      update({
+        panels: [...state.panels.filter((each) => !keys.has(each.key)), ...panels],
+        closed: state.closed.filter((each) => !keys.has(each.key)),
+        ...(state.focus ? { focus: state.focus } : {}),
+        arrangement: { layout, seq: ++seq },
+      });
+    },
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
     },
@@ -101,6 +116,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         panels: state.panels.filter((each) => each !== panel),
         closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
         ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}),
+        ...(state.arrangement ? { arrangement: state.arrangement } : {}),
       });
     },
     clear() {

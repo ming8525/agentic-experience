@@ -43,8 +43,9 @@ import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_LAYOUT, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName,
 } from "@agentic-workspace/definition/app-definition.js";
+import { layoutKeys, normalLayout, withWidget } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
@@ -213,13 +214,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     }
     const { widget } = outcome;
     if (!widget) return `${DRAFT_WIDGET_TOOL} made no widget. The app's assistant said: ${outcome.text || "nothing"}`;
-    const layout = draft.layout();
-    const opens = layout.includes(widget.key) || layout.length < MAX_LAYOUT;
-    draft.setWidgets(revise ? have.map((each) => (each.key === widget.key ? widget : each)) : [...have, widget], opens && !layout.includes(widget.key) ? [...layout, widget.key] : layout);
+    // A new one opens with the app, beside the map, until the author moves or closes it in the preview.
+    draft.setWidgets(revise ? have.map((each) => (each.key === widget.key ? widget : each)) : [...have, widget], revise ? draft.layout() : withWidget(draft.layout(), widget.key));
+    const opens = layoutKeys(draft.layout()).includes(widget.key);
     return [
       `${revise ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
       `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-      opens ? "It opens with the app; the preview shows it." : `It does not open with the app: ${MAX_LAYOUT} widgets already do.`,
+      opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
       ...(outcome.text ? [`The app's assistant said: ${outcome.text}`] : []),
     ].join("\n");
   }
@@ -346,7 +347,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             if (!gone) {
               text = `${REMOVE_WIDGET_TOOL} was refused: the app has no widget ${JSON.stringify(key)}. Its widgets: ${widgetKeys()}.`;
             } else {
-              draft.setWidgets(draft.widgets().filter((widget) => widget !== gone), draft.layout().filter((each) => each !== gone.key));
+              draft.setWidgets(draft.widgets().filter((widget) => widget !== gone), normalLayout(draft.layout(), (each) => each !== gone.key));
               text = `Removed widget "${gone.key}" (${gone.title}). The app's widgets: ${widgetKeys()}.`;
             }
           }

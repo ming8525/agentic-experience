@@ -36,21 +36,24 @@ conversation can still make anything else. Decided:
 - **Made in the builder's conversation.** `draftWidget(instructions, key?)` runs the app's agent in author
   mode (`packages/app-agent`) on a session that moves nothing, given the definition and the
   instructions only. It writes at once, with an Undo, like any part; the preview opens with it.
-- **The author lays them out in the preview by dragging**; the arrangement is the layout.
+- **The author lays them out in the preview by hand**; the arrangement is the layout. A new widget goes
+  beside the map; one closed there opens only from the Widgets menu.
 - **Widgets name layers by id**: a map change drops them (said on the card).
 - No versioning while in development: an app saved with the earlier `start` loses those panels.
 
-Done (slice 1): widgets and a layout (keys that open first, placed by the Host), author mode,
-`draftWidget` and `removeWidget`, opening with no model.
+Done: widgets, author mode, `draftWidget` and `removeWidget`, opening with no model (slice 1); the
+layout as a tree we own (splits with shares, tab groups, the map once), written by the author's hand in
+the preview and set out as the app opens; a Widgets menu in the chat opens any widget with no model
+(slice 2). An app saved with the earlier list layout is refused.
 
 Next, in order:
 
-1. **Arranging by dragging.** The layout becomes a tree we own (splits with shares, tab groups, the map
-   once), written as the author drags in the preview, with no model; the app opens it. This is the
-   layout task, pulled forward.
-2. **Widgets beyond startup.** A turn is told the widgets; `send_ui` takes `widget: key` to open one with
-   no UI generated; a Host-drawn Widgets menu reopens one with no model; a variant placed on a widget's
-   key lasts the session.
+1. **Widgets beyond startup.** A turn is told the widgets; `send_ui` takes `widget: key` to open one with
+   no UI generated; a variant placed on a widget's key lasts the session.
+2. **A faster `draftWidget`** (agreed to do once widgets are done). It makes at least 4 model requests in
+   a row (the builder's call, the app's query and `send_ui`, the builder's reply) where an answer in the
+   app makes 2, and 5–6 live when an author-mode check refuses; nothing shows until the builder replies.
+   First step: end the builder's turn on a drafted widget with a Host-drawn card, as a proposal does.
 3. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live

@@ -35,9 +35,21 @@ export interface MapAppDefinition {
   readonly starters?: readonly string[];
   /** What the app can show without generating: each made again from its queries, with no model, when it opens. */
   readonly widgets?: readonly Widget[];
-  /** The widgets the app opens with, by key, in order. */
-  readonly layout?: readonly string[];
+  /** Where the widgets the app opens with sit around its map, as the author arranged them; one not in it opens only when asked. */
+  readonly layout?: LayoutNode;
 }
+
+/**
+ * A workspace's arrangement, ours rather than a layout library's: the map once,
+ * widgets by key in tab groups (the first tab shown), and splits between them,
+ * each part with its share of the split in percent. The root is a split, since
+ * the map is always there and a layout without a widget is no layout.
+ */
+export type LayoutNode = LayoutMap | LayoutTabs | LayoutSplit;
+export interface LayoutMap { readonly map: true; readonly share?: number }
+export interface LayoutTabs { readonly tabs: readonly string[]; readonly share?: number }
+/** Parts side by side (`row`) or one above another (`column`); a part is never split the same way as its parent. */
+export interface LayoutSplit { readonly split: "row" | "column"; readonly parts: readonly LayoutNode[]; readonly share?: number }
 
 /**
  * A widget: how to make a surface, never what it showed — its queries and its
@@ -74,8 +86,6 @@ export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
 export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_PANEL_TITLE = 60;
 export const MAX_WIDGETS = 12;
-/** Widgets an app opens with at most: more would not fit beside the map. */
-export const MAX_LAYOUT = 6;
 export const MAX_WIDGET_QUERIES = 8;
 export const MAX_WIDGET_PURPOSE = 240;
 export const MAX_WIDGET_UI = 16000;
@@ -146,7 +156,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
   const widgets = value["widgets"] === undefined ? [] : checkWidgets(value["widgets"]);
-  const layout = value["layout"] === undefined ? [] : checkLayout(value["layout"], widgets);
+  const layout = value["layout"] === undefined ? undefined : checkLayout(value["layout"], widgets);
   return {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
@@ -155,7 +165,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
     ...(catalogs.length > 0 ? { catalogs } : {}),
     ...(starters.length > 0 ? { starters } : {}),
     ...(widgets.length > 0 ? { widgets } : {}),
-    ...(layout.length > 0 ? { layout } : {}),
+    ...(layout ? { layout } : {}),
   };
 }
 
@@ -206,14 +216,52 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
   return { key, title: title.trim(), purpose: purpose.trim(), queries: checkedQueries, ui, ...(on.length > 0 ? { follows: on } : {}) };
 }
 
-/** The widgets an app opens with: keys of its widgets, each once, within the limit. */
-export function checkLayout(value: unknown, widgets: readonly Widget[]): string[] {
-  if (!Array.isArray(value) || value.length > MAX_LAYOUT) throw new AppDefinitionError(`layout must be a list of at most ${MAX_LAYOUT} widget keys.`);
-  const unknown = value.find((key) => typeof key !== "string" || !widgets.some((widget) => widget.key === key));
-  if (unknown !== undefined) throw new AppDefinitionError(`layout names ${JSON.stringify(unknown)}, which is not one of the app's widgets.`);
-  const repeated = value.find((key, index) => value.indexOf(key) !== index);
-  if (repeated !== undefined) throw new AppDefinitionError(`layout names "${repeated}" more than once.`);
-  return value as string[];
+/**
+ * A layout as it will be saved: the map once, each key one of the app's
+ * widgets and in it once, every split of two parts or more whose shares are
+ * whole percents adding up to 100.
+ */
+export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutNode {
+  let maps = 0;
+  const seen = new Set<string>();
+  const check = (node: unknown, at: string, share: boolean): LayoutNode => {
+    if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group or a split.`);
+    const { share: given, ...rest } = node;
+    if (share !== (given !== undefined) || (share && !(Number.isInteger(given) && (given as number) > 0 && (given as number) < 100))) {
+      throw new AppDefinitionError(share ? `${at}.share must be a whole percent of its split, from 1 to 99.` : `${at} is not in a split, so it has no share.`);
+    }
+    const shared = share ? { share: given as number } : {};
+    if (rest["map"] === true && Object.keys(rest).length === 1) {
+      maps++;
+      return { map: true, ...shared };
+    }
+    if (Array.isArray(rest["tabs"]) && Object.keys(rest).length === 1) {
+      const tabs = rest["tabs"];
+      if (tabs.length === 0) throw new AppDefinitionError(`${at}.tabs is empty.`);
+      for (const key of tabs) {
+        if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) {
+          throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's widgets.`);
+        }
+        if (seen.has(key)) throw new AppDefinitionError(`layout names "${key}" more than once.`);
+        seen.add(key);
+      }
+      return { tabs: tabs as string[], ...shared };
+    }
+    const { split, parts } = rest;
+    if ((split !== "row" && split !== "column") || !Array.isArray(parts) || Object.keys(rest).length !== 2) {
+      throw new AppDefinitionError(`${at} is not a map, a tab group or a split.`);
+    }
+    if (parts.length < 2) throw new AppDefinitionError(`${at} splits fewer than two parts.`);
+    const checked = parts.map((part, index) => check(part, `${at}.parts[${index}]`, true));
+    if (checked.some((part) => "split" in part && part.split === split)) throw new AppDefinitionError(`${at} has a ${split} inside a ${split}.`);
+    const total = checked.reduce((sum, part) => sum + part.share!, 0);
+    if (total !== 100) throw new AppDefinitionError(`${at}'s shares add up to ${total}, not 100.`);
+    return { split, parts: checked, ...shared };
+  };
+  const layout = check(value, "layout", false);
+  if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
+  if (!("split" in layout)) throw new AppDefinitionError("layout must split the map from at least one widget.");
+  return layout;
 }
 
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */
