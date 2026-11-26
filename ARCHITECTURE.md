@@ -25,7 +25,8 @@ An app stores only the itemId. It does not record which fields it depends on, no
                   "widgets": [{ "key": "…", "title": "…", "purpose": "…",
                                 "queries": [{ "id": "r1", "args": { /* queryFeatures' arguments */ } }],
                                 "ui": "<Express>", "follows": ["filter"] }],
-                  "layout": ["…"] } }
+                  "layout": { "split": "row", "parts": [{ "map": true, "share": 60 },
+                                                        { "tabs": ["…"], "share": 40 }] } } }
 ```
 
 Apps are stored in the browser's `localStorage`, one key per app. To share one, the same JSON is stored as a Portal item; the format does not change.
@@ -46,7 +47,7 @@ map         port.ts the map interface; session.ts tools, click actions, the map 
 app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
             map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
             answer-catalog (the app's catalog, as the model is told it)
-runtime     MapApp (workspace + chat), chat-runner (one surface per turn; opens the layout's widgets)
+runtime     MapApp (workspace + chat), chat-runner (one surface per turn; opens the layout's widgets), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app proposed whole with proposeApp, then changed part by part, each change undoable;
             widgets drafted by the app's agent in author mode), the preview on the right, which is the app itself; MapPicker, AppsPage.
             Takes only the app's page from runtime
@@ -77,8 +78,11 @@ in author mode on a session of its own that moves nothing, given the definition 
 the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
 The widget is written to the draft at once, with an Undo, and the preview opens with it. When the app opens, the runner opens the layout's widgets: it reruns
-their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out; one that fails is skipped, with a note,
-and the next turn is told. From then on they belong to the conversation like any other panel; a user's changes are not kept. Widgets name layers by id, so an
+their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out together as the layout says; one that
+fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
+map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in the preview, and what their hand leaves is
+read back as the layout, keeping only the app's widgets, with no model and without restarting the preview's conversation (`runtime/ui/arrangement.ts`). It is
+set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout opens from the chat's Widgets menu. From then on they belong to the conversation like any other panel; a user's changes are not kept. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;

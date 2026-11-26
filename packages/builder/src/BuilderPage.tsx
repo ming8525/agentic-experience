@@ -31,6 +31,7 @@ import {
   parseDefinition,
   portalMismatch,
   type AppCatalogName,
+  type LayoutNode,
   type MapAppDefinition,
   type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
@@ -51,7 +52,7 @@ import { DefaultMap } from "./DefaultMap.js";
 
 /** What decides "saved": the definition as it would be written, compared as text. */
 function savedForm(definition: Pick<MapAppDefinition, "map" | "intent" | "guidance" | "title" | "catalogs" | "starters" | "widgets" | "layout">): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? [] });
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? null });
 }
 
 type BuilderSurface = AnswerSurface<ReactCatalogComponent>;
@@ -73,7 +74,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [guidance, setGuidanceState] = useState(existing?.guidance ?? "");
   const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
   const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
-  const [widgets, setWidgetsState] = useState<{ readonly widgets: readonly Widget[]; readonly layout: readonly string[] }>({ widgets: existing?.widgets ?? [], layout: existing?.layout ?? [] });
+  const [widgets, setWidgetsState] = useState<{ readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined }>({ widgets: existing?.widgets ?? [], layout: existing?.layout });
   // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
   const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
   const [map, setMap] = useState<BuilderMapContext | null>(null);
@@ -87,6 +88,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   // The builder's tools read and write the definition between renders.
   const current = useRef({ map, title, intent, guidance, catalogs, starters, widgets, writtenFor });
+  /** Widgets and their layout, written together: by the builder's tools, and by the author's hand in the preview. */
+  function writeWidgets(next: { readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined }): void {
+    current.current = { ...current.current, widgets: next };
+    setWidgetsState(next);
+  }
   current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, guidance, catalogs, starters, widgets, writtenFor };
   const latestConnection = useRef(connection);
   latestConnection.current = connection;
@@ -126,11 +132,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       },
       widgets: () => current.current.widgets.widgets,
       layout: () => current.current.widgets.layout,
-      setWidgets: (nextWidgets, nextLayout) => {
-        const next = { widgets: nextWidgets, layout: nextLayout };
-        current.current = { ...current.current, widgets: next };
-        setWidgetsState(next);
-      },
+      setWidgets: (nextWidgets, nextLayout) => writeWidgets({ widgets: nextWidgets, layout: nextLayout }),
       setWrittenFor: (next) => {
         current.current = { ...current.current, writtenFor: next };
         setWrittenForState(next);
@@ -186,7 +188,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
   const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}),
-    ...(widgets.widgets.length > 0 ? { widgets: widgets.widgets } : {}), ...(widgets.layout.length > 0 ? { layout: widgets.layout } : {}) };
+    ...(widgets.widgets.length > 0 ? { widgets: widgets.widgets } : {}), ...(widgets.layout ? { layout: widgets.layout } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
@@ -311,6 +313,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
                 composer.current?.focus();
               },
             }}
+            // What the author arranges in the preview is the app's layout: written at once, with no model and no card.
+            onArranged={(layout) => writeWidgets({ widgets: current.current.widgets.widgets, layout })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");

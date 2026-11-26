@@ -16,7 +16,8 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import type { AppCatalogName, Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
+import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -30,8 +31,8 @@ export interface DraftParts {
   readonly starters: readonly string[];
   /** What the app can show without generating, drafted in this conversation (`draftWidget`). */
   readonly widgets: readonly Widget[];
-  /** The widgets it opens with, by key. */
-  readonly layout: readonly string[];
+  /** Where the widgets it opens with go, as the author arranged them in the preview. */
+  readonly layout: LayoutNode | undefined;
   readonly writtenFor: string | null;
 }
 
@@ -44,7 +45,7 @@ export interface ChangeTarget {
   catalogs(): readonly AppCatalogName[];
   starters(): readonly string[];
   widgets(): readonly Widget[];
-  layout(): readonly string[];
+  layout(): LayoutNode | undefined;
   /** The map the intent was written for, by item id; null with no intent. */
   writtenFor(): string | null;
   setTitle(title: string): void;
@@ -52,7 +53,7 @@ export interface ChangeTarget {
   setCatalogs(catalogs: readonly AppCatalogName[]): void;
   setStarters(starters: readonly string[]): void;
   /** Both at once: a layout names only widgets the app has. */
-  setWidgets(widgets: readonly Widget[], layout: readonly string[]): void;
+  setWidgets(widgets: readonly Widget[], layout: LayoutNode | undefined): void;
   setWrittenFor(itemId: string | null): void;
 }
 
@@ -84,7 +85,7 @@ export function shownParts(parts: ShownParts): Readonly<Record<"title" | "intent
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
     ...(parts.widgets ? {
-      widgets: parts.widgets.map((widget) => `“${widget.title}”${parts.layout?.includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
+      widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
     } : {}),
   };
 }

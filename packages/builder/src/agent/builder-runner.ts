@@ -105,7 +105,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
 
   /** The app is written for another map now: its widgets were made on the one before. */
   function moveTo(itemId: string): void {
-    if (draft.widgets().length > 0) draft.setWidgets([], []);
+    if (draft.widgets().length > 0) draft.setWidgets([], undefined);
     draft.setWrittenFor(itemId);
   }
 

@@ -4,9 +4,12 @@
  *
  * Where a panel first goes is the Host's: beside the map, or below it for
  * something wide (`WorkspacePanel.edge`), joining the panels already on that
- * edge as a tab. After that the user arranges them — drags, resizes,
- * closes — and the Host keeps what they did. The map has no tab, so it cannot
- * be closed or stacked behind a panel; panels may only be split off its edges.
+ * edge as a tab — except the panels an app opens with, which are set out as
+ * its layout says (`ui/arrangement.ts`). After that the user arranges them —
+ * drags, resizes, closes — and the Host keeps what they did; in the builder's
+ * preview, what the author's hand arranged is the app's layout (`arranged`).
+ * The map has no tab, so it cannot be closed or stacked behind a panel; panels
+ * may only be split off its edges.
  *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
  * map view or a chart keeps its state wherever it is dragged.
@@ -16,9 +19,9 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
+import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
+import { dockviewLayout, layoutOf, MAP_PANEL, sameLayout } from "./ui/arrangement.js";
 import type { Workspace, WorkspaceState } from "./ui/workspace.js";
-
-const MAP_PANEL = "map";
 /** The share of the workspace a first panel takes from the map: beside it, or below it. */
 const FIRST_PANEL_SHARE = 0.4;
 const FIRST_BOTTOM_SHARE = 0.35;
@@ -71,10 +74,35 @@ function fitBelow(api: DockviewApi, key: string): void {
   }));
 }
 
-/** Makes the layout show what the workspace holds: new panels placed, gone ones closed, the focus brought forward. */
-function sync(api: DockviewApi, state: WorkspaceState<unknown>, focused: { seq: number }): void {
+/** No tab to drag or close; panels split off its edges but never stack on it. */
+function holdMap(api: DockviewApi): void {
+  const group = api.getPanel(MAP_PANEL)!.group;
+  group.model.header.hidden = true;
+  group.locked = true;
+}
+
+/** What `sync` has done, between calls: the focus brought forward, the arrangement set out, and whether it is setting one out now. */
+interface Synced { seq: number; arranged: number; arranging: boolean }
+
+/**
+ * Makes the layout show what the workspace holds: panels opened together set
+ * out as their layout says, other new panels placed, gone ones closed, the
+ * focus brought forward.
+ */
+function sync(api: DockviewApi, state: WorkspaceState<unknown>, synced: Synced): void {
   for (const panel of [...api.panels]) {
     if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
+  }
+  if (state.arrangement && state.arrangement.seq !== synced.arranged) {
+    synced.arranged = state.arrangement.seq;
+    const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
+    const laid = dockviewLayout(state.arrangement.layout, open, { width: api.width, height: api.height });
+    if (laid) {
+      // The map is moved, never mounted again; a panel the layout leaves out is placed below, as any other.
+      synced.arranging = true;
+      try { api.fromJSON(laid, { reuseExistingPanels: true }); } finally { synced.arranging = false; }
+      holdMap(api);
+    }
   }
   for (const panel of state.panels) {
     const shown = api.getPanel(panel.key);
@@ -96,45 +124,82 @@ function sync(api: DockviewApi, state: WorkspaceState<unknown>, focused: { seq: 
     });
     if (!beside && panel.edge === "bottom") fitBelow(api, panel.key);
   }
-  if (state.focus && state.focus.seq !== focused.seq) {
-    focused.seq = state.focus.seq;
+  if (state.focus && state.focus.seq !== synced.seq) {
+    synced.seq = state.focus.seq;
     api.getPanel(state.focus.key)?.api.setActive();
   }
 }
 
-export function WorkspaceView<S>({ workspace, map, renderPanel }: {
+/** What the author's hand arranged in the preview, read as the app's layout. */
+export interface Arranged {
+  /** The layout as the app has it now: what a change is told from. */
+  readonly layout: LayoutNode | undefined;
+  /** The app's widgets, by key: what a layout keeps of the panels open. */
+  readonly isWidget: (key: string) => boolean;
+  /** The layout as it is, each time the user's hand changed it. */
+  readonly onChange: (layout: LayoutNode | undefined) => void;
+}
+
+export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
   readonly workspace: Workspace<S>;
   /** The map's own element, drawn in the map's place. */
   readonly map: ReactNode;
   readonly renderPanel: (view: S) => ReactNode;
+  readonly arranged?: Arranged;
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
-  const focused = useRef({ seq: 0 });
-  const current = useRef(workspace);
-  current.current = workspace;
+  const synced = useRef<Synced>({ seq: 0, arranged: 0, arranging: false });
+  const current = useRef({ workspace, arranged });
+  current.current = { workspace, arranged };
+  const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!api) return;
-    sync(api, workspace.getState(), focused.current);
-    return workspace.subscribe(() => sync(api, workspace.getState(), focused.current));
+    sync(api, workspace.getState(), synced.current);
+    return workspace.subscribe(() => sync(api, workspace.getState(), synced.current));
   }, [api, workspace]);
+
+  // Read after the user's own hand — a drag, a resize, a close — never after the Host placed or arranged something.
+  useEffect(() => {
+    const root = element.current;
+    if (!api || !root) return;
+    let touched = false;
+    const read = () => requestAnimationFrame(() => {
+      const watching = current.current.arranged;
+      if (!watching) return;
+      const layout = layoutOf(api.toJSON(), watching.isWidget);
+      if (!sameLayout(layout, watching.layout)) watching.onChange(layout);
+    });
+    const touch = () => { touched = true; };
+    const settle = () => { if (touched) { touched = false; read(); } };
+    root.addEventListener("pointerdown", touch, true);
+    window.addEventListener("pointerup", settle, true);
+    const moved = api.onDidMovePanel(read);
+    const dropped = api.onDidDrop(read);
+    const removed = api.onDidRemovePanel(() => { if (!synced.current.arranging) read(); });
+    return () => {
+      root.removeEventListener("pointerdown", touch, true);
+      window.removeEventListener("pointerup", settle, true);
+      moved.dispose(); dropped.dispose(); removed.dispose();
+    };
+  }, [api]);
 
   return (
     <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode }}>
-      <DockviewReact
+      <div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}
         components={COMPONENTS}
         disableFloatingGroups
         onReady={(event) => {
-          const mapPanel = event.api.addPanel({ id: MAP_PANEL, component: "map", title: "Map", renderer: "always" });
-          // No tab to drag or close; panels split off its edges but never stack on it.
-          mapPanel.group.model.header.hidden = true;
-          mapPanel.group.locked = true;
-          // A user's close goes back to the workspace, which holds what is open.
-          event.api.onDidRemovePanel((panel) => { if (panel.id !== MAP_PANEL) current.current.close(panel.id); });
+          event.api.addPanel({ id: MAP_PANEL, component: "map", title: "Map", renderer: "always" });
+          holdMap(event.api);
+          // A user's close goes back to the workspace, which holds what is open; setting out a layout closes nothing.
+          event.api.onDidRemovePanel((panel) => {
+            if (panel.id !== MAP_PANEL && !synced.current.arranging) current.current.workspace.close(panel.id);
+          });
           setApi(event.api);
         }}
-      />
+      /></div>
     </SlotsContext.Provider>
   );
 }

@@ -686,10 +686,54 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   expect(stored.widgets).toEqual([expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] })]);
-  expect(stored.layout).toEqual(["types"]);
+  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
   await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
   expect(stubs.modelRequests, "only the builder's one turn asked the model").toHaveLength(4);
+});
+
+test("what the author arranges in the preview is the app's layout: a widget dragged below the map opens there, one closed opens only from the Widgets menu, and none of it asks the model", async ({ page }) => {
+  const key = "agentic-workspace/app/arranged";
+  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const widgets = [
+    { key: "types", title: "Cases per type", purpose: "Which types are most common.", queries: query("Cases per type"), ui },
+    { key: "again", title: "Types again", purpose: "The same, to arrange.", queries: query("Types again"), ui },
+  ];
+  const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widgets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "arranged", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Case desk", intent: "Help residents follow cases.", map, widgets,
+        layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "again"], share: 40 }] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  await page.goto("/build?app=arranged");
+  const preview = page.locator(".builder-preview");
+  await expect(preview.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+
+  // Dragged by its tab to the map's lower edge: below the map.
+  const map = preview.getByTestId("map");
+  const box = (await map.boundingBox())!;
+  await preview.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect(save).toBeEnabled();
+  // Closed: it no longer opens with the app.
+  await preview.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
+  await save.click();
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition.layout, key);
+  expect(stored).toEqual({ split: "column", parts: [{ map: true, share: expect.any(Number) }, { tabs: ["again"], share: expect.any(Number) }] });
+
+  await page.goto("/?app=arranged");
+  const below = page.locator('.workspace-panel[data-panel="again"]');
+  await expect(below).toContainText("ROBBERY");
+  expect((await below.boundingBox())!.y).toBeGreaterThan((await page.getByTestId("map").boundingBox())!.y + 40);
+  await expect(page.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Open a widget" }).selectOption("types");
+  await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  expect(stubs.modelRequests).toHaveLength(0);
 });
 
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {

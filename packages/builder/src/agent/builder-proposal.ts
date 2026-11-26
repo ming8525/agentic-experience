@@ -113,7 +113,7 @@ export function createProposals(): Proposals {
       if (entry.beforeReview && !sameParts(readParts(target), entry.beforeReview)) return { ok: false, text: "The draft has changed since this suggestion." };
       const { proposal } = entry;
       // Written whole for another map: its widgets were made on the one before.
-      if (target.writtenFor() !== entry.itemId && target.widgets().length > 0) target.setWidgets([], []);
+      if (target.writtenFor() !== entry.itemId && target.widgets().length > 0) target.setWidgets([], undefined);
       target.setTitle(proposal.title);
       target.setIntent(proposal.intent);
       target.setGuidance(proposal.guidance);

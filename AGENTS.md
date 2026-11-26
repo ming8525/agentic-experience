@@ -20,7 +20,7 @@ pnpm dev                      # :5175, needs a human sign-in
 - Prefer the service's own query language, gated by the layer's advertised capabilities, over
   computing in the session or letting the model work around a missing operation.
 - An app stores only `portal` + `itemId`, intent, the author's text and its widgets: how each is
-  made (queries and Express, never what they showed) and which open first; layers, fields and values
+  made (queries and Express, never what they showed) and where the ones it opens with go; layers, fields and values
   are read at runtime, view state belongs to the session. Stored apps are read back
   through `parseDefinition`, which refuses rather than guesses.
 - For a new map tool, check how Experience Builder's data-source agent
@@ -72,7 +72,8 @@ Turns and surfaces:
   closed; panels belong to one conversation. A widget (`app-agent/widgets.ts`) is a surface's source
   that needs nothing outside itself: the layout's widgets are made again as the app opens, with no model
   and nothing moved on the map, through the session's and `send_ui`'s checks; one that fails is left out,
-  said, and told to the turn. A widget refuses what is true only the day it was made: a number its
+  said, and told to the turn. Any other opens from the Widgets menu the same way. The layout is ours
+  (`definition/layout.ts`), not the layout library's; set out, it never mounts the map again. A widget refuses what is true only the day it was made: a number its
   queries do not ask, a fixed date, features or a row by id, a found place. An answer shows in one
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
   panel (`send_ui`'s `place`) or the user moves an answer there; either way only while the page has room
@@ -105,6 +106,8 @@ Builder:
 - Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
   the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
   Widgets name layers by id, so an app moved to another map, kept or rewritten, loses them, and says so.
+- What the author's hand arranges in the preview — a drag, a resize, a close — is the app's layout,
+  written with no model and no card; a Host placement, an answer's panel or a pixel's rounding is not.
 - Choosing a map or opening an app makes no model request.
 - A previous preview conversation is never carried to the model.
 
