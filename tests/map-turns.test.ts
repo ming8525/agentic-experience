@@ -23,7 +23,7 @@ import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
-import { createFakeMap, CRIMES, JUNE_6_2015, type FakeMap } from "./support/fake-map.js";
+import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
@@ -54,11 +54,9 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   room?: {
     readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
     readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode };
-    /** What the map answers, query by query, from the first: a widget opens before a test could set it. */
-    readonly rows?: FakeMap["rows"];
   }) {
   const map = createFakeMap();
-  map.rows = room?.rows ?? [[
+  map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
     { FID: 9, Date: Date.UTC(2015, 4, 2), Primary_Ty: "ROBBERY" },
   ]];
@@ -649,73 +647,6 @@ test("a widget is made in author mode in one call, its queries asked with its su
   await opened.runner.openWidget("types");
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "widget-3" }]);
   assert.equal(opened.model.seen.length, 1);
-});
-
-test("a widget may ask which one: its later queries are asked within the row its Choice chose, inside the layer's filter, over all until then, and a click makes it again within it or all, with no model and nothing done to the map; a Choice outside a widget is refused", async () => {
-  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
-  const PER_YEAR = { layer: "crimes", description: "所选类型每年的案件数", base: "r1/chosen", groupBy: ["Year"], statistics: [{ type: "count", as: "count" }] };
-  const YEARS = "row = Row([Text($Year), Text($count)])\nroot = List(_template($/results/r2/rows, row))";
-  const UI = 'row = Row([Text($Year), Text($count)])\npick = Choice(options=$/results/r1/rows, key="Primary_Ty", all="全部类型")'
-    + "\nroot = Column([pick, List(_template($/results/r2/rows, row))])";
-  const types = [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }];
-  const years = [{ Year: 2015, count: 7 }];
-  const draft = (queries: object[], ui: string, follows = ["filter"]): ScriptStep => ({ calls: "send_ui", args: { queries, ui, widget: { key: "years", title: "每年", purpose: "所选类型每年的案件数", follows } } });
-
-  // Made in author mode: a row fixed by its position, or a choice with nothing to choose it, is refused with what to do.
-  const map = createFakeMap();
-  map.rows = [types, years, types, years, types, years];
-  const model = new ScriptedModel([
-    draft([BY_TYPE, { ...PER_YEAR, base: "r1/2" }], YEARS, []),
-    draft([BY_TYPE, PER_YEAR], YEARS),
-    draft([BY_TYPE, PER_YEAR], UI),
-  ]);
-  const author = createMapAgent({ mode: "author", catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
-  const { widget } = await author.generate({ userText: "所选类型每年的案件数", history: [], schema: "", mapState: "", surfaceId: "w", widgets: { have: [] } });
-  const told = model.seen.join("\n");
-  assert.match(told, /chosen by its position\..*or let the user choose the row: base <id>\/chosen, with a Choice/);
-  assert.match(told, /the queries are asked within r1\/chosen, so the surface has one Choice\(options=\$\/results\/r1\/rows/);
-  // Kept as it chooses, and asked over all while nothing is chosen.
-  assert.deepEqual(widget?.queries, [{ id: "r1", args: BY_TYPE }, { id: "r2", args: PER_YEAR }]);
-  assert.equal(map.queries().at(-1)!.where, "1=1");
-
-  const room = createWorkspace<Room>();
-  const { runner, model: asked, map: opened, surfaces } = setup([
-    { calls: "send_ui", args: { ui: 'root = Choice(options=$/results/r1/rows, key="Primary_Ty", all="全部")' } }, { says: "好的。" },
-  ], CONNECTION, catalog, undefined, {
-    workspace: room, canPlace: () => true, rows: [types, years, types, years, types, years],
-    widgets: { widgets: [widget!], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["years"], share: 40 }] } },
-  });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  const choice = () => {
-    const node = surfaces.at(-1)!.nodes().find((each) => each["type"] === "Choice")!;
-    return { selected: node["selected"], unfiltered: node["unfiltered"] };
-  };
-  assert.deepEqual(choice(), { selected: [], unfiltered: true });
-
-  // A group chosen: the widget is made again within it and set out under its key; no model, and the map is left alone.
-  const panel = surfaces.at(-1)!;
-  await panel.clickRow("pick", 1, "options", "choose");
-  const action = panel.actions.at(-1)!;
-  assert.deepEqual([action.name, action.context], ["chooseInWidget", { ref: "r1/2" }]);
-  await runner.click(action.name, action.context, action.surfaceId);
-  // The group chosen, inside the layer's filter as all of them were: a widget that follows the filter still can.
-  assert.equal(opened.queries().at(-1)!.where, "Primary_Ty = 'THEFT'");
-  assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "years", from: "widget-2" }]);
-  assert.deepEqual(choice(), { selected: [1], unfiltered: false });
-  assert.equal(asked.calls, 0);
-  assert.equal(opened.calls.some((call) => ["goTo", "highlight", "setFilter"].includes(call.method)), false);
-
-  // All of them again.
-  await surfaces.at(-1)!.clickAll("pick");
-  const all = surfaces.at(-1)!.actions.at(-1)!;
-  await runner.click(all.name, all.context, all.surfaceId);
-  assert.equal(opened.queries().at(-1)!.where, "1=1");
-  assert.deepEqual(choice(), { selected: [], unfiltered: true });
-
-  // A Choice outside a widget would choose for nothing.
-  await runner.ask("按类型选");
-  assert.match(asked.seen.join("\n"), /a Choice belongs only in one of the app's widgets/);
 });
 
 test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is what it shows for the rest of the conversation, the Widgets menu included, until the widget is opened by key again", async () => {

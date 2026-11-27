@@ -78,8 +78,6 @@ in author mode once per widget asked, side by side, each on a session of its own
 binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
 as a call would be) and the surface compiled as `openWidget` will when the app opens. It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-A row chosen by the user is not fixed: a query names `<id>/chosen`, `openWidget` asks it within the row of `<id>` a `Choice` chose (kept by its groups) or over
-all, and the chat runner makes the widget again on a click (`CHOOSE_ACTION`).
 Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and the preview opens each as it lands: while nothing was
 asked or filtered there, the conversation is revised rather than started again (`ChatRunner.revise`), so a widget open and unchanged stays as it is and only
 those added or changed are made (one gone is taken away, as no user closed it); otherwise the preview starts a new conversation. All written, the builder's turn ends there, its words
