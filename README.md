@@ -263,9 +263,7 @@ others still shown, naming them; "open the legend" opened it; asked where the (h
 are, the model showed the layer and opened the app's care-facilities widget; "show all the layers
 again" named the three it showed and the four already shown. No group layer, so a group shown with
 its layers was not seen live. The legend first opened over the page beside the narrow preview map;
-now it opens below its button within the map, scrolling (seen at a 1254- and a 418-px map). Open:
-while the layer list was open by hand, Enter in the chat did not send (the legend opened by the model
-did not stop the next question).
+now it opens below its button within the map, scrolling (seen at a 1254- and a 418-px map).
 
 ## Dependencies
 

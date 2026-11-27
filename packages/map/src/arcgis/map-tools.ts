@@ -4,7 +4,7 @@
  * within the map, however narrow it is, scrolling what does not fit. The user's hand on them is as a
  * pan is: no model is asked, and a turn is told which layers are hidden
  * (`MapPort.isVisible`) and which tool is open. A turn may open one too
- * (`MapPort.openTool`). One open at a time.
+ * (`MapPort.openTool`). One open at a time; it never takes the keyboard from the chat.
  */
 
 import "@arcgis/map-components/components/arcgis-expand";
@@ -26,6 +26,8 @@ function expand(icon: MapCornerTool, label: string, content: HTMLElement): HTMLE
   element.label = label;
   element.group = "map-tools";
   element.placement = "bottom-end";
+  // Beside a chat, not over it: an open tool never holds the keyboard, or what the user types next goes to it.
+  element.focusTrapDisabled = true;
   element.append(content);
   return element;
 }
