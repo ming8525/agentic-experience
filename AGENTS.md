@@ -114,7 +114,8 @@ Builder:
   written for the open map. Every turn's writes are one change with an Undo, which
   runs with no model; nothing stands between a write and the draft, and Save is the one confirmation.
 - Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
-  the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
+  the instructions only, on a still session, which offers only the tools `OFFERED_STILL` names and refuses
+  a click: nothing that changes the map or finds a place.
   Its `send_ui` carries the widget's queries, asked through the run's own `queryFeatures`, so what that
   tool refuses or says (a layer to describe, a value the layer lacks) still reaches the model.
   Widgets name layers by id, so an app moved to another map, kept or rewritten, loses them, and says so.

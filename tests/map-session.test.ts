@@ -480,6 +480,15 @@ test("the schema omits the object id field and shows what a field means; past it
   assert.throws(() => createSchemaIndex([CRIMES, CODED], 500), /this map's 2 layers, even outlined, take \d+ characters, over the 500 a turn carries/);
 });
 
+test("a still session moves nothing: it offers only the tools that leave the map as it is and find no place, and refuses a click", async () => {
+  const map = createFakeMap([CRIMES], [STATION]);
+  const session = createMapSession(map, { still: true, describeFirst: ["crimes"] });
+  assert.deepEqual(session.tools().map((tool) => tool.name).sort(), ["describeLayer", "getFieldValues", "queryFeatures"]);
+  const outcome = await session.act("setLayerFilter", { layer: "crimes", where: "Year = 2015" });
+  assert.equal(outcome.ok, false);
+  assert.deepEqual(map.calls, [], "nothing reached the map");
+});
+
 test("a layer not given whole is described before a query or filter uses it, this turn: by name, by a search of what its fields mean, or whole when that fits one reply", async () => {
   const { DESCRIBE_LIMIT } = await import("@agentic-workspace/map/schema-index.js");
   const { TOOL_RESULT_TOKEN_LIMIT } = await import("@agentic-workspace/core/model/turn-agent.js");

@@ -21,6 +21,23 @@ export const MAX_HIGHLIGHT = 1000;
 
 export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "setLayerVisibility" | "openMapTool" | "findPlace";
 
+/**
+ * Whether a still session (`MapSessionOptions.still`) offers a tool: only what leaves the map as it is and needs
+ * nothing found in that session. Every tool is named, so a new one is decided here.
+ */
+export const OFFERED_STILL: Readonly<Record<MapToolName, boolean>> = {
+  describeLayer: true,
+  queryFeatures: true,
+  getFieldValues: true,
+  setLayerFilter: false,
+  clearLayerFilter: false,
+  zoomTo: false,
+  setLayerVisibility: false,
+  openMapTool: false,
+  // A place found is the session's own: nothing asked later finds it again.
+  findPlace: false,
+};
+
 export interface MapToolContract {
   readonly name: MapToolName;
   readonly description: string;

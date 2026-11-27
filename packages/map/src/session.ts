@@ -28,7 +28,7 @@ import {
   MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
-  DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, toolContracts, type MapToolName,
+  DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, toolContracts, type MapToolName,
 } from "./session-tools.js";
 import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
@@ -156,6 +156,8 @@ export interface MapSessionHooks {
 export interface MapSession {
   readonly port: MapPort;
   readonly results: ResultStore;
+  /** Made `still` (`MapSessionOptions.still`): it moves nothing, and offers only what is asked again later the same way. */
+  readonly still: boolean;
   /** The model's tools. Built per turn, so a turn's hooks, and the layers it described, never outlive it. */
   tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
   /**
@@ -383,7 +385,11 @@ async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<
 export interface MapSessionOptions {
   /** Layers the schema does not give whole (`SchemaIndex.describeFirst`): each is described before it is used. */
   readonly describeFirst?: readonly string[];
-  /** The map is someone else's to move: queries neither highlight nor zoom (the builder drafting a widget beside the preview). */
+  /**
+   * The map is someone else's to move, and what is asked is asked again later with nothing of this session (the builder
+   * drafting a widget beside the preview): queries neither highlight nor zoom, actions are refused, and only the tools
+   * `OFFERED_STILL` names are offered.
+   */
   readonly still?: boolean;
 }
 
@@ -1382,6 +1388,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   };
 
   return {
+    still: !!options.still,
     port,
     results,
     tools(hooks = {}, scope) {
@@ -1433,10 +1440,15 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         openMapTool,
         findPlace,
       };
-      return toolContracts(port.geocode !== undefined, describeFirst.size > 0).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
+      return toolContracts(port.geocode !== undefined, describeFirst.size > 0)
+        .filter(({ name }) => !options.still || OFFERED_STILL[name])
+        .map(({ name, description, schema }) => tool(name, description, schema, run[name]));
     },
-    async act(name, args, options) {
-      return guarded(name, () => (name === "zoomTo" ? zoomTo(args, options?.stay) : ACTIONS[name](args)));
+    async act(name, args, actOptions) {
+      return guarded(name, async () => {
+        if (options.still) throw new Refusal("the map is someone else's to move here");
+        return name === "zoomTo" ? zoomTo(args, actOptions?.stay) : ACTIONS[name](args);
+      });
     },
     async requery(id) {
       const before = results.get(id);
