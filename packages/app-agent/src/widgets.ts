@@ -18,7 +18,7 @@
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import { AppDefinitionError, checkWidget, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import type { MapResult } from "@agentic-workspace/map/results.js";
+import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
@@ -44,40 +44,8 @@ export interface OpenedWidget {
   readonly shows: readonly string[];
 }
 
-const RESULT_IN_PATH = /(\/results\/)(r\d+)(?![\w])/g;
-const QUOTED_RESULT = /(["'])(r\d+)\1/g;
-const ROW_HANDLE = /^r\d+\/\d+$/;
 /** A date written as a value: what compares a date field to one day. */
 const DATE_LITERAL = /\b(?:DATE|TIMESTAMP)\s*'[^']*'|'\d{4}-\d{2}-\d{2}[^']*'/i;
-
-/** The results a query names: its base, and the result or row whose features it searches within. */
-function named(args: Readonly<Record<string, unknown>>): string[] {
-  const spatial = args["spatial"] as { result?: unknown; ref?: unknown } | undefined;
-  return [args["base"], spatial?.result, spatial?.ref].flatMap((handle) => typeof handle === "string" ? [handle.trim().split("/")[0]!] : []);
-}
-
-/** A query with the results it names called by the ids `to` gives them. */
-function renamedArgs(args: Readonly<Record<string, unknown>>, to: ReadonlyMap<string, string>): Record<string, unknown> {
-  const copy = structuredClone(args) as Record<string, unknown>;
-  if (typeof copy["base"] === "string") {
-    const [id, row] = copy["base"].trim().split("/");
-    copy["base"] = [to.get(id!) ?? id, ...(row ? [row] : [])].join("/");
-  }
-  const spatial = copy["spatial"] as Record<string, unknown> | undefined;
-  if (typeof spatial?.["result"] === "string") spatial["result"] = to.get(spatial["result"].trim()) ?? spatial["result"];
-  if (typeof spatial?.["ref"] === "string") {
-    const [id, row] = spatial["ref"].trim().split("/");
-    spatial["ref"] = [to.get(id!) ?? id, ...(row ? [row] : [])].join("/");
-  }
-  return copy;
-}
-
-/** Express with the results it binds, and the ones its buttons name, called by the ids `to` gives them. */
-function renamedUi(ui: string, to: ReadonlyMap<string, string>): string {
-  return ui
-    .replace(RESULT_IN_PATH, (whole, prefix: string, id: string) => (to.has(id) ? prefix + to.get(id) : whole))
-    .replace(QUOTED_RESULT, (whole, quote: string, id: string) => (to.has(id) ? quote + to.get(id) + quote : whole));
-}
 
 /** The numbers a text states, as digits: "1,250" and "1250" are one. */
 function numbersIn(text: string): string[] {
@@ -115,13 +83,13 @@ function frozenProblems(
         + " Ask about an area of a layer instead.");
     }
     const base = typeof args["base"] === "string" ? args["base"].trim() : undefined;
-    if (base && ROW_HANDLE.test(base)) {
+    if (base && parseHandle(base)?.row !== undefined) {
       problems.push(`"${description(id)}" is within one row (${base}) of an earlier answer, chosen by its position. Ask with that row's condition in the where clause.`);
     } else if (base && session.results.get(base)?.kind === "features") {
       problems.push(`"${description(id)}" is within the features ${base} found, fixed by their ids. Ask with that condition in the where clause.`);
     }
     const ref = (args["spatial"] as { ref?: unknown } | undefined)?.ref;
-    if (typeof ref === "string" && ROW_HANDLE.test(ref.trim())) {
+    if (typeof ref === "string" && parseHandle(ref)?.row !== undefined) {
       problems.push(`"${description(id)}" is within the features one row (${ref.trim()}) of an earlier answer counted, chosen by its position.`
         + " Ask within them by spatial { layer, where } with that row's condition.");
     }
@@ -138,7 +106,7 @@ function frozenProblems(
   }
   for (const { name, context } of eventsOf(componentsOf(source.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
-      if (typeof value === "string" && ROW_HANDLE.test(value.trim())) {
+      if (typeof value === "string" && parseHandle(value)?.row !== undefined) {
         problems.push(`a "${name}" button names row ${value.trim()} by its position. Bind it to the row ($ref inside the row's template).`);
       } else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || Array.isArray(value))) {
         problems.push(`a "${name}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`);
@@ -178,21 +146,21 @@ export function captureWidget(
       return;
     }
     asked.set(id, args);
-    named(args).forEach(visit);
+    handlesOf(args).map(resultOf).forEach(visit);
   };
   source.shows.forEach(visit);
   problems.push(...frozenProblems(source, [meta.title, meta.purpose], asked, session));
   if (problems.length > 0) return { problems: [...new Set(problems)] };
 
   // Numbered in the order they ran: one names only those before it, and opening mints them in the same order.
-  const order = [...asked.keys()].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
-  const to = new Map(order.map((id, index) => [id, `r${index + 1}`]));
+  const order = [...asked.keys()].sort((a, b) => parseHandle(a)!.n - parseHandle(b)!.n);
+  const to = new Map(order.map((id, index) => [id, resultId(index + 1)]));
   try {
     return {
       widget: checkWidget({
         ...meta,
-        queries: order.map((id) => ({ id: to.get(id), args: renamedArgs(asked.get(id)!, to) })),
-        ui: renamedUi(source.ui, to),
+        queries: order.map((id) => ({ id: to.get(id), args: renamedHandles(asked.get(id)!, to) })),
+        ui: renamedResultsIn(source.ui, to),
         ...(source.follows ? { follows: source.follows } : {}),
       }),
     };
@@ -214,12 +182,12 @@ export async function openWidget(
   const to = new Map<string, string>();
   for (const { id, args } of widget.queries) {
     try {
-      to.set(id, (await ask(renamedArgs(args, to))).id);
+      to.set(id, (await ask(renamedHandles(args, to))).id);
     } catch (error) {
       throw new Error(`"${String(args["description"] ?? id)}" could not be asked: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  const ui = renamedUi(widget.ui, to);
+  const ui = renamedResultsIn(widget.ui, to);
   const messages = sendUi.parse({ ui }, surfaceId);
   const stray = boundResults(messages).find((id) => ![...to.values()].includes(id));
   if (stray) throw new Error(`the surface binds ${stray}, which none of its queries makes: bind ${widget.queries.map(({ id }) => id).join(", ")}, its queries in order`);

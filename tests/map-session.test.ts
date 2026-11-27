@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MAX_RESULT_ROWS, resultDataModel } from "@agentic-workspace/map/results.js";
+import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
@@ -810,4 +810,15 @@ test("a query that keeps an earlier question's condition, retyped or named by ha
   // Parts under an OR, or a BETWEEN's AND, are one condition; one not asked before keeps nothing.
   await ask({ where: "Date BETWEEN DATE '2015-05-01' AND DATE '2015-05-31' OR Arrest = 'true'" });
   assert.equal(produced[5]!.kept, undefined);
+});
+
+test("a handle is a result's id or a row's ref, and renaming the results moves every place a query or a surface names them, a row keeping its number", () => {
+  assert.deepEqual(parseHandle(" r12/3 "), { id: "r12", n: 12, row: 3 });
+  assert.deepEqual(["r0", "r1/0", "r1x", "R1"].map(parseHandle), [undefined, undefined, undefined, undefined]);
+  const to = new Map([["r4", "r1"], ["r7", "r2"]]);
+  const args = { layer: "a", base: "r4/2", spatial: { result: "r7", ref: "r9/1" } };
+  assert.deepEqual(renamedHandles(args, to), { layer: "a", base: "r1/2", spatial: { result: "r2", ref: "r9/1" } });
+  assert.equal(args.base, "r4/2", "the query given is not changed");
+  assert.equal(renamedResultsIn('t = Text($/results/r4/total)\nb = Button(Text("x"), action=Event("zoomTo", {result: "r7"}))\nu = Text($/results/r40/total)', to),
+    't = Text($/results/r1/total)\nb = Button(Text("x"), action=Event("zoomTo", {result: "r2"}))\nu = Text($/results/r40/total)');
 });

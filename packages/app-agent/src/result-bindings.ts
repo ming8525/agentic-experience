@@ -13,7 +13,7 @@
 import type { ComposedCatalog, SurfaceCheck, SurfaceProblem } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { absolutePaths, componentsOf, dataWrites, eventsOf, templateScopes } from "@agentic-workspace/a2ui/tree.js";
-import { parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { parseHandle, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {
@@ -35,9 +35,9 @@ export function surfaceTargets(messages: readonly AgentToRendererMessage[], stor
     if (name !== "zoomTo" && name !== "setLayerFilter") return [];
     const handle = context?.ref ?? context?.result;
     if (typeof handle !== "string") return [];
-    const match = /^(r\d+)(?:\/([1-9]\d*))?$/.exec(handle.trim());
-    const result = match && store.get(match[1]!);
-    return result && (!match[2] || result.rowConditions?.[Number(match[2]) - 1]) ? [handle.trim()] : [];
+    const named = parseHandle(handle);
+    const result = named && store.get(named.id);
+    return result && (named.row === undefined || result.rowConditions?.[named.row - 1]) ? [handle.trim()] : [];
   });
   return [...new Set([...bindings, ...actions])];
 }

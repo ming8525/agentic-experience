@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-27
+# HANDOFF — 2026-11-28
 
-`develop` holds everything through PR #57. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #66. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 

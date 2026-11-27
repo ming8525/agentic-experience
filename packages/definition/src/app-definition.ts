@@ -18,6 +18,7 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
+import { handlesOf, parseHandle, resultId, resultsBoundIn } from "@agentic-workspace/map/results.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -169,9 +170,6 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   };
 }
 
-/** A result's id in a surface's paths and in another query's handles. */
-const NAMED_RESULT = /\/results\/(r\d+)(?![\w])/g;
-
 /**
  * Widgets as they will be saved: each its own key, within the limits. Their
  * shape is checked here; whether their queries and surfaces hold is the map's
@@ -198,16 +196,15 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
     throw new AppDefinitionError(`${at}.queries must be a list of 1 to ${MAX_WIDGET_QUERIES} queries: a widget shows what it asks.`);
   }
   const checkedQueries = queries.map((query, index): WidgetQuery => {
-    const id = `r${index + 1}`;
+    const id = resultId(index + 1);
     if (!isRecord(query) || query["id"] !== id) throw new AppDefinitionError(`${at}.queries[${index}] must have id "${id}": queries are numbered in order.`);
     if (!isRecord(query["args"])) throw new AppDefinitionError(`${at}.queries[${index}].args must be the query's arguments.`);
-    const named = [...JSON.stringify(query["args"]).matchAll(/"(?:base|result|ref)":"(r\d+)/g)].map((match) => match[1]!);
-    const later = named.find((other) => Number(other.slice(1)) > index);
+    const later = handlesOf(query["args"]).find((handle) => (parseHandle(handle)?.n ?? 0) > index);
     if (later) throw new AppDefinitionError(`${at}.queries[${index}] names ${later}, which is not an earlier query.`);
     return { id, args: query["args"] };
   });
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_WIDGET_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_WIDGET_UI} characters.`);
-  const unknown = [...ui.matchAll(NAMED_RESULT)].map((match) => match[1]!).find((id) => Number(id.slice(1)) > checkedQueries.length || id === "r0");
+  const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedQueries.length);
   if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its queries do not make.`);
   if (follows !== undefined && !(Array.isArray(follows) && follows.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
     throw new AppDefinitionError(`${at}.follows takes some of ${REFRESH_ON.join(", ")}.`);

@@ -103,7 +103,7 @@ Turns and surfaces:
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches
   `onAction`, so it would miss the transcript.
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, `/results/<id>`
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, `/results/<id>` and handles
   `results.ts`.
 
 Builder:

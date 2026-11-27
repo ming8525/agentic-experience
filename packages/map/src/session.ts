@@ -25,7 +25,7 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, toolContracts, type MapToolName,
@@ -774,7 +774,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   function keptFrom(earlier: Earlier, args: Record<string, unknown>, asked: string | undefined, handle: string | undefined): KeptCondition[] {
     const kept: KeptCondition[] = [];
     const named = (handle: string) => {
-      const result = results.get(handle.split("/")[0]!);
+      const result = results.get(resultOf(handle));
       if (!result) return;
       if (earlier.results.has(result.id)) kept.push({ from: handle, description: result.description });
       kept.push(...result.kept ?? []);
@@ -785,7 +785,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     if (typeof spatial["ref"] === "string") named(spatial["ref"].trim());
     const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
     if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
-    const before = results.list().filter((result) => earlier.results.has(result.id) && !kept.some((entry) => entry.from.split("/")[0] === result.id)).reverse();
+    const before = results.list().filter((result) => earlier.results.has(result.id) && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
     for (const part of conjuncts(asked ?? "1=1")) {
       const source = before.find((result) => conjuncts(result.condition.where).some((clause) => sameClause(clause) === sameClause(part)));
       if (source) kept.push({ from: source.id, description: source.description, where: part });
@@ -1168,14 +1168,14 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       return ids.length ? quoteList(ids) : "none";
     };
     if (ref !== undefined) {
-      const match = /^(r\d+)\/(\d+)$/.exec(ref.trim());
-      const result = match ? results.get(match[1]!) : undefined;
-      const row = result?.rowConditions?.[Number(match![2]) - 1];
+      const handle = parseHandle(ref);
+      const result = handle?.row !== undefined ? results.get(handle.id) : undefined;
+      const row = result?.rowConditions?.[handle!.row! - 1];
       if (!result || !row) {
         throw new Refusal(`${said}"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
           + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
       }
-      return { id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${match![2]} of result ${result.id} (${result.description})` };
+      return { id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${handle!.row} of result ${result.id} (${result.description})` };
     }
     const result = results.get(resultId!.trim());
     if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
@@ -1521,7 +1521,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       }
       if (!selected && focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
       const earlier = selected
-        ? results.list().filter(result => selected.some(handle => handle.split("/")[0] === result.id))
+        ? results.list().filter(result => selected.some(handle => resultOf(handle) === result.id))
         : results.list().slice(-8);
       if (earlier.length > 0) {
         lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran):`);

@@ -39,7 +39,7 @@ import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-work
 import { TurnError } from "./turn-error.js";
 
 export { TurnError };
-import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
+import { replyScope, resultId, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, PANEL_KEY, REFRESH_ON, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi, refreshProblem } from "./answer-checks.js";
@@ -155,7 +155,7 @@ function queriesOf(args: unknown): Widget["queries"] {
   }
   const bad = queries.findIndex((query) => !query || typeof query !== "object" || Array.isArray(query));
   if (bad >= 0) throw new Error(`queries[${bad}] is not queryFeatures' arguments`);
-  return queries.map((args: Record<string, unknown>, index) => ({ id: `r${index + 1}`, args }));
+  return queries.map((args: Record<string, unknown>, index) => ({ id: resultId(index + 1), args }));
 }
 
 /** For a conversation's `send_ui`, when the app has widgets: one to open instead of writing ui. */
