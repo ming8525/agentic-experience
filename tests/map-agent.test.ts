@@ -51,11 +51,11 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   assert.doesNotMatch(refusal, /What to do:/);
   assert.match(refusal, /2 attempts left/);
 
-  // The map's tools and the send tool, plus the two the harness refuses to
-  // drop. Forcing the send tool would end composition: a second query whose
+  // The map's tools and the send tool, plus the harness's read_file, for a
+  // tool result too long to inline; never task, which has no subagent. Forcing the send tool would end composition: a second query whose
   // argument comes out of the first could never be made.
   assert.deepEqual([...model.boundTools].sort(), [
-    "clearLayerFilter", "getFieldValues", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "task", "zoomTo",
+    "clearLayerFilter", "getFieldValues", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "zoomTo",
   ]);
   assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), []);
 });

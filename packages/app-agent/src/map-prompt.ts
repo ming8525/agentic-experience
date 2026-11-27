@@ -21,25 +21,26 @@ import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
 const RESULT = `$${resultPath("<id>")}`;
 
-const RULES: readonly string[] = [
+/** Rules for every run; those marked `answer` only for a conversation, whose tools and turns they are about. */
+const RULES: readonly (string | { readonly answer: string })[] = [
   "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
   "Reply in the language the user wrote in, in plain text: no Markdown, which is shown as typed.",
   "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
   + " are case-sensitive and often codes: a stored 'Y' or 'FALSE' is not yes or false.",
-  "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
-  "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
+  { answer: "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features." },
+  { answer: "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
   + " asks to see a subset on the map, not to answer a question. To answer about features a filter hides, query with"
-  + " ignoreFilter rather than clearing a filter the user set.",
+  + " ignoreFilter rather than clearing a filter the user set." },
   "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
   + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
-  "A place the user names that no layer holds — an address, a landmark — is found with findPlace, when it is offered,"
-  + " never placed from memory. It is a point: near it takes a distance; in an area needs a layer whose features are that area.",
-  "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
+  { answer: "A place the user names that no layer holds — an address, a landmark — is found with findPlace, when it is offered,"
+  + " never placed from memory. It is a point: near it takes a distance; in an area needs a layer whose features are that area." },
+  { answer: "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
   + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
-  + " earlier result's where clause to narrow it.",
-  "A question that does not refer to an earlier one keeps none of its conditions — a time, a place, a value: it is about"
+  + " earlier result's where clause to narrow it." },
+  { answer: "A question that does not refer to an earlier one keeps none of its conditions — a time, a place, a value: it is about"
   + " what the question says. If it is unclear whether the user means them, ask. Whatever an answer keeps from an earlier"
-  + " question is shown to the user under it.",
+  + " question is shown to the user under it." },
   "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"
   + " how much and of what.",
 ];
@@ -51,13 +52,17 @@ const RULES: readonly string[] = [
  * checks are where the app stands today, not fixed rules: change them with
  * what live runs show.
  */
-const SURFACE_RULES: readonly string[] = [
+const SURFACE_RULES: readonly (string | { readonly answer: string } | { readonly author: string })[] = [
   "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
   + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
   + " button that clears it.",
-  `A surface binds results at the paths each query reported (${RESULT}/rows, ${RESULT}/total,`
-  + ` ${RESULT}/description) — this turn's, or an earlier one the map state lists. An earlier result holds what it`
-  + " matched when it ran; if the map's filter has changed since, say which it is.",
+  { answer: `A surface binds results at the paths each query reported (${RESULT}/rows, ${RESULT}/total,`
+    + ` ${RESULT}/description) — this turn's, or an earlier one the map state lists. An earlier result holds what it`
+    + " matched when it ran; if the map's filter has changed since, say which it is." },
+  { author: `A widget's surface binds its queries' results, r1, r2… in the order of queries, at ${RESULT}/rows, ${RESULT}/total`
+    + ` and ${RESULT}/description. A row has, as columns: for a feature query, objectId, its outFields (all fields without`
+    + " them) and each calculated column's as; for statistics, ref, the groupByArea label field, the groupBy fields and each"
+    + " statistic's as. Dates come as text." },
   `To show rows, repeat one template over the rows array: row = Row([...]) and List(_template(${RESULT}/rows, row)).`
   + " Inside the template, paths are relative to the row: $Year, $objectId. One row's value is"
   + ` ${RESULT}/rows/<n>/<column>, e.g. a single statistic: $${resultPath("r2", "rows", 0, "count")}.`,
@@ -122,6 +127,12 @@ const SHAPE_NOTES: readonly string[] = [
 /** A conversation with the app's user, or a run that makes a widget for its author (`MapAgentOptions.mode`). */
 export type MapAgentMode = "answer" | "author";
 
+/** The rules for `mode`, numbered. */
+function numbered(rules: readonly (string | { readonly answer: string } | { readonly author: string })[], mode: MapAgentMode): string[] {
+  return rules.flatMap((rule) => typeof rule === "string" ? [rule] : "answer" in rule ? (mode === "answer" ? [rule.answer] : []) : (mode === "author" ? [rule.author] : []))
+    .map((rule, index) => `${index + 1}. ${rule}`);
+}
+
 export interface MapSystemPromptOptions {
   readonly mode?: MapAgentMode;
   readonly intent: string;
@@ -145,19 +156,21 @@ export function buildMapSystemPrompt({ mode = "answer", intent, guidance, sendTo
     ...(guidance ? [`Answer preference: ${guidance}`] : []),
     "",
     author
-      ? "A run goes: call the map tools that find what the widget shows (a later call may use what an earlier one returned),"
-        + ` then call ${sendTool} once with its surface, widget {key, title, purpose} and, as its say, one short sentence; the`
-        + ` run ends when the widget is accepted. If ${sendTool} refuses, read what it says, fix that, and call it again.`
+      ? "A run goes: look first only at what you need and have not seen — getFieldValues for a string value a where clause"
+        + ` compares — then call ${sendTool} once with the widget's queries (queryFeatures' arguments, in order), its surface`
+        + " binding their results as r1, r2…, widget {key, title, purpose} and, as its say, one short sentence. The app asks the"
+        + ` queries as your own calls would be, and the run ends when the widget is accepted. If ${sendTool} refuses, read what`
+        + " it says, fix that, and call it again."
       : "A turn goes: call whichever map tools answer what the user asked (none, one, or several — a later call may use what an"
         + ` earlier one returned), then either answer in a sentence, or call ${sendTool} once with a surface and, as its say,`
         + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
         + " and call it again.",
     "",
     "== Rules ==",
-    ...RULES.map((rule, index) => `${index + 1}. ${rule}`),
+    ...numbered(RULES, mode),
     "",
     "== Surfaces ==",
-    ...[...SURFACE_RULES, ...(author ? [] : PANEL_RULES)].map((rule, index) => `${index + 1}. ${rule}`),
+    ...numbered([...SURFACE_RULES, ...(author ? [] : PANEL_RULES)], mode),
     "",
     ...(author ? ["== Widgets ==", ...WIDGET_RULES(sendTool).map((rule, index) => `${index + 1}. ${rule}`), ""] : []),
     "== Shapes that read well (preferences, not templates: take what fits, compose the rest) ==",

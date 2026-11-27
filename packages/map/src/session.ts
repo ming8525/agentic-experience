@@ -929,6 +929,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     const presented = present(layer, rows, dateColumns, features)
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
+    const unheld = presented.length === 0 && total === 0 ? await unseenValues(layer, asked) : [];
     const result = results.add({
       layerId: layer.id,
       description,
@@ -940,6 +941,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       total,
+      ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
     });
@@ -980,7 +982,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       `Bind these paths to show the values — one row's at ${path}/rows/<n>/<column> — rather than typing them; the words about them are yours.`,
       ...(presented.length > 0
         ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
-        : ["No rows.", ...(total === 0 ? await unseenValues(layer, asked) : [])]),
+        : ["No rows.", ...unheld]),
     ].join("\n");
     return { text, focus: { id: result.id, text: description, layerId: layer.id } };
   }

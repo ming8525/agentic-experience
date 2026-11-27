@@ -18,6 +18,7 @@
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import { AppDefinitionError, checkWidget, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
@@ -194,21 +195,26 @@ export function captureWidget(
 }
 
 /**
- * Makes a widget again: each query through the session, the surface through
- * `sendUi`, as a turn's would be. Throws why, when a query or the surface no
- * longer holds.
+ * Makes a widget again: each query through the session — or `ask`, as a run in
+ * author mode asks its own — the surface through `sendUi`, as a turn's would be.
+ * Throws why, when a query or the surface no longer holds.
  */
-export async function openWidget(widget: Widget, session: MapSession, sendUi: SendUi, surfaceId: string): Promise<OpenedWidget> {
+export async function openWidget(
+  widget: Pick<Widget, "queries" | "ui" | "follows">, session: MapSession, sendUi: SendUi, surfaceId: string,
+  ask: (args: Readonly<Record<string, unknown>>) => Promise<MapResult> = (args) => session.replay(args),
+): Promise<OpenedWidget> {
   const to = new Map<string, string>();
   for (const { id, args } of widget.queries) {
     try {
-      to.set(id, (await session.replay(renamedArgs(args, to))).id);
+      to.set(id, (await ask(renamedArgs(args, to))).id);
     } catch (error) {
       throw new Error(`"${String(args["description"] ?? id)}" could not be asked: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   const ui = renamedUi(widget.ui, to);
   const messages = sendUi.parse({ ui }, surfaceId);
+  const stray = boundResults(messages).find((id) => ![...to.values()].includes(id));
+  if (stray) throw new Error(`the surface binds ${stray}, which none of its queries makes: bind ${widget.queries.map(({ id }) => id).join(", ")}, its queries in order`);
   const unrefreshable = refreshProblem(widget.follows, messages, session.results, "follows");
   if (unrefreshable) throw new Error(unrefreshable);
   return { surfaceId, ui, messages: withFilterActions(messages, session.results), shows: boundResults(messages) };

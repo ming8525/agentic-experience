@@ -70,6 +70,8 @@ export interface MapResult {
   readonly view?: ViewExtent;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
+  /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
+  readonly unheld?: readonly string[];
   /** Column names, in order. A feature row also has `objectId`. */
   readonly columns: readonly string[];
   readonly rows: readonly Row[];

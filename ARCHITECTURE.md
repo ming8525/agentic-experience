@@ -74,8 +74,9 @@ An answer in the chat never changes; a panel has a key, the key shows what was p
 after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
 Widgets (`app-agent/widgets.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title and a purpose, stored with the app. The author asks for them in the builder's conversation; `draftWidget` runs the app's agent
-in author mode once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget, and is refused unless
-the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
+in author mode once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget and carries the queries its surface
+binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
+as a call would be) and the surface compiled as `openWidget` will when the app opens. It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
 Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and the preview opens each as it lands: while nothing was
 asked or filtered there, the conversation is revised rather than started again (`ChatRunner.revise`), so a widget open and unchanged stays as it is and only

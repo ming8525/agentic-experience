@@ -2,7 +2,7 @@
  * The harness both conversations run a turn in: the app's and the builder's.
  *
  * A turn is deepagents with the filesystem narrowed to `read_file` (an empty
- * tool list is not tool-free), ended as soon as a tool has drawn its answer,
+ * tool list is not tool-free) and no `task`, which has no subagent to run, ended as soon as a tool has drawn its answer,
  * and reporting each round to the person waiting. A tool that submits
  * something the Host checks — a surface, a proposal — is refused with what to
  * fix, a limited number of times per turn, in the same words in both.
@@ -13,7 +13,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
 import type { ConnectionSettings } from "./dialogue-safety.js";
-import { endWhen, reportActivity, type TurnActivity } from "./tool-loop.js";
+import { endWhen, reportActivity, withoutTools, type TurnActivity } from "./tool-loop.js";
 
 /** Refused submissions a turn may make: an attempt, a correction, and one more. */
 export const MAX_ATTEMPTS = 3;
@@ -69,6 +69,7 @@ export function createTurnAgent({ model, systemPrompt, tools, done, onActivity }
     middleware: [
       endWhen(done),
       reportActivity((activity) => onActivity?.(activity)),
+      withoutTools(["task"]),
       createFilesystemMiddleware({ tools: ["read_file"], backend: new StateBackend(), toolTokenLimitBeforeEvict: TOOL_RESULT_TOKEN_LIMIT }),
     ],
   });
