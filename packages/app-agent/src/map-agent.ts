@@ -41,7 +41,9 @@ import { TurnError } from "./turn-error.js";
 export { TurnError };
 import { replyScope, resultId, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
-import { MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, PANEL_KEY, REFRESH_ON, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import {
+  MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type RefreshOn, type Widget,
+} from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi, refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapAgentMode, type MapTurnContext } from "./map-prompt.js";
@@ -186,18 +188,8 @@ function widgetOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "fo
   const widget = (args as { widget?: unknown } | null)?.widget;
   if (!widget || typeof widget !== "object") throw new Error("widget is missing: give widget {key, title, purpose} with the surface");
   const { key, title, purpose, follows } = widget as Record<string, unknown>;
-  if (typeof key !== "string" || !PANEL_KEY.test(key)) {
-    throw new Error(`widget.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
-  }
-  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) throw new Error(`widget.title must be a title of 1 to ${MAX_PANEL_TITLE} characters`);
-  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
-    throw new Error(`widget.purpose must say in one sentence of at most ${MAX_WIDGET_PURPOSE} characters what the widget answers`);
-  }
-  if (follows !== undefined && !(Array.isArray(follows) && follows.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
-    throw new Error(`widget.follows takes some of ${JSON.stringify(REFRESH_ON)}, or is left out`);
-  }
-  const on = REFRESH_ON.filter((each) => Array.isArray(follows) && follows.includes(each));
-  return { key, title: title.trim(), purpose: purpose.trim(), ...(on.length > 0 ? { follows: on } : {}) };
+  const on = checkRefreshOn(follows, "widget.follows");
+  return { key: checkPanelKey(key, "widget"), title: checkPanelTitle(title, "widget"), purpose: checkPurpose(purpose, "widget"), ...(on ? { follows: on } : {}) };
 }
 
 /** The placement a call asks for; throws what to fix when it is malformed. */
@@ -205,17 +197,8 @@ function placementOf(args: unknown): Placement | undefined {
   const place = (args as { place?: unknown } | null)?.place;
   if (place === undefined || place === null) return undefined;
   const { key, title, refreshOn } = place as { key?: unknown; title?: unknown; refreshOn?: unknown };
-  if (typeof key !== "string" || !PANEL_KEY.test(key)) {
-    throw new Error(`place.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens starting with a letter`);
-  }
-  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) {
-    throw new Error(`place.title must be a title of 1 to ${MAX_PANEL_TITLE} characters`);
-  }
-  if (refreshOn !== undefined && !(Array.isArray(refreshOn) && refreshOn.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
-    throw new Error(`place.refreshOn takes some of ${JSON.stringify(REFRESH_ON)}, or is left out`);
-  }
-  const on = REFRESH_ON.filter((each) => Array.isArray(refreshOn) && refreshOn.includes(each));
-  return { key, title: title.trim(), ...(on.length > 0 ? { refreshOn: on } : {}) };
+  const on = checkRefreshOn(refreshOn, "place.refreshOn");
+  return { key: checkPanelKey(key, "place"), title: checkPanelTitle(title, "place"), ...(on ? { refreshOn: on } : {}) };
 }
 
 export interface MapAgent {
