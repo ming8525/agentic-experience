@@ -206,6 +206,20 @@ export interface MapAgent {
   generate(turn: MapTurnContext, signal?: AbortSignal): Promise<MapTurnOutcome>;
 }
 
+/** What one accepted `send_ui` call made, whichever mode made it. */
+interface Made {
+  readonly messages: AgentToRendererMessage[];
+  readonly ui?: string;
+  readonly place?: Placement;
+  /** Author mode: the widget it makes. */
+  readonly widget?: Widget;
+  /** The key of the app's widget it opened. */
+  readonly opened?: string;
+}
+
+/** The Express a call gives, as a string or under `ui`. */
+const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+
 interface Submission {
   accepted: AgentToRendererMessage[] | null;
   ui?: string;
@@ -249,65 +263,68 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       description: sendUi.description,
       schema: parametersFor(widgets) as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
-        let messages: AgentToRendererMessage[];
-        let place: Placement | undefined;
-        let widget: Widget | undefined;
-        let ui = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
-        let opened: Widget | undefined;
+        let made: Made;
         try {
-          const named = author ? widgetOf(args) : undefined;
-          opened = author || typeof args === "string" ? undefined : openedOf(args, widgets);
-          if (named) {
-            // Made as the app will open it, its queries asked as the model's own calls would be: in one call.
-            const made = await openWidget({ queries: queriesOf(args), ui: typeof ui === "string" ? ui : "", ...(named.follows ? { follows: named.follows } : {}) },
-              session, sendUi, turn.surfaceId, ask);
-            ui = made.ui;
-            messages = [...made.messages];
-          } else if (opened) {
-            // Made again as the app opens it, under its own key, wherever the model asked for it.
-            const made = await openWidget(opened, session, sendUi, turn.surfaceId).catch((error: unknown) => {
-              throw new Error(`the widget "${opened!.key}" could not be made: ${error instanceof Error ? error.message : String(error)}`);
-            });
-            ui = made.ui;
-            messages = [...made.messages];
-            place = { key: opened.key, title: opened.title, ...(opened.follows ? { refreshOn: opened.follows } : {}) };
-          } else {
-            place = author ? undefined : placementOf(args);
-            messages = sendUi.parse(args, turn.surfaceId);
-          }
-          // A panel asked again on a change shows nothing that the change would not change.
-          const unrefreshable = !opened && !named && refreshProblem(place?.refreshOn, messages, session.results);
-          if (unrefreshable) throw new Error(unrefreshable);
-          if (named) {
-            // A new widget takes a key of its own; a changed one keeps its own.
-            const revised = turn.widgets?.revise?.key;
-            const key = revised ?? named.key;
-            if (!revised && turn.widgets?.have.some((other) => other.key === key)) {
-              throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
-            }
-            const { follows, ...meta } = named;
-            const taken = captureWidget({ ui: typeof ui === "string" ? ui : "", messages, shows: boundResults(messages), ...(follows ? { follows } : {}) }, { ...meta, key }, session);
-            if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
-            widget = taken.widget;
-          }
+          const opened = author || typeof args === "string" ? undefined : openedOf(args, widgets);
+          made = author ? await authored(args) : opened ? await reopened(opened) : answered(args);
           if (scope) {
-            const outside = surfaceTargets(messages, session.results).find(handle => !scope.allows(handle));
+            const outside = surfaceTargets(made.messages, session.results).find(handle => !scope.allows(handle));
             if (outside) throw new Error(scope.refusal(outside));
           }
         } catch (error) {
           return submission.attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
         }
-        submission.accepted = withFilterActions(messages, session.results);
-        if (typeof ui === "string") submission.ui = ui;
-        if (widget) submission.widget = widget;
-        if (opened) submission.opened = opened.key;
+        submission.accepted = withFilterActions(made.messages, session.results);
+        if (made.ui !== undefined) submission.ui = made.ui;
+        if (made.widget) submission.widget = made.widget;
+        if (made.opened) submission.opened = made.opened;
         submission.said = sentenceOf(args);
         // Words and choices stay in the chat, and so does everything while the page has no workspace.
-        if (place && turn.workspace !== undefined && boundResults(messages).length > 0) submission.place = place;
+        if (made.place && turn.workspace !== undefined && boundResults(made.messages).length > 0) submission.place = made.place;
         // The turn ends here (`endWhen`): the sentence came with the surface.
-        return widget ? `Widget "${widget.key}" accepted.` : "Surface accepted and shown.";
+        return made.widget ? `Widget "${made.widget.key}" accepted.` : "Surface accepted and shown.";
       },
     });
+
+    /** An answer: the surface the call writes, and the panel it asks for. */
+    function answered(args: unknown): Made {
+      const place = placementOf(args);
+      const messages = sendUi.parse(args, turn.surfaceId);
+      // A panel asked again on a change shows nothing that the change would not change.
+      const unrefreshable = refreshProblem(place?.refreshOn, messages, session.results);
+      if (unrefreshable) throw new Error(unrefreshable);
+      const ui = uiOf(args);
+      return { messages, ...(typeof ui === "string" ? { ui } : {}), ...(place ? { place } : {}) };
+    }
+
+    /** One of the app's widgets, by key: made again as the app opens it, under its own key, wherever the model asked for it. */
+    async function reopened(widget: Widget): Promise<Made> {
+      const made = await openWidget(widget, session, sendUi, turn.surfaceId).catch((error: unknown) => {
+        throw new Error(`the widget "${widget.key}" could not be made: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      return {
+        messages: [...made.messages], ui: made.ui, opened: widget.key,
+        place: { key: widget.key, title: widget.title, ...(widget.follows ? { refreshOn: widget.follows } : {}) },
+      };
+    }
+
+    /** Author mode: the widget the call makes, made as the app will open it, its queries asked as the model's own calls would be: in one call. */
+    async function authored(args: unknown): Promise<Made> {
+      const { follows, ...meta } = widgetOf(args);
+      const ui = uiOf(args);
+      const made = await openWidget({ queries: queriesOf(args), ui: typeof ui === "string" ? ui : "", ...(follows ? { follows } : {}) },
+        session, sendUi, turn.surfaceId, ask);
+      const messages = [...made.messages];
+      // A new widget takes a key of its own; a changed one keeps its own.
+      const revised = turn.widgets?.revise?.key;
+      const key = revised ?? meta.key;
+      if (!revised && turn.widgets?.have.some((other) => other.key === key)) {
+        throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
+      }
+      const taken = captureWidget({ ui: made.ui, messages, shows: boundResults(messages), ...(follows ? { follows } : {}) }, { ...meta, key }, session);
+      if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+      return { messages, ui: made.ui, widget: taken.widget };
+    }
 
     const tools = session.tools({
       onResult: (result) => submission.results.push(result),
