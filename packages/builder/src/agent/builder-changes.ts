@@ -2,14 +2,18 @@
  * What a change did to the app, shown as it lands, and undone with a click.
  *
  * A change is whatever moved the draft in one step the author can name: a
- * turn whose tools wrote parts, or a proposal applied. The runner reads the
+ * turn whose tools wrote parts, the app written whole among them. The runner reads the
  * draft before and after (`readParts`), and the Host draws the difference as
  * a card — fixed Express, the parts put in as its data model — with an Undo
  * that carries only the change's handle (`c1`, `c2`…). Undo writes back what
  * the draft was before, with no model.
  *
+ * There is no step before a write: the card shows what was written, the
+ * preview shows the app, and Undo takes it back. Save is the author's one
+ * confirmation.
+ *
  * Undo holds only while the app is still as that change left it: undoing over
- * a later change, an edit in the header, or an apply would lose it. So whether
+ * a later change or an edit in the header would lose it. So whether
  * a card's Undo stands is read from the draft each time (`states`), not kept
  * as a stack; the latest change is undoable, and once undone, the one before.
  */
@@ -73,20 +77,15 @@ function writeParts(draft: ChangeTarget, parts: DraftParts): void {
 
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The parts a change shows; a proposal of the app whole leaves its widgets as they are. */
-type ShownParts = Omit<DraftParts, "writtenFor" | "widgets" | "layout"> & Partial<Pick<DraftParts, "widgets" | "layout">>;
-
-/** Each part as the author reads it, by the names the proposal card uses. */
-export function shownParts(parts: ShownParts): Readonly<Record<"title" | "intent" | "guidance" | "catalogs" | "starters", string>> & { readonly widgets?: string } {
+/** Each part as the author reads it. */
+function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS, string>> {
   return {
     title: parts.title,
     intent: parts.intent,
     guidance: parts.guidance,
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
-    ...(parts.widgets ? {
-      widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
-    } : {}),
+    widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
   };
 }
 
@@ -102,7 +101,7 @@ export interface ChangeState {
 
 export interface Changes {
   /** Keeps a change drawn on `surfaceId`; returns its handle. */
-  add(before: DraftParts, after: DraftParts, surfaceId: string, onUndo?: () => void): string;
+  add(before: DraftParts, after: DraftParts, surfaceId: string): string;
   /** Every card, against the draft as it is. */
   states(now: DraftParts): readonly ChangeState[];
   /** Writes back what the draft was before the change `context.id` names; says what happened. */
@@ -110,11 +109,11 @@ export interface Changes {
 }
 
 export function createChanges(): Changes {
-  const kept = new Map<string, { before: DraftParts; after: DraftParts; surfaceId: string; undone: boolean; onUndo?: () => void }>();
+  const kept = new Map<string, { before: DraftParts; after: DraftParts; surfaceId: string; undone: boolean }>();
   return {
-    add(before, after, surfaceId, onUndo) {
+    add(before, after, surfaceId) {
       const id = `c${kept.size + 1}`;
-      kept.set(id, { before, after, surfaceId, undone: false, ...(onUndo ? { onUndo } : {}) });
+      kept.set(id, { before, after, surfaceId, undone: false });
       return id;
     },
     states(now) {
@@ -128,7 +127,6 @@ export function createChanges(): Changes {
       if (!same(readParts(draft), entry.after)) return { ok: false, text: "The app has changed since, so that change cannot be undone on its own." };
       writeParts(draft, entry.before);
       entry.undone = true;
-      entry.onUndo?.();
       return { ok: true, text: "Undone: the app is back to how it was before that change." };
     },
   };
@@ -141,7 +139,8 @@ partWas = Text($was, "caption")
 parts = Column(_template($/parts, part))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-root = Column([label, parts, actions])`;
+body = Column([label, parts])
+root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
   fresh: !undone,
@@ -151,27 +150,25 @@ const undoState = ({ undone, standing, idle }: { undone: boolean; standing: bool
 });
 
 export interface ChangeCard {
-  /** What the change was, in a few words: "Changed", "Applied: …". */
+  /** What the change was, in a few words. */
   readonly label: string;
   readonly before: DraftParts;
   readonly after: DraftParts;
-  /** Parts that were empty before are left out, when the change's new parts are already shown above (a proposal applied). */
-  readonly onlyReplaced?: boolean;
 }
 
-/** Used by both the proposal an author reviews and the change they can undo. */
-export function changedParts(before: ShownParts, after: ShownParts, onlyReplaced = false) {
+/** Each part a change moved: what it is now, and what it was. */
+function changedParts(before: DraftParts, after: DraftParts) {
   const was = shownParts(before);
   const now = shownParts(after);
-  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: !before.widgets?.length };
+  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: before.widgets.length === 0 };
   return (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
-    .filter((part) => part in now && was[part] !== now[part] && !(onlyReplaced && empty[part]))
-    .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "Was: none" : `Was: ${was[part]}` }));
+    .filter((part) => was[part] !== now[part])
+    .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "" : `Was: ${was[part]}` }));
 }
 
-/** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. */
-export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after, onlyReplaced = false }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
-  const parts = changedParts(before, after, onlyReplaced);
+/** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. Undo stays in sight when the parts fold. */
+export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
+  const parts = changedParts(before, after);
   const dataModel = { change: { id, label }, parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));

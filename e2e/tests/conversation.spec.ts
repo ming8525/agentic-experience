@@ -755,8 +755,8 @@ test("what the author arranges in the preview is the app's layout: a widget drag
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
   const ideas = "Explore app ideas";
   const directions = [
-    { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood." },
-    { title: "Reporter case lookup", description: "Let reporters find a report by number and locate it on the map." },
+    { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood.", shows: ["Incidents per type", "Incidents by year"] },
+    { title: "Reporter case lookup", description: "Let reporters find a report by number and locate it on the map.", shows: ["Latest reports"] },
   ];
   const stubs = await stub(page, { privateMap: true, model: [
     { call: "offerAppIdeas", args: { ideas: directions, question: "Which direction would you like to explore?" } },
@@ -791,9 +791,10 @@ test("map ideas support both typed references and a choice the builder takes up,
   await opening.getByRole("button", { name: ideas, exact: true }).click();
   const choices = builder.locator('[data-surface="builder-1"]');
   await expect(choices.getByRole("button")).toHaveCount(2);
-  for (const { title, description } of directions) {
-    await expect(choices.getByRole("button", { name: title, exact: true })).toHaveAccessibleDescription(description);
-    await expect(builder.getByText(description, { exact: true })).toHaveCount(1);
+  // Each idea says what the app would open with beside its map.
+  for (const { title, description, shows } of directions) {
+    await expect(choices.getByRole("button", { name: title, exact: true })).toHaveAccessibleDescription(`${description} Shows: ${shows.join(" · ")}`);
+    await expect(builder.getByText(description)).toHaveCount(1);
   }
   await expect(builder.locator(".chat-user")).toHaveText(ideas);
   await expect(opening).toHaveCount(0);
@@ -810,8 +811,8 @@ test("map ideas support both typed references and a choice the builder takes up,
   await input.fill("The second idea, but for community workers."); await input.press("Enter");
   await expect(builder.getByText(/^What would community workers/)).toBeVisible();
   const followup = JSON.stringify(stubs.modelRequests[1]!.body.input);
-  directions.forEach(({ title, description }, i) => expect(followup).toContain(`${i + 1}. ${title}: ${description}`));
-  expect(stubs.modelRequests[1]!.body.tools?.some(tool => tool.name === "proposeApp")).toBe(true);
+  directions.forEach(({ title, description, shows }, i) => expect(followup).toContain(`${i + 1}. ${title}: ${description} Shows: ${shows.join(" · ")}`));
+  expect(stubs.modelRequests[1]!.body.tools?.some(tool => tool.name === "writeApp")).toBe(true);
 
   const first = choices.getByRole("button", { name: directions[0]!.title, exact: true });
   const viewport = page.viewportSize()!;
@@ -823,9 +824,8 @@ test("map ideas support both typed references and a choice the builder takes up,
     .toHaveAccessibleDescription("Starters ask about their own neighborhood.");
   await expect(builder.locator(".chat-user").last()).toHaveText(directions[0]!.title);
   const selection = stubs.modelRequests[2]!.body;
-  expect(selection.tools?.some(tool => tool.name === "proposeApp")).toBe(true); // A choice is the author's answer to the one builder.
+  expect(selection.tools?.some(tool => tool.name === "writeApp")).toBe(true); // A choice is the author's answer to the one builder.
   expect(JSON.stringify(selection.input)).toContain(`1. ${directions[0]!.title}: ${directions[0]!.description}`);
-  await expect(builder.getByRole("button", { name: "Apply draft" })).toHaveCount(0);
   await expect(preview).toHaveCount(0);
   await page.setViewportSize(viewport);
   await choose(ITEM_ID);
@@ -833,16 +833,22 @@ test("map ideas support both typed references and a choice the builder takes up,
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a draft must be applied before the preview opens; edits reset its conversation, Undo can remove the draft, and a different map must be kept or rewritten", async ({ page }) => {
+test("a draft is written whole and opens in the preview at once, its widget made into it; its change folds with its Undo in sight; edits reset the preview's conversation, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
+  const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  // The app's assistant, in author mode, making the widget the app opens with; on the other map, from its layer.
+  const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { queries: [{ ...byType, layer }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } });
+  const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ instructions: "How many cases there are of each type." }], say } });
   const stubs = await stub(page, {
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
-      { call: "proposeApp", args: { title: "Case finder", intent: longPurpose, catalogs: [], starters: ["Which type of case is most common?"], say: "Here is a draft." } },
+      write(longPurpose, "Here is a draft."), typesMade(),
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
       { call: "setGuidance", args: { guidance: "Give short answers." } }, { say: "Updated the answer preference." },
       { say: "Nothing is filtered." },
-      { call: "proposeApp", args: { title: "Case finder", intent: "Help officers find cases by type and place.", catalogs: [], starters: ["Which type of case is most common?"], say: "For this map." } },
+      write("Help officers find cases by type and place.", "Written again."), typesMade(),
+      write("Help officers find cases by type and place.", "For this map."), typesMade("ChicagoCr_other"),
     ],
   });
   await seedCredential(page);
@@ -864,8 +870,10 @@ test("a draft must be applied before the preview opens; edits reset its conversa
   await expect(mapSurface).toBeVisible();
   const sameView = await mapSurface.elementHandle();
   const itemReads = () => stubs.requests.filter((r) => r.url.includes(`/content/items/${ITEM_ID}/data`)).length;
-  const beforeApply = itemReads();
+  const beforeWrite = itemReads();
   await expect(browsing.getByRole("textbox")).toHaveCount(0);
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
 
   const edit = page.getByRole("textbox", { name: "Ask the builder" });
   const request = "Draft an app for officers to find cases by type and place.";
@@ -873,35 +881,33 @@ test("a draft must be applied before the preview opens; edits reset its conversa
   await expect(page.getByText("Here is a draft.")).toBeVisible();
   // Started: the opening goes; the map is changed from the header.
   await expect(opening).toHaveCount(0);
-  expect(stubs.modelRequests).toHaveLength(1);
+  expect(stubs.modelRequests, "the builder's, and the app's assistant's making its widget").toHaveLength(2);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
 
-  // Proposed, not written: the definition waits for the author.
-  const viewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 400, height: viewport.height }); // The long proposal folds on a narrow screen.
-  const card = page.locator('[data-surface="builder-1"]');
-  const fold = card.getByRole("button", { name: "Show details" });
-  await expect(fold).toHaveAttribute("aria-expanded", "false");
-  const apply = card.getByRole("button", { name: "Apply draft", exact: true });
-  await expect(card.getByText("Answer preference", { exact: true })).toHaveCount(0);
-  await fold.click();
-  await expect(card.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
-  await expect(card.getByText("Opens with", { exact: true })).toBeVisible();
-  await card.getByRole("button", { name: "Hide details" }).click();
-  await expect(fold).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await expect(preview).toHaveCount(0);
-  await apply.click(); // A real click while folded: details never cover the action.
-  await expect(card.getByRole("button", { name: "Applied" })).toBeDisabled();
-  await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
-  await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
-  await page.setViewportSize(viewport);
-
-  // The applied app, tried in the preview: a filter on its map.
+  // Written, with nothing to apply: the preview opens with the widget, on the map already opened for browsing; Save is the confirmation.
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
   await expect(tryApp).toBeVisible();
+  await expect(preview.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(page.getByRole("button", { name: /^Apply/ })).toHaveCount(0);
   expect(await sameView!.evaluate((element) => element.isConnected)).toBe(true);
-  expect(itemReads(), "Apply reuses the map already opened for browsing").toBe(beforeApply);
+  expect(itemReads(), "the preview reuses the map already opened for browsing").toBe(beforeWrite);
+  await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
+  await expect(save).toBeEnabled();
+
+  // The write's change is long: on a narrow screen it folds, its Undo still in sight.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 400, height: viewport.height });
+  const change = page.locator('[data-surface="builder-change-1"]');
+  const fold = change.getByRole("button", { name: "Show details" });
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await change.getByRole("button", { name: "Undo" }).click({ trial: true }); // Details never cover the action.
+  await fold.click();
+  await expect(change.getByText("“Cases per type” (opens with the app)", { exact: true })).toBeVisible();
+  await change.getByRole("button", { name: "Hide details" }).click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize(viewport);
+
+  // The app, tried in the preview: a filter on its map.
   const starter = preview.getByRole("button", { name: "Which type of case is most common?" });
   await expect(starter).toBeVisible();
   await tryApp.fill("Only arrests.");
@@ -924,22 +930,23 @@ test("a draft must be applied before the preview opens; edits reset its conversa
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
-  const told = JSON.stringify(stubs.modelRequests[5]!.body.input);
+  const told = JSON.stringify(stubs.modelRequests[6]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 
+  // Undone, change by change, the app is gone: back to browsing the map, nothing to save.
   await page.locator('[data-surface="builder-change-2"]').getByRole("button", { name: "Undo" }).click();
-  const change = page.locator('[data-surface="builder-change-1"]');
-  await expect(change.getByText(/^Applied: Case finder\./)).toBeVisible();
   await change.getByRole("button", { name: "Undo" }).click();
   await expect(change.getByRole("button", { name: "Undone" })).toBeDisabled();
   await expect(page.locator(".builder-summary-intent")).toHaveCount(0);
   await expect(preview).toHaveCount(0);
   await expect(browsing.locator(".esri-view-surface")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(6);
-  await card.getByRole("button", { name: "Apply draft" }).click();
+  await expect(save).toBeDisabled();
+  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(7);
+  await edit.fill("Write it again."); await edit.press("Enter");
+  await expect(page.getByText("Written again.")).toBeVisible();
   await expect(tryApp).toBeEnabled();
+
   // Another map lacks a field: the Host asks whether to keep or rewrite.
   await page.getByRole("button", { name: /^Map: / }).click();
   await picker.getByLabel("Web map item id").fill(OTHER_ITEM_ID);
@@ -947,24 +954,21 @@ test("a draft must be applied before the preview opens; edits reset its conversa
   const moved = page.locator('[data-surface="builder-map-1"]');
   await expect(moved.getByText("“ChicagoCr”: no Arrest.")).toBeVisible();
   await expect(page.locator(".builder-summary-elsewhere")).toBeVisible();
-  const save = page.getByRole("button", { name: "Save" });
   await expect(save).toBeDisabled();
   await expect(preview).toHaveCount(0);
   await moved.getByRole("button", { name: "Keep it for this map" }).click();
   await expect(moved.getByRole("button", { name: "Kept" })).toBeDisabled();
   await expect(save).toBeEnabled();
 
-  // A rewrite is a new conversation: the one before is folded above a divider and not carried; the app is the other map's until a proposal is applied.
+  // A rewrite is a new conversation: the one before is folded above a divider and not carried; the app is the other map's until it is written again.
   await moved.getByRole("button", { name: "Rewrite for this map" }).click();
   const building = page.locator(".builder-conversation");
   await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
   await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
-  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 2 questions");
-  await expect(save).toBeDisabled();
-  const rewrite = JSON.stringify(stubs.modelRequests[6]!.body.input);
+  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 3 questions");
+  const rewrite = JSON.stringify(stubs.modelRequests[9]!.body.input);
   expect(rewrite).toContain("The author says: Write this app again for this map.");
   expect(rewrite, "the conversation before is not carried").not.toContain(request);
-  await page.locator('[data-surface="builder-3"]').getByRole("button", { name: "Apply draft" }).click();
   await expect(save).toBeEnabled();
 });
 
@@ -976,7 +980,7 @@ test("an author changes an app from one selected answer, retries its question an
   const stubs = await stub(page, { model: [
     { say: "A previous, unrelated preview answer." },
     listRecords, saying(LIST, "These records can be located."),
-    { call: "proposeApp", args: { guidance, say: "Use this format for review questions." } },
+    { call: "setGuidance", args: { guidance } }, { say: "Use this format for review questions." },
     listRecords, saying(LIST, "Review these records."),
     { call: "setIntent", args: { intent: nextIntent } }, { say: "Changed the purpose." },
     { say: "Opened again." },
@@ -1029,27 +1033,30 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(builder.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await editTitle.fill(title);
   await feedback.press("Enter");
-  const proposal = builder.locator('[data-surface="builder-1"]');
-  await expect(proposal.getByText(guidance)).toBeVisible();
+  // Written at once, as a change with an Undo: the preview starts again under the new preference.
+  const change = builder.locator('[data-surface="builder-change-1"]');
+  await expect(change.getByText(guidance)).toBeVisible();
+  await expect(builder.getByText("Use this format for review questions.")).toBeVisible();
   const selected = stubs.modelRequests[3]!;
   const input = JSON.stringify(selected.body.input);
   for (const included of [question, "These records can be located.", "queryFeatures: Result r1", "IconButton", "zoomTo"]) expect(input).toContain(included);
   for (const omitted of ["Unrelated question.", "A previous, unrelated preview answer.", "HY288269"]) expect(input).not.toContain(omitted);
-  expect(selected.body.tools?.map(tool => tool.name)).not.toContain("setGuidance");
+  expect(selected.body.tools?.map(tool => tool.name)).toContain("setGuidance");
   const save = page.getByRole("button", { name: "Save", exact: true });
-  await expect(save).toBeDisabled();
+  await expect(save).toBeEnabled();
+  const undo = change.getByRole("button", { name: "Undo" });
   await editTitle.fill("Different draft");
-  await expect(proposal.getByRole("button", { name: "Draft changed" })).toBeDisabled();
+  await expect(undo, "undone only while the app is as the change left it").toBeDisabled();
   await editTitle.fill(title);
-  await proposal.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(undo).toBeEnabled();
   await expect(builder.locator(".builder-summary-intent")).toHaveText(intent);
   await expect(previewAsk).toHaveValue("");
   await expect(appReply).toHaveCount(0);
   await expect(preview.getByRole("button", { name: "Quote this answer" })).toHaveCount(0);
   await previewAsk.fill(question); await previewAsk.press("Enter");
   await expect(preview.getByText("Review these records.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).toContain(guidance);
-  expect(JSON.stringify(stubs.modelRequests[4]!.body.input)).not.toContain("These records can be located.");
+  expect(JSON.stringify(stubs.modelRequests[5]!.body.input)).toContain(guidance);
+  expect(JSON.stringify(stubs.modelRequests[5]!.body.input)).not.toContain("These records can be located.");
   const compose = builder.getByRole("textbox", { name: "Ask the builder" });
   await compose.fill("Only change who the app is for."); await compose.press("Enter");
   await expect(builder.getByText("Changed the purpose.")).toBeVisible();
@@ -1059,7 +1066,7 @@ test("an author changes an app from one selected answer, retries its question an
   expect(stored).toEqual({ title, intent: nextIntent, guidance, map: { portal: PORTAL, itemId: ITEM_ID } });
   await ask(page, "What is this app for?");
   await expect(page.getByText("Opened again.")).toBeVisible();
-  const reopened = JSON.stringify(stubs.modelRequests[8]!.body.input);
+  const reopened = JSON.stringify(stubs.modelRequests[9]!.body.input);
   expect(reopened).toContain(nextIntent); expect(reopened).toContain(guidance);
   await expect(page.getByRole("button", { name: quote })).toHaveCount(0);
 });

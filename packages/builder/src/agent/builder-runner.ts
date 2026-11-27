@@ -4,16 +4,12 @@
  * The same transcript as the app's chat (`createTranscript`), so the same
  * `ChatView` shows it. It opens with the Host's surface (`builder-opening.ts`).
  * Each answer that draws gets its own surface (`builder-<n>`): a question with
- * choices the model wrote, or a proposal's card. Each tool call is a step in
+ * choices the model wrote, or the ideas the Host drew. Each tool call is a step in
  * the transcript, as the app's are.
  *
- * A proposal's Apply runs here, without the model: the author has decided, and
- * the proposal is the Host's to write (`builder-proposal.ts`). Its button is
- * disabled while a turn runs and on a map it was not made for; the runner
- * keeps every card's button to that.
- *
- * Whatever moved the draft — a turn's tools, or an Apply — is drawn after it as
- * a change, with an Undo the runner also answers (`builder-changes.ts`).
+ * Whatever a turn's tools wrote is drawn after it as one change, with an Undo
+ * the runner answers without the model (`builder-changes.ts`); there is no step
+ * between a write and the draft, and Save is the author's one confirmation.
  *
  * Widgets hold the layers of the map they were made on, by id: when the app
  * moves to another map, kept or rewritten, its widgets go, and its card says so.
@@ -31,12 +27,11 @@ import type { ActionPayload } from "@agentic-workspace/a2ui/surface.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
-import type { AppIdea } from "./builder-ideas.js";
+import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import { changeCard, changeState, createChanges, readParts, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
-import { APPLY_PROPOSAL_ACTION, proposalState, type Proposals } from "./builder-proposal.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
 export interface BuilderSurface {
@@ -48,11 +43,8 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
   /** It may load the model's code then. */
   createAgent(connection: ConnectionSettings, hooks: TurnHooks): BuilderAgent | Promise<BuilderAgent>;
   readConnection(): ConnectionSettings | null;
-  onApplied?(): void;
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
-  /** The proposals the agent made, and the draft one is applied to. */
-  readonly proposals: Proposals;
   readonly draft: BuilderDraft;
   /** What the Host's cards are compiled against; schemas alone by default. */
   readonly catalog?: ComposedCatalog<ComponentApi>;
@@ -140,9 +132,6 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     if (offer) surfaces.get(offer.surfaceId)?.ingest([{ version: "1.0", updateDataModel: {
       surfaceId: offer.surfaceId, path: "/available", value: idle && draft.map()?.itemId === offer.mapId,
     } }]);
-    for (const state of options.proposals.states(draft.map()?.itemId, readParts(draft))) {
-      surfaces.get(state.surfaceId)?.ingest(proposalState(state, idle));
-    }
     for (const state of changes.states(readParts(draft))) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
@@ -168,11 +157,11 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
 
   let changeCards = 0;
   /** The card for a change, or nothing when the draft did not move. */
-  function changeSurface(change: ChangeCard, onUndo?: () => void): { id: string; view: S } | undefined {
+  function changeSurface(change: ChangeCard): { id: string; view: S } | undefined {
     if (sameParts(change.before, change.after)) return undefined;
     changeCards += 1;
     const surfaceId = `builder-change-${changeCards}`;
-    const id = changes.add(change.before, change.after, surfaceId, onUndo);
+    const id = changes.add(change.before, change.after, surfaceId);
     const view = options.createSurface();
     view.ingest(changeCard(catalog, id, change, surfaceId));
     surfaces.set(surfaceId, view);
@@ -212,7 +201,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         surfaces.set(surfaceId, view);
         if (outcome.ideas?.length && sourceMap) {
           offer = { surfaceId, mapId: sourceMap, ideas: outcome.ideas };
-          const dialogueText = offer.ideas.map(({ title, description }, i) => `${i + 1}. ${title}: ${description}`).join("\n");
+          const dialogueText = offer.ideas.map((idea, i) => `${i + 1}. ${idea.title}: ${idea.description} ${ideaShows(idea)}`).join("\n");
           surface = { id: surfaceId, view, dialogueText, foldable: false };
         } else surface = { id: surfaceId, view };
       }
@@ -252,20 +241,6 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         pageAction();
         return;
       }
-      if (name === APPLY_PROPOSAL_ACTION) {
-        if (transcript.getState().busy) return;
-        const before = readParts(draft);
-        const outcome = options.proposals.apply(context, draft);
-        const { applied } = outcome;
-        if (applied) options.onApplied?.();
-        // What it wrote is on the proposal's card; this one says what it replaced.
-        const changed = applied
-          ? changeSurface({ label: outcome.text, before, after: readParts(draft), onlyReplaced: true }, () => options.proposals.reopen(applied.id))
-          : undefined;
-        append(changed ? { kind: "assistant", text: "", surface: changed } : { kind: outcome.ok ? "note" : "error", text: outcome.text });
-        refreshCards();
-        return;
-      }
       if (name === UNDO_CHANGE_ACTION) {
         if (transcript.getState().busy) return;
         const outcome = changes.undo(context, draft);
@@ -292,7 +267,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           append({ kind: "error", text: "That map is not open." });
           return;
         }
-        // Written whole again, by a proposal the author applies: until then it is the other map's.
+        // Written whole again by the builder: until then it is the other map's.
         if (draft.intent()) draft.setWrittenFor(change.from);
         startOver();
         await runTurn(REWRITE_REQUEST);

@@ -17,13 +17,15 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Sign in** (`/login`) once; the sign-in holds across the builder and apps.
 - **The builder** (`/build[?app=id]`): pick one of your web maps on the signed-in portal (or
   paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
-  click **Explore app ideas** for two clickable directions; picking one lets the builder
-  propose a draft or ask one question first. The conversation writes the title, purpose,
+  click **Explore app ideas** for two clickable directions, each with the widgets it would open
+  with; picking one lets the builder write a draft or ask one question first. A draft is written
+  whole (`writeApp`): the title, purpose, catalogs, starters and the widgets it opens with, and the
+  preview opens it at once, each widget appearing as it is made. After that, the conversation changes the title, purpose,
   answer preference, catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
   app's widgets: asked for in words, each is made by the app's own assistant (`draftWidget`), shown
   in the preview, and opened with the app, made again from the map with no model call.
-  **Apply** opens the app's chat beside the same map; every change has an Undo. Any preview
+  Every change has an Undo, and nothing is kept until **Save**. Any preview
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
   intent, guidance?, catalogs?, starters?, widgets?, layout? } }` — how each widget is made (its
@@ -101,7 +103,7 @@ model call; SQL expressions sent, and refused where the layer does not advertise
 saved app's opening and starters; a widget drafted in the builder from the instructions only and
 opened with the saved app before any model call; a widget dragged below the map in the preview
 opening there, and one closed there opening from the Widgets menu, with no model call; choosing a map with no model call, app ideas, and a
-draft request; a layer lacking a baseline capability; quoting an earlier answer.
+draft request whose widget is made before its card; a layer lacking a baseline capability; quoting an earlier answer.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup; it then
@@ -127,7 +129,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-27): 100/100 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
+**Automated** (2026-11-27): 101/101 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
 (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
@@ -161,6 +163,11 @@ last seen.
 - **One widget, one author request** (11-27): "Add a widget: crimes per district" took 7.3 and 8.0 s
   with the author-mode queries carried in `send_ui` (2 model requests), against 9.0 and 11.0 s before
   (3 requests); the same 22 districts.
+- **An app written whole, no Apply** (11-27, two runs): Explore app ideas (5.1, 9.6 s) gave two
+  directions, each naming three widgets; the first picked, one builder request wrote the app (5.1, 5.7 s)
+  and the preview opened with it at 5.2 s; three author runs side by side made its widgets (community
+  areas, offense types, weekdays), the first panels landing at 10.8–11.8 s, the turn over at 12.5 and
+  16.6 s, all three open. No guidance was written. With a card to apply first it was 17.2 s to the card.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,
@@ -215,7 +222,7 @@ result (5 of 51). Open: number formatting is a prompt preference, so a raw numbe
   a number for totals" became a general preference; after a purpose-only edit, Save and reload,
   the population ranking returned three (New York, Los Angeles, Chicago) and the total 3,557.
 - **Map change** (11-13, Hydrants → Hydrants Map → ChicagoCr): a matching schema keeps the app;
-  missing fields are listed and Save waits for Keep or an applied Rewrite.
+  missing fields are listed and Save waits for Keep or a Rewrite.
 
 ### DC Wards — `access: private`, four private hosted layers
 

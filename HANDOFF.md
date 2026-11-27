@@ -1,6 +1,6 @@
 # HANDOFF — 2026-11-27
 
-`develop` holds everything through PR #56. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #57. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -54,18 +54,19 @@ widgets); two live took 23 s and 8 requests. The preview makes only what a write
 nothing was asked there. A widget is one author-mode request: `send_ui` carries its queries (live, one
 widget 7–8 s and 2 requests, was 9–11 s and 3). Author-mode input is ~96% cached, so a shorter prompt
 saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
+The design flow is whole and has no Apply: each idea names the widgets it would open with; `writeApp`
+writes the app at once — parts, then two or three widgets made side by side into the preview, those it
+keeps by key where the author put them — as one change with an Undo, and Save is the one confirmation
+(live, the preview open 5 s after the pick, its widgets by 12–17 s). Guidance stays the author's own.
+A purpose changed is the app written again, keeping the widgets that still serve.
 
-Next, in order:
-
-1. The builder's design flow drafts intent, guidance and widgets together. "Explore app ideas" and
-   `proposeApp` were made when an app was mostly its intent; now an app also opens with a workspace, so
-   an idea and a first draft should come with the widgets that serve it.
-2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
+Next: a catalog a widget draws with can still be removed (`setCatalogs`), and the widget then fails to
+open; refuse it, or let the widgets decide the catalogs. Then parameters (a widget for an area or a
+condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now
-waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live. Also: "Explore app ideas" says only a purpose; once widgets are what makes
-an app, an idea could name a few (a proposal with widgets would have to draft them before its card).
+waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 
 ## Open, in the order proposed
 
