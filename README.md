@@ -262,9 +262,18 @@ poverty.
 "show only the public schools and the ward data" showed both ward layers and schools and hid the two
 others still shown, naming them; "open the legend" opened it; asked where the (hidden) care facilities
 are, the model showed the layer and opened the app's care-facilities widget; "show all the layers
-again" named the three it showed and the four already shown. No group layer, so a group shown with
-its layers was not seen live. The legend first opened over the page beside the narrow preview map;
+again" named the three it showed and the four already shown. The legend first opened over the page beside the narrow preview map;
 now it opens below its button within the map, scrolling (seen at a 1254- and a 418-px map).
+
+### group feature layer — USA cities and states in one group, `access: private`
+
+(11-27) The group hidden in the layer list by hand, both its layers on: "which layers are hidden" named
+both; "show the states" showed the group, and the reply named the cities as shown with it; "show only
+the cities", the group hidden, showed it with the states off. States per sub-region (S Atl first, 9),
+then "cities in the sub-region in the first row": the model asked within that row (`spatial.ref`),
+665, as REST counts cities intersecting those nine states (681 by state code: 16 coastal Florida towns
+lie outside the generalized outlines). It asked the breakdown again for the row rather than use the
+one shown. No 429 in the run.
 
 ## Dependencies
 

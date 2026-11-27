@@ -73,8 +73,6 @@ says it shows nothing. Not covered: basemaps, tile or imagery layers, measuring,
 tool never takes the keyboard from the chat. A query may run within the features a statistics row
 counted (`spatial.ref`), for an area of another layer.
 
-Next: behaviours (undefined).
-
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now
 waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
