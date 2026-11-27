@@ -266,7 +266,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           {intent.trim() && <div className="builder-summary">
             <p className="builder-summary-title">{effectiveTitle || "Untitled app"}</p>
             <p className="builder-summary-intent">{intent.trim()}</p>
-            {guidance && <p className="builder-summary-guidance">Answer preference: {guidance}</p>}
+            {guidance && <p className="builder-summary-guidance">Guidance: {guidance}</p>}
             {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}

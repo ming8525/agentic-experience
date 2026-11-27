@@ -16,7 +16,8 @@ not written elsewhere.
 - Shelved by the author: abilities (until writes and edits; local stash
   `app abilities (shelved until edits)`, not in any clone — if revived, per-ability defaults,
   not “absent means all”), persisted versions/rollback, author-configured layer scope, an
-  audience/scenario field and a locked view.
+  audience/scenario field and a locked view. Named conditions (terms): what a word means in an app is
+  guidance, read every turn; revisit only if live runs show one meaning applied differently.
 
 ## Widgets (agreed 2026-11-26)
 
@@ -62,7 +63,7 @@ A purpose changed is the app written again, keeping the widgets that still serve
 draws with (`catalogsDrawn`, a function in a formatString template included) is refused away, by
 `setCatalogs` or a `writeApp` that keeps the widget; `send_ui` refuses a template's function its catalog lacks.
 
-Next: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
+Next: parameters (a widget for an area or a condition), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now
