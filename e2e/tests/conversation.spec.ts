@@ -584,19 +584,38 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a layer hidden in the map's layer list is hidden without the model, and the next turn is told so", async ({ page }) => {
-  const stubs = await openMap(page, { model: [{ say: "It is hidden." }, { say: "It is shown." }] });
+test("a layer is hidden by the user's hand, by a tool or by an answer's button without the model, the next turn told so; a tool opens the map's legend, within the map", async ({ page }) => {
+  const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
+  const stubs = await openMap(page, { model: [
+    { say: "It is hidden." },
+    { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: true } }, { call: "openMapTool", args: { tool: "legend" } }, HIDE,
+    { say: "Hidden again." },
+  ] });
   await page.getByRole("button", { name: "Layers" }).click();
   await page.getByRole("button", { name: "Hide ChicagoCr" }).click();
   expect(stubs.modelRequests).toHaveLength(0);
   await ask(page, "Where did the cases go?");
   await expect(page.getByText("It is hidden.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`Hidden by the user in the map's layer list`);
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Hidden, so nothing of them is drawn");
 
-  await page.getByRole("button", { name: "Show ChicagoCr" }).click();
-  await ask(page, "And now?");
+  await page.setViewportSize({ width: 640, height: 420 });
+  await ask(page, "Show them, and the legend.");
   await expect(page.getByText("It is shown.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[1]!.body.input)).not.toContain("Hidden by the user");
+  expect(stubs.modelRequests[2]!.body.input.some((item) => item["type"] === "function_call_output" && String(item["output"]).includes('Shown: "ChicagoCr".'))).toBe(true);
+  await expect(page.locator("arcgis-expand[expanded] arcgis-legend")).toHaveCount(1);
+  // It opens within the map, not over the page beside it.
+  const [legend, map] = await Promise.all([page.locator("arcgis-legend").boundingBox(), page.locator(".esri-view").first().boundingBox()]);
+  expect(legend!.x >= map!.x && legend!.y >= map!.y && legend!.x + legend!.width <= map!.x + map!.width && legend!.y + legend!.height <= map!.y + map!.height).toBe(true);
+  const requests = stubs.modelRequests.length;
+  await page.getByRole("button", { name: "Hide the cases" }).click();
+  await expect(page.getByText('Hidden: "ChicagoCr".')).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(requests);
+
+  await ask(page, "And now?");
+  await expect(page.getByText("Hidden again.")).toBeVisible();
+  const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
+  expect(told).toContain("Hidden, so nothing of them is drawn");
+  expect(told).toContain("Open in the map's corner: its legend.");
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {

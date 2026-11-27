@@ -27,6 +27,7 @@ export const BUTTON_CONTEXTS: Readonly<Record<ClickableAction, string>> = {
     + " the features the row counted; {result: \"<id>\"} stands for a whole result; {place: \"<id>\"} moves to a place findPlace found",
   setLayerFilter: "the same {ref} or {result}, or {layer, where}",
   clearLayerFilter: "{layer}",
+  setLayerVisibility: "{layers: [\"<layer>\"], visible: true} to show layers, false to hide them",
   ask: "{text: \"...\"} and sends that text to you as the user's next message — use it for follow-ups worth one click",
 };
 

@@ -5,7 +5,7 @@
  * No text here names a map (`tests/no-map-names.test.ts`).
  */
 
-import type { DistanceUnit, SpatialRelation, StatisticType } from "./port.js";
+import { MAP_CORNER_TOOLS, type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
 import { MAX_RESULT_ROWS } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
@@ -19,7 +19,7 @@ export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** Features an action highlights at most — one service page; past it, the view still moves to them. */
 export const MAX_HIGHLIGHT = 1000;
 
-export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "findPlace";
+export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "setLayerVisibility" | "openMapTool" | "findPlace";
 
 export interface MapToolContract {
   readonly name: MapToolName;
@@ -203,6 +203,34 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
           layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
           ...(geocode ? { place: { type: "string", description: "A place's id from findPlace, e.g. p1." } } : {}),
         },
+      },
+    ),
+    contract(
+      "setLayerVisibility",
+      "Show or hide layers on the map. A hidden layer draws nothing — its features, its filter, a highlight — but is still"
+      + " queried and filtered. Showing a layer in a hidden group shows the group too, and the reply names any other layer"
+      + " that shows with it. Hide a layer only when the user asks; a layer they hid stays hidden unless they ask to see it.",
+      {
+        type: "object",
+        properties: {
+          layers: { type: "array", items: { type: "string" }, description: "The layers' ids, as listed in the schema." },
+          visible: { type: "boolean", description: "true shows them, false hides them." },
+          only: { type: "boolean", description: "With visible true: show these and hide every other layer, for \"show only …\"." },
+        },
+        required: ["layers", "visible"],
+      },
+    ),
+    contract(
+      "openMapTool",
+      "Open or close one of the map's own tools in its corner: its legend (what each symbol means) or its layer list"
+      + " (where the user shows and hides layers themselves). One is open at a time.",
+      {
+        type: "object",
+        properties: {
+          tool: { type: "string", enum: [...MAP_CORNER_TOOLS] },
+          open: { type: "boolean", description: "false closes it. Default true." },
+        },
+        required: ["tool"],
       },
     ),
     // Offered only where the portal names a geocoder.

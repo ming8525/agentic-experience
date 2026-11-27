@@ -43,7 +43,7 @@ web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed b
 definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
-map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list
+map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list, which a turn may open
 app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
             map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
             answer-catalog (the app's catalog, as the model is told it)

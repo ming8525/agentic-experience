@@ -142,7 +142,7 @@ test("binding a result the conversation does not hold, or anything but results, 
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
   assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
-  assert.match(model.seen[3]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, ask/);
+  assert.match(model.seen[3]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
   assert.equal(surfaces.length, 1);
   assert.ok(surfaces[0]!.nodes().some((node) => node["text"] === "2015 年的抢劫案"));
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
@@ -604,7 +604,7 @@ test("a widget is made in author mode in one call, its queries asked with its su
   const outcome = await author.generate({ userText: "各类型案件数，可筛选", history: [], schema: "", mapState: "", surfaceId: "w", widgets: { have: [] } });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
-  assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "findPlace"].includes(name)), false);
+  assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"].includes(name)), false);
   assert.equal(map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   // What would be true only today is refused, each with what to do, and repaired in the run.
   const told = model.seen.join("\n");

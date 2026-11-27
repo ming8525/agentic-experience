@@ -62,6 +62,9 @@ keeps by key where the author put them — as one change with an Undo, and Save 
 A purpose changed is the app written again, keeping the widgets that still serve. A catalog a widget
 draws with (`catalogsDrawn`, a function in a formatString template included) is refused away, by
 `setCatalogs` or a `writeApp` that keeps the widget; `send_ui` refuses a template's function its catalog lacks.
+The map's own tools by chat: `setLayerVisibility` (a click action too; `only` for "show only"; a hidden
+group shown names what shows with it) and `openMapTool` (legend, layer list); a draw on a hidden layer
+says it shows nothing. Not covered: basemaps, tile or imagery layers, measuring, adding layers.
 
 Next: parameters (a widget for an area or a condition), behaviours.
 
@@ -73,10 +76,7 @@ waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 
 1. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
    Embeddings (Experience Builder's way) behind the same search only if it does not.
-2. The map's own tools (legend, layer list, later others) by chat: the user asks to show, hide or
-   open them, and layers' visibility, through map tools the model calls. Today every map has the
-   legend and the layer list, and only the user's hand changes visibility.
-3. Later candidates: apps as Portal items; streaming.
+2. Later candidates: apps as Portal items; streaming.
 
 ## Live runs
 

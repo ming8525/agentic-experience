@@ -9,7 +9,7 @@ import {
   arrowDown24, arrowUp24, calendar24, checkCircle24, clock24, envelope24, exclamationMarkTriangle24, file24, filter24,
   flag24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, map24,
   measure24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
-  user24, users24, x24, xCircle24,
+  user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
 
 import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
@@ -20,6 +20,7 @@ export const MAP_ICONS = {
   locate: { meaning: "zoom to a feature", path: gpsOn24 },
   filter: { meaning: "set a filter", path: filter24 },
   clearFilter: { meaning: "clear a filter", path: x24 },
+  showLayer: { meaning: "show or hide a layer", path: viewVisible24 },
   ask: { meaning: "a follow-up question", path: speechBubble24 },
 } as const satisfies IconSet;
 
@@ -28,6 +29,7 @@ const ACTION_ICONS = {
   zoomTo: "locate",
   setLayerFilter: "filter",
   clearLayerFilter: "clearFilter",
+  setLayerVisibility: "showLayer",
   ask: "ask",
 } as const satisfies Record<ClickableAction, keyof typeof MAP_ICONS>;
 
