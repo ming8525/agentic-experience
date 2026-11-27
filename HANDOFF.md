@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-26
+# HANDOFF — 2026-11-27
 
-`develop` holds everything through PR #52. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #56. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -50,14 +50,16 @@ the preview and set out as the app opens; a Widgets menu in the chat opens any w
 takes `widget: key` to open one with no ui written; a variant placed on a widget's key lasts the
 conversation, the Widgets menu included (slice 3). A faster `draftWidget`: widgets asked together are made
 side by side, and the builder no longer replies after them (one model request fewer, and none between
-widgets); two live took 23 s and 8 requests.
+widgets); two live took 23 s and 8 requests. The preview makes only what a write added or changed while
+nothing was asked there. A widget is one author-mode request: `send_ui` carries its queries (live, one
+widget 7–8 s and 2 requests, was 9–11 s and 3). Author-mode input is ~96% cached, so a shorter prompt
+saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
 
 Next, in order:
 
-1. `draftWidget` still makes 3 model requests in a row for one widget (the builder's call, the app's query
-   and `send_ui`), 4–5 when an author-mode check refuses. Each widget shows in the preview as it is
-   written, and the preview makes only what a write added or changed while nothing was asked there.
-   Next candidate if it still feels slow: a smaller author-mode prompt.
+1. The builder's design flow drafts intent, guidance and widgets together. "Explore app ideas" and
+   `proposeApp` were made when an app was mostly its intent; now an app also opens with a workspace, so
+   an idea and a first draft should come with the widgets that serve it.
 2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live

@@ -58,6 +58,18 @@ export function endWhen(done: () => boolean): AgentMiddleware {
   } as unknown as AgentMiddleware;
 }
 
+/**
+ * Leaves tools the harness adds out of every model call: each is a definition
+ * the model reads every round for nothing it can do.
+ */
+export function withoutTools(names: readonly string[]): AgentMiddleware {
+  return {
+    name: "WithoutTools",
+    wrapModelCall: (request: ModelCall, handler) =>
+      handler({ ...request, tools: request.tools.filter((tool) => !names.includes(String((tool as { name?: unknown }).name))) }),
+  };
+}
+
 /** What a turn is doing now: waiting on the model, or running one of its tools. */
 export type TurnActivity = { readonly kind: "model" } | { readonly kind: "tool"; readonly name: string };
 

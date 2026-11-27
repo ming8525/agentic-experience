@@ -655,12 +655,10 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   const stubs = await stub(page, {
     model: [
       { call: "draftWidget", args: { widgets: [{ instructions: "How many cases there are of each type." }] } },
-      // The app's assistant, in author mode.
-      { call: "queryFeatures", args: byType },
-      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
+      // The app's assistant, in author mode: the widget's queries with its surface, in one call.
+      { call: "send_ui", args: { queries: [byType], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
       { call: "draftWidget", args: { widgets: [{ instructions: "The same, fewest first." }] } },
-      { call: "queryFeatures", args: { ...byType, description: "Cases per type, fewest first" } },
-      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", widget: { key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } } },
+      { call: "send_ui", args: { queries: [{ ...byType, description: "Cases per type, fewest first" }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", widget: { key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -707,7 +705,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "fewest"], share: 40 }] });
   await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
-  expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(6);
+  expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
 });
 
 test("what the author arranges in the preview is the app's layout: a widget dragged below the map opens there, one closed opens only from the Widgets menu, and none of it asks the model", async ({ page }) => {

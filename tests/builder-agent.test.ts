@@ -355,9 +355,8 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const { runner, model, access, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }] } },
-    // The app's assistant, in author mode.
-    { calls: "queryFeatures", args: BY_TYPE },
-    { calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say: "按类型列出案件数。" } },
+    // The app's assistant, in author mode: the widget's queries with its surface, in one call.
+    { calls: "send_ui", args: { queries: [BY_TYPE], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say: "按类型列出案件数。" } },
     { calls: "removeWidget", args: { key: "types" } },
     { says: "已移除。" },
   ], { intent: INTENT, port });
@@ -371,7 +370,7 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
   // Written, the widget ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.
-  assert.equal(model.seen.length, 3);
+  assert.equal(model.seen.length, 2);
   const said = runner.getState().entries.at(-1);
   assert.equal(said?.kind === "assistant" ? said.text : undefined, "按类型列出案件数。");
 
@@ -390,15 +389,13 @@ test("widgets asked for together are made side by side, each by its own run of t
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
-  const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say } });
+  const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { queries: [BY_TYPE], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say } });
   const { runner, model, access, node } = builderRunning([
     { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }, { instructions: "各类型案件数，表格" }] } },
-    // Two runs of the app's assistant, side by side: each asks, then sends.
-    { calls: "queryFeatures", args: BY_TYPE },
-    { calls: "queryFeatures", args: BY_TYPE },
+    // Two runs of the app's assistant, side by side, each sending its widget whole.
     made("一。"),
-    // The other run is refused once — it binds a result its session does not hold — and repairs.
-    { calls: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" } } },
+    // The other run is refused once — it binds a result none of its queries makes — and repairs.
+    { calls: "send_ui", args: { queries: [BY_TYPE], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" } } },
     made("二。"),
     { calls: "draftWidget", args: { widgets: [{ instructions: "不存在的图层" }] } },
     { says: "地图上没有这个图层。" },
@@ -407,7 +404,7 @@ test("widgets asked for together are made side by side, each by its own run of t
   // A model takes seconds: the other run's repair comes well after the first run is done.
   const generate = model._generate.bind(model);
   model._generate = async (...args) => {
-    if (model.calls >= 4) await new Promise((resolve) => setTimeout(resolve, 20));
+    if (model.calls >= 3) await new Promise((resolve) => setTimeout(resolve, 20));
     return generate(...args);
   };
   const writes: { readonly calls: number; readonly keys: readonly string[] }[] = [];
@@ -418,11 +415,11 @@ test("widgets asked for together are made side by side, each by its own run of t
   };
   await runner.ask("加两个组件");
   // The first is written while the other is still being made, so the preview opens it at once.
-  assert.deepEqual(writes, [{ calls: 4, keys: ["types"] }, { calls: 6, keys: ["types", "types-2"] }]);
+  assert.deepEqual(writes, [{ calls: 3, keys: ["types"] }, { calls: 4, keys: ["types", "types-2"] }]);
   // Both written, the second under a key of its own, as one change; the builder is not asked again.
   assert.deepEqual(access.widgets().map((widget) => widget.key), ["types", "types-2"]);
   assert.deepEqual(access.layout(), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "types-2"], share: 40 }] });
-  assert.equal(model.seen.length, 6);
+  assert.equal(model.seen.length, 4);
   const said = runner.getState().entries.at(-1);
   assert.equal(said?.kind === "assistant" ? said.text : undefined, "一。 二。");
   assert.ok(node("undo"));

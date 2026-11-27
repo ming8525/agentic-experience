@@ -583,20 +583,22 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a widget is made in author mode from how its surface was made, never what it showed, and nothing true only that day; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+test("a widget is made in author mode in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const widget = (key: string, title: string, ui: string): ScriptStep => ({ calls: "send_ui", args: { ui, widget: { key, title, purpose: `${title}，按类型` } } });
+  const widget = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({ calls: "send_ui", args: { queries, ui, widget: { key, title, purpose: `${title}，按类型` } } });
   // A number the question asked, said in its description, is not one the answer saw.
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
+  const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))";
   const model = new ScriptedModel([
-    ROBBERIES,
-    widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])'),
-    { calls: "queryFeatures", args: { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" } },
-    widget("recent", "六月以来", "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))"),
-    { calls: "queryFeatures", args: BY_TYPE },
-    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = List(_template($/results/r3/rows, row))'),
+    widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
+      (ROBBERIES as { readonly args: object }).args),
+    widget("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
+    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = List(_template($/results/r1/rows, row))', BY_TYPE),
+    // Another run: a value guessed in a where clause.
+    widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
+    { says: "做不了。" },
   ]);
   const author = createMapAgent({ mode: "author", catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
   const outcome = await author.generate({ userText: "各类型案件数，可筛选", history: [], schema: "", mapState: "", surfaceId: "w", widgets: { have: [] } });
@@ -614,6 +616,11 @@ test("a widget is made in author mode from how its surface was made, never what 
   assert.deepEqual(outcome.widget.queries, [{ id: "r1", args: BY_TYPE }]);
   assert.deepEqual([outcome.widget.key, outcome.widget.title, outcome.widget.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
   assert.match(outcome.widget.ui, /_template\(\$\/results\/r1\/rows, row\)/);
+  assert.equal(model.seen.length, 3, "each widget in one call, refused or accepted");
+  map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
+  const guessed = await author.generate({ userText: "抢劫案", history: [], schema: "", mapState: "", surfaceId: "w2", widgets: { have: [outcome.widget] } });
+  assert.equal(guessed.widget, undefined);
+  assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
 
   // Opening: made again with no model and nothing moved on the map; a widget whose query fails is left out, and said.
   const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };

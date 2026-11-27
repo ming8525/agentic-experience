@@ -108,6 +108,8 @@ Builder:
   open map. Apply and Undo run with no model.
 - Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
   the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
+  Its `send_ui` carries the widget's queries, asked through the run's own `queryFeatures`, so what that
+  tool refuses or says (a layer to describe, a value the layer lacks) still reaches the model.
   Widgets name layers by id, so an app moved to another map, kept or rewritten, loses them, and says so.
 - What the author's hand arranges in the preview — a drag, a resize, a close — is the app's layout,
   written with no model and no card; a Host placement, an answer's panel or a pixel's rounding is not.

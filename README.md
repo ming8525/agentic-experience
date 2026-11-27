@@ -158,6 +158,9 @@ last seen.
   Written as made, each showed in the preview as it landed (11-27: at 15 s and 19 s, the turn ending at
   18 s); the two widgets already open stayed as they were, and each write asked only its new widget's
   query.
+- **One widget, one author request** (11-27): "Add a widget: crimes per district" took 7.3 and 8.0 s
+  with the author-mode queries carried in `send_ui` (2 model requests), against 9.0 and 11.0 s before
+  (3 requests); the same 22 districts.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,

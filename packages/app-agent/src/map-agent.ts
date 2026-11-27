@@ -22,8 +22,10 @@
  *
  * In author mode the same agent makes one widget for the app's author, from
  * their instructions (`MapAgentOptions.mode`): the surface names its widget
- * instead of a place, and is refused unless it makes one that holds on any
- * day (`captureWidget`); the tools that change the map are not offered.
+ * instead of a place and comes with the queries it binds, which are asked as
+ * the model's own calls would be, in the one call; it is refused unless it makes
+ * a widget that holds on any day (`captureWidget`). The tools that change the map
+ * are not offered.
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
@@ -39,7 +41,7 @@ import { TurnError } from "./turn-error.js";
 export { TurnError };
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
-import { MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, PANEL_KEY, REFRESH_ON, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, PANEL_KEY, REFRESH_ON, type RefreshOn, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi, refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapAgentMode, type MapTurnContext } from "./map-prompt.js";
@@ -135,6 +137,27 @@ const WIDGET_PARAMETER = {
   additionalProperties: false,
 };
 
+/** In author mode: the queries a widget's surface binds, asked with it, as the stored widget will be. */
+const QUERIES_PARAMETER = {
+  type: "array",
+  minItems: 1,
+  maxItems: MAX_WIDGET_QUERIES,
+  items: { type: "object", description: "queryFeatures' arguments, as you would call it.", additionalProperties: true },
+  description: "The widget's queries, in order: their results are r1, r2… in the ui, and a later one may name an earlier one"
+    + " (base). Each is asked as a queryFeatures call would be, before the surface is checked.",
+};
+
+/** The queries a call in author mode gives, as a widget keeps them; throws what to fix when they are missing or malformed. */
+function queriesOf(args: unknown): Widget["queries"] {
+  const queries = (args as { queries?: unknown } | null)?.queries;
+  if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
+    throw new Error(`queries is missing: give the widget's 1 to ${MAX_WIDGET_QUERIES} queries, queryFeatures' arguments in order, with the ui binding them as r1, r2…`);
+  }
+  const bad = queries.findIndex((query) => !query || typeof query !== "object" || Array.isArray(query));
+  if (bad >= 0) throw new Error(`queries[${bad}] is not queryFeatures' arguments`);
+  return queries.map((args: Record<string, unknown>, index) => ({ id: `r${index + 1}`, args }));
+}
+
 /** For a conversation's `send_ui`, when the app has widgets: one to open instead of writing ui. */
 const openParameter = (widgets: readonly Widget[]) => ({
   type: "string",
@@ -226,7 +249,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
   // In a conversation, the app's widgets open by key, with no ui.
   const parametersFor = (widgets: readonly Widget[]) => author
-    ? { ...base, properties: { ...base.properties, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "widget"] }
+    ? { ...base, properties: { ...base.properties, queries: QUERIES_PARAMETER, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "queries", "widget"] }
     : widgets.length > 0
       ? { ...base, properties: { ...base.properties, place: PLACE_PARAMETER, widget: openParameter(widgets) }, required: [] }
       : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
@@ -252,7 +275,13 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         try {
           const named = author ? widgetOf(args) : undefined;
           opened = author || typeof args === "string" ? undefined : openedOf(args, widgets);
-          if (opened) {
+          if (named) {
+            // Made as the app will open it, its queries asked as the model's own calls would be: in one call.
+            const made = await openWidget({ queries: queriesOf(args), ui: typeof ui === "string" ? ui : "", ...(named.follows ? { follows: named.follows } : {}) },
+              session, sendUi, turn.surfaceId, ask);
+            ui = made.ui;
+            messages = [...made.messages];
+          } else if (opened) {
             // Made again as the app opens it, under its own key, wherever the model asked for it.
             const made = await openWidget(opened, session, sendUi, turn.surfaceId).catch((error: unknown) => {
               throw new Error(`the widget "${opened!.key}" could not be made: ${error instanceof Error ? error.message : String(error)}`);
@@ -265,7 +294,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
             messages = sendUi.parse(args, turn.surfaceId);
           }
           // A panel asked again on a change shows nothing that the change would not change.
-          const unrefreshable = !opened && refreshProblem(named ? named.follows : place?.refreshOn, messages, session.results, named ? "widget.follows" : undefined);
+          const unrefreshable = !opened && !named && refreshProblem(place?.refreshOn, messages, session.results);
           if (unrefreshable) throw new Error(unrefreshable);
           if (named) {
             // A new widget takes a key of its own; a changed one keeps its own.
@@ -307,6 +336,16 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         options.onCalled?.(name, text.split("\n")[0] ?? "");
       },
     }, scope).filter((tool) => !author || !NOT_FOR_AUTHORS.has(tool.name));
+
+    /** A widget's query, asked as the model's own queryFeatures call would be: its result, or why not. */
+    async function ask(query: Readonly<Record<string, unknown>>): Promise<MapResult> {
+      const before = submission.results.length;
+      const reply = String(await tools.find((tool) => tool.name === "queryFeatures")!.invoke({ ...query }));
+      const result = submission.results[before];
+      if (!result) throw new Error(reply);
+      if (result.unheld) throw new Error(`it matched nothing. ${result.unheld.join(" ")}`);
+      return result;
+    }
 
     return createTurnAgent({
       model, systemPrompt, tools: [send, ...tools],
