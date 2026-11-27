@@ -75,7 +75,7 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "- Once the app has an intent, change only what the author asked about, with the tool for that part; keep the rest as it is.",
     `- When the author changes who the app is for or what it is for, write it whole again with ${WRITE_APP_TOOL}, keeping by key the widgets that still serve.`,
     `- Once the app is written, make widgets with ${DRAFT_WIDGET_TOOL} when the author asks for something the app should show: every widget asked for in one call, one entry each.`,
-    `- A widget's instructions say in words what it shows and for whom — what it counts, ranks or lists, of which layer, and whether it keeps up with the map's filter or view, or lets its users choose which one (a kind, or an area of another layer) from its own list, leaving the map alone — never how to draw it: the app's assistant reads the map and writes it. Keep the author's words for which one: "the type the user picks" is a choice in the widget, not the map's filter. A widget cannot depend on where one user is: no "near me" or "my area".`,
+    `- A widget's instructions say in words what it shows and for whom — what it counts, ranks or lists, of which layer, and whether it keeps up with the map's filter or view — never how to draw it: the app's assistant reads the map and writes it. A widget cannot depend on one user: no "near me", "my area" or a record the user chose.`,
     `- When ${WRITE_APP_TOOL} or ${DRAFT_WIDGET_TOOL} makes no widget, say why in a sentence, and ask the author what to change rather than calling it again with the same instructions.`,
     "",
     "What makes each part good:",

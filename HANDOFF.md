@@ -18,6 +18,11 @@ not written elsewhere.
   not “absent means all”), persisted versions/rollback, author-configured layer scope, an
   audience/scenario field and a locked view. Named conditions (terms): what a word means in an app is
   guidance, read every turn; revisit only if live runs show one meaning applied differently.
+  Widget parameters (a widget-local Choice, built and reverted 11-27): for a group of the same layer
+  `Filter` with `follows` already serves, and seen on the map; a choice local to one widget looked
+  like a Filter yet reached only its panel. If a case for one appears, revisit as named views shared by
+  widgets, as Experience Builder's data source views: each a layer within the map's filter plus a
+  choice, each panel saying its view, choosing one asking again every widget that uses it.
 
 ## Widgets (agreed 2026-11-26)
 
@@ -65,14 +70,10 @@ draws with (`catalogsDrawn`, a function in a formatString template included) is 
 The map's own tools by chat: `setLayerVisibility` (a click action too; `only` for "show only"; a hidden
 group shown names what shows with it) and `openMapTool` (legend, layer list); a draw on a hidden layer
 says it shows nothing. Not covered: basemaps, tile or imagery layers, measuring, adding layers. An open
-tool never takes the keyboard from the chat. A widget may ask which one (parameters, slice 1): its first
-query a breakdown, later ones within `r1/chosen` (base, or `spatial.ref` — a statistics row as a source,
-which turns may use too), a `Choice` the user clicks; made again with no model, the map left alone, the
-choice the conversation's; a chosen group is added to the query's where, so it stays inside the layer's
-filter. The builder asks for one in the author's words. One choice per widget; no typed values.
+tool never takes the keyboard from the chat. A query may run within the features a statistics row
+counted (`spatial.ref`), for an area of another layer.
 
-Next: parameters slice 2 — the model opens a widget with a choice (`send_ui {widget, choose}`, refused
-outside its options), and a turn is told each widget's choice. Then behaviours (undefined).
+Next: behaviours (undefined).
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

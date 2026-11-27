@@ -922,10 +922,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         rows = await port.query(layer.id, portQuery);
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
         if (!features) {
-          rowConditions = rows.map((row) => {
-            const group = groupBy && groupClause(layer, row, groupBy, calculated);
-            return { condition: placed(group ? and(where, group) : where, spatial), ...(group ? { group } : {}), ...(spatial ? { place: spatial.text } : {}) };
-          });
+          rowConditions = rows.map((row) => ({
+            condition: placed(groupBy ? and(where, groupClause(layer, row, groupBy, calculated)) : where, spatial),
+            ...(spatial ? { place: spatial.text } : {}),
+          }));
         }
       }
     } catch (error) {
