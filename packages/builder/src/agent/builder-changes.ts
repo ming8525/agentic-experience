@@ -3,7 +3,7 @@
  *
  * A change is whatever moved the draft in one step the author can name: a
  * turn whose tools wrote parts, the app written whole among them. The runner reads the
- * draft before and after (`readParts`), and the Host draws the difference as
+ * draft before and after (`ChangeTarget.get`), and the Host draws the difference as
  * a card — fixed Express, the parts put in as its data model — with an Undo
  * that carries only the change's handle (`c1`, `c2`…). Undo writes back what
  * the draft was before, with no model.
@@ -21,7 +21,7 @@
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys } from "@agentic-workspace/definition/layout.js";
+import { layoutKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -42,37 +42,9 @@ export interface DraftParts {
 
 /** The draft, as a change reads and restores it. */
 export interface ChangeTarget {
-  title(): string;
-  intent(): string;
-  guidance(): string;
-  setGuidance(next: string): void;
-  catalogs(): readonly AppCatalogName[];
-  starters(): readonly string[];
-  widgets(): readonly Widget[];
-  layout(): LayoutNode | undefined;
-  /** The map the intent was written for, by item id; null with no intent. */
-  writtenFor(): string | null;
-  setTitle(title: string): void;
-  setIntent(intent: string): void;
-  setCatalogs(catalogs: readonly AppCatalogName[]): void;
-  setStarters(starters: readonly string[]): void;
-  /** Both at once: a layout names only widgets the app has. */
-  setWidgets(widgets: readonly Widget[], layout: LayoutNode | undefined): void;
-  setWrittenFor(itemId: string | null): void;
-}
-
-export function readParts(draft: ChangeTarget): DraftParts {
-  return { title: draft.title(), intent: draft.intent(), guidance: draft.guidance(), catalogs: draft.catalogs(), starters: draft.starters(), widgets: draft.widgets(), layout: draft.layout(), writtenFor: draft.writtenFor() };
-}
-
-function writeParts(draft: ChangeTarget, parts: DraftParts): void {
-  draft.setTitle(parts.title);
-  draft.setIntent(parts.intent);
-  draft.setGuidance(parts.guidance);
-  draft.setCatalogs(parts.catalogs);
-  draft.setStarters(parts.starters);
-  draft.setWidgets(parts.widgets, parts.layout);
-  draft.setWrittenFor(parts.writtenFor);
+  get(): DraftParts;
+  /** Writes the parts given and leaves the rest; widgets and layout go together, as a layout names only widgets the app has. */
+  update(next: Partial<Omit<DraftParts, "widgets" | "layout">> & ({ readonly widgets?: never; readonly layout?: never } | WidgetsAndLayout)): void;
 }
 
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
@@ -124,8 +96,8 @@ export function createChanges(): Changes {
       const entry = typeof id === "string" ? kept.get(id) : undefined;
       if (!entry) return { ok: false, text: "That change is no longer here." };
       if (entry.undone) return { ok: false, text: "That change is already undone." };
-      if (!same(readParts(draft), entry.after)) return { ok: false, text: "The app has changed since, so that change cannot be undone on its own." };
-      writeParts(draft, entry.before);
+      if (!same(draft.get(), entry.after)) return { ok: false, text: "The app has changed since, so that change cannot be undone on its own." };
+      draft.update(entry.before);
       entry.undone = true;
       return { ok: true, text: "Undone: the app is back to how it was before that change." };
     },

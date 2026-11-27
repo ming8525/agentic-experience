@@ -28,7 +28,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
-import { changeCard, changeState, createChanges, readParts, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
+import { changeCard, changeState, createChanges, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
@@ -97,15 +97,14 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
 
   /** The app is written for another map now: its widgets were made on the one before. */
   function moveTo(itemId: string): void {
-    if (draft.widgets().length > 0) draft.setWidgets([], undefined);
-    draft.setWrittenFor(itemId);
+    draft.update({ writtenFor: itemId, ...(draft.get().widgets.length > 0 ? { widgets: [], layout: undefined } : {}) });
   }
 
   /** The map open now, against the one the app was written for: remembered when they are one, a card when they are not. */
   function noticeMap(): void {
     const map = draft.map();
-    const from = draft.writtenFor();
-    if (!map || from === null || !draft.intent()) return;
+    const { writtenFor: from, intent } = draft.get();
+    if (!map || from === null || !intent) return;
     if (map.itemId === from) {
       known = map;
       return;
@@ -115,7 +114,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const change = mapChanges.add(from, map.itemId);
     const { surfaceId } = change;
     const view = options.createSurface();
-    view.ingest(mapChangeCard(catalog, change.id, differences, surfaceId, draft.widgets().length));
+    view.ingest(mapChangeCard(catalog, change.id, differences, surfaceId, draft.get().widgets.length));
     surfaces.set(surfaceId, view);
     append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
     if (differences?.length === 0) {
@@ -132,10 +131,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     if (offer) surfaces.get(offer.surfaceId)?.ingest([{ version: "1.0", updateDataModel: {
       surfaceId: offer.surfaceId, path: "/available", value: idle && draft.map()?.itemId === offer.mapId,
     } }]);
-    for (const state of changes.states(readParts(draft))) {
+    for (const state of changes.states(draft.get())) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
-    for (const state of mapChanges.states(draft.map()?.itemId, draft.writtenFor())) {
+    for (const state of mapChanges.states(draft.map()?.itemId, draft.get().writtenFor)) {
       surfaces.get(state.surfaceId)?.ingest(mapChangeState(state, idle));
     }
   }
@@ -186,7 +185,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     turns += 1;
     const surfaceId = `builder-${turns}`;
     setBusy(true);
-    const before = readParts(draft);
+    const before = draft.get();
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
       if (agent?.model !== connection.model) {
@@ -206,7 +205,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         } else surface = { id: surfaceId, view };
       }
       // A turn's writes are one change; its card goes with the turn's words when the turn drew nothing else.
-      const changed = changeSurface({ label: "Changed", before, after: readParts(draft) });
+      const changed = changeSurface({ label: "Changed", before, after: draft.get() });
       if (changed && !surface) {
         append({ kind: "assistant", text: outcome.text, surface: changed });
       } else {
@@ -251,7 +250,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       if (name === KEEP_FOR_MAP_ACTION) {
         if (transcript.getState().busy) return;
         const change = mapChanges.get(context);
-        if (change && draft.map()?.itemId === change.to && draft.writtenFor() === change.from) {
+        if (change && draft.map()?.itemId === change.to && draft.get().writtenFor === change.from) {
           moveTo(change.to);
           change.kept = true;
         } else {
@@ -268,7 +267,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           return;
         }
         // Written whole again by the builder: until then it is the other map's.
-        if (draft.intent()) draft.setWrittenFor(change.from);
+        if (draft.get().intent) draft.update({ writtenFor: change.from });
         startOver();
         await runTurn(REWRITE_REQUEST);
         return;
