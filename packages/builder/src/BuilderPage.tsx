@@ -30,10 +30,7 @@ import {
   MAX_TITLE_CHARACTERS,
   parseDefinition,
   portalMismatch,
-  type AppCatalogName,
-  type LayoutNode,
   type MapAppDefinition,
-  type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -68,14 +65,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const existing = loaded && "app" in loaded ? loaded.app.definition : null;
 
   const [binding, setBinding] = useState<WebMapBinding | null>(existing?.map ?? null);
-  const [title, setTitleState] = useState(existing?.title ?? "");
-  const [intent, setIntentState] = useState(existing?.intent ?? "");
-  const [guidance, setGuidanceState] = useState(existing?.guidance ?? "");
-  const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
-  const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
-  const [widgets, setWidgetsState] = useState<{ readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined }>({ widgets: existing?.widgets ?? [], layout: existing?.layout });
-  // The map the intent was written for: a saved app's own, then whichever map the builder last wrote it for.
-  const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
+  const [parts, setParts] = useState<DraftParts>({
+    title: existing?.title ?? "", intent: existing?.intent ?? "", guidance: existing?.guidance ?? "", catalogs: existing?.catalogs ?? [],
+    starters: existing?.starters ?? [], widgets: existing?.widgets ?? [], layout: existing?.layout,
+    // The map the intent was written for: a saved app's own, then whichever map the builder last wrote it for.
+    writtenFor: existing ? existing.map.itemId : null,
+  });
+  const { title, intent, guidance, catalogs, starters, widgets, layout, writtenFor } = parts;
   const [map, setMap] = useState<BuilderMapContext | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
@@ -86,13 +82,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const composer = useRef<HTMLInputElement>(null);
 
   // The builder's tools read and write the definition between renders.
-  const current = useRef({ map, title, intent, guidance, catalogs, starters, widgets, writtenFor });
-  /** Widgets and their layout, written together: by the builder's tools, and by the author's hand in the preview. */
-  function writeWidgets(next: { readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined }): void {
-    current.current = { ...current.current, widgets: next };
-    setWidgetsState(next);
-  }
-  current.current = { map: map && map.itemId === binding?.itemId ? map : null, title, intent, guidance, catalogs, starters, widgets, writtenFor };
+  const current = useRef({ map, parts });
+  /** Parts of the draft written at once: by the builder's tools, by a change undone, and by the author's hand in the header and the preview. */
+  const update: BuilderDraft["update"] = (next) => {
+    current.current = { ...current.current, parts: { ...current.current.parts, ...next } };
+    setParts(current.current.parts);
+  };
+  current.current = { map: map && map.itemId === binding?.itemId ? map : null, parts };
   const latestConnection = useRef(connection);
   latestConnection.current = connection;
   const hasPreview = !!binding && !!intent.trim() && writtenFor === binding.itemId;
@@ -100,42 +96,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const conversation = useMemo(() => {
     const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
     const catalog = composed.catalog;
-    const draft: BuilderDraft = {
-      map: () => current.current.map,
-      title: () => current.current.title,
-      intent: () => current.current.intent,
-      guidance: () => current.current.guidance,
-      setGuidance: (next) => {
-        current.current = { ...current.current, guidance: next };
-        setGuidanceState(next);
-      },
-      catalogs: () => current.current.catalogs,
-      starters: () => current.current.starters,
-      writtenFor: () => current.current.writtenFor,
-      setTitle: (next) => {
-        current.current = { ...current.current, title: next };
-        setTitleState(next);
-      },
-      setIntent: (next) => {
-        current.current = { ...current.current, intent: next };
-        setIntentState(next);
-      },
-      setCatalogs: (next) => {
-        current.current = { ...current.current, catalogs: next };
-        setCatalogsState(next);
-      },
-      setStarters: (next) => {
-        current.current = { ...current.current, starters: next };
-        setStartersState(next);
-      },
-      widgets: () => current.current.widgets.widgets,
-      layout: () => current.current.widgets.layout,
-      setWidgets: (nextWidgets, nextLayout) => writeWidgets({ widgets: nextWidgets, layout: nextLayout }),
-      setWrittenFor: (next) => {
-        current.current = { ...current.current, writtenFor: next };
-        setWrittenForState(next);
-      },
-    };
+    const draft: BuilderDraft = { map: () => current.current.map, get: () => current.current.parts, update };
     // A surface's buttons answer through the runner they belong to.
     let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
     runner = createBuilderRunner<BuilderSurface>({
@@ -156,7 +117,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
   const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
-  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, widgets]);
+  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, widgets, layout]);
   // Selecting a map updates only the Host's opening. The first model request belongs to the author.
   const openedMap = current.current.map;
   useEffect(() => {
@@ -164,7 +125,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }, [conversation, openedMap, binding, mapFailed]);
   // A change is undone only while the app is as it left it, and the map card's buttons follow the map open.
   const openItemId = openedMap?.itemId ?? null;
-  useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, guidance, catalogs, starters, widgets, writtenFor]);
+  useEffect(() => conversation.draftChanged(), [conversation, openItemId, parts]);
 
   if (appId && !existing) {
     return (
@@ -180,11 +141,10 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const mismatch = existing ? portalMismatch(existing.map.portal, connection.portal) : null;
   if (mismatch) return <OtherPortalPage reason={mismatch} connection={connection} />;
 
-  const parts: DraftParts = { title, intent, guidance, catalogs, starters, widgets: widgets.widgets, layout: widgets.layout, writtenFor };
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
   const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}),
-    ...(widgets.widgets.length > 0 ? { widgets: widgets.widgets } : {}), ...(widgets.layout ? { layout: widgets.layout } : {}) };
+    ...(widgets.length > 0 ? { widgets } : {}), ...(layout ? { layout } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
@@ -234,7 +194,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           value={title}
           maxLength={MAX_TITLE_CHARACTERS}
           placeholder={openedMap?.title ?? "Untitled app"}
-          onChange={(event) => setTitleState(event.target.value)}
+          onChange={(event) => update({ title: event.target.value })}
         />
         <div className="builder-map">
           <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={picking} disabled={busy} onClick={() => setPicking(!picking)}>
@@ -270,7 +230,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
-            {widgets.widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
+            {widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
           </div>}
           <ChatView
             source={conversation}
@@ -310,7 +270,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
               },
             }}
             // What the author arranges in the preview is the app's layout: written at once, with no model and no card.
-            onArranged={(layout) => writeWidgets({ widgets: current.current.widgets.widgets, layout })}
+            onArranged={(arranged) => update({ widgets: current.current.parts.widgets, layout: arranged })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");

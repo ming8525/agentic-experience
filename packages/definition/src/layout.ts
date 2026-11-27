@@ -2,10 +2,35 @@
  * Layouts (`LayoutNode`) worked with no screen: the widgets one opens, one
  * added beside the map or taken out, and any arrangement — read off a screen,
  * where shares are sizes, or left with a part gone — brought to the form an
- * app keeps (`normalLayout`), which `checkLayout` accepts.
+ * app keeps (`normalLayout`), which `checkLayout` accepts. An app's widgets
+ * and its layout are written together (`WidgetsAndLayout`): a layout names only
+ * widgets the app has.
  */
 
-import type { LayoutNode } from "./app-definition.js";
+import type { LayoutNode, Widget } from "./app-definition.js";
+
+/** An app's widgets and where the ones it opens with go. */
+export interface WidgetsAndLayout {
+  readonly widgets: readonly Widget[];
+  readonly layout: LayoutNode | undefined;
+}
+
+/** With a new widget, under a key of its own (`-2`, `-3`… after one taken), opening with the app as `withWidget` puts it. */
+export function widgetAdded({ widgets, layout }: WidgetsAndLayout, widget: Widget): WidgetsAndLayout & { readonly widget: Widget } {
+  let added = widget;
+  for (let n = 2; widgets.some((each) => each.key === added.key); n++) added = { ...widget, key: `${widget.key}-${n}` };
+  return { widgets: [...widgets, added], layout: withWidget(layout, added.key), widget: added };
+}
+
+/** With the widget of the same key replaced, where it was. */
+export function widgetReplaced({ widgets, layout }: WidgetsAndLayout, widget: Widget): WidgetsAndLayout {
+  return { widgets: widgets.map((each) => (each.key === widget.key ? widget : each)), layout };
+}
+
+/** Only the widgets `keep` keeps, the layout without the others, in the form an app keeps. */
+export function widgetsKept({ widgets, layout }: WidgetsAndLayout, keep: (key: string) => boolean): WidgetsAndLayout {
+  return { widgets: widgets.filter((widget) => keep(widget.key)), layout: normalLayout(layout, keep) };
+}
 
 /** The share a first widget takes from the map. */
 const FIRST_WIDGET_SHARE = 40;

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, normalLayout, withWidget } from "@agentic-workspace/definition/layout.js";
+import { layoutKeys, normalLayout, widgetAdded, widgetReplaced, widgetsKept, withWidget } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf, sameLayout } from "@agentic-workspace/runtime/ui/arrangement.js";
 
 test("a layout is set out with the widgets that opened, read back as the app's widgets only in whole percents, and changed with no screen", () => {
@@ -54,4 +54,13 @@ test("a layout is set out with the widgets that opened, read back as the app's w
   assert.deepEqual(one, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], share: 40 }] });
   assert.deepEqual(layoutKeys(withWidget(one, "b")), ["a", "b"]);
   assert.equal(normalLayout(withWidget(one, "b"), (key) => key !== "a" && key !== "b"), undefined);
+
+  // Widgets are written with their layout: a new one under a key of its own, opening with the app; one replaced
+  // where it was; the rest kept, the layout without the others.
+  const widget = (key: string, title = key) => ({ key, title }) as Widget;
+  const added = widgetAdded(widgetAdded({ widgets: [], layout: undefined }, widget("a")), widget("a", "again"));
+  assert.deepEqual([added.widget.key, added.widgets.map(({ key }) => key), layoutKeys(added.layout)], ["a-2", ["a", "a-2"], ["a", "a-2"]]);
+  const replaced = widgetReplaced(added, widget("a", "changed"));
+  assert.deepEqual([replaced.widgets.map(({ title }) => title), replaced.layout], [["changed", "again"], added.layout]);
+  assert.deepEqual(widgetsKept(added, (key) => key === "a-2"), { widgets: [added.widgets[1]], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a-2"], share: 40 }] } });
 });
