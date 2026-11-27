@@ -90,9 +90,13 @@ interface Synced { seq: number; arranged: number; arranging: boolean }
  * focus brought forward.
  */
 function sync(api: DockviewApi, state: WorkspaceState<unknown>, synced: Synced): void {
-  for (const panel of [...api.panels]) {
-    if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
-  }
+  // Gone from the workspace, not closed by the user's hand: not the author's arrangement either.
+  synced.arranging = true;
+  try {
+    for (const panel of [...api.panels]) {
+      if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
+    }
+  } finally { synced.arranging = false; }
   if (state.arrangement && state.arrangement.seq !== synced.arranged) {
     synced.arranged = state.arrangement.seq;
     const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));

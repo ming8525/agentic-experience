@@ -55,10 +55,9 @@ widgets); two live took 23 s and 8 requests.
 Next, in order:
 
 1. `draftWidget` still makes 3 model requests in a row for one widget (the builder's call, the app's query
-   and `send_ui`), 4–5 when an author-mode check refuses. Each widget now shows in the preview as it is
-   written, but each write reopens the preview, which asks every widget's queries again (~2.5 s live).
-   Next candidates if it still feels slow: a smaller author-mode prompt; a preview that opens only what
-   a write added.
+   and `send_ui`), 4–5 when an author-mode check refuses. Each widget shows in the preview as it is
+   written, and the preview makes only what a write added or changed while nothing was asked there.
+   Next candidate if it still feels slow: a smaller author-mode prompt.
 2. Later: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live

@@ -649,7 +649,7 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo, ending the builder's turn; saved, the app opens with it made again from the service before any model call", async ({ page }) => {
+test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo, ending the builder's turn; another joins it in the preview, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/widgets";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
@@ -658,6 +658,9 @@ test("a widget the author asks the builder for is made by the app's assistant fr
       // The app's assistant, in author mode.
       { call: "queryFeatures", args: byType },
       { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
+      { call: "draftWidget", args: { widgets: [{ instructions: "The same, fewest first." }] } },
+      { call: "queryFeatures", args: { ...byType, description: "Cases per type, fewest first" } },
+      { call: "send_ui", args: { ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", widget: { key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -685,13 +688,26 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   const panel = preview.locator('.workspace-panel[data-panel="types"]');
   await expect(panel).toContainText("BATTERY");
 
+  // Another widget, before anything was asked in the preview: the one open stays as it is, and only the new one is made.
+  const statistics = () => stubs.queries.filter((query) => query.has("outStatistics")).length;
+  const before = statistics();
+  await panel.evaluate((element) => { element.dataset["kept"] = "yes"; });
+  await ask.fill("And the same, fewest first."); await ask.press("Enter");
+  await expect(builder.getByText("Cases per type, fewest first.")).toBeVisible();
+  await expect(preview.locator(".dv-tab", { hasText: "Fewest first" })).toBeVisible();
+  await expect(panel).toHaveAttribute("data-kept", "yes");
+  expect(statistics() - before, "the app's assistant's query and the new widget's, not the open one's again").toBe(2);
+
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
-  expect(stored.widgets).toEqual([expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] })]);
-  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
+  expect(stored.widgets).toEqual([
+    expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] }),
+    expect.objectContaining({ key: "fewest", title: "Fewest first" }),
+  ]);
+  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "fewest"], share: 40 }] });
   await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
-  expect(stubs.modelRequests, "only the builder's one turn asked the model").toHaveLength(3);
+  expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(6);
 });
 
 test("what the author arranges in the preview is the app's layout: a widget dragged below the map opens there, one closed opens only from the Widgets menu, and none of it asks the model", async ({ page }) => {

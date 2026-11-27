@@ -87,9 +87,12 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
   const catalogs = (definition?.catalogs ?? []).join(",");
   const starters = JSON.stringify(definition?.starters ?? []);
   const widgets = JSON.stringify(definition?.widgets ?? []);
-  // Read as the conversation starts, not a change of app: the author arranging the preview is not a new conversation.
-  const layout = useRef(definition?.layout);
-  layout.current = definition?.layout;
+  // Read as the conversation starts, not a change of app: the author arranging the preview is not a new conversation,
+  // and widgets written before anyone asks revise the one there is (`ChatRunner.revise`).
+  const written = useRef({ widgets, layout: definition?.layout });
+  written.current = { widgets, layout: definition?.layout };
+  /** Bumped when written widgets need a new conversation after all. */
+  const [restarts, setRestarts] = useState(0);
   const readConnection = useRef(connection.read);
   readConnection.current = connection.read;
 
@@ -117,13 +120,30 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
         opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
         workspace,
         canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
-        widgets: { widgets: JSON.parse(widgets) as Widget[], ...(layout.current ? { layout: layout.current } : {}), sendUi: answerSendUi(catalog, session.results) },
+        widgets: { widgets: JSON.parse(written.current.widgets) as Widget[], ...(written.current.layout ? { layout: written.current.layout } : {}), sendUi: answerSendUi(catalog, session.results) },
       });
-      return { runner, error: null };
+      return { runner, error: null, widgets: written.current.widgets };
     } catch (error) {
       return { runner: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [opened, workspace, intent, guidance, catalogs, starters, widgets, captureExamples]);
+  }, [opened, workspace, intent, guidance, catalogs, starters, captureExamples, restarts]);
+
+  // Each write of the widgets after the conversation started, in turn; one it cannot take starts a new one.
+  const revised = useRef<{ runner: ChatRunner<SurfaceRuntime> | null; widgets: string | undefined }>({ runner: null, widgets: undefined });
+  useEffect(() => {
+    const { runner } = chat;
+    if (!runner) return;
+    if (revised.current.runner !== runner) revised.current = { runner, widgets: chat.widgets };
+    if (revised.current.widgets === widgets) return;
+    revised.current.widgets = widgets;
+    const layout = written.current.layout;
+    void runner.revise({ widgets: JSON.parse(widgets) as Widget[], ...(layout ? { layout } : {}) }).then((taken) => {
+      if (!taken && revised.current.runner === runner) {
+        revised.current.runner = null;
+        setRestarts((count) => count + 1);
+      }
+    });
+  }, [chat, widgets]);
 
   // A changed app is a new conversation (the builder's preview, once the app
   // is edited): the one before stays above it to read, and is never carried
