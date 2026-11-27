@@ -67,7 +67,8 @@ Turns and surfaces:
   `clearLayerFilter`, `setLayerVisibility`), which run with no model, and the user's own hand on it: a
   pan, a feature clicked, which is highlighted as a row's zoom would be, and a layer shown or hidden in
   the map's layer list (`map-tools.ts`). A turn is told the layers hidden, whoever hid them, and which of
-  the map's own tools is open; a tool opens one (`openMapTool`). `ask` sends its text.
+  the map's own tools is open; a tool opens one (`openMapTool`); an open one never takes the
+  keyboard from the chat. `ask` sends its text.
 - No HTML, JSX, CSS or JS from a model: every surface is compiled and checked by
   `createSendUi` before any renderer sees it. The data model is the Host's and holds only
   results the session has.

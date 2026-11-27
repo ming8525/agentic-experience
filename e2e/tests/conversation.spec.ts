@@ -584,12 +584,14 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a layer is hidden by the user's hand, by a tool or by an answer's button without the model, the next turn told so; a tool opens the map's legend, within the map", async ({ page }) => {
+test("a layer is hidden by the user's hand, by a tool or by an answer's button without the model, the next turn told so; a tool opens the map's legend, within the map; one open leaves the keyboard to the chat", async ({ page }) => {
   const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
   const stubs = await openMap(page, { model: [
     { say: "It is hidden." },
     { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: true } }, { call: "openMapTool", args: { tool: "legend" } }, HIDE,
     { say: "Hidden again." },
+    { call: "openMapTool", args: { tool: "layers" } }, { say: "The layer list is open." },
+    { say: "Sent with Enter." },
   ] });
   await page.getByRole("button", { name: "Layers" }).click();
   await page.getByRole("button", { name: "Hide ChicagoCr" }).click();
@@ -616,6 +618,19 @@ test("a layer is hidden by the user's hand, by a tool or by an answer's button w
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
   expect(told).toContain("Hidden, so nothing of them is drawn");
   expect(told).toContain("Open in the map's corner: its legend.");
+
+  // A tool the model opens does not take the keyboard: the next question is typed and sent with Enter.
+  const opened = page.evaluate(() => new Promise((resolve) => document.addEventListener("calcitePopoverOpen", resolve, { once: true })));
+  await ask(page, "And the layer list?");
+  await expect(page.getByText("The layer list is open.")).toBeVisible();
+  // A trapping tool takes the focus ~0.1 s after it opens; give it the time to.
+  await opened;
+  await page.waitForTimeout(500);
+  const box = page.getByRole("textbox", { name: "Ask about this map" });
+  await box.fill("Is it open?");
+  await box.press("Enter");
+  await expect(page.getByText("Sent with Enter.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body.input)).toContain("Open in the map's corner: its layer list.");
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
