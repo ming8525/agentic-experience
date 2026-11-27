@@ -611,7 +611,7 @@ test("a spatial source is a layer's features, counted first, refused when empty,
   assert.equal(map.queries().length, 1, "nothing more was queried");
 });
 
-test("a spatial source is one of layer, earlier result or view, and a distance is a buffer around it", async () => {
+test("a spatial source is one of layer, earlier result, statistics row or view, and a distance is a buffer around it", async () => {
   const { map, call } = usa();
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { layer: "states", view: true } }), /needs exactly one source/);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true, distance: 20 } }), /needs "units", one of meters, kilometers, feet, miles/);
@@ -629,6 +629,14 @@ test("a spatial source is one of layer, earlier result or view, and a distance i
   const text = await call("queryFeatures", { layer: "states", description: "内华达的邻州", spatial: { result: "r2", relation: "touches" } });
   assert.deepEqual(map.queries()[2]!.spatial, { source: { layerId: "states", objectIds: [4] }, relation: "touches" });
   assert.match(text, /Only features sharing a boundary with the 1 feature of result r2 \(内华达\)\./);
+
+  // A statistics row is a source by the condition it counted, as a layer and where would be.
+  map.rows = [[{ state_name: "Nevada", count: 1 }], [{ objectid: 7, areaname: "Reno" }]];
+  await call("queryFeatures", { layer: "states", description: "per state", groupBy: ["state_name"], statistics: [{ type: "count", as: "count" }] });
+  const within = await call("queryFeatures", { layer: "cities", description: "内华达的城市", spatial: { ref: "r4/1" } });
+  assert.deepEqual(map.queries()[4]!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
+  assert.match(within, /Only features intersecting 1 feature of "USA - States" that row 1 of result r4 \(per state\) counted\./);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { ref: "r4/9" } }), /spatial\.ref "r4\/9" is not a row of a statistics result/);
 });
 
 test("the top of each group is one query per group, written by the session, not the model", async () => {

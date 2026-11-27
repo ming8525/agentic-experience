@@ -201,7 +201,7 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
     const id = `r${index + 1}`;
     if (!isRecord(query) || query["id"] !== id) throw new AppDefinitionError(`${at}.queries[${index}] must have id "${id}": queries are numbered in order.`);
     if (!isRecord(query["args"])) throw new AppDefinitionError(`${at}.queries[${index}].args must be the query's arguments.`);
-    const named = [...JSON.stringify(query["args"]).matchAll(/"(?:base|result)":"(r\d+)/g)].map((match) => match[1]!);
+    const named = [...JSON.stringify(query["args"]).matchAll(/"(?:base|result|ref)":"(r\d+)/g)].map((match) => match[1]!);
     const later = named.find((other) => Number(other.slice(1)) > index);
     if (later) throw new AppDefinitionError(`${at}.queries[${index}] names ${later}, which is not an earlier query.`);
     return { id, args: query["args"] };

@@ -24,7 +24,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   guidance (how to answer, what a word means in this app), catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
   app's widgets: asked for in words, each is made by the app's own assistant (`draftWidget`), shown
-  in the preview, and opened with the app, made again from the map with no model call.
+  in the preview, and opened with the app, made again from the map with no model call. A widget
+  may ask which one (a kind, or an area of another layer): its Choice asks it again within the one
+  chosen, with no model call, leaving the map alone.
   Every change has an Undo, and nothing is kept until **Save**. Any preview
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
@@ -40,7 +42,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   `openMapTool` (the legend or the layer list), and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), count per area of another layer (`groupByArea`), look past a filter
-  (`ignoreFilter`), or run within an earlier result (`base`). A map whose schema is too large for a
+  (`ignoreFilter`), or run within an earlier result (`base`) or the features a statistics row counted
+  (`spatial.ref`). A map whose schema is too large for a
   turn gives its largest layers by field names and meanings, or outlined for a search of what the
   fields mean; such a layer is described (`describeLayer`) before a query or filter uses it, the
   builder sees the map the same way, and tells its author which layers and how to help. Answers are A2UI with layout and
@@ -174,6 +177,10 @@ last seen.
   that no homicide type is in the data. Four questions asked it differently and a widget per year all
   used `Primary_Ty IN ('ROBBERY', 'BATTERY', 'ASSAULT')`, written the same or reached by `base`. The layer
   holds only these three types, so the clause could only have dropped one, not added another.
+- **A widget that asks which one** (11-27): asked for "a widget showing cases per year for the type of
+  case the user picks", the builder made "Annual cases by crime type": a Choice over the types, and
+  years asked within the one chosen. ROBBERY gave 15/11/13/10/7/3 (its 59), BATTERY 10/14/7/8/10/4 (its
+  53), each one query `Primary_Ty = '…'` with no model request; "All crime types" came back to all.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,

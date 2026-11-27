@@ -105,6 +105,10 @@ const WIDGET_RULES = (sendTool: string): readonly string[] => [
   "Ask about the whole layer, or a condition in a where clause. Never within an earlier result's features or one of its"
   + " rows (base), never near a place found, and never compare a date with a fixed day: compare it relative to the"
   + " current date, or let a Filter control choose.",
+  "For a widget about the one the user chooses — an area, a kind — let it ask which: its first query is the breakdown to"
+  + ' choose from (statistics with groupBy), later ones are asked within the row chosen, base "r1/chosen" for a group of'
+  + ' the same layer or spatial {ref: "r1/chosen"} for the area of another layer\'s row, and the surface has'
+  + " Choice(options=$/results/r1/rows, key, all). Until a user chooses, they are asked over all of them. One choice per widget.",
   `Give ${sendTool} widget {key, title, purpose}: key, a short lowercase slug for what it shows; title, its tab; purpose,`
   + " one sentence saying what it answers, which is how the app's assistant and its users choose it. Write the title, the"
   + " purpose and the widget's words in the language of the author's instructions.",

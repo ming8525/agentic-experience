@@ -41,12 +41,13 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
   const SPATIAL = {
     type: "object",
     description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
-      + " filter does not apply), an earlier feature result, or the current view. For questions of in, through,"
+      + " filter does not apply), an earlier feature result, the features a statistics row counted, or the current view. For questions of in, through,"
       + " near, bordering, or in view.",
     properties: {
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
+      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area." },
       view: { type: "boolean", description: "Source: the current map view." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
       relation: {

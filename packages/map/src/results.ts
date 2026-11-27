@@ -20,6 +20,8 @@ export const SAMPLE_ROWS = 10;
 
 export interface RowCondition {
   readonly condition: Condition;
+  /** The comparison choosing the row's group alone, without its query's where or filter: what a widget's choice adds to its own. */
+  readonly group?: string;
   /** The place, as a reply says it, when the condition has one. */
   readonly place?: string;
 }

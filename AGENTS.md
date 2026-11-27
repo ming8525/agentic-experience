@@ -82,7 +82,11 @@ Turns and surfaces:
   turn sets out on a widget's key is what that widget shows for the rest of the conversation, the menu
   included, until the model opens the widget by key again; it is never kept with the app. The layout is ours
   (`definition/layout.ts`), not the layout library's; set out, it never mounts the map again. A widget refuses what is true only the day it was made: a number its
-  queries do not ask, a fixed date, features or a row by id, a found place. An answer shows in one
+  queries do not ask, a fixed date, features or a row by id, a found place. A widget may ask which one: a
+  later query names `<id>/chosen` (base, or spatial ref for another layer's area), the row of its breakdown
+  its one `Choice` chose, a base as the row's group in its where (inside the layer's filter, chosen or not);
+  asked over all until then, made again with no model on a click, the map left alone,
+  and the choice is the conversation's, never kept. A `Choice` outside a widget is refused. An answer shows in one
   place: in a panel, the chat keeps its words; closed or replaced, its surface is back. The model asks for a
   panel (`send_ui`'s `place`) or the user moves an answer there; either way only while the page has room
   and the surface binds a result. A turn is told the panels and the ones the user closed, never where they are.
@@ -103,7 +107,7 @@ Turns and surfaces:
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches
   `onAction`, so it would miss the transcript.
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, `/results/<id>`
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, a widget's choice `CHOOSE_ACTION`, `/results/<id>`
   `results.ts`.
 
 Builder:

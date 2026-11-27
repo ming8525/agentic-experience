@@ -8,7 +8,7 @@
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { filterApi } from "@agentic-workspace/a2ui/filter.js";
+import { filterApi, isOptionsControl } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
@@ -23,7 +23,7 @@ function breakdownOf(options: string | undefined, store: ResultStore) {
 export function filterOptionChecks(store: ResultStore): SurfaceCheck {
   return (messages) => {
     const wrong = componentsOf(messages).filter((component) => {
-      if (component.component !== filterApi.name) return false;
+      if (!isOptionsControl(component)) return false;
       const path = boundPath(component, "options");
       return path !== undefined && breakdownOf(path, store)?.kind !== "statistics";
     });

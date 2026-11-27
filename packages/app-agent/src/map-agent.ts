@@ -33,6 +33,8 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { choiceApi } from "@agentic-workspace/a2ui/filter.js";
+import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
@@ -46,7 +48,7 @@ import { answerSendUi, refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapAgentMode, type MapTurnContext } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
-import { captureWidget, openWidget } from "./widgets.js";
+import { captureWidget, openWidget, type OpenedWidget } from "./widgets.js";
 
 export interface MapAgentOptions {
   /**
@@ -272,6 +274,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         let widget: Widget | undefined;
         let ui = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
         let opened: Widget | undefined;
+        let kept: OpenedWidget["asked"] | undefined;
         try {
           const named = author ? widgetOf(args) : undefined;
           opened = author || typeof args === "string" ? undefined : openedOf(args, widgets);
@@ -281,6 +284,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
               session, sendUi, turn.surfaceId, ask);
             ui = made.ui;
             messages = [...made.messages];
+            kept = made.asked;
           } else if (opened) {
             // Made again as the app opens it, under its own key, wherever the model asked for it.
             const made = await openWidget(opened, session, sendUi, turn.surfaceId).catch((error: unknown) => {
@@ -292,6 +296,10 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           } else {
             place = author ? undefined : placementOf(args);
             messages = sendUi.parse(args, turn.surfaceId);
+            if (componentsOf(messages).some((component) => component.component === choiceApi.name)) {
+              throw new Error("a Choice belongs only in one of the app's widgets, choosing what its own queries are asked within."
+                + " To let the user choose which group the map draws, use Filter.");
+            }
           }
           // A panel asked again on a change shows nothing that the change would not change.
           const unrefreshable = !opened && !named && refreshProblem(place?.refreshOn, messages, session.results);
@@ -304,7 +312,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
               throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
             }
             const { follows, ...meta } = named;
-            const taken = captureWidget({ ui: typeof ui === "string" ? ui : "", messages, shows: boundResults(messages), ...(follows ? { follows } : {}) }, { ...meta, key }, session);
+            const taken = captureWidget({ ui: typeof ui === "string" ? ui : "", messages, shows: boundResults(messages), ...(follows ? { follows } : {}) }, { ...meta, key }, session, kept);
             if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
             widget = taken.widget;
           }
