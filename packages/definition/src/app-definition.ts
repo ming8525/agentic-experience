@@ -186,12 +186,11 @@ export function checkWidgets(value: unknown): Widget[] {
 /** One widget as it will be saved; `at` says where it is, in what a refusal says. */
 export function checkWidget(value: unknown, at = "widget"): Widget {
   if (!isRecord(value)) throw new AppDefinitionError(`${at} is not a widget.`);
-  const { key, title, purpose, queries, ui, follows } = value;
-  if (typeof key !== "string" || !PANEL_KEY.test(key)) throw new AppDefinitionError(`${at}.key must be a short lowercase slug of letters, digits and hyphens, starting with a letter.`);
-  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) throw new AppDefinitionError(`${at}.title must be 1 to ${MAX_PANEL_TITLE} characters.`);
-  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
-    throw new AppDefinitionError(`${at}.purpose must say in 1 to ${MAX_WIDGET_PURPOSE} characters what the widget answers.`);
-  }
+  const { queries, ui } = value;
+  const key = checkPanelKey(value["key"], at);
+  const title = checkPanelTitle(value["title"], at);
+  const purpose = checkPurpose(value["purpose"], at);
+  const follows = checkRefreshOn(value["follows"], `${at}.follows`);
   if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
     throw new AppDefinitionError(`${at}.queries must be a list of 1 to ${MAX_WIDGET_QUERIES} queries: a widget shows what it asks.`);
   }
@@ -206,11 +205,38 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_WIDGET_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_WIDGET_UI} characters.`);
   const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedQueries.length);
   if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its queries do not make.`);
-  if (follows !== undefined && !(Array.isArray(follows) && follows.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
-    throw new AppDefinitionError(`${at}.follows takes some of ${REFRESH_ON.join(", ")}.`);
+  return { key, title, purpose, queries: checkedQueries, ui, ...(follows ? { follows } : {}) };
+}
+
+// What names a panel and what it follows, checked alike for a widget saved, a widget drafted and a turn's placement;
+// `at` says where, in what a refusal says.
+
+export function checkPanelKey(key: unknown, at: string): string {
+  if (typeof key !== "string" || !PANEL_KEY.test(key)) {
+    throw new AppDefinitionError(`${at}.key ${JSON.stringify(key)} is not a short lowercase slug of letters, digits and hyphens, starting with a letter.`);
   }
-  const on = REFRESH_ON.filter((each) => Array.isArray(follows) && follows.includes(each));
-  return { key, title: title.trim(), purpose: purpose.trim(), queries: checkedQueries, ui, ...(on.length > 0 ? { follows: on } : {}) };
+  return key;
+}
+
+export function checkPanelTitle(title: unknown, at: string): string {
+  if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_PANEL_TITLE) throw new AppDefinitionError(`${at}.title must be 1 to ${MAX_PANEL_TITLE} characters.`);
+  return title.trim();
+}
+
+export function checkPurpose(purpose: unknown, at: string): string {
+  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
+    throw new AppDefinitionError(`${at}.purpose must say in one sentence of at most ${MAX_WIDGET_PURPOSE} characters what the widget answers.`);
+  }
+  return purpose.trim();
+}
+
+/** What a panel is asked again on, in `REFRESH_ON`'s order; undefined for nothing. `at` is the field itself. */
+export function checkRefreshOn(value: unknown, at: string): RefreshOn[] | undefined {
+  if (value !== undefined && !(Array.isArray(value) && value.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
+    throw new AppDefinitionError(`${at} takes some of ${JSON.stringify(REFRESH_ON)}, or is left out.`);
+  }
+  const on = REFRESH_ON.filter((each) => Array.isArray(value) && value.includes(each));
+  return on.length > 0 ? on : undefined;
 }
 
 /**
