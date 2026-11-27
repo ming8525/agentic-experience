@@ -24,8 +24,8 @@
  * their instructions (`MapAgentOptions.mode`): the surface names its widget
  * instead of a place and comes with the queries it binds, which are asked as
  * the model's own calls would be, in the one call; it is refused unless it makes
- * a widget that holds on any day (`captureWidget`). The tools that change the map
- * are not offered.
+ * a widget that holds on any day (`captureWidget`). Its session is still, so the
+ * tools that change the map are not offered.
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
@@ -200,9 +200,6 @@ function widgetOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "fo
   return { key, title: title.trim(), purpose: purpose.trim(), ...(on.length > 0 ? { follows: on } : {}) };
 }
 
-/** What a run in author mode may not do: the map is the app's users'. */
-const NOT_FOR_AUTHORS = new Set(["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"]);
-
 /** The placement a call asks for; throws what to fix when it is malformed. */
 function placementOf(args: unknown): Placement | undefined {
   const place = (args as { place?: unknown } | null)?.place;
@@ -245,6 +242,8 @@ interface Submission {
 export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { catalog, session, intent, connection, mode = "answer" } = options;
   const author = mode === "author";
+  // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
+  if (author && !session.still) throw new Error("A map agent in author mode needs a still session (createMapSession's `still`).");
   const sendUi = answerSendUi(catalog, session.results);
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
   // In a conversation, the app's widgets open by key, with no ui.
@@ -335,7 +334,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         submission.called.push(name);
         options.onCalled?.(name, text.split("\n")[0] ?? "");
       },
-    }, scope).filter((tool) => !author || !NOT_FOR_AUTHORS.has(tool.name));
+    }, scope);
 
     /** A widget's query, asked as the model's own queryFeatures call would be: its result, or why not. */
     async function ask(query: Readonly<Record<string, unknown>>): Promise<MapResult> {
