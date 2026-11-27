@@ -13,7 +13,7 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
@@ -31,6 +31,7 @@ import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-wor
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
+import { usePreviewReset, useWidgetRevisions } from "./preview-lifecycle.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import { createWorkspace, type Workspace } from "./ui/workspace.js";
@@ -128,57 +129,8 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
     }
   }, [opened, workspace, intent, guidance, catalogs, starters, captureExamples, restarts]);
 
-  // Each write of the widgets after the conversation started, in turn; one it cannot take starts a new one.
-  const revised = useRef<{ runner: ChatRunner<SurfaceRuntime> | null; widgets: string | undefined }>({ runner: null, widgets: undefined });
-  useEffect(() => {
-    const { runner } = chat;
-    if (!runner) return;
-    if (revised.current.runner !== runner) revised.current = { runner, widgets: chat.widgets };
-    if (revised.current.widgets === widgets) return;
-    revised.current.widgets = widgets;
-    const layout = written.current.layout;
-    void runner.revise({ widgets: JSON.parse(widgets) as Widget[], ...(layout ? { layout } : {}) }).then((taken) => {
-      if (!taken && revised.current.runner === runner) {
-        revised.current.runner = null;
-        setRestarts((count) => count + 1);
-      }
-    });
-  }, [chat, widgets]);
-
-  // A changed app is a new conversation (the builder's preview, once the app
-  // is edited): the one before stays above it to read, and is never carried
-  // to the model; what it left on the map goes, so the new one starts as the
-  // app opens. A new map opens clean.
-  const [earlier, setEarlier] = useState<readonly (readonly ChatEntry<SurfaceRuntime>[])[]>([]);
-  const shown = useRef<{ readonly opened: OpenedMap; readonly runner: ChatRunner<SurfaceRuntime> | null } | null>(null);
-  const resetting = useRef<Promise<void> | null>(null);
-  const [resetState, setResetState] = useState<"ready" | "waiting" | "failed">("ready");
-  useLayoutEffect(() => {
-    const before = shown.current;
-    shown.current = { opened, runner: chat.runner };
-    if (!before || before.runner === chat.runner) return;
-    // Panels belong to the conversation that set them out; their buttons would answer to one that is gone.
-    workspace.clear();
-    const entries = before.runner?.getState().entries ?? [];
-    if (!chat.runner) setEarlier([]); // Undoing the first draft ends the preview entirely.
-    else if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
-    if (before.opened !== opened) { setResetState("ready"); return; }
-    if (!before.runner && !resetting.current) return; // The first draft keeps the map the author was browsing.
-    // A previous turn can still be applying a filter. Let it finish before resetting the shared map.
-    const previous = before.runner;
-    const idle = previous?.getState().busy ? new Promise<void>(resolve => {
-      const unsubscribe = previous.subscribe(() => {
-        if (!previous.getState().busy) { unsubscribe(); resolve(); }
-      });
-    }) : Promise.resolve();
-    let current = true;
-    setResetState("waiting");
-    resetting.current = Promise.all([resetting.current, idle]).then(async () => {
-      if (current) await opened.port.reset();
-    }).then(() => { if (current) { resetting.current = null; setResetState("ready"); } }, () => { if (current) setResetState("failed"); });
-    return () => { current = false; };
-  }, [opened, workspace, chat.runner]);
-
+  useWidgetRevisions(chat, widgets, () => written.current.layout, () => setRestarts((count) => count + 1));
+  const { earlier, resetState } = usePreviewReset(opened, workspace, chat.runner);
   return { ...chat, earlier, resetState };
 }
 

@@ -47,7 +47,7 @@ map         port.ts the map interface; session.ts tools, click actions, the map 
 app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
             map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
             answer-catalog (the app's catalog, as the model is told it)
-runtime     MapApp (workspace + chat), chat-runner (one surface per turn), answer-panels (set out, marked, asked again), conversation-widgets (the layout opened, revised, reopened), arrangement (layout ⇄ dockview)
+runtime     MapApp (workspace + chat), chat-runner (one surface per turn), answer-panels (set out, marked, asked again), conversation-widgets (the layout opened, revised, reopened), preview-lifecycle (revised, restarted, reset as the author writes), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its widgets made into the preview, then changed part by part, each change undoable;
             widgets drafted by the app's agent in author mode), the preview on the right, which is the app itself; MapPicker, AppsPage.
             Takes only the app's page from runtime
