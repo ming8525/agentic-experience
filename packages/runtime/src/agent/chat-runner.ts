@@ -16,53 +16,29 @@
  * already decided — the user pressed "zoom to this one" — and a model round
  * trip would only make a map that responds in seconds instead of at once.
  *
- * An answer may also be set out in the workspace (`ui/workspace.ts`): where the
- * model asked for a panel and the page has room, or where the user pins it. The
- * panel gets a surface of its own, given the same messages; the page shows the
- * answer in one place at a time, and the chat's surface is what it was answered with.
- * A panel placed with `refreshOn` asks its results again whenever their
- * layer's filter changes or the view comes to rest, whoever moved it; the
- * chat's answer keeps what it showed. A panel's tables mark the rows whose
- * features are selected — by a row or a button, or clicked on the map; a
- * query's highlight shows an answer, and selects nothing; its filter controls
- * mark the option the layer's filter is set to.
- *
- * An app opens with the widgets its layout names (`app-agent/widgets.ts`):
- * made again here from their queries as the conversation starts, with no
- * model, set out together as the layout says, and then the conversation's
- * like any other panel. Any of its widgets opens again the same way when
- * the user asks for it (`openWidget`). Each turn is told the widgets, and
- * the model may open one by key; an answer it draws and sets out on a
- * widget's key is what that widget shows for the rest of the conversation,
- * the Widgets menu included, until the widget itself is opened there again.
- * Written again before anyone asks — the builder's preview, as the author
- * drafts — the widgets are revised in place (`revise`): what is open and
- * unchanged stays, and only the rest is made.
+ * An answer may also be set out in the workspace: where the model asked for a
+ * panel and the page has room, or where the user pins it (`answer-panels.ts`);
+ * the page shows the answer in one place at a time. An app opens with the
+ * widgets its layout names, and any of them opens again when asked
+ * (`conversation-widgets.ts`). Each turn is told the panels and the widgets,
+ * and the model may open a widget by key.
  */
 
-import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
-import { filterApi } from "@agentic-workspace/a2ui/filter.js";
-import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
-import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
-import { describeWorkspace, type RefreshOn, type Workspace, type WorkspacePanel } from "../ui/workspace.js";
+import { describeWorkspace, type Workspace } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { openWidget } from "@agentic-workspace/app-agent/widgets.js";
+import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
+import { createConversationWidgets, type AppWidgets } from "./conversation-widgets.js";
 
-/** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
-export interface TurnSurface {
-  ingest(messages: readonly AgentToRendererMessage[]): void;
-  dispose(): void;
-}
+export type { TurnSurface };
 
 export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly session: MapSession;
@@ -80,7 +56,7 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   /** Whether the page has room for the workspace now; asked each turn and each pin. */
   canPlace?(): boolean;
   /** The app's widgets, where the ones it opens with go (`layout`), and what their surfaces are compiled and checked by, as a turn's are. */
-  readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode; readonly sendUi: SendUi };
+  readonly widgets?: AppWidgets;
 }
 
 export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
@@ -116,163 +92,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   let turns = 0;
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
-  const answers = new Map<string, {
-    readonly messages: readonly AgentToRendererMessage[]; readonly title: string; readonly shows: readonly string[]; readonly key: string;
-    readonly refreshOn?: readonly RefreshOn[];
-    /** The Express it was accepted from: with `shows`, how it was made. */
-    readonly ui?: string;
-    /** The app's widget it was opened from. */
-    readonly widget?: string;
-  }>();
-  /** Widgets of the layout that did not open, as each turn is told. */
-  let widgetsFailed: readonly { readonly key: string; readonly title: string; readonly reason: string }[] = [];
-  /**
-   * The answer an app's widget shows in this conversation instead of its own, by key: the last drawn by a turn and set out
-   * on that key, until the widget itself is opened there again. Never kept with the app.
-   */
-  const variants = new Map<string, string>();
-  /** The app's widgets as they are now (`revise`). */
-  let widgets = options.widgets;
-  const widgetOf = (key: string) => widgets?.widgets.find((widget) => widget.key === key);
+  const answers = new Map<string, Answer>();
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
-
-  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
-  function filterNote(shows: readonly string[]): string {
-    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined && result.layerFilter !== NO_FILTER);
-    return [...new Map(results.map((result) => [result.layerId, result])).values()].map((result) => {
-      const title = session.port.layers.find((layer) => layer.id === result.layerId)?.title ?? result.layerId;
-      return `Map filter on "${title}": ${result.layerFilter}`;
-    }).join(" · ");
-  }
-
-  /**
-   * The tables and filter controls of an answer that show a result's rows, by the
-   * index of the result among those it binds: each marks the rows the map has
-   * chosen (`MapSession.chosenRows`).
-   */
-  function selectable(messages: readonly AgentToRendererMessage[], shows: readonly string[]) {
-    return componentsOf(messages).flatMap((component) => {
-      const property = component.component === tableApi.name ? "rows" : component.component === filterApi.name ? "options" : undefined;
-      const path = property && boundPath(component, property);
-      const index = path ? shows.findIndex((id) => path === resultPath(id, "rows")) : -1;
-      return index >= 0 ? [{ component, index }] : [];
-    });
-  }
-
-  /** Marks in a panel's tables and filter controls the rows the map has chosen now. */
-  function markSelection(key: string): void {
-    const panel = workspace?.getState().panels.find((each) => each.key === key);
-    const answer = panel && answers.get(panel.from);
-    if (!panel || !answer) return;
-    const indices = [...new Set(selectable(answer.messages, answer.shows).map((table) => table.index))];
-    panel.view.ingest(indices.flatMap((index) => {
-      const layerId = session.results.get(panel.shows[index]!)?.layerId;
-      const at = (part: string, value: unknown) => ({ version: "1.0" as const, updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!, part), value } });
-      return [at("selected", session.chosenRows(panel.shows[index]!)), at("unfiltered", layerId !== undefined && session.port.filterOf(layerId) === null)];
-    }));
-  }
-
-  /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
-  const running = new Set<string>();
-  const queued = new Set<string>();
-
-  function refresh(key: string): void {
-    if (running.has(key)) { queued.add(key); return; }
-    running.add(key);
-    void refreshPanel(key).finally(() => {
-      running.delete(key);
-      if (queued.delete(key)) refresh(key);
-    });
-  }
-
-  /**
-   * Asks again the results a panel shows that ran under another filter or view
-   * than the map's now, each as a new result, and puts each where the surface
-   * binds the one it replaces: the surface is the answer's, its data the map's.
-   */
-  async function refreshPanel(key: string): Promise<void> {
-    const panel = workspace?.getState().panels.find((each) => each.key === key);
-    const answer = panel && answers.get(panel.from);
-    if (!workspace || !panel?.refreshes || !answer) return;
-    const stale = panel.shows.flatMap((id, index) => {
-      const result = session.results.get(id);
-      return result && (result.layerFilter !== undefined || result.view) && !session.isCurrent(id) ? [index] : [];
-    });
-    if (stale.length === 0) return;
-    const shows = [...panel.shows];
-    const failed: string[] = [];
-    for (const index of stale) {
-      try {
-        shows[index] = (await session.requery(shows[index]!)).id;
-      } catch (error) {
-        failed.push(`${shows[index]}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-    if (workspace.getState().panels.find((each) => each.key === key)?.view !== panel.view) return;
-    panel.view.ingest(stale.filter((index) => shows[index] !== panel.shows[index]).map((index) => ({
-      version: "1.0",
-      updateDataModel: { surfaceId: panel.from, path: resultPath(answer.shows[index]!), value: resultDataModel(session.results.get(shows[index]!)!) },
-    })));
-    workspace.refreshed(key, { shows, note: [filterNote(shows), ...(failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : [])].filter(Boolean).join(" · ") });
-    markSelection(key);
-  }
-
-  function place(surfaceId: string): void {
-    const panel = panelOf(surfaceId);
-    if (!workspace || !panel) return;
-    workspace.place(panel);
-    if (widgetOf(panel.key)) {
-      if (answers.get(surfaceId)!.widget === panel.key) variants.delete(panel.key);
-      else variants.set(panel.key, surfaceId);
-    }
-    settle(panel);
-  }
-
-  /** An answer as a panel would show it, drawn afresh. */
-  function panelOf(surfaceId: string): WorkspacePanel<S> | undefined {
-    const answer = answers.get(surfaceId);
-    if (!workspace || !answer) return undefined;
-    const view = options.createSurface();
-    // Its own copy: a renderer keeps the data model it is given, and a panel's may be asked again.
-    const messages = structuredClone(answer.messages);
-    // Its tables and filter controls show what the map has chosen, where the Host puts it.
-    for (const { component, index } of selectable(messages, answer.shows)) {
-      component["selected"] = { "@path": resultPath(answer.shows[index]!, "selected") };
-      if (component.component === filterApi.name) component["unfiltered"] = { "@path": resultPath(answer.shows[index]!, "unfiltered") };
-    }
-    view.ingest(messages);
-    const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
-    const refreshes = answer.refreshOn ? { on: answer.refreshOn, layers } : undefined;
-    // A table is wide: it reads best under the map.
-    const below = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
-    return {
-      key: answer.key, title: answer.title, view, from: surfaceId, shows: answer.shows, ...(below ? { edge: "bottom" as const } : {}),
-      ...(refreshes ? { refreshes, note: filterNote(answer.shows) } : {}),
-    };
-  }
-
-  /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
-  function settle(panel: WorkspacePanel<S>): void {
-    markSelection(panel.key);
-    if (panel.refreshes) refresh(panel.key);
-  }
-
-  // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
-  session.port.onFilterChange((layerId) => {
-    for (const panel of workspace?.getState().panels ?? []) {
-      markSelection(panel.key);
-      if (panel.refreshes?.on.includes("filter") && panel.refreshes.layers.includes(layerId)) refresh(panel.key);
-    }
-  });
-  session.port.onViewChange(() => {
-    for (const panel of workspace?.getState().panels ?? []) {
-      if (panel.refreshes?.on.includes("view")) refresh(panel.key);
-    }
-  });
-  session.onHighlightChange(() => {
-    for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
-  });
+  const panels = createAnswerPanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   if (options.opening) {
     const view = options.createSurface();
     openingView = view;
@@ -280,100 +103,11 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     // No text, so it is not a sentence the next turn carries.
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
   }
-
-  let widgetsOpened = 0;
-  /** A widget made again as an answer, under the next widget surface; why not, when it no longer holds. */
-  async function made(widget: Widget, sendUi: SendUi): Promise<{ readonly surfaceId: string } | { readonly reason: string }> {
-    const surfaceId = `widget-${++widgetsOpened}`;
-    try {
-      const opened = await openWidget(widget, session, sendUi, surfaceId);
-      const results = opened.shows.flatMap((id) => session.results.get(id) ?? []);
-      answers.set(surfaceId, {
-        messages: withResults(opened.messages, results), title: widget.title, key: widget.key, shows: opened.shows, ui: opened.ui, widget: widget.key,
-        ...(widget.follows ? { refreshOn: widget.follows } : {}),
-      });
-      return { surfaceId };
-    } catch (error) {
-      return { reason: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
-  /** Without room for a workspace, a widget is an answer in the chat. */
-  function inChat(surfaceId: string): void {
-    const view = options.createSurface();
-    view.ingest(answers.get(surfaceId)!.messages);
-    append({ kind: "assistant", text: "", surface: { id: surfaceId, view } });
-  }
-
-  /** The widgets the app opens with, made again before anyone asks and set out together as its layout says. */
-  async function openLayout({ widgets, layout, sendUi }: NonNullable<ChatRunnerOptions<S>["widgets"]>): Promise<void> {
-    transcript.setBusy(true);
-    const failed: { key: string; title: string; reason: string }[] = [];
-    try {
-      const opened: string[] = [];
-      for (const key of layoutKeys(layout)) {
-        const widget = widgets.find((each) => each.key === key);
-        if (!widget) continue;
-        const outcome = await made(widget, sendUi);
-        if ("reason" in outcome) failed.push({ key, title: widget.title, reason: outcome.reason });
-        else opened.push(outcome.surfaceId);
-      }
-      if (workspace && layout && canPlace()) {
-        const panels = opened.flatMap((surfaceId) => panelOf(surfaceId) ?? []);
-        workspace.open(panels, layout);
-        panels.forEach(settle);
-      } else {
-        opened.forEach(inChat);
-      }
-      for (const { title, reason } of failed) append({ kind: "note", text: `The widget "${title}" did not open: ${reason}` });
-    } finally {
-      widgetsFailed = failed;
-      transcript.setBusy(false);
-    }
-  }
-  /** What a turn waits for: the widgets the conversation opened with, and any revision since. */
-  let started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
-
-  async function reviseWidgets(next: Parameters<ChatRunner<S>["revise"]>[0]): Promise<boolean> {
-    const state = transcript.getState();
-    if (!widgets || !workspace || !canPlace() || state.busy || state.entries.some((entry) => entry.kind === "user")
-      || session.port.layers.some((layer) => session.port.filterOf(layer.id) !== null)) return false;
-    const before = widgets.widgets;
-    widgets = { sendUi: widgets.sendUi, widgets: next.widgets, ...(next.layout ? { layout: next.layout } : {}) };
-    const keys = layoutKeys(next.layout);
-    const unchanged = (key: string) => {
-      const was = before.find((widget) => widget.key === key), now = widgetOf(key);
-      return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
-    };
-    const kept = workspace.getState().panels.filter((panel) => keys.includes(panel.key) && unchanged(panel.key)).map((panel) => panel.key);
-    // One that did not open, unchanged, would not open now either.
-    const stillFailed = widgetsFailed.filter(({ key }) => keys.includes(key) && unchanged(key));
-    const making = keys.flatMap((key) => {
-      const widget = widgetOf(key);
-      return widget && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [widget] : [];
-    });
-    transcript.setBusy(true);
-    const failed = [...stillFailed];
-    try {
-      const opened: string[] = [];
-      for (const widget of making) {
-        const outcome = await made(widget, widgets.sendUi);
-        if ("reason" in outcome) failed.push({ key: widget.key, title: widget.title, reason: outcome.reason });
-        else opened.push(outcome.surfaceId);
-      }
-      const panels = opened.flatMap((surfaceId) => panelOf(surfaceId) ?? []);
-      workspace.drop(workspace.getState().panels.filter((panel) => !kept.includes(panel.key) && !panels.some((each) => each.key === panel.key)).map((panel) => panel.key));
-      if (panels.length > 0 && next.layout) {
-        workspace.open(panels, next.layout);
-        panels.forEach(settle);
-      }
-      for (const { title, reason } of failed.slice(stillFailed.length)) append({ kind: "note", text: `The widget "${title}" did not open: ${reason}` });
-    } finally {
-      widgetsFailed = failed;
-      transcript.setBusy(false);
-    }
-    return true;
-  }
+  // Set out after the opening, which is the conversation's first answer.
+  const widgets = createConversationWidgets({
+    session, workspace, canPlace, answers, panels, transcript, createSurface: () => options.createSurface(),
+    ...(options.widgets ? { widgets: options.widgets } : {}),
+  });
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
@@ -387,7 +121,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
-    await started;
+    await widgets.ready();
     if (transcript.getState().busy) return;
     const targets = replyTo && references.get(replyTo);
     if (replyTo && !targets) {
@@ -414,21 +148,16 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]);
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
-      const notes = Object.fromEntries([
-        // Until it opens after all.
-        ...widgetsFailed.filter(({ key }) => ![...answers.values()].some((answer) => answer.widget === key))
-          .map(({ key, reason }) => [key, `it did not open with the app: ${reason}`]),
-        ...[...variants].map(([key, from]) => [key, `in this conversation it shows one you drew: ${JSON.stringify(answers.get(from)!.title)}`]),
-      ]);
+      const have = widgets.list();
       const outcome = await (await agentFor(connection)).generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
-        ...(widgets?.widgets.length ? { widgets: { have: widgets.widgets, notes } } : {}),
+        ...(have.length > 0 ? { widgets: { have, notes: widgets.notes() } } : {}),
       });
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
-      const opened = outcome.opened !== undefined ? widgetOf(outcome.opened) : undefined;
+      const opened = outcome.opened !== undefined ? widgets.widgetOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
         const messages = withResults(outcome.surface, outcome.results);
         const view = options.createSurface();
@@ -458,7 +187,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       append({
         kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
       });
-      if (placed) place(surfaceId);
+      if (placed) widgets.setOut(surfaceId);
     } catch (error) {
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });
@@ -491,39 +220,15 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });
     },
-    async openWidget(key) {
-      await started;
-      const widget = widgetOf(key);
-      if (!widget || transcript.getState().busy) return;
-      // What this conversation drew on its key is what it shows, until a turn opens the widget itself.
-      const variant = variants.get(key);
-      if (variant && canPlace()) {
-        place(variant);
-        return;
-      }
-      transcript.setBusy(true);
-      try {
-        const outcome = await made(widget, widgets!.sendUi);
-        if ("reason" in outcome) append({ kind: "note", text: `The widget "${widget.title}" did not open: ${outcome.reason}` });
-        else if (canPlace()) place(outcome.surfaceId);
-        else inChat(outcome.surfaceId);
-      } finally {
-        transcript.setBusy(false);
-      }
-    },
-    revise(next) {
-      // In turn, after the widgets the conversation opened with.
-      const revised = started.then(() => reviseWidgets(next));
-      started = revised.then(() => undefined);
-      return revised;
-    },
+    openWidget: (key) => widgets.open(key),
+    revise: (next) => widgets.revise(next),
     canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
     pin(surfaceId) {
       const answer = answers.get(surfaceId);
       if (!workspace || !answer || answer.shows.length === 0 || !canPlace()) return;
       const panel = workspace.getState().panels.find((each) => each.key === answer.key);
       if (panel?.from === surfaceId) workspace.show(answer.key);
-      else place(surfaceId);
+      else widgets.setOut(surfaceId);
     },
   };
 }
