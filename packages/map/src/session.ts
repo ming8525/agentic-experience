@@ -566,10 +566,11 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   async function spatialOf(value: unknown): Promise<Place | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
-    const given = ["layer", "result", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    const given = ["layer", "result", "ref", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
     if (given.length !== 1) {
       throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
-        + ' "result" (the id of an earlier feature result), "place" (a place findPlace found, with a distance), or "view": true');
+        + ' "result" (the id of an earlier feature result), "ref" (a statistics row: the features it counted),'
+        + ' "place" (a place findPlace found, with a distance), or "view": true');
     }
     const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
     if (!SPATIAL_RELATIONS.includes(relation)) throw new Refusal(`spatial.relation must be one of ${quoteList(SPATIAL_RELATIONS)}`);
@@ -587,9 +588,15 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
 
     let source: GeometrySource;
     let what: string;
-    if (given[0] === "layer") {
-      const sourceLayer = layerNamed(requiredString(spec, "layer"));
-      const where = optionalString(spec, "where")?.trim() || "1=1";
+    if (given[0] === "layer" || given[0] === "ref") {
+      // A row stands for the features it counted: a condition on its layer, as a layer and where would be.
+      const row = given[0] === "ref" ? handleOf({ ref: requiredString(spec, "ref") }, "spatial.ref") : undefined;
+      if (row?.condition.spatial) {
+        throw new Refusal(`${row.from} counted only features ${row.place ?? "in a place"}, so its shape is not one condition;`
+          + ` use spatial { layer: "${row.layer.id}", where } with that row's condition instead`);
+      }
+      const sourceLayer = row?.layer ?? layerNamed(requiredString(spec, "layer"));
+      const where = row?.condition.where ?? (optionalString(spec, "where")?.trim() || "1=1");
       let matched: number;
       try {
         matched = await port.count(sourceLayer.id, where);
@@ -597,13 +604,14 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         throw new Refusal(`spatial.where failed on layer "${sourceLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
       }
       if (matched === 0) {
-        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches spatial.where ${where}. Check the values with getFieldValues.`);
+        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches ${row ? `${row.from} now` : `spatial.where ${where}. Check the values with getFieldValues.`}`);
       }
       if (matched > MAX_SPATIAL_SOURCE) {
-        throw new Refusal(`spatial.where matches ${matched} features of layer "${sourceLayer.id}"; a source can combine at most ${MAX_SPATIAL_SOURCE}. Narrow it.`);
+        throw new Refusal(`${row ? `${row.from} counted` : "spatial.where matches"} ${matched} features of layer "${sourceLayer.id}"; a source can`
+          + ` combine at most ${MAX_SPATIAL_SOURCE}. Narrow it.`);
       }
       source = { layerId: sourceLayer.id, where };
-      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" where ${where}`;
+      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" ${row ? `that ${row.from} counted` : `where ${where}`}`;
     } else if (given[0] === "result") {
       const id = requiredString(spec, "result");
       const result = results.get(id);
@@ -768,6 +776,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     if (handle) named(handle);
     const spatial = record(args["spatial"]);
     if (typeof spatial["result"] === "string") named(spatial["result"].trim());
+    if (typeof spatial["ref"] === "string") named(spatial["ref"].trim());
     const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
     if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
     const before = results.list().filter((result) => earlier.results.has(result.id) && !kept.some((entry) => entry.from.split("/")[0] === result.id)).reverse();
@@ -913,10 +922,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         rows = await port.query(layer.id, portQuery);
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
         if (!features) {
-          rowConditions = rows.map((row) => ({
-            condition: placed(groupBy ? and(where, groupClause(layer, row, groupBy, calculated)) : where, spatial),
-            ...(spatial ? { place: spatial.text } : {}),
-          }));
+          rowConditions = rows.map((row) => {
+            const group = groupBy && groupClause(layer, row, groupBy, calculated);
+            return { condition: placed(group ? and(where, group) : where, spatial), ...(group ? { group } : {}), ...(spatial ? { place: spatial.text } : {}) };
+          });
         }
       }
     } catch (error) {
@@ -1145,7 +1154,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
 
   /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its focus. */
   function handleOf(named: { readonly ref: string } | { readonly result: string }, key: string): Target {
-    const said = key === "base" ? "base " : "";
+    const said = key === "base" || key === "spatial.ref" ? `${key} ` : "";
     const ref = "ref" in named ? named.ref : undefined;
     const resultId = "result" in named ? named.result : undefined;
     const listed = (kind?: MapResult["kind"]) => {
@@ -1398,7 +1407,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
                 + ` gives only field names, and a where clause, statistic or column needs their types and values. Then call ${name} again.`);
             }
             if (scope) {
-              for (const handle of [input.base, input.result, input.ref, record(input.spatial).result]) {
+              for (const handle of [input.base, input.result, input.ref, record(input.spatial).result, record(input.spatial).ref]) {
                 if (typeof handle === "string" && !scope.allows(handle.trim())) throw new Refusal(scope.refusal(handle));
               }
             }

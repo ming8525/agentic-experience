@@ -8,7 +8,7 @@
 import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
-import { filter } from "@agentic-workspace/a2ui/FilterView.js";
+import { choice, filter } from "@agentic-workspace/a2ui/FilterView.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { table } from "@agentic-workspace/a2ui/TableView.js";
 import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
@@ -17,6 +17,6 @@ import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { MAP_ICONS } from "@agentic-workspace/app-agent/map-icons.js";
 
 export function pageCatalog(catalogs: readonly AppCatalogName[] = []) {
-  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, iconButton(MAP_ICONS), vegaChart]);
+  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, choice, iconButton(MAP_ICONS), vegaChart]);
   return { catalog, drawn: inLocale(catalog.catalog, navigator.language) };
 }

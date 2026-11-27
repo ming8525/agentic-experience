@@ -37,7 +37,8 @@
  * the Widgets menu included, until the widget itself is opened there again.
  * Written again before anyone asks — the builder's preview, as the author
  * drafts — the widgets are revised in place (`revise`): what is open and
- * unchanged stays, and only the rest is made.
+ * unchanged stays, and only the rest is made. A widget's Choice, clicked, makes
+ * it again within the row chosen, or all of them, with no model.
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -56,7 +57,7 @@ import { describeWorkspace, type RefreshOn, type Workspace, type WorkspacePanel 
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { openWidget } from "@agentic-workspace/app-agent/widgets.js";
+import { CHOOSE_ACTION, chosenOf, openWidget, type Chosen } from "@agentic-workspace/app-agent/widgets.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface TurnSurface {
@@ -131,6 +132,8 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
    * on that key, until the widget itself is opened there again. Never kept with the app.
    */
   const variants = new Map<string, string>();
+  /** What each widget's Choice chose in this conversation, by key: the widget is made within it. Never kept with the app. */
+  const choices = new Map<string, Chosen>();
   /** The app's widgets as they are now (`revise`). */
   let widgets = options.widgets;
   const widgetOf = (key: string) => widgets?.widgets.find((widget) => widget.key === key);
@@ -286,7 +289,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   async function made(widget: Widget, sendUi: SendUi): Promise<{ readonly surfaceId: string } | { readonly reason: string }> {
     const surfaceId = `widget-${++widgetsOpened}`;
     try {
-      const opened = await openWidget(widget, session, sendUi, surfaceId);
+      const opened = await openWidget(widget, session, sendUi, surfaceId, undefined, choices.get(widget.key));
       const results = opened.shows.flatMap((id) => session.results.get(id) ?? []);
       answers.set(surfaceId, {
         messages: withResults(opened.messages, results), title: widget.title, key: widget.key, shows: opened.shows, ui: opened.ui, widget: widget.key,
@@ -352,6 +355,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const widget = widgetOf(key);
       return widget && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [widget] : [];
     });
+    for (const widget of making) choices.delete(widget.key);
     transcript.setBusy(true);
     const failed = [...stillFailed];
     try {
@@ -429,6 +433,8 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
       const opened = outcome.opened !== undefined ? widgetOf(outcome.opened) : undefined;
+      // Opened by the model, it was made over all of its options.
+      if (opened) choices.delete(opened.key);
       if (outcome.surface.length > 0) {
         const messages = withResults(outcome.surface, outcome.results);
         const view = options.createSurface();
@@ -473,6 +479,22 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     ask,
     report: append,
     async click(name, context, surfaceId) {
+      if (name === CHOOSE_ACTION) {
+        const widget = widgetOf(answers.get(surfaceId ?? "")?.widget ?? "");
+        const ref = typeof context["ref"] === "string" ? context["ref"] : undefined;
+        const chosen = ref === undefined ? undefined : chosenOf(session, ref);
+        if (!widget || !widgets || (ref !== undefined && !chosen)) {
+          append({ kind: "error", text: "That choice belongs to a widget this conversation no longer has." });
+          return;
+        }
+        if (chosen) choices.set(widget.key, chosen);
+        else choices.delete(widget.key);
+        const outcome = await made(widget, widgets.sendUi);
+        if ("reason" in outcome) append({ kind: "note", text: `The widget "${widget.title}" could not be made again: ${outcome.reason}` });
+        else if (canPlace()) place(outcome.surfaceId);
+        else inChat(outcome.surfaceId);
+        return;
+      }
       if (isMapAction(name)) {
         const panel = workspace?.getState().panels.find((each) => each.from === surfaceId);
         // A panel that follows the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.

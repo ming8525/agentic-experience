@@ -1,14 +1,16 @@
 /**
  * The browser half of `filter.ts`: an option for every group, then one per
- * group, as toggle buttons; the one the map draws is pressed.
+ * group, as toggle buttons; the one the map draws, or the widget is asked
+ * within, is pressed.
  */
 
 import { createComponentImplementation } from "@a2ui/react";
 
-import { clickAll, filterApi } from "./filter.js";
+import { choiceApi, clickAll, filterApi } from "./filter.js";
 import { cellText, clickRow, selectedRows } from "./table.js";
 
-export const filter = createComponentImplementation(filterApi, ({ props, context }) => {
+/** Filter and Choice look alike; what their clicks do is the app's. */
+const optionsView = (api: typeof filterApi | typeof choiceApi) => createComponentImplementation(api as typeof filterApi, ({ props, context }) => {
   const options = Array.isArray(props.options) ? props.options as Record<string, unknown>[] : [];
   const selected = selectedRows(props.selected);
   const locale = typeof navigator === "undefined" ? undefined : navigator.language;
@@ -27,3 +29,6 @@ export const filter = createComponentImplementation(filterApi, ({ props, context
     </div>
   );
 });
+
+export const filter = optionsView(filterApi);
+export const choice = optionsView(choiceApi);

@@ -786,6 +786,52 @@ test("what the author arranges in the preview is the app's layout: a widget drag
   expect(stubs.modelRequests).toHaveLength(0);
 });
 
+test("a widget asks which one: its Choice makes it again within the group chosen, or all of them, with no model", async ({ page }) => {
+  const key = "agentic-workspace/app/choosing";
+  const count = [{ type: "count", as: "count" }];
+  const widget = {
+    key: "years", title: "Cases per year", purpose: "Cases per year, of the type the user chooses.",
+    queries: [
+      { id: "r1", args: { layer: LAYER_ID, description: "Cases per type", statistics: count, groupBy: ["Primary_Ty"] } },
+      { id: "r2", args: { layer: LAYER_ID, description: "Cases per year of the type chosen", base: "r1/chosen", statistics: count, groupBy: ["Year"] } },
+    ],
+    ui: 'row = Row([Text($Year), Text($count)])\npick = Choice(options=$/results/r1/rows, key="Primary_Ty", all="All types")'
+      + "\nroot = Column([pick, List(_template($/results/r2/rows, row))])",
+    follows: ["filter"],
+  };
+  const stubs = await stub(page, {
+    statistics: (params) => params.get("groupByFieldsForStatistics") === "Primary_Ty"
+      ? [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]
+      : [{ Year: 2015, count: /THEFT/.test(params.get("where") ?? "") ? 5 : 7 }],
+  });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widget }) => {
+    localStorage.setItem(key, JSON.stringify({
+      id: "choosing", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Case desk", intent: "Help residents follow cases.", map, widgets: [widget],
+        layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["years"], share: 40 }] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widget });
+  await page.goto("/?app=choosing");
+  const panel = page.locator('.workspace-panel[data-panel="years"]');
+  const perYear = () => stubs.queries.filter((params) => params.get("groupByFieldsForStatistics") === "Year").at(-1)!;
+
+  // Over all of them until one is chosen.
+  await expect(panel.getByText("7", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "All types" })).toHaveAttribute("aria-pressed", "true");
+  // Chosen: asked within that group, the choice marked; then all again.
+  await panel.getByRole("button", { name: "THEFT" }).click();
+  await expect(panel.getByText("5", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "THEFT" })).toHaveAttribute("aria-pressed", "true");
+  expect(perYear().get("where")).toContain("Primary_Ty = 'THEFT'");
+  await panel.getByRole("button", { name: "All types" }).click();
+  await expect(panel.getByText("7", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "All types" })).toHaveAttribute("aria-pressed", "true");
+  expect(perYear().get("where")).not.toContain("THEFT");
+  expect(stubs.modelRequests).toHaveLength(0);
+  await expect(page.locator(".chat-note, .chat-error")).toHaveCount(0);
+});
+
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
   const ideas = "Explore app ideas";
   const directions = [
