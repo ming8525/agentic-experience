@@ -21,8 +21,7 @@
  *
  * A rewrite is a new conversation, as a changed app is in the preview: the one
  * before is folded away and not carried, since its words are about the other
- * map, and the builder is asked to write the app again for this one, as a
- * proposal the author applies.
+ * map, and the builder is asked to write the app again for this one.
  */
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";

@@ -14,7 +14,7 @@ export const CHOOSE_MAP_ACTION = "chooseMap";
 export const EXPLORE_IDEAS_ACTION = "exploreAppIdeas";
 export const EXPLORE_IDEAS_LABEL = "Explore app ideas";
 
-// The model asks questions, with choices drawn as the Host draws app ideas; the Host owns the proposal layout.
+// The model asks questions, with choices drawn as the Host draws app ideas; the Host owns the cards' layout.
 const CHOICES = {
   components: [choiceRowApi],
   instructions: "ChoiceRow is one answer to a question, the whole row a button: its title the answer as the author would say it,"

@@ -163,7 +163,7 @@ function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defini
     if (!chat.runner) setEarlier([]); // Undoing the first draft ends the preview entirely.
     else if (entries.some((entry) => entry.kind === "user")) setEarlier((list) => [...list, entries]);
     if (before.opened !== opened) { setResetState("ready"); return; }
-    if (!before.runner && !resetting.current) return; // First Apply keeps the map the author was browsing.
+    if (!before.runner && !resetting.current) return; // The first draft keeps the map the author was browsing.
     // A previous turn can still be applying a filter. Let it finish before resetting the shared map.
     const previous = before.runner;
     const idle = previous?.getState().busy ? new Promise<void>(resolve => {

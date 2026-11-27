@@ -45,7 +45,6 @@ import type { BuilderDraft } from "./agent/builder-agent.js";
 import { mapFit } from "./agent/map-fit.js";
 import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
-import { createProposals } from "./agent/builder-proposal.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
@@ -75,7 +74,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [catalogs, setCatalogsState] = useState<readonly AppCatalogName[]>(existing?.catalogs ?? []);
   const [starters, setStartersState] = useState<readonly string[]>(existing?.starters ?? []);
   const [widgets, setWidgetsState] = useState<{ readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined }>({ widgets: existing?.widgets ?? [], layout: existing?.layout });
-  // The map the intent was written for: a saved app's own, then whichever map an applied proposal was made for.
+  // The map the intent was written for: a saved app's own, then whichever map the builder last wrote it for.
   const [writtenFor, setWrittenForState] = useState<string | null>(existing ? existing.map.itemId : null);
   const [map, setMap] = useState<BuilderMapContext | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
@@ -101,7 +100,6 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const conversation = useMemo(() => {
     const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
     const catalog = composed.catalog;
-    const proposals = createProposals();
     const draft: BuilderDraft = {
       map: () => current.current.map,
       title: () => current.current.title,
@@ -147,13 +145,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         actions: { [CHOOSE_MAP_ACTION]: () => setPicking(true) },
       },
       createSurface: () => createAnswerSurface(catalog, { onAction: (action) => void runner?.click(action) }),
-      proposals,
       draft,
-      onApplied: () => setSelected(null),
       catalog: composed,
       readConnection: () => latestConnection.current.read(),
       // The model's code loads with the author's first message.
-      createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, proposals, catalog: composed, ideasLanguage: navigator.language }),
+      createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, catalog: composed, ideasLanguage: navigator.language }),
     });
     return runner;
   }, []);
@@ -166,7 +162,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   useEffect(() => {
     conversation.updateOpening(openingMapUpdate(openedMap ?? (binding ? mapFailed ? "failed" : "loading" : null)));
   }, [conversation, openedMap, binding, mapFailed]);
-  // A proposal applies only on the map it was made for; a change is undone only while the app is as it left it.
+  // A change is undone only while the app is as it left it, and the map card's buttons follow the map open.
   const openItemId = openedMap?.itemId ?? null;
   useEffect(() => conversation.draftChanged(), [conversation, openItemId, title, intent, guidance, catalogs, starters, widgets, writtenFor]);
 
@@ -252,7 +248,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           className="primary-button"
           disabled={!canSave}
           title={binding && !openedMap ? "The map must load before the app can be saved."
-            : binding && !intent.trim() ? "Apply a draft before saving the app."
+            : binding && !intent.trim() ? "Ask the builder for a draft before saving the app."
               : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
           onClick={save}
         >

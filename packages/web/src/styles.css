@@ -530,7 +530,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 
 .a2ui-choice-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: start; padding: 10px 12px; text-align: start; font: inherit; color: var(--a2ui-color-on-surface); background: var(--a2ui-color-secondary); border: 1px solid transparent; border-radius: var(--a2ui-border-radius); cursor: pointer; overflow-wrap: anywhere; }
 .a2ui-choice-title { grid-column: 1; font-weight: 600; }
-.a2ui-choice-description { grid-column: 1; font-size: 12px; line-height: 1.5; }
+.a2ui-choice-description { grid-column: 1; font-size: 12px; line-height: 1.5; white-space: pre-line; }
 .a2ui-choice-row::after { content: ""; grid-column: 2; grid-row: 1; align-self: center; width: 6px; height: 6px; border: solid var(--a2ui-color-primary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 .a2ui-choice-row:hover:enabled { background: var(--a2ui-color-secondary-hover); border-color: var(--a2ui-color-border); }
 .a2ui-choice-row:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }

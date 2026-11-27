@@ -48,7 +48,10 @@ export class ScriptedModel extends BaseChatModel {
   }
 
   async _generate(messages: BaseMessage[]): Promise<ChatResult> {
-    this.seen.push(messages.map((message) => String(message.content)).join("\n"));
+    // A system prompt may come in blocks (deepagents appends its own): read as their text.
+    const text = (content: BaseMessage["content"]) => (Array.isArray(content)
+      ? content.map((block) => (typeof block === "string" ? block : "text" in block ? String(block.text) : "")).join("\n") : String(content));
+    this.seen.push(messages.map((message) => text(message.content)).join("\n"));
     const step = this.script[this.calls];
     this.calls += 1;
     // Running off the end of the script ends the turn rather than looping: a

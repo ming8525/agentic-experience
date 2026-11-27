@@ -94,7 +94,7 @@ Turns and surfaces:
   move. A panel that sets a filter is not asked again on it, or its own click would leave one option.
 - A `Filter` control's options are a breakdown's rows; what its clicks do — the filter to a row's ref, or
   cleared — is the Host's (`filter-control.ts`), and a model that writes it is refused.
-- An accepted surface ends the turn (`endWhen`). Openings, proposal cards and change cards
+- An accepted surface ends the turn (`endWhen`). Openings, idea choices, map cards and change cards
   are drawn by the Host from fixed Express with data put in, never spliced.
 - Map actions are events, not catalog functions: a function's result never reaches
   `onAction`, so it would miss the transcript.
@@ -103,9 +103,10 @@ Turns and surfaces:
 
 Builder:
 
-- Its write tools share the save-time checks. An app is first written whole (`proposeApp`,
-  applied by the author with no model); part tools refuse until the draft is written for the
-  open map. Apply and Undo run with no model.
+- Its write tools share the save-time checks. An app is first written whole (`writeApp`): its parts
+  at once, so the preview opens it, then the widgets it opens with as they are made; part tools refuse
+  until the draft is written for the open map. Every turn's writes are one change with an Undo, which
+  runs with no model; nothing stands between a write and the draft, and Save is the one confirmation.
 - Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
   the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
   Its `send_ui` carries the widget's queries, asked through the run's own `queryFeatures`, so what that

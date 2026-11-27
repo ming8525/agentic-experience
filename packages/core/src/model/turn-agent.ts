@@ -4,7 +4,7 @@
  * A turn is deepagents with the filesystem narrowed to `read_file` (an empty
  * tool list is not tool-free) and no `task`, which has no subagent to run, ended as soon as a tool has drawn its answer,
  * and reporting each round to the person waiting. A tool that submits
- * something the Host checks — a surface, a proposal — is refused with what to
+ * something the Host checks — a surface, an app written whole — is refused with what to
  * fix, a limited number of times per turn, in the same words in both.
  */
 
