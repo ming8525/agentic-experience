@@ -45,7 +45,7 @@ import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
-import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { answerCatalog, catalogsDrawn } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
@@ -97,6 +97,15 @@ function checkParts(value: unknown) {
     catalogs: checkCatalogs(args["catalogs"] ?? []),
     starters: checkStarters(args["starters"] ?? []),
   };
+}
+
+/** A widget is made with the app's catalogs and opens only with them: one it draws with stays while it does. */
+function checkDrawnWith(catalogs: readonly AppCatalogName[], widgets: readonly Widget[], advice: string): void {
+  const leftOut = widgets.flatMap((widget) => {
+    const missing = catalogsDrawn(widget.ui).filter((name) => !catalogs.includes(name));
+    return missing.length > 0 ? [`widget "${widget.key}" draws with ${missing.join(", ")}`] : [];
+  });
+  if (leftOut.length > 0) throw new Error(`catalogs leaves out what the app's widgets draw with: ${leftOut.join("; ")}. ${advice}`);
 }
 
 /** The widget entries a tool was given, trimmed. */
@@ -332,6 +341,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (new Set(keys).size < keys.length) throw new Error("widgets names one widget more than once.");
       if (entries.length > MAX_WIDGETS) throw new Error(`widgets has ${entries.length} entries; an app has at most ${MAX_WIDGETS}.`);
       if (!map.port && entries.some(({ instructions }) => instructions)) throw new Error("the map is still opening, so no widget can be made yet. Try again once it has.");
+      checkDrawnWith(parts.catalogs, own.filter((widget) => entries.some(({ instructions, key }) => !instructions && key === widget.key)),
+        "Keep those catalogs, or give the widget instructions so it is made again, or leave it out.");
     } catch (error) {
       return submission.attempts.refuse(WRITE_APP_TOOL, error);
     }
@@ -421,6 +432,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }, submission),
       tool("setCatalogs", "Writes which catalogs the app's answers may draw with, beyond layout and the map's buttons, which every app has. The whole list each time; [] for none.", "catalogs", (value) => {
           const catalogs = checkCatalogs(value);
+          checkDrawnWith(catalogs, draft.widgets(), `Keep those catalogs, or first change the widget with ${DRAFT_WIDGET_TOOL} or remove it with ${REMOVE_WIDGET_TOOL}.`);
           draft.setCatalogs(catalogs);
           return `The catalogs are now: ${catalogs.join(", ") || "none"}`;
         }, submission),

@@ -58,11 +58,11 @@ The design flow is whole and has no Apply: each idea names the widgets it would 
 writes the app at once — parts, then two or three widgets made side by side into the preview, those it
 keeps by key where the author put them — as one change with an Undo, and Save is the one confirmation
 (live, the preview open 5 s after the pick, its widgets by 12–17 s). Guidance stays the author's own.
-A purpose changed is the app written again, keeping the widgets that still serve.
+A purpose changed is the app written again, keeping the widgets that still serve. A catalog a widget
+draws with (`catalogsDrawn`, a function in a formatString template included) is refused away, by
+`setCatalogs` or a `writeApp` that keeps the widget; `send_ui` refuses a template's function its catalog lacks.
 
-Next: a catalog a widget draws with can still be removed (`setCatalogs`), and the widget then fails to
-open; refuse it, or let the widgets decide the catalogs. Then parameters (a widget for an area or a
-condition), terms (named conditions), behaviours.
+Next: parameters (a widget for an area or a condition), terms (named conditions), behaviours.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

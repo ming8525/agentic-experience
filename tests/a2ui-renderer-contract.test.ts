@@ -145,16 +145,20 @@ test("the basic formatting functions write en-US whatever the page; inLocale dra
   assert.equal(inLocale(catalog, "zh-CN").id, catalog.id);
 });
 
-test("the renderer still draws an unknown function or a dangling child blank, and a path outside formatString as written; only send_ui refuses them", () => {
+test("the renderer still draws an unknown function, in a value or a template, or a dangling child blank, and a path outside formatString as written; only send_ui refuses them", () => {
   // Why every surface goes through `createSendUi` before it reaches a renderer.
   const unknownFunction = open([{ id: "root", component: "Text", text: { "@call": "sumOf", args: { a: 1 } } }]);
   assert.deepEqual(unknownFunction.errors, []);
   assert.equal(render(unknownFunction.processor)?.["text"], undefined);
+  const templated = open([{ id: "root", component: "Text", text: { "@call": "formatString", args: { value: "Total ${sumOf(a: 1)}" } } }]);
+  assert.deepEqual(templated.errors, []);
+  assert.equal(render(templated.processor)?.["text"], "Total ");
   const dangling = open([{ id: "root", component: "Column", children: ["gone"] }]);
   assert.deepEqual(dangling.errors, []);
 
   const sendUi = createSendUi(basicCatalog.derive({ catalogId: "c", components: ["Text", "Column"], functions: ["formatString"] }));
   assert.throws(() => sendUi.parse({ ui: "root = Text(sumOf(1))" }, surfaceId), /Function 'sumOf' is not defined in the catalog/);
+  assert.throws(() => sendUi.parse({ ui: 'root = Text(formatString("Total ${sumOf(a: 1)}"))' }, surfaceId), /formatString calls sumOf, which this catalog does not have/);
   assert.throws(() => sendUi.parse({ ui: 'root = Column([a, gone])\na = Text("x")' }, surfaceId), /non-existent component 'gone'/);
 
   // A path in a plain string is drawn as written; found live as a total shown as its path.

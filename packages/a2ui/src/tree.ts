@@ -11,7 +11,7 @@
  */
 
 import type { AgentToRendererMessage } from "@a2ui/agent";
-import type { ComponentRefMap } from "@a2ui/web_core/v1_0";
+import { ExpressionParser, type ComponentRefMap } from "@a2ui/web_core/v1_0";
 
 export type SurfaceComponent = Record<string, unknown> & { readonly id: string; readonly component: string };
 
@@ -75,6 +75,32 @@ function boundPaths(value: unknown): string[] {
     }
   });
   return paths;
+}
+
+/**
+ * The functions a surface calls: as values (`{ "@call": name }`), and inside a
+ * formatString template, read by the renderer's own parser, so what is found
+ * is what would be drawn.
+ */
+export function functionsCalled(components: readonly SurfaceComponent[]): string[] {
+  const names = new Set<string>();
+  const parser = new ExpressionParser();
+  const inValue = (node: unknown): void => visit(node, (record) => {
+    if (typeof record["call"] === "string") names.add(record["call"]);
+  });
+  visit(components, (record) => {
+    if (typeof record["@call"] !== "string") return;
+    names.add(record["@call"]);
+    const template = record["@call"] === "formatString" ? (record["args"] as { value?: unknown } | undefined)?.value : undefined;
+    if (typeof template === "string" && template.includes("${")) {
+      try {
+        inValue(parser.parse(template));
+      } catch {
+        // The renderer cannot parse it either; drawn, it shows as written.
+      }
+    }
+  });
+  return [...names];
 }
 
 /** Every absolute path a component binds or a template iterates. */

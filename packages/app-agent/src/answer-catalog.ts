@@ -19,7 +19,9 @@ import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
 import { FILTER } from "@agentic-workspace/a2ui/filter.js";
 import { TABLE } from "@agentic-workspace/a2ui/table.js";
-import type { AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
+import { componentsOf, functionsCalled } from "@agentic-workspace/a2ui/tree.js";
+import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 
 import { MAP_APP_SHAPES } from "./answer-shapes.js";
 import { GLYPH_INSTRUCTIONS, GLYPHS, MAP_ICON_INSTRUCTIONS, MAP_ICONS } from "./map-icons.js";
@@ -49,4 +51,30 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),
   ].map(drawnWith(implementations)));
+}
+
+/** Each name a part brings, as a surface names it once its macros are expanded. */
+function partNames(part: CatalogPart): Set<string> {
+  const name = (entry: string | { readonly name: string }) => (typeof entry === "string" ? entry : entry.name);
+  return new Set([
+    ...(part.components ?? []).map(name), ...(part.functions ?? []).map(name),
+    ...(part.macros ?? []).flatMap((macro) => [macro.api.name, ...(macro.writes ?? [])]),
+  ]);
+}
+
+/**
+ * The catalogs a surface's Express draws with: the ones whose components or
+ * functions it names. Read compiled against every catalog, so a name in its
+ * text is not taken for one; Express that does not compile draws with none.
+ */
+export function catalogsDrawn(ui: string): AppCatalogName[] {
+  const every = answerCatalog(APP_CATALOGS);
+  let names: Set<string>;
+  try {
+    const components = componentsOf(createSendUi(every.catalog, { macros: every.macros }).parse({ ui }, "catalogs"));
+    names = new Set([...components.map((component) => component.component), ...functionsCalled(components)]);
+  } catch {
+    return [];
+  }
+  return APP_CATALOGS.filter((catalog) => [...partNames(APP_CATALOG_PARTS[catalog])].some((name) => names.has(name)));
 }

@@ -18,7 +18,7 @@ import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
 
 import type { SurfaceCheck } from "./catalog.js";
 import { expandMacros, type Macro } from "./macro.js";
-import { componentsOf, literalTemplates } from "./tree.js";
+import { componentsOf, functionsCalled, literalTemplates } from "./tree.js";
 
 export type { AgentToRendererMessage };
 
@@ -96,6 +96,23 @@ const interpolatedLiterals: SurfaceCheck = (messages) => {
     : undefined;
 };
 
+/**
+ * The compiler refuses a function the catalog lacks only where it is a value;
+ * one called inside a formatString template it passes, and the renderer draws
+ * it blank. Held to the same catalog here.
+ */
+function knownFunctions(catalog: Catalog<ComponentApi>): SurfaceCheck {
+  return (messages) => {
+    const missing = functionsCalled(componentsOf(messages)).filter((name) => !catalog.functions.has(name));
+    return missing.length > 0
+      ? {
+        reason: `formatString calls ${missing.join(", ")}, which this catalog does not have`,
+        advice: `Its functions are: ${[...catalog.functions.keys()].join(", ")}.`,
+      }
+      : undefined;
+  };
+}
+
 /** A composed catalog (`composeCatalog`) is one: its macros and its parts' checks. */
 export interface SendUiOptions {
   readonly name?: string;
@@ -152,7 +169,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
       const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
       if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
       const expanded = expandMacros(messages, options.macros ?? []);
-      for (const check of [interpolatedLiterals, ...(options.checks ?? [])]) {
+      for (const check of [interpolatedLiterals, knownFunctions(catalog), ...(options.checks ?? [])]) {
         const problem = check(expanded);
         if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
       }
