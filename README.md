@@ -21,7 +21,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   with; picking one lets the builder write a draft or ask one question first. A draft is written
   whole (`writeApp`): the title, purpose, catalogs, starters and the widgets it opens with, and the
   preview opens it at once, each widget appearing as it is made. After that, the conversation changes the title, purpose,
-  answer preference, catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
+  guidance (how to answer, what a word means in this app), catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
   app's widgets: asked for in words, each is made by the app's own assistant (`draftWidget`), shown
   in the preview, and opened with the app, made again from the map with no model call.
@@ -168,6 +168,11 @@ last seen.
   and the preview opened with it at 5.2 s; three author runs side by side made its widgets (community
   areas, offense types, weekdays), the first panels landing at 10.8–11.8 s, the turn over at 12.5 and
   16.6 s, all three open. No guidance was written. With a card to apply first it was 17.2 s to the card.
+- **A word's meaning in guidance** (11-27): told "violent crime means robbery, battery, assault and
+  homicide", the builder read the values and wrote guidance naming `ROBBERY`, `BATTERY`, `ASSAULT`, and
+  that no homicide type is in the data. Four questions asked it differently and a widget per year all
+  used `Primary_Ty IN ('ROBBERY', 'BATTERY', 'ASSAULT')`, written the same or reached by `base`. The layer
+  holds only these three types, so the clause could only have dropped one, not added another.
 - **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,

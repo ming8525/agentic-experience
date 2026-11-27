@@ -418,11 +418,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         draft.setIntent(intent);
         return `The intent is now (${intent.length} characters): ${intent}`;
       }, submission),
-      tool("setGuidance", "Replaces the app’s lasting answer preference, leaving the purpose unchanged.", "guidance", (value) => {
+      tool("setGuidance", "Replaces the app’s guidance — lasting preferences for how to answer, and what words mean in this app — leaving the purpose unchanged. The whole text each time; \"\" to remove it.", "guidance", (value) => {
         if (value === undefined) throw new Error("guidance is missing; pass an empty string to remove it.");
         const guidance = checkGuidance(value);
         draft.setGuidance(guidance);
-        return `The answer preference is now: ${guidance}`;
+        return guidance ? `The guidance is now: ${guidance}` : "The guidance is now empty.";
       }, submission),
       tool("setTitle", `Writes the app's title. At most ${MAX_TITLE_CHARACTERS} characters.`, "title", (value) => {
         const title = checkTitle(value);

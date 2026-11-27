@@ -89,7 +89,7 @@ function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS
   };
 }
 
-const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Answer preference", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets" } as const;
+const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets" } as const;
 
 /** Where a change's card stands, for its button. */
 export interface ChangeState {

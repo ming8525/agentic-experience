@@ -24,7 +24,7 @@ export interface MapAppDefinition {
   readonly map: WebMapBinding;
   /** What the app is for, addressed to the model; it goes into the system prompt. */
   readonly intent: string;
-  /** An optional lasting answer preference, separate from the app’s purpose. */
+  /** Optional, the author’s own: how to answer, and what words mean in this app, apart from its purpose. */
   readonly guidance?: string;
   /** Catalogs added to what every answer may use, by name; absent means none. */
   readonly catalogs?: readonly AppCatalogName[];

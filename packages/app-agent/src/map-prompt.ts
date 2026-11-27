@@ -153,7 +153,7 @@ export function buildMapSystemPrompt({ mode = "answer", intent, guidance, sendTo
         + " being asked, made again from the map's data each time it opens."
       : "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
     `What this app is for: ${intent}`,
-    ...(guidance ? [`Answer preference: ${guidance}`] : []),
+    ...(guidance ? [`The author's guidance — how to answer, and what words mean in this app: ${guidance}`] : []),
     "",
     author
       ? "A run goes: look first only at what you need and have not seen — getFieldValues for a string value a where clause"
