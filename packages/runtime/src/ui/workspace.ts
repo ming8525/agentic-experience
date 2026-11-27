@@ -61,6 +61,8 @@ export interface Workspace<S> {
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
   refreshed(key: string, changes: Pick<WorkspacePanel<S>, "shows" | "note">): void;
   close(key: string): void;
+  /** Takes panels away that the conversation no longer has, as the app's widgets changed: not closed by the user. */
+  drop(keys: readonly string[]): void;
   /** Closes every panel, for a new conversation. */
   clear(): void;
 }
@@ -116,6 +118,17 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         panels: state.panels.filter((each) => each !== panel),
         closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
         ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}),
+        ...(state.arrangement ? { arrangement: state.arrangement } : {}),
+      });
+    },
+    drop(keys) {
+      const gone = state.panels.filter((each) => keys.includes(each.key));
+      if (gone.length === 0) return;
+      for (const panel of gone) panel.view.dispose();
+      update({
+        panels: state.panels.filter((each) => !gone.includes(each)),
+        closed: state.closed,
+        ...(state.focus && !keys.includes(state.focus.key) ? { focus: state.focus } : {}),
         ...(state.arrangement ? { arrangement: state.arrangement } : {}),
       });
     },

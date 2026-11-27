@@ -35,6 +35,9 @@
  * the model may open one by key; an answer it draws and sets out on a
  * widget's key is what that widget shows for the rest of the conversation,
  * the Widgets menu included, until the widget itself is opened there again.
+ * Written again before anyone asks — the builder's preview, as the author
+ * drafts — the widgets are revised in place (`revise`): what is open and
+ * unchanged stays, and only the rest is made.
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -95,6 +98,12 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   canPin(surfaceId: string): boolean;
   /** Opens one of the app's widgets again, made with no model, as the Host places a panel; not while a turn runs. */
   openWidget(key: string): Promise<void>;
+  /**
+   * The app's widgets written again, as the conversation a new one would be: the ones its layout opens set out,
+   * those already open and unchanged left as they are, the rest made. False, changing nothing, once anything was
+   * asked or filtered, or with no room to set them out: then only a new conversation is.
+   */
+  revise(next: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode }): Promise<boolean>;
 }
 
 export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptions<S>): ChatRunner<S> {
@@ -122,7 +131,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
    * on that key, until the widget itself is opened there again. Never kept with the app.
    */
   const variants = new Map<string, string>();
-  const widgetOf = (key: string) => options.widgets?.widgets.find((widget) => widget.key === key);
+  /** The app's widgets as they are now (`revise`). */
+  let widgets = options.widgets;
+  const widgetOf = (key: string) => widgets?.widgets.find((widget) => widget.key === key);
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
 
@@ -320,7 +331,49 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       transcript.setBusy(false);
     }
   }
-  const started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
+  /** What a turn waits for: the widgets the conversation opened with, and any revision since. */
+  let started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
+
+  async function reviseWidgets(next: Parameters<ChatRunner<S>["revise"]>[0]): Promise<boolean> {
+    const state = transcript.getState();
+    if (!widgets || !workspace || !canPlace() || state.busy || state.entries.some((entry) => entry.kind === "user")
+      || session.port.layers.some((layer) => session.port.filterOf(layer.id) !== null)) return false;
+    const before = widgets.widgets;
+    widgets = { sendUi: widgets.sendUi, widgets: next.widgets, ...(next.layout ? { layout: next.layout } : {}) };
+    const keys = layoutKeys(next.layout);
+    const unchanged = (key: string) => {
+      const was = before.find((widget) => widget.key === key), now = widgetOf(key);
+      return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
+    };
+    const kept = workspace.getState().panels.filter((panel) => keys.includes(panel.key) && unchanged(panel.key)).map((panel) => panel.key);
+    // One that did not open, unchanged, would not open now either.
+    const stillFailed = widgetsFailed.filter(({ key }) => keys.includes(key) && unchanged(key));
+    const making = keys.flatMap((key) => {
+      const widget = widgetOf(key);
+      return widget && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [widget] : [];
+    });
+    transcript.setBusy(true);
+    const failed = [...stillFailed];
+    try {
+      const opened: string[] = [];
+      for (const widget of making) {
+        const outcome = await made(widget, widgets.sendUi);
+        if ("reason" in outcome) failed.push({ key: widget.key, title: widget.title, reason: outcome.reason });
+        else opened.push(outcome.surfaceId);
+      }
+      const panels = opened.flatMap((surfaceId) => panelOf(surfaceId) ?? []);
+      workspace.drop(workspace.getState().panels.filter((panel) => !kept.includes(panel.key) && !panels.some((each) => each.key === panel.key)).map((panel) => panel.key));
+      if (panels.length > 0 && next.layout) {
+        workspace.open(panels, next.layout);
+        panels.forEach(settle);
+      }
+      for (const { title, reason } of failed.slice(stillFailed.length)) append({ kind: "note", text: `The widget "${title}" did not open: ${reason}` });
+    } finally {
+      widgetsFailed = failed;
+      transcript.setBusy(false);
+    }
+    return true;
+  }
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
@@ -370,7 +423,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       const outcome = await (await agentFor(connection)).generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
-        ...(options.widgets?.widgets.length ? { widgets: { have: options.widgets.widgets, notes } } : {}),
+        ...(widgets?.widgets.length ? { widgets: { have: widgets.widgets, notes } } : {}),
       });
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
@@ -450,13 +503,19 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       }
       transcript.setBusy(true);
       try {
-        const outcome = await made(widget, options.widgets!.sendUi);
+        const outcome = await made(widget, widgets!.sendUi);
         if ("reason" in outcome) append({ kind: "note", text: `The widget "${widget.title}" did not open: ${outcome.reason}` });
         else if (canPlace()) place(outcome.surfaceId);
         else inChat(outcome.surfaceId);
       } finally {
         transcript.setBusy(false);
       }
+    },
+    revise(next) {
+      // In turn, after the widgets the conversation opened with.
+      const revised = started.then(() => reviseWidgets(next));
+      started = revised.then(() => undefined);
+      return revised;
     },
     canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
     pin(surfaceId) {

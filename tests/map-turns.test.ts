@@ -687,3 +687,35 @@ test("a turn is told the app's widgets and opens one by key, made again with no 
   await runner.openWidget("types");
   assert.deepEqual(panel(), [{ key: "types", from: "widget-1", title: "案件类型" }]);
 });
+
+test("widgets written again before anyone asks revise the conversation: what is open and unchanged stays and is not asked again, the rest is made or taken away; once something was asked, only a new conversation takes them", async () => {
+  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
+  const made = (key: string, description: string): Widget => ({
+    key, title: description, purpose: description,
+    queries: [{ id: "r1", args: { layer: "crimes", description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
+  });
+  const types = made("types", "各类型"), again = made("again", "再一次");
+  const beside = (...tabs: string[]): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs, share: 40 }] });
+  const room = createWorkspace<Room>();
+  const { map, runner } = setup([{ says: "好的。" }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [types], layout: beside("types") } });
+  const queries = () => map.calls.filter((call) => call.method === "query").length;
+  const open = () => room.getState().panels.map(({ key, from }) => ({ key, from }));
+
+  assert.equal(await runner.revise({ widgets: [types, again], layout: beside("types", "again") }), true);
+  assert.deepEqual(open(), [{ key: "types", from: "widget-1" }, { key: "again", from: "widget-2" }]);
+  assert.equal(queries(), 2, "only the widget added was asked");
+  assert.deepEqual(room.getState().arrangement?.layout, beside("types", "again"));
+
+  const changed = { ...types, title: "案件类型" };
+  assert.equal(await runner.revise({ widgets: [changed, again], layout: beside("types", "again") }), true);
+  assert.deepEqual(open(), [{ key: "again", from: "widget-2" }, { key: "types", from: "widget-3" }], "a changed widget is made again");
+  assert.equal(await runner.revise({ widgets: [changed], layout: beside("types") }), true);
+  assert.deepEqual(open(), [{ key: "types", from: "widget-3" }]);
+  assert.deepEqual(room.getState().closed, [], "taken away, not closed by the user");
+  assert.equal(queries(), 3);
+
+  await runner.ask("这些是什么？");
+  assert.equal(await runner.revise({ widgets: [changed, again], layout: beside("types", "again") }), false);
+  assert.deepEqual(open(), [{ key: "types", from: "widget-3" }]);
+});
