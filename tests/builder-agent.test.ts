@@ -263,16 +263,25 @@ test("a value a starter names is read from the open map, with the map's own tool
   assert.match(census.model.seen[1]!, / {4}M_3 "Measure 3 of households in the area": double/);
 });
 
-test("an intent or title past the saved definition's limits, a catalog there is none of, a starter twice, or any write with no map open, is refused and changes nothing", async () => {
-  const { runner, model, state } = builderRunning([
+test("an intent or title past the saved definition's limits, a catalog there is none of or one a widget draws with taken away, a starter twice, or any write with no map open, is refused and changes nothing", async () => {
+  const { runner, model, state, access } = builderRunning([
     { calls: "setIntent", args: { intent: "x".repeat(MAX_INTENT_CHARACTERS + 1) } },
     { calls: "setIntent", args: { intent: "   " } },
     { calls: "setTitle", args: { title: "t".repeat(MAX_TITLE_CHARACTERS + 1) } },
     { calls: "setCatalogs", args: { catalogs: ["chart", "table"] } },
     { calls: "setStarters", args: { starters: ["哪种案件最多？", "哪种案件最多？"] } },
     { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: ["哪种案件最多？", "哪种案件最多？"], widgets: [{ instructions: "各类型案件数" }] } },
+    { calls: "setCatalogs", args: { catalogs: [] } },
+    { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: ["format"], starters: [], widgets: [{ key: "trend" }, { key: "since" }] } },
     { says: "没写成。" },
   ], { intent: INTENT });
+  // Widgets made with the app's catalogs: a chart, and a date written in a template.
+  const made = { purpose: "案件走势", queries: [{ id: "r1", args: { layer: "crimes", groupBy: ["Primary_Ty"] } }] };
+  access.setWidgets([
+    { ...made, key: "trend", title: "走势", ui: 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})' },
+    { ...made, key: "since", title: "起始", ui: 'root = Text(formatString("Since ${formatDate(value: ${/results/r1/rows/0/day}, format: \'MMM d\')}"))' },
+  ], undefined);
+  state.catalogs = ["chart", "format"];
   await runner.ask("写");
 
   assert.match(model.seen[1]!, new RegExp(`setIntent was refused: intent is ${MAX_INTENT_CHARACTERS + 1} characters; at most ${MAX_INTENT_CHARACTERS}\\.`));
@@ -281,7 +290,10 @@ test("an intent or title past the saved definition's limits, a catalog there is 
   assert.match(model.seen[4]!, /setCatalogs was refused: catalogs names "table", which there is no catalog for; there are: chart, format\./);
   assert.match(model.seen[5]!, /setStarters was refused: starters has "哪种案件最多？" more than once\./);
   assert.match(model.seen[6]!, /writeApp was not accepted \(attempt [0-9] of 3\), and nothing was shown.\nWhat is wrong: starters has "哪种案件最多？" more than once/);
-  assert.deepEqual(state, { title: "", intent: INTENT, guidance: "", catalogs: [], starters: [] });
+  assert.match(model.seen[7]!, /setCatalogs was refused: catalogs leaves out what the app's widgets draw with: widget "trend" draws with chart; widget "since" draws with format\. Keep those catalogs, or first change the widget with draftWidget or remove it with removeWidget\./);
+  assert.match(model.seen[8]!, /What is wrong: catalogs leaves out what the app's widgets draw with: widget "trend" draws with chart\. Keep those catalogs, or give the widget instructions/);
+  assert.deepEqual(state, { title: "", intent: INTENT, guidance: "", catalogs: ["chart", "format"], starters: [] });
+  assert.deepEqual(access.widgets().map((widget) => widget.key), ["trend", "since"]);
 
   const blind = builderRunning([
     { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: [], widgets: [{ instructions: "各类型案件数" }] } },

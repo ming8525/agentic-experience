@@ -103,9 +103,10 @@ Turns and surfaces:
 
 Builder:
 
-- Its write tools share the save-time checks. An app is first written whole (`writeApp`): its parts
-  at once, so the preview opens it, then the widgets it opens with as they are made; part tools refuse
-  until the draft is written for the open map. Every turn's writes are one change with an Undo, which
+- Its write tools share the save-time checks, and keep each catalog a widget draws with
+  (`catalogsDrawn`). An app is first written whole (`writeApp`): its parts at once, so the preview
+  opens it, then the widgets it opens with as they are made; part tools refuse until the draft is
+  written for the open map. Every turn's writes are one change with an Undo, which
   runs with no model; nothing stands between a write and the draft, and Save is the one confirmation.
 - Widgets are made by the app's own agent in author mode (`draftWidget`), given the definition and
   the instructions only, on a session that moves nothing; it is offered no tool that changes the map.
