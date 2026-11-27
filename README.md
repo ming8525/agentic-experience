@@ -36,7 +36,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   never a URL). Services on any other server load anonymously.
 - **The app** opens with the map's layers and its starters, drawn by the Host with no model
   call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
-  `clearLayerFilter`, `zoomTo`, and `findPlace` where the portal has a geocoder. A query can
+  `clearLayerFilter`, `zoomTo`, `setLayerVisibility` (show, hide, or show only some layers),
+  `openMapTool` (the legend or the layer list), and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), count per area of another layer (`groupByArea`), look past a filter
   (`ignoreFilter`), or run within an earlier result (`base`). A map whose schema is too large for a
@@ -255,6 +256,16 @@ full-time earnings gap (Ward 3 $34,648). With names alone the model got the same
 memory of census codes; a map with in-house codes would have had nothing to go on. In the builder,
 a ward comparison draft described the layer before writing starters on income, unemployment and
 poverty.
+
+(11-27) The map's tools by chat, in the preview: "hide the building footprints" hid that layer;
+"show only the public schools and the ward data" showed both ward layers and schools and hid the two
+others still shown, naming them; "open the legend" opened it; asked where the (hidden) care facilities
+are, the model showed the layer and opened the app's care-facilities widget; "show all the layers
+again" named the three it showed and the four already shown. No group layer, so a group shown with
+its layers was not seen live. The legend first opened over the page beside the narrow preview map;
+now it opens below its button within the map, scrolling (seen at a 1254- and a 418-px map). Open:
+while the layer list was open by hand, Enter in the chat did not send (the legend opened by the model
+did not stop the next question).
 
 ## Dependencies
 

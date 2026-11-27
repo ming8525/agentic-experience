@@ -55,7 +55,7 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   // tool result too long to inline; never task, which has no subagent. Forcing the send tool would end composition: a second query whose
   // argument comes out of the first could never be made.
   assert.deepEqual([...model.boundTools].sort(), [
-    "clearLayerFilter", "getFieldValues", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "zoomTo",
+    "clearLayerFilter", "getFieldValues", "openMapTool", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "setLayerVisibility", "zoomTo",
   ]);
   assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), []);
 });

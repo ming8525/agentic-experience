@@ -318,7 +318,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
 /** Loads a web map into a container and returns the port over its feature layers. */
 export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
   const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
-  addMapTools(view);
+  const corner = addMapTools(view);
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -495,6 +495,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.removeAll();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
       for (const [layer, visible] of shownAtStart) layer.visible = visible;
+      corner.open(null);
       await view.goTo(start);
     },
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
@@ -537,6 +538,14 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       }
       return true;
     },
+    setVisible(layerId, visible) {
+      const layer = layerOf(layerId);
+      layer.visible = visible;
+      // Shown, it is drawn only once every group holding it is shown too.
+      if (visible) for (let at = layer.parent as { visible?: boolean; parent?: unknown } | undefined; at && "visible" in at; at = at.parent as typeof at) at.visible = true;
+    },
+    openedTool: () => corner.opened(),
+    openTool: (tool) => corner.open(tool),
     filterOf(layerId) {
       layerOf(layerId);
       return filters.get(layerId) ?? null;

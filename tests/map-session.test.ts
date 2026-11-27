@@ -372,7 +372,7 @@ test("a feature the user clicks on the map is what the map highlights, told to t
   assert.doesNotMatch(await session.describeState(), /Highlighted/);
 });
 
-test("the state a turn is told: view, filter with its counts, layers the user hid, highlight, earlier results", async () => {
+test("the state a turn is told: view, filter with its counts, hidden layers, the map tool open, highlight, earlier results", async () => {
   const { map, session, call } = setup();
   map.rows = [[{ FID: 3 }]];
   map.counts["Year = 2015"] = 9;
@@ -388,7 +388,48 @@ test("the state a turn is told: view, filter with its counts, layers the user hi
   assert.doesNotMatch(state, /Hidden/);
 
   map.hidden.add("crimes");
-  assert.match(await session.describeState(), /Hidden by the user in the map's layer list, .*: "crimes"\./);
+  map.tool = "legend";
+  const hidden = await session.describeState();
+  assert.match(hidden, /Hidden, so nothing of them is drawn; they are still queried and filtered: "crimes"\./);
+  assert.match(hidden, /Open in the map's corner: its legend\./);
+});
+
+test("layers are shown and hidden by id, saying everything that changed; a hidden layer's draws are said to show nothing; the map's own tools open one at a time", async () => {
+  const SCHOOLS: LayerInfo = { ...CRIMES, id: "schools", title: "Schools" };
+  const PARKS: LayerInfo = { ...CRIMES, id: "parks", title: "Parks" };
+  const map = createFakeMap([CRIMES, SCHOOLS, PARKS]);
+  const session = createMapSession(map);
+  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+
+  // Schools and parks in one group the user hid: showing schools shows the group, and parks with it.
+  map.hiddenGroups.set("places", ["schools", "parks"]);
+  assert.equal(await call("setLayerVisibility", { layers: ["schools", "crimes"], visible: true }),
+    'Shown: "Schools". Also shown, with the group holding them: "Parks". Already shown: "ChicagoCr".');
+  assert.equal(await call("setLayerVisibility", { layers: ["schools"], visible: true, only: true }), 'Hidden, so only these are shown: "ChicagoCr", "Parks". Already shown: "Schools".');
+  assert.deepEqual([map.isVisible("crimes"), map.isVisible("schools"), map.isVisible("parks")], [false, true, false]);
+  assert.match(await call("setLayerVisibility", { layers: ["school"], visible: true }), /setLayerVisibility was refused: there is no layer "school"\. Layers: "crimes" \(ChicagoCr\), "schools" \(Schools\), "parks" \(Parks\)/);
+  assert.match(await call("setLayerVisibility", { layers: ["parks"], visible: false, only: true }), /refused: "only" goes with "visible": true/);
+
+  // A click shows one as the model would, with no model.
+  const clicked = await session.act("setLayerVisibility", { layers: ["crimes"], visible: true });
+  assert.deepEqual(clicked, { ok: true, text: 'Shown: "ChicagoCr".' });
+
+  // What is drawn on a hidden layer is said to show nothing; nothing is shown for it.
+  map.hidden.add("crimes");
+  map.rows = [[{ FID: 3 }]];
+  map.counts["Year = 2015"] = 9;
+  map.counts["1=1"] = 134;
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "2015", where: "Year = 2015" }), /They are highlighted on the map and the view moved to them\. "ChicagoCr" is hidden on the map, so none of it is drawn until it is shown\./);
+  assert.match(await call("setLayerFilter", { layer: "crimes", where: "Year = 2015" }), /9 of 134 features drawn\. "ChicagoCr" is hidden on the map/);
+  assert.equal(map.isVisible("crimes"), false);
+
+  assert.equal(await call("openMapTool", { tool: "legend" }), "Opened the legend in the map's corner.");
+  assert.equal(await call("openMapTool", { tool: "layers" }), "Opened the layer list in the map's corner, closing the legend.");
+  assert.equal(await call("openMapTool", { tool: "legend", open: false }), "The legend was not open.");
+  assert.equal(await call("openMapTool", { tool: "layers", open: false }), "Closed the layer list.");
+  assert.match(await call("openMapTool", { tool: "basemaps" }), /refused: there is no map tool "basemaps"; there are: legend, layers/);
+  assert.equal(map.tool, null);
 });
 
 /** A layer of many described fields, as a demographic layer has. */

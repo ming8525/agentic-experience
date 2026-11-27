@@ -54,16 +54,20 @@ Map tools (the reader is a model):
 - Places are named, never drawn; geocoding is one unstored request per name, never batched.
 - View and paging rules come from the map, not constants.
 - A tool's reply, not a generated message, is evidence the map changed.
+- Visibility is said, never assumed: showing a layer in a hidden group names every other layer that
+  shows with it, and what a reply draws on a hidden layer says none of it is drawn; no tool shows a
+  layer it was not asked to.
 - An answer never keeps an earlier question's condition silently: what a query or a filter it sets keeps by
   handle, place or a retyped part of its where clause is told to the model and drawn under the answer
   by the Host (`MapResult.kept`).
 
 Turns and surfaces:
 
-- The map changes only through tools and the three click actions (`zoomTo`,
-  `setLayerFilter`, `clearLayerFilter`), which run with no model, and the user's own hand on it: a pan,
-  a feature clicked, which is highlighted as a row's zoom would be, and a layer shown or hidden in the
-  map's layer list (`map-tools.ts`), which a turn is told. `ask` sends its text.
+- The map changes only through tools and the four click actions (`zoomTo`, `setLayerFilter`,
+  `clearLayerFilter`, `setLayerVisibility`), which run with no model, and the user's own hand on it: a
+  pan, a feature clicked, which is highlighted as a row's zoom would be, and a layer shown or hidden in
+  the map's layer list (`map-tools.ts`). A turn is told the layers hidden, whoever hid them, and which of
+  the map's own tools is open; a tool opens one (`openMapTool`). `ask` sends its text.
 - No HTML, JSX, CSS or JS from a model: every surface is compiled and checked by
   `createSendUi` before any renderer sees it. The data model is the Host's and holds only
   results the session has.

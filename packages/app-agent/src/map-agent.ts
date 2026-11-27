@@ -201,7 +201,7 @@ function widgetOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "fo
 }
 
 /** What a run in author mode may not do: the map is the app's users'. */
-const NOT_FOR_AUTHORS = new Set(["setLayerFilter", "clearLayerFilter", "zoomTo", "findPlace"]);
+const NOT_FOR_AUTHORS = new Set(["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"]);
 
 /** The placement a call asks for; throws what to fix when it is malformed. */
 function placementOf(args: unknown): Placement | undefined {

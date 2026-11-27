@@ -19,8 +19,10 @@
  */
 
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
-import type {
-  Condition, DistanceUnit, FieldInfo, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, SpatialCondition, SpatialRelation, StatisticSpec, StatisticType,
+import {
+  MAP_CORNER_TOOLS,
+  type Condition, type DistanceUnit, type FieldInfo, type GeometrySource, type LayerInfo, type MapCornerTool, type MapPort, type PlaceCandidate, type PortQuery, type Row,
+  type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
   MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
@@ -86,12 +88,15 @@ interface Outcome {
 }
 
 /** The actions a generated button may run without asking the model. */
-export const MAP_ACTIONS = ["zoomTo", "setLayerFilter", "clearLayerFilter"] as const;
+export const MAP_ACTIONS = ["zoomTo", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
 export type MapActionName = (typeof MAP_ACTIONS)[number];
 
 export function isMapAction(name: string): name is MapActionName {
   return (MAP_ACTIONS as readonly string[]).includes(name);
 }
+
+/** The map's own tools, as a reply names them. */
+const CORNER_TOOL_TEXT: Record<MapCornerTool, string> = { legend: "legend", layers: "layer list" };
 
 const RELATION_TEXT: Record<SpatialRelation, string> = {
   intersects: "intersecting",
@@ -960,6 +965,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         mapNote = highlight && zoom ? "They are highlighted on the map and the view moved to them."
           : highlight ? "They are highlighted on the map; the view did not move."
           : "The view moved to them; they are not highlighted.";
+        mapNote = [mapNote, ...hiddenNote(layer)].join(" ");
       }
     }
 
@@ -1195,7 +1201,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
         + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : "")
-        + keptText(kept, "filter").map((line) => ` ${line}`).join(""),
+        + keptText(kept, "filter").map((line) => ` ${line}`).join("")
+        + hiddenNote(layer).map((line) => ` ${line}`).join(""),
     };
   }
 
@@ -1211,6 +1218,59 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     };
   }
 
+  /** What a reply adds when what it drew is on a layer that is hidden: the map shows none of it. */
+  function hiddenNote(layer: LayerInfo): string[] {
+    return port.isVisible(layer.id) ? [] : [`"${layer.title}" is hidden on the map, so none of it is drawn until it is shown.`];
+  }
+
+  /**
+   * Shows or hides layers. Showing one in a hidden group shows the group, and
+   * with it any other layer it holds, which the reply names; `only` shows these
+   * and hides every other layer. Nothing changes that the reply does not say.
+   */
+  async function setVisibility(args: Record<string, unknown>): Promise<Outcome> {
+    const named = [...new Set((optionalStrings(args, "layers") ?? []).map((id) => layerNamed(id.trim())))];
+    if (named.length === 0) throw new Refusal(`"layers" is required: the layers' ids, of ${port.layers.map((entry) => `"${entry.id}" (${entry.title})`).join(", ")}`);
+    const visible = optionalBoolean(args, "visible");
+    if (visible === undefined) throw new Refusal('"visible" is required: true shows the layers, false hides them');
+    const only = optionalBoolean(args, "only") ?? false;
+    if (only && !visible) throw new Refusal('"only" goes with "visible": true — it shows these layers and hides the others');
+    const before = new Map(port.layers.map((layer) => [layer.id, port.isVisible(layer.id)]));
+    for (const layer of named) if (before.get(layer.id) !== visible) port.setVisible(layer.id, visible);
+    if (only) for (const layer of port.layers) if (!named.includes(layer) && port.isVisible(layer.id)) port.setVisible(layer.id, false);
+    const titles = (layers: readonly LayerInfo[]) => quoteList(layers.map((layer) => `"${layer.title}"`));
+    const changed = port.layers.filter((layer) => port.isVisible(layer.id) !== before.get(layer.id));
+    const asked = changed.filter((layer) => named.includes(layer));
+    const also = changed.filter((layer) => !named.includes(layer) && port.isVisible(layer.id));
+    const others = changed.filter((layer) => !named.includes(layer) && !port.isVisible(layer.id));
+    const already = named.filter((layer) => !changed.includes(layer));
+    return {
+      text: [
+        ...(asked.length > 0 ? [`${visible ? "Shown" : "Hidden"}: ${titles(asked)}.`] : []),
+        ...(also.length > 0 ? [`Also shown, with the group holding them: ${titles(also)}.`] : []),
+        ...(others.length > 0 ? [`Hidden, so only these are shown: ${titles(others)}.`] : []),
+        ...(already.length > 0 ? [`Already ${visible ? "shown" : "hidden"}: ${titles(already)}.`] : []),
+      ].join(" "),
+    };
+  }
+
+  /** Opens or closes one of the map's own tools in its corner. */
+  async function openMapTool(args: Record<string, unknown>): Promise<Outcome> {
+    const tool = requiredString(args, "tool");
+    if (!(MAP_CORNER_TOOLS as readonly string[]).includes(tool)) throw new Refusal(`there is no map tool "${tool}"; there are: ${quoteList([...MAP_CORNER_TOOLS])}`);
+    const open = optionalBoolean(args, "open") ?? true;
+    const name = CORNER_TOOL_TEXT[tool as MapCornerTool];
+    const was = port.openedTool();
+    if (!open) {
+      if (was !== tool) return { text: `The ${name} was not open.` };
+      port.openTool(null);
+      return { text: `Closed the ${name}.` };
+    }
+    if (was === tool) return { text: `The ${name} was already open in the map's corner.` };
+    port.openTool(tool as MapCornerTool);
+    return { text: `Opened the ${name} in the map's corner${was ? `, closing the ${CORNER_TOOL_TEXT[was]}` : ""}.` };
+  }
+
   /** `stay`: the features are selected and the view does not move, for a click from what follows the view. */
   async function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
     const placeId = optionalString(args, "place");
@@ -1224,9 +1284,9 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       const layer = layerNamed(requiredString(args, "layer"));
       const ids = objectIdsOf(args);
       await mark({ layerId: layer.id, objectIds: ids });
-      if (stay) return { text: `Highlighted ${ids.length} feature(s) on "${layer.title}"; the view stayed.` };
+      if (stay) return { text: [`Highlighted ${ids.length} feature(s) on "${layer.title}"; the view stayed.`, ...hiddenNote(layer)].join(" ") };
       await port.goTo(layer.id, { objectIds: ids });
-      return { text: `Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".` };
+      return { text: [`Zoomed to and highlighted ${ids.length} feature(s) on "${layer.title}".`, ...hiddenNote(layer)].join(" ") };
     }
     // A row or a result stands for features by condition; they are found
     // again, highlighted while there are few enough, and zoomed to either way.
@@ -1244,6 +1304,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       await mark({ layerId: layer.id, objectIds: [] });
       text = `${stay ? "Found" : "Zoomed to"} the ${matched} features of "${layer.title}" in ${from}; more than ${MAX_HIGHLIGHT}, so none is highlighted.`;
     }
+    text = [text, ...hiddenNote(layer)].join(" ");
     if (stay) return { ...(aimed ? { focus: aimed } : {}), text: `${text} The view stayed.` };
     await port.goTo(layer.id, condition);
     return { ...(aimed ? { focus: aimed } : {}), text };
@@ -1308,6 +1369,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     zoomTo,
     setLayerFilter: setFilter,
     clearLayerFilter: clearFilter,
+    setLayerVisibility: setVisibility,
   };
 
   return {
@@ -1358,6 +1420,8 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
         setLayerFilter: (args) => setFilter(args, earlier),
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),
+        setLayerVisibility: action("setLayerVisibility"),
+        openMapTool,
         findPlace,
       };
       return toolContracts(port.geocode !== undefined, describeFirst.size > 0).map(({ name, description, schema }) => tool(name, description, schema, run[name]));
@@ -1424,8 +1488,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       }
       const hidden = port.layers.filter((layer) => !port.isVisible(layer.id));
       if (hidden.length > 0) {
-        lines.push(`Hidden by the user in the map's layer list, so nothing of them is drawn; they are still queried and filtered: ${hidden.map((layer) => `"${layer.id}"`).join(", ")}.`);
+        lines.push(`Hidden, so nothing of them is drawn; they are still queried and filtered: ${hidden.map((layer) => `"${layer.id}"`).join(", ")}.`);
       }
+      const tool = port.openedTool();
+      if (tool) lines.push(`Open in the map's corner: its ${CORNER_TOOL_TEXT[tool]}.`);
       if (highlighted) {
         lines.push(`Highlighted: ${highlighted.objectIds.length} feature(s) of layer "${highlighted.layerId}"${highlighted.from ? ` (${highlighted.from})` : ""}.`);
       }
