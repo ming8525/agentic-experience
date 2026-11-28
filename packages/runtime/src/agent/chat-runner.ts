@@ -19,9 +19,9 @@
  * An answer may also be set out in the workspace: where the model asked for a
  * panel and the page has room, or where the user pins it (`answer-panels.ts`);
  * the page shows the answer in one place at a time. An app opens with the
- * widgets its layout names, and any of them opens again when asked
- * (`conversation-widgets.ts`). Each turn is told the panels and the widgets,
- * and the model may open a widget by key.
+ * widgets its layout names; the others are on demand (`conversation-widgets.ts`).
+ * Each turn is told the panels and the widgets, and the model opens a widget by
+ * key when one answers.
  */
 
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
@@ -71,9 +71,10 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   pin(surfaceId: string): void;
   /** Whether an answer may be set out: it binds a result, as one the model places must. */
   canPin(surfaceId: string): boolean;
-  /** Opens one of the app's widgets again, made with no model, as the Host places a panel; not while a turn runs. */
-  openWidget(key: string): Promise<void>;
-  /** Stops following the map, for a page that goes on without this conversation; the session is its owner's. */
+  /**
+   * Ends the conversation at once, for a page that goes on without it: a turn running is abandoned, its answer never
+   * shown or set out, and nothing more is placed. The session is its owner's to let go.
+   */
   dispose(): void;
 }
 
@@ -91,6 +92,13 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
   const panels = createAnswerPanels({ session, workspace, answers, createSurface: () => options.createSurface() });
+  /** The conversation's life: ended, a turn running is abandoned at once. */
+  const life = new AbortController();
+  /** Settles as `running` does, or rejects the moment the conversation ends, whatever `running` still does. */
+  const untilEnded = <T>(running: Promise<T>): Promise<T> => Promise.race([running, new Promise<never>((_, reject) => {
+    if (life.signal.aborted) reject(new Error("the conversation ended"));
+    life.signal.addEventListener("abort", () => reject(new Error("the conversation ended")), { once: true });
+  })]);
   if (options.opening) {
     const view = options.createSurface();
     openingView = view;
@@ -107,7 +115,12 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
     if (agent?.model !== connection.model) {
-      const built = Promise.resolve().then(() => options.createAgent(connection, turnHooks(transcript)));
+      // What a turn abandoned still reports is not written down.
+      const hooks = turnHooks(transcript);
+      const built = Promise.resolve().then(() => options.createAgent(connection, {
+        onCalled: (name, summary) => { if (!life.signal.aborted) hooks.onCalled(name, summary); },
+        onActivity: (activity) => { if (!life.signal.aborted) hooks.onActivity(activity); },
+      }));
       // One that failed to load is tried again next turn.
       built.catch(() => { if (agent?.agent === built) agent = undefined; });
       agent = { model: connection.model, agent: built };
@@ -117,7 +130,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
 
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
     await widgets.ready();
-    if (transcript.getState().busy) return;
+    if (transcript.getState().busy || life.signal.aborted) return;
     const targets = replyTo && references.get(replyTo);
     if (replyTo && !targets) {
       append({ kind: "error", text: "That answer belongs to another conversation. Choose an answer from this one." });
@@ -139,16 +152,17 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     transcript.setBusy(true);
     const start = transcript.getState().entries.length;
     try {
-      const [schemaText, mapState] = await Promise.all([
+      const [schemaText, mapState] = await untilEnded(Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
-      ]);
+      ]));
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
       const have = widgets.list();
-      const outcome = await (await agentFor(connection)).generate({
+      const turnAgent = await untilEnded(agentFor(connection));
+      const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
         ...(have.length > 0 ? { widgets: { have, notes: widgets.notes() } } : {}),
-      });
+      }, life.signal));
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
@@ -184,6 +198,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       });
       if (placed) widgets.setOut(surfaceId);
     } catch (error) {
+      if (life.signal.aborted) return;
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
       append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });
     } finally {
@@ -215,8 +230,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });
     },
-    openWidget: (key) => widgets.open(key),
-    dispose: () => panels.dispose(),
+    dispose() {
+      life.abort();
+      panels.dispose();
+    },
     canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
     pin(surfaceId) {
       const answer = answers.get(surfaceId);

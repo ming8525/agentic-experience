@@ -36,7 +36,7 @@ interface Slots {
 const SlotsContext = createContext<Slots | null>(null);
 
 function MapPanel() {
-  return <>{useContext(SlotsContext)!.map}</>;
+  return <div className="workspace-map" style={{ display: "contents" }}>{useContext(SlotsContext)!.map}</div>;
 }
 
 function AnswerPanel({ params }: IDockviewPanelProps<{ readonly key: string }>) {
@@ -175,7 +175,10 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       const layout = layoutOf(api.toJSON(), watching.isWidget);
       if (!sameLayout(layout, watching.layout)) watching.onChange(layout);
     });
-    const touch = () => { touched = true; };
+    // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes.
+    const touch = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(".workspace-panel, .workspace-map"))) touched = true;
+    };
     const settle = () => { if (touched) { touched = false; read(); } };
     root.addEventListener("pointerdown", touch, true);
     window.addEventListener("pointerup", settle, true);

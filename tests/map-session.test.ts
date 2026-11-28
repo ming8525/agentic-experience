@@ -480,13 +480,32 @@ test("the schema omits the object id field and shows what a field means; past it
   assert.throws(() => createSchemaIndex([CRIMES, CODED], 500), /this map's 2 layers, even outlined, take \d+ characters, over the 500 a turn carries/);
 });
 
-test("a still session moves nothing: it offers only the tools that leave the map as it is and find no place, and refuses a click", async () => {
+test("a still session moves nothing: it offers only the tools that leave the map as it is and find no place, refuses a click, and follows none of the user's on the map", async () => {
   const map = createFakeMap([CRIMES], [STATION]);
   const session = createMapSession(map, { still: true, describeFirst: ["crimes"] });
   assert.deepEqual(session.tools().map((tool) => tool.name).sort(), ["describeLayer", "getFieldValues", "queryFeatures"]);
   const outcome = await session.act("setLayerFilter", { layer: "crimes", where: "Year = 2015" });
   assert.equal(outcome.ok, false);
+  assert.equal(map.clickFollowers(), 0);
+  map.click({ layerId: "crimes", objectId: 4 });
+  assert.equal(session.highlighted(), null);
   assert.deepEqual(map.calls, [], "nothing reached the map");
+});
+
+test("a session let go follows no more clicks, and what a tool still running would do to the map is dropped; idle settles once what it started has", async () => {
+  const map = createFakeMap();
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  const session = createMapSession(map);
+  assert.equal(map.clickFollowers(), 1);
+  const query = session.tools().find((tool) => tool.name === "queryFeatures")!;
+  // Let go while the query is out: it is answered, and moves nothing.
+  const running = query.invoke({ layer: "crimes", description: "Robberies", where: "Primary_Ty = 'ROBBERY'" });
+  session.dispose();
+  await running;
+  await session.idle();
+  assert.equal(map.clickFollowers(), 0);
+  map.click({ layerId: "crimes", objectId: 4 });
+  assert.deepEqual(map.calls.filter((call) => ["highlight", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
 });
 
 test("a layer not given whole is described before a query or filter uses it, this turn: by name, by a search of what its fields mean, or whole when that fits one reply", async () => {

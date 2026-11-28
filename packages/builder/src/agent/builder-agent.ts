@@ -54,7 +54,7 @@ import {
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import { layoutKeys, widgetAdded, widgetReplaced, widgetsKept } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
-import { createMapSession } from "@agentic-workspace/map/session.js";
+import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
 import {
@@ -244,7 +244,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     instructions: string, revise: Widget | undefined, have: readonly Widget[],
   ): Promise<{ readonly widget: Widget; readonly said: string } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
-    // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map.
+    // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
+    // the widget is made.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
     const agent = createMapAgent({
       mode: "author", catalog: answerCatalog(app.catalogs), session, intent: app.intent,
@@ -261,6 +262,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
       return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
+    } finally {
+      session.dispose();
     }
   }
 
@@ -298,7 +301,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         line: [
           `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
           `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-          opens ? "It opens with the app; the Design view shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the Design view. Users open it from the app's Widgets menu.",
+          opens ? "It opens with the app; the Design view shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the Design view, so it is on demand, opened when the app's assistant finds it answers what a user asks.",
           ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
         ].join("\n"),
       };
@@ -355,7 +358,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     return lines.join("\n\n");
   }
 
-  function buildAgent(turn: BuilderTurn, submission: Submission) {
+  function buildAgent(turn: BuilderTurn, submission: Submission, reads: MapSession | undefined) {
     const { called } = submission;
     const send = new ContractTool({
       name: sendUi.name,
@@ -485,17 +488,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         },
       }),
     ];
-    // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over a session
-    // of this map that nothing else uses.
-    const open = draft.map();
-    const reads = open?.port ? createMapSession(open.port, { describeFirst: mapSchema(open.layers).describeFirst }).tools({
+    // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over the turn's
+    // still session of this map, which nothing else uses.
+    const readTools = reads?.tools({
       onCalled: (name, text) => {
         called.push(name);
         report(name, text);
       },
-    }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") : [];
+    }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") ?? [];
     return createTurnAgent({
-      model, systemPrompt, tools: [...tools, ...reads],
+      model, systemPrompt, tools: [...tools, ...readTools],
       done: () => submission.surface !== null || submission.ended,
       onActivity: (activity) => options.onActivity?.(activity),
     });
@@ -518,7 +520,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const message = buildBuilderTurnMessage({
         ...turn, map, ...parts, elsewhere: map !== null && parts.intent !== "" && writtenFor !== map.itemId,
       });
-      const result = await buildAgent(turn, submission).invoke({ messages: [new HumanMessage(message)] }, signal ? { signal } : undefined);
+      const reads = map?.port ? createMapSession(map.port, { describeFirst: mapSchema(map.layers).describeFirst, still: true }) : undefined;
+      let result;
+      try {
+        result = await buildAgent(turn, submission, reads).invoke({ messages: [new HumanMessage(message)] }, signal ? { signal } : undefined);
+      } finally {
+        reads?.dispose();
+      }
       // A surface, or the app written whole, came with its sentence; widgets drafted alone, with the app's assistant's.
       const text = submission.said !== undefined ? submission.said
         : submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ") : lastText(result.messages as BaseMessage[]).trim();

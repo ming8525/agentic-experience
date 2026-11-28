@@ -67,13 +67,19 @@ export function actionReads(action: unknown): string[] {
   });
 }
 
-/** Rows written out are values typed by the model. */
+/** Rows written out are values typed by the model, and which rows show as selected is the app's. */
 const boundRows: SurfaceCheck = (messages) => {
-  const unbound = componentsOf(messages).filter((component) => component.component === tableApi.name && tableRowsPath(component) === undefined);
-  return unbound.length > 0
+  const tables = componentsOf(messages).filter((component) => component.component === tableApi.name);
+  const unbound = tables.filter((component) => tableRowsPath(component) === undefined);
+  const selecting = tables.filter((component) => component["selected"] !== undefined);
+  const reasons = [
+    ...(unbound.length > 0 ? [`table ${unbound.map((component) => `"${component.id}"`).join(", ")} has rows that are not bound from the data model`] : []),
+    ...(selecting.length > 0 ? [`table ${selecting.map((component) => `"${component.id}"`).join(", ")} sets selected, which the app sets`] : []),
+  ];
+  return reasons.length > 0
     ? {
-      reason: `table ${unbound.map((component) => `"${component.id}"`).join(", ")} has rows that are not bound from the data model`,
-      advice: "A table's rows are bound — rows=$<path of the rows> — and each column's key is one of their columns, named exactly.",
+      reason: reasons.join("; "),
+      advice: "A table's rows are bound — rows=$<path of the rows> — and each column's key is one of their columns, named exactly. Leave selected out.",
     }
     : undefined;
 };

@@ -76,7 +76,7 @@ A leaked credential opens the author's private content.
   `tests/map-turns.test.ts`).
 - The Host owns the selection marks and what a Filter control's clicks do. A Filter whose clicks,
   choice or `unfiltered` the model wrote is refused (`a2ui/src/filter.ts`; `tests/map-turns.test.ts`).
-  A `Table`'s `selected` is only described to the model as the app's (no check yet).
+  A `Table` whose `selected` the model wrote is refused too (`a2ui/src/table.ts`; `tests/map-turns.test.ts`).
 - Host-drawn surfaces (the opening, idea choices, map and change cards) are fixed Express with data
   put in, never spliced, so data cannot add a component or an action. Checked for idea choices
   (`tests/builder-agent.test.ts`); the others have no check yet.
@@ -99,8 +99,13 @@ A leaked credential opens the author's private content.
 - In a conversation, the map changes only through tools, the four click actions (`zoomTo`,
   `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's own
   hand. The model learns of changes only from tool replies and the map state each turn is told.
-  Between conversations the Host resets it (`runtime/src/app-stage.ts`). Clicks running with no model
-  are checked (`tests/map-turns.test.ts`); that nothing else moves the map has no check yet.
+  Between conversations the Host resets it (`runtime/src/app-stage.ts`), and a turn the conversation
+  ended mid-way changes nothing more (`tests/map-turns.test.ts`, `tests/map-session.test.ts`). Clicks
+  running with no model are checked (`tests/map-turns.test.ts`); that nothing else moves the map has no
+  check yet.
+- A layer's web-map definition expression is its scope, in every query and never cleared: the map's
+  author chose what the layer holds, and ignoring it would show data they left out
+  (`e2e/tests/conversation.spec.ts`).
 
 ### Widgets
 
@@ -140,8 +145,6 @@ false. Mostly covered by `tests/map-session.test.ts`.
   given whole is refused until that turn describes it (`describeLayer`, by name or by a search of what
   fields mean, in one reply). A field means its alias, pop-up label and description; whether the
   pop-up shows it does not decide whether the model may use it.
-- **A layer's web-map definition expression is its scope**, in every query and never cleared: the
-  map's author chose what the layer holds (`e2e/tests/conversation.spec.ts`).
 - **Places are named, never drawn; geocoding is one unstored request per name, never a batch.**
   Batch and stored (`forStorage: true`) geocoding are the paid operations that consume credits; an
   unstored result is kept in memory only (`map/src/port.ts`; `e2e/tests/conversation.spec.ts`).
@@ -163,8 +166,8 @@ Each was made for a reason that may change; revisit it when the reason no longer
   load-balances with no session affinity and encrypted reasoning is bound to the instance that made
   it. Now: no `include`, reasoning stripped from replayed history (`stripReasoningFromReplay`,
   `core/src/model/arcgis-responses-model.ts`), so tool results carry what the next round needs. Not
-  re-verified since; to check again, try `~/patches/replay-reasoning-experiment-2026-11-28.patch`
-  (opt-in) on a branch.
+  re-verified since. An opt-in replay flag was prototyped to check again and not merged; ask the
+  author for it.
 - **An accepted surface ends the turn** (`endWhen`), for latency: the sentence came with the
   surface, so another model round would add nothing but time.
 - **An app's dependence on its map is not checked on load.** A check waits until maps really change

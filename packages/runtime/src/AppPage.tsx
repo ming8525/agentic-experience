@@ -23,6 +23,7 @@ import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { withWidget } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -95,7 +96,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   if (design) {
     // No conversation: a widget's buttons answer nothing here.
     const view = createDesignView({ session, workspace, sendUi, createSurface: () => createAnswerSurface(drawn, { onAction: () => undefined }) });
-    return { kind: "design", view, idle: () => untilIdle(view.busy, view.subscribe), dispose() { view.dispose(); session.dispose(); } };
+    return { kind: "design", view, idle: () => session.idle(), dispose() { view.dispose(); session.dispose(); } };
   }
   let runner: ChatRunner<SurfaceRuntime> | undefined = undefined;
   const { intent, guidance } = definition;
@@ -116,33 +117,54 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     widgets: { widgets: definition.widgets ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
   });
   const chat = runner;
-  return { kind: "chat", runner: chat, idle: () => untilIdle(() => chat.getState().busy, chat.subscribe), dispose() { chat.dispose(); session.dispose(); } };
+  return {
+    kind: "chat", runner: chat, dispose() { chat.dispose(); session.dispose(); },
+    idle: async () => { await untilIdle(() => chat.getState().busy, chat.subscribe); await session.idle(); },
+  };
 }
 
-function ChatPanel({ stage, workspace, definition, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  readonly stage: Stage<SurfaceRuntime, PageRun>; readonly workspace: Workspace<SurfaceRuntime>; readonly definition: MapAppDefinition;
+function ChatPanel({ stage, workspace, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  readonly stage: Stage<SurfaceRuntime, PageRun>; readonly workspace: Workspace<SurfaceRuntime>;
 }) {
   if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
   if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
-  return <AppConversation runner={stage.run.runner} workspace={workspace} widgets={definition.widgets ?? []} connection={connection} review={review} />;
+  return <AppConversation runner={stage.run.runner} workspace={workspace} connection={connection} review={review} />;
 }
 
-/** What the Design view says over the map: widgets being made, and each of the layout's that did not open. */
-function DesignNotes({ stage }: { readonly stage: Stage<SurfaceRuntime, PageRun> }) {
+/**
+ * What the Design view says over the map: widgets being made, each of the layout's that did not open, and the widgets
+ * on demand, each with whether it still opens and a way back into the layout.
+ */
+function DesignNotes({ stage, widgets, onPutBack }: {
+  readonly stage: Stage<SurfaceRuntime, PageRun>; readonly widgets: number; readonly onPutBack: (key: string) => void;
+}) {
   const view = stage.run?.kind === "design" ? stage.run.view : null;
   const subscribe = useCallback((listener: () => void) => view?.subscribe(listener) ?? (() => undefined), [view]);
   const busy = useSyncExternalStore(subscribe, () => view?.busy() ?? false);
-  const failed = useSyncExternalStore(subscribe, () => view?.failed() ?? NONE_FAILED);
+  const failed = useSyncExternalStore(subscribe, () => view?.failed() ?? NONE);
+  const onDemand = useSyncExternalStore(subscribe, () => view?.onDemand() ?? NONE);
   if (stage.state === "failed") return <p className="map-app-status dialogue-error" role="alert">The widgets cannot be set out: {stage.error}</p>;
-  if (!busy && failed.length === 0) return null;
-  return (
-    <div className="map-app-status design-notes" role="status">
+  return (<>
+    {(busy || failed.length > 0) && <div className="map-app-status design-notes" role="status">
       {busy && <p>Making the widgets…</p>}
       {failed.map(({ key, title, reason }) => <p key={key}>The widget “{title}” did not open: {reason}</p>)}
-    </div>
-  );
+    </div>}
+    {view && widgets > 0 && <section className="design-on-demand" aria-label="Widgets on demand">
+      <h2>On demand</h2>
+      <p className="design-hint">Closing a widget here keeps it in the app, on demand: the app's assistant opens it when it answers a question. To delete a widget, ask the builder. Buttons do nothing here; try them in Preview.</p>
+      {onDemand.length > 0 && <ul>
+        {onDemand.map(({ key, title, opens, reason }) => <li key={key} data-widget={key}>
+          <span className="design-on-demand-title">{title}</span>
+          <span className="design-on-demand-check" data-opens={opens === undefined ? undefined : String(opens)}>
+            {opens === undefined ? "Checking…" : opens ? "Opens" : `Does not open: ${reason}`}
+          </span>
+          <button type="button" className="secondary-button" onClick={() => onPutBack(key)} title="Open it with the app again, beside the map">Open with the app</button>
+        </li>)}
+      </ul>}
+    </section>}
+  </>);
 }
-const NONE_FAILED: readonly never[] = [];
+const NONE: readonly never[] = [];
 
 /** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
 const WORKSPACE_MEDIA = "(min-width: 1024px)";
@@ -158,11 +180,10 @@ function useMedia(query: string): boolean {
   );
 }
 
-function AppConversation({ runner, workspace, widgets, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  runner: ChatRunner<SurfaceRuntime>; workspace: Workspace<SurfaceRuntime>; widgets: readonly Widget[];
+function AppConversation({ runner, workspace, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  runner: ChatRunner<SurfaceRuntime>; workspace: Workspace<SurfaceRuntime>;
 }) {
   const panels = useSyncExternalStore(workspace.subscribe, workspace.getState).panels;
-  const busy = useSyncExternalStore(runner.subscribe, runner.getState).busy;
   const wide = useMedia(WORKSPACE_MEDIA);
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
@@ -180,13 +201,7 @@ function AppConversation({ runner, workspace, widgets, connection, review }: Pic
         const panel = panels.find((each) => each.from === surface.id);
         return panel ? <p className="chat-placed">In the workspace: <strong>{panel.title}</strong></p> : null;
       }}
-      composerTools={<>
-        <ModelPicker connection={connection} />
-        {widgets.length > 0 && <WidgetPicker widgets={widgets} open={panels.map((panel) => panel.key)} disabled={busy} onPick={(key) => {
-          if (panels.some((panel) => panel.key === key)) workspace.show(key);
-          else void runner.openWidget(key);
-        }} />}
-      </>}
+      composerTools={<ModelPicker connection={connection} />}
       inputRef={input}
       composerContext={selected && <MessageReference label="Replying to" message={selected} onRemove={() => select()} />}
       onSend={text => { void runner.ask(text, selected); setAttachment(undefined); }}
@@ -202,19 +217,6 @@ function AppConversation({ runner, workspace, widgets, connection, review }: Pic
       })}
     />
   </>);
-}
-
-/** The app's widgets, any of which opens with no model, or comes forward when it is open. */
-function WidgetPicker({ widgets, open, disabled, onPick }: {
-  readonly widgets: readonly Widget[]; readonly open: readonly string[]; readonly disabled: boolean; readonly onPick: (key: string) => void;
-}) {
-  return (
-    <select className="model-picker" aria-label="Open a widget" title="Open a widget" value="" disabled={disabled}
-      onChange={(event) => { if (event.target.value) onPick(event.target.value); }}>
-      <option value="">Widgets</option>
-      {widgets.map((widget) => <option key={widget.key} value={widget.key} title={widget.purpose}>{widget.title}{open.includes(widget.key) ? " · open" : ""}</option>)}
-    </select>
-  );
 }
 
 /** Moves an answer out to the workspace, or brings forward the panel it already is. */
@@ -297,7 +299,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const collapsed = !talks || (chat === "collapsible" && !shown);
 
   return (
-    <div className={collapsed ? "map-app-body is-chat-collapsed" : "map-app-body"}>
+    <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
       <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
         layout: definition.layout,
         isWidget: (key) => definition.widgets?.some((widget) => widget.key === key) ?? false,
@@ -310,7 +312,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
             The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
           </p>
         )}
-        {design && opened && <DesignNotes stage={stage} />}
+        {design && definition && opened && <DesignNotes stage={stage} widgets={definition.widgets?.length ?? 0} onPutBack={(key) => design.onArranged(withWidget(definition.layout, key))} />}
         {talks && chat === "collapsible" && opened && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide the app's chat" : "Show the app's chat"}
@@ -320,7 +322,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
       <aside className="map-app-chat" hidden={collapsed}>
         {opened
-          ? definition && !design && <ChatPanel review={review} stage={stage} workspace={workspace} definition={definition} connection={connection} />
+          ? definition && !design && <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />
           : talks && <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>
     </div>

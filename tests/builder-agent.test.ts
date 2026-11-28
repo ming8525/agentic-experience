@@ -382,6 +382,9 @@ test("a widget is made by the app's assistant in author mode, from the builder's
   assert.doesNotMatch(authorRun, /加一个/, "the builder's conversation is not the app's assistant's");
   assert.deepEqual(state.widgets.map(({ key, queries }) => ({ key, queries })), [{ key: "types", queries: [{ id: "r1", args: BY_TYPE }] }]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
+  // Its session, and the turn's own reads, follow none of the user's clicks on the map and are let go with their work.
+  assert.equal(port.clickFollowers(), 0);
+  port.click({ layerId: "crimes", objectId: 4 });
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
   // Written, the widget ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.

@@ -24,6 +24,7 @@ import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { createDesignView } from "@agentic-workspace/runtime/agent/design-view.js";
+import { withWidget } from "@agentic-workspace/definition/layout.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -85,7 +86,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
     ...(room?.widgets ? { widgets: { ...room.widgets, sendUi: answerSendUi(appCatalog, session.results) } } : {}),
   });
-  return { map, model, runner, surfaces, ingested, built };
+  return { map, session, model, runner, surfaces, ingested, built };
 }
 
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
@@ -480,12 +481,12 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
 });
 
-test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights", async () => {
+test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights, and a table whose selected the model wrote is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
-  const tableOf = (result: string): ScriptStep => ({
+  const tableOf = (result: string, selected = ""): ScriptStep => ({
     calls: "send_ui",
     args: {
-      ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))`,
+      ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId})${selected})`,
       place: { key: "in-view", title: "视图内的案件", refreshOn: ["view"] },
     },
   });
@@ -493,11 +494,14 @@ test("a table panel placed to refresh on the view asks again when the view comes
     ROBBERIES,
     { calls: "queryFeatures", args: { layer: "crimes", description: "视图内的案件", spatial: { view: true } } },
     tableOf("r1"),
+    tableOf("r2", ", selected=[0]"),
     tableOf("r2"),
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   await runner.ask("视图里有哪些案件");
   // A result that did not run in the view would never change with it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.refreshOn: r1 did not run inside the view/);
+  // Which rows show as selected is the app's.
+  assert.match(model.seen[4]!, /table "[^"]+" sets selected, which the app sets/);
   const [chat, panel] = surfaces;
   const table = (surface: HeadlessSurface) => surface.nodes().find((node) => node["type"] === "Table")!;
   const selected = (surface: HeadlessSurface) => table(surface)["selected"];
@@ -627,7 +631,7 @@ test("a widget is made in author mode in one call, its queries asked with its su
   const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
-  const opened = setup([{ says: "好的。" }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
+  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   // Opened together, to be set out as the layout says.
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);
@@ -643,14 +647,13 @@ test("a widget is made in author mode in one call, its queries asked with its su
   assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
   assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
 
-  // Closed, it opens again from the Widgets menu, made again with no model.
+  // Closed, it is on demand: asked for, a turn opens it by key, made again from its queries with no ui written.
   room.close("types");
-  await opened.runner.openWidget("types");
-  assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "widget-3" }]);
-  assert.equal(opened.model.seen.length, 1);
+  await opened.runner.ask("再看看各类型");
+  assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
-test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is what it shows for the rest of the conversation, the Widgets menu included, until the widget is opened by key again", async () => {
+test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is what it shows for the rest of the conversation, and the turn is told so, until the widget is opened by key again", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: Widget = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
@@ -678,25 +681,47 @@ test("a turn is told the app's widgets and opens one by key, made again with no 
   const answered = runner.getState().entries.at(-1);
   assert.equal(answered?.kind === "assistant" ? answered.text : "", "各类型的案件数。");
 
-  // A surface the conversation draws on the widget's key is what the widget shows, and the Widgets menu brings it back, with no model.
+  // A surface the conversation draws on the widget's key is what the widget shows.
   await runner.ask("只看抢劫案");
   assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
+
+  // Closed, the turn is still told so; opened by key, the widget is its author's again.
   room.close("types");
   const asked = model.seen.length;
-  await runner.openWidget("types");
-  assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
-  assert.equal(model.seen.length, asked);
-
-  // The turn is told so; opened by key, the widget is its author's again, and so is what the menu opens.
   await runner.ask("还原");
   assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数 \(in this conversation it shows one you drew: "抢劫案"\)/);
+  assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-3", title: "案件类型" }]);
-  room.close("types");
-  await runner.openWidget("types");
-  assert.deepEqual(panel(), [{ key: "types", from: "widget-1", title: "案件类型" }]);
 });
 
-test("the builder's Design view sets the draft's widgets out as the app opens them, with no model; written again, what is open and unchanged stays and is not asked again, the rest is made or taken away, and one that does not open is said", async () => {
+test("a conversation ended while a turn runs ends it at once: the turn's answer is never shown or set out, and nothing it would still do reaches the map", async () => {
+  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
+  const room = createWorkspace<Room>();
+  const placed = { calls: "send_ui", args: { ...(listSurface("r1") as { readonly args: object }).args, place: { key: "robberies", title: "抢劫案" } } } as ScriptStep;
+  const { map, session, runner } = setup([ROBBERIES, placed], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true });
+  // The turn's query is out when the conversation ends.
+  let release!: () => void;
+  const out = new Promise<void>((resolve) => { release = resolve; });
+  const query = map.query.bind(map);
+  map.query = async (...args) => { await out; return query(...args); };
+  const turn = runner.ask("2015 年的抢劫案在哪？");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(runner.getState().busy, true);
+  // As the page lets a stage go (`app-stage.ts`): the conversation, then its session.
+  runner.dispose();
+  session.dispose();
+  await turn;
+  assert.equal(runner.getState().busy, false, "ended before the query came back");
+  const entries = runner.getState().entries.length;
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(runner.getState().entries.length, entries, "no answer and no error");
+  await session.idle();
+  assert.deepEqual(room.getState().panels, []);
+  assert.deepEqual(map.calls.filter((call) => ["highlight", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
+});
+
+test("the builder's Design view sets the draft's widgets out as the app opens them, with no model; written again, what is open and unchanged stays and is not asked again, the rest is made or taken away, and one that does not open is said; one outside the layout is on demand, listed with whether it still opens", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const made = (key: string, description: string, layer = "crimes"): Widget => ({
     key, title: description, purpose: description,
@@ -734,4 +759,16 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   await view.show({ widgets: [changed, gone], layout: byHand });
   assert.equal(room.getState().arrangement, arranged);
   assert.equal(queries(), 3);
+
+  // Closed by hand, a widget is on demand: listed with whether it still opens, made as a turn would open it, never set out.
+  assert.deepEqual(view.onDemand().map(({ key, opens }) => ({ key, opens })), [{ key: "gone", opens: false }]);
+  assert.match(view.onDemand()[0]!.reason!, /could not be asked/);
+  await view.show({ widgets: [changed, again], layout: byHand });
+  assert.deepEqual(view.onDemand(), [{ key: "again", title: "再一次", opens: true }]);
+  assert.deepEqual(open(), [{ key: "types", from: "design-3" }]);
+  assert.equal(queries(), 4);
+  // Put back in the layout by hand, it is set out again.
+  await view.show({ widgets: [changed, again], layout: withWidget(byHand, "again") });
+  assert.deepEqual(open().map(({ key }) => key), ["types", "again"]);
+  assert.deepEqual(view.onDemand(), []);
 });

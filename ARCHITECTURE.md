@@ -92,10 +92,10 @@ their queries in order (no highlight, no zoom), compiles the Express again throu
 fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
 map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in Design, and what their hand leaves is
 read back as the layout, keeping only the app's widgets, with no model (`runtime/ui/arrangement.ts`). In Preview their hand changes nothing of the app. It is
-set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout opens from the chat's Widgets menu. From then on they belong to the conversation like any other panel; a user's changes are not kept.
-Each turn is told the widgets (key, title, purpose); `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
+set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
+Each turn is told the widgets (key, title, purpose) and that opening one that answers is preferred to drawing its own, a preference and not a rule; `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
 longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is the
-widget's variant: the runner keeps it for the conversation, the Widgets menu reopens it, and the turn is told, until the widget is opened by key again. A variant is never stored with the app. Widgets name layers by id, so an
+widget's variant: the runner keeps it for the conversation and the turn is told, until the widget is opened by key again. A variant is never stored with the app. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
@@ -119,15 +119,18 @@ Where a panel first goes is decided by the Host from its content: one with a tab
 
 Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
 (`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
-`setStarters`) refuse until the draft is written for the open map. A widget's still session offers only the tools `OFFERED_STILL` names
-(`map/session-tools.ts`): nothing that changes the map or finds a place, and a click is refused.
+`setStarters`) refuse until the draft is written for the open map. A widget's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
+(`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Preview (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the author, and the map is not
 mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
-conversation and their buttons answering nothing; a widget that fails is named over the map. What the author's hand arranges in Design (a drag, a resize, a
-close) is the app's layout, written with no model and no card; a Host placement or a pixel's rounding is not. Preview runs the app as a user would: a new
+conversation and their buttons answering nothing, drawn muted; a widget that fails is named over the map. What the author's hand arranges in Design (a drag, a resize, a
+close) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a click inside a panel or the map is not. Closing a widget
+there makes it on demand, never deletes it (that is `removeWidget`): Design lists the on-demand widgets, each made with no model to show whether it still opens, and
+the author puts one back in the layout by hand, a layout change like a drag. Preview runs the app as a user would: a new
 conversation from the draft each time it is entered, on the map as it opened. Leaving it, by switching to Design or by a builder write (shown in Design, never
-merged into a running preview), throws the run away and resets the map. Each mode is a stage with its own workspace; the next starts once the one before is
-idle and let go, so nothing it left can answer into the next.
+merged into a running preview), throws the run away at once, a turn running included, and resets the map. Each mode is a stage with its own workspace; the
+next starts once the one before is let go and idle: let go, its turn is abandoned and its session drops whatever a tool still running would do to the map, so
+nothing it left can answer into the next.
 
 ## 4. What we took from Experience Builder
 
