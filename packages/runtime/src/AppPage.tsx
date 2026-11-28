@@ -13,7 +13,7 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
@@ -21,7 +21,7 @@ import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui
 import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
-import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/chat/transcript.js";
+import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -31,10 +31,11 @@ import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-wor
 import { followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
-import { usePreviewReset, useWidgetRevisions } from "./preview-lifecycle.js";
+import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
+import { createDesignView, type DesignView } from "./agent/design-view.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
-import { createWorkspace, type Workspace } from "./ui/workspace.js";
+import type { Workspace } from "./ui/workspace.js";
 import { WorkspaceView } from "./Workspace.js";
 
 type MapState =
@@ -82,68 +83,66 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
 /** One answer's renderer: its own surface, its own data model. */
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
-function useChat(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition | null, connection: ModelConnection, captureExamples: boolean) {
-  const intent = definition?.intent, guidance = definition?.guidance;
-  // By value: a preview passes a new definition object every render.
-  const catalogs = (definition?.catalogs ?? []).join(",");
-  const starters = JSON.stringify(definition?.starters ?? []);
-  const widgets = JSON.stringify(definition?.widgets ?? []);
-  // Read as the conversation starts, not a change of app: the author arranging the preview is not a new conversation,
-  // and widgets written before anyone asks revise the one there is (`ChatRunner.revise`).
-  const written = useRef({ widgets, layout: definition?.layout });
-  written.current = { widgets, layout: definition?.layout };
-  /** Bumped when written widgets need a new conversation after all. */
-  const [restarts, setRestarts] = useState(0);
-  const readConnection = useRef(connection.read);
-  readConnection.current = connection.read;
+/** What a stage of the page runs on the map (`app-stage.ts`): the app's conversation, or the builder's Design view. */
+type PageRun = StageRun & ({ readonly kind: "chat"; readonly runner: ChatRunner<SurfaceRuntime> } | { readonly kind: "design"; readonly view: DesignView });
 
-  const chat = useMemo(() => {
-    if (!definition || intent === undefined) return { runner: null, error: null };
-    const { catalog, drawn } = pageCatalog(definition.catalogs);
-    let runner: ChatRunner<SurfaceRuntime> | undefined;
-    function createRuntime(): SurfaceRuntime {
-      return createAnswerSurface(drawn, {
-        // The same path the headless tests drive.
-        onAction: (action) => void runner?.click(action.name, action.context, action.surfaceId),
-        onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
-      });
-    }
-    try {
-      const schema = createSchemaIndex(opened.port.layers);
-      const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
-      runner = createChatRunner({
-        session,
-        schema, captureExamples,
-        createSurface: createRuntime,
-        readConnection: () => readConnection.current(),
-        // The model's code loads with the first question, not with the map.
-        createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
-        opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: JSON.parse(starters) as string[] }),
-        workspace,
-        canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
-        widgets: { widgets: JSON.parse(written.current.widgets) as Widget[], ...(written.current.layout ? { layout: written.current.layout } : {}), sendUi: answerSendUi(catalog, session.results) },
-      });
-      return { runner, error: null, widgets: written.current.widgets };
-    } catch (error) {
-      return { runner: null, error: error instanceof Error ? error.message : String(error) };
-    }
-  }, [opened, workspace, intent, guidance, catalogs, starters, captureExamples, restarts]);
-
-  useWidgetRevisions(chat, widgets, () => written.current.layout, () => setRestarts((count) => count + 1));
-  const { earlier, resetState } = usePreviewReset(opened, workspace, chat.runner);
-  return { ...chat, earlier, resetState };
+/** The app's conversation on its map, or the Design view of its widgets: made as the stage starts, from the app as it is then. */
+function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean): PageRun {
+  const { catalog, drawn } = pageCatalog(definition.catalogs);
+  const schema = createSchemaIndex(opened.port.layers);
+  const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
+  const sendUi = answerSendUi(catalog, session.results);
+  if (design) {
+    // No conversation: a widget's buttons answer nothing here.
+    const view = createDesignView({ session, workspace, sendUi, createSurface: () => createAnswerSurface(drawn, { onAction: () => undefined }) });
+    return { kind: "design", view, idle: () => untilIdle(view.busy, view.subscribe), dispose() { view.dispose(); session.dispose(); } };
+  }
+  let runner: ChatRunner<SurfaceRuntime> | undefined = undefined;
+  const { intent, guidance } = definition;
+  runner = createChatRunner({
+    session,
+    schema, captureExamples,
+    createSurface: () => createAnswerSurface(drawn, {
+      // The same path the headless tests drive.
+      onAction: (action) => void runner?.click(action.name, action.context, action.surfaceId),
+      onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
+    }),
+    readConnection: () => connection().read(),
+    // The model's code loads with the first question, not with the map.
+    createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
+    opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
+    workspace,
+    canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
+    widgets: { widgets: definition.widgets ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
+  });
+  const chat = runner;
+  return { kind: "chat", runner: chat, idle: () => untilIdle(() => chat.getState().busy, chat.subscribe), dispose() { chat.dispose(); session.dispose(); } };
 }
 
-function ChatPanel({ opened, workspace, definition, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  readonly opened: OpenedMap; readonly workspace: Workspace<SurfaceRuntime>; readonly definition: MapAppDefinition | null;
+function ChatPanel({ stage, workspace, definition, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  readonly stage: Stage<SurfaceRuntime, PageRun>; readonly workspace: Workspace<SurfaceRuntime>; readonly definition: MapAppDefinition;
 }) {
-  const chat = useChat(opened, workspace, definition, connection, !!review);
-  if (!definition) return null;
-  if (chat.resetState === "waiting") return <p className="chat-note" role="status">Preparing the updated preview…</p>;
-  if (chat.resetState === "failed") return <p className="dialogue-error" role="alert">Could not reset the preview map. Reopen the map to try again.</p>;
-  if (!chat.runner) return <p className="dialogue-error" role="alert">This map cannot be talked to: {chat.error}</p>;
-  return <AppConversation runner={chat.runner} workspace={workspace} widgets={definition.widgets ?? []} earlier={chat.earlier} connection={connection} review={review} />;
+  if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
+  if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
+  return <AppConversation runner={stage.run.runner} workspace={workspace} widgets={definition.widgets ?? []} connection={connection} review={review} />;
 }
+
+/** What the Design view says over the map: widgets being made, and each of the layout's that did not open. */
+function DesignNotes({ stage }: { readonly stage: Stage<SurfaceRuntime, PageRun> }) {
+  const view = stage.run?.kind === "design" ? stage.run.view : null;
+  const subscribe = useCallback((listener: () => void) => view?.subscribe(listener) ?? (() => undefined), [view]);
+  const busy = useSyncExternalStore(subscribe, () => view?.busy() ?? false);
+  const failed = useSyncExternalStore(subscribe, () => view?.failed() ?? NONE_FAILED);
+  if (stage.state === "failed") return <p className="map-app-status dialogue-error" role="alert">The widgets cannot be set out: {stage.error}</p>;
+  if (!busy && failed.length === 0) return null;
+  return (
+    <div className="map-app-status design-notes" role="status">
+      {busy && <p>Making the widgets…</p>}
+      {failed.map(({ key, title, reason }) => <p key={key}>The widget “{title}” did not open: {reason}</p>)}
+    </div>
+  );
+}
+const NONE_FAILED: readonly never[] = [];
 
 /** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
 const WORKSPACE_MEDIA = "(min-width: 1024px)";
@@ -159,9 +158,8 @@ function useMedia(query: string): boolean {
   );
 }
 
-function AppConversation({ runner, workspace, widgets, earlier, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  runner: ChatRunner<SurfaceRuntime>; earlier: readonly (readonly ChatEntry<SurfaceRuntime>[])[];
-  workspace: Workspace<SurfaceRuntime>; widgets: readonly Widget[];
+function AppConversation({ runner, workspace, widgets, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  runner: ChatRunner<SurfaceRuntime>; workspace: Workspace<SurfaceRuntime>; widgets: readonly Widget[];
 }) {
   const panels = useSyncExternalStore(workspace.subscribe, workspace.getState).panels;
   const busy = useSyncExternalStore(runner.subscribe, runner.getState).busy;
@@ -202,7 +200,6 @@ function AppConversation({ runner, workspace, widgets, earlier, connection, revi
         </>,
         exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example)} />,
       })}
-      earlier={earlier}
     />
   </>);
 }
@@ -254,20 +251,38 @@ export interface MapAppProps {
    * it keeps its conversation while hidden.
    */
   readonly chat?: "open" | "collapsible";
-  /** The builder's preview: what the author arranges around the map is the app's layout, told each time their hand changes it. */
-  readonly onArranged?: (layout: LayoutNode | undefined) => void;
+  /**
+   * The builder's Design view, instead of the conversation: the app's widgets set out as it opens them, for the
+   * author to arrange; what their hand arranges is the app's layout, told each time it changes.
+   */
+  readonly design?: { readonly onArranged: (layout: LayoutNode | undefined) => void };
+  /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
+  readonly run?: number;
 }
 
 /** A panel draws its answer whole: an action card's action sits under its body. */
 const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action) => <>{body}{action}</>);
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ source, connection, onOpened, onLoadState, review, chat = "open", onArranged }: MapAppProps) {
+export function MapApp({ source, connection, onOpened, onLoadState, review, chat = "open", design, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
   const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
   const opened = state.phase === "ready" ? state.opened : null;
-  // A new map is a new conversation, with nothing set out yet.
-  const workspace = useMemo(() => createWorkspace<SurfaceRuntime>(), [opened]);
+  const latest = useRef({ definition, connection });
+  latest.current = { definition, connection };
+  // A Design view's widgets are compiled by the app's catalogs: others are another Design view.
+  const name = !definition ? "map" : design ? `design:${(definition.catalogs ?? []).join(",")}` : `run:${run}`;
+  const stage = useStage<SurfaceRuntime, PageRun>(opened, name, !!definition && !design, (workspace) => {
+    const { definition: app } = latest.current;
+    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review) : null;
+  });
+  const { workspace } = stage;
+  // Written again as the builder writes: what is open and unchanged stays.
+  const view = stage.run?.kind === "design" ? stage.run.view : null;
+  const widgets = JSON.stringify(definition?.widgets ?? []), layout = JSON.stringify(definition?.layout ?? null);
+  useEffect(() => {
+    if (view) void view.show({ widgets: JSON.parse(widgets) as Widget[], ...(layout !== "null" ? { layout: JSON.parse(layout) as LayoutNode } : {}) });
+  }, [view, widgets, layout]);
   const reportOpened = useRef(onOpened);
   reportOpened.current = onOpened;
   const reportLoadState = useRef(onLoadState);
@@ -277,16 +292,16 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
     if (opened) reportOpened.current?.(opened);
   }, [opened, state.phase]);
   const [shown, setShown] = useState(true);
-  const hasApp = !!definition;
-  useEffect(() => { if (!hasApp) setShown(true); }, [hasApp]);
-  const collapsed = !hasApp || (chat === "collapsible" && !shown);
+  const talks = !!definition && !design;
+  useEffect(() => { if (!talks) setShown(true); }, [talks]);
+  const collapsed = !talks || (chat === "collapsible" && !shown);
 
   return (
     <div className={collapsed ? "map-app-body is-chat-collapsed" : "map-app-body"}>
-      <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && onArranged ? {
+      <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
         layout: definition.layout,
         isWidget: (key) => definition.widgets?.some((widget) => widget.key === key) ?? false,
-        onChange: onArranged,
+        onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },
       } : undefined} map={<div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />
         {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
@@ -295,7 +310,8 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
             The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
           </p>
         )}
-        {hasApp && chat === "collapsible" && opened && (
+        {design && opened && <DesignNotes stage={stage} />}
+        {talks && chat === "collapsible" && opened && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide the app's chat" : "Show the app's chat"}
           </button>
@@ -304,8 +320,8 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
       <aside className="map-app-chat" hidden={collapsed}>
         {opened
-          ? <ChatPanel review={review} opened={opened} workspace={workspace} definition={definition} connection={connection} />
-          : hasApp && <p className="chat-note">The conversation starts once the map has loaded.</p>}
+          ? definition && !design && <ChatPanel review={review} stage={stage} workspace={workspace} definition={definition} connection={connection} />
+          : talks && <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>
     </div>
   );

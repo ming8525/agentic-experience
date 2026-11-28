@@ -96,7 +96,8 @@ test("a failed private map or layer ends loading without signing out; retry work
 
   denyLayer = false;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Map: / })).toHaveText(/^Map: (?!Loading|Could not load)/);
+  await expect(error).toHaveCount(0);
 
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 

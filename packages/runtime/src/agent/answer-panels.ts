@@ -45,6 +45,8 @@ export interface AnswerPanels<S extends TurnSurface> {
   place(surfaceId: string): WorkspacePanel<S> | undefined;
   /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
   settle(panel: WorkspacePanel<S>): void;
+  /** Stops following the map: its panels' conversation is over. */
+  dispose(): void;
 }
 
 export function createAnswerPanels<S extends TurnSurface>(options: {
@@ -164,20 +166,18 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
   }
 
   // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
-  session.port.onFilterChange((layerId) => {
+  const unfollow = [session.port.onFilterChange((layerId) => {
     for (const panel of workspace?.getState().panels ?? []) {
       markSelection(panel.key);
       if (panel.refreshes?.on.includes("filter") && panel.refreshes.layers.includes(layerId)) refresh(panel.key);
     }
-  });
-  session.port.onViewChange(() => {
+  }), session.port.onViewChange(() => {
     for (const panel of workspace?.getState().panels ?? []) {
       if (panel.refreshes?.on.includes("view")) refresh(panel.key);
     }
-  });
-  session.onHighlightChange(() => {
+  }), session.onHighlightChange(() => {
     for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
-  });
+  })];
 
   return {
     panelOf,
@@ -189,5 +189,6 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
       return panel;
     },
     settle,
+    dispose: () => unfollow.forEach((stop) => stop()),
   };
 }

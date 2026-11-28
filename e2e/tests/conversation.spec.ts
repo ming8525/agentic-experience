@@ -683,7 +683,7 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in the preview and written with an Undo, ending the builder's turn; another joins it in the preview, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
+test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/widgets";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
@@ -716,11 +716,12 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
   expect(authoring).toContain("How many cases there are of each type.");
   expect(authoring).not.toContain("Show the cases per type beside the map.");
-  // The preview opens as the app will, with the widget made again.
+  // Design shows the app as it will be saved, with the widget made again.
+  await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
   const panel = preview.locator('.workspace-panel[data-panel="types"]');
   await expect(panel).toContainText("BATTERY");
 
-  // Another widget, before anything was asked in the preview: the one open stays as it is, and only the new one is made.
+  // Another widget: the one open stays as it is, and only the new one is made.
   const statistics = () => stubs.queries.filter((query) => query.has("outStatistics")).length;
   const before = statistics();
   await panel.evaluate((element) => { element.dataset["kept"] = "yes"; });
@@ -742,7 +743,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
 });
 
-test("what the author arranges in the preview is the app's layout: a widget dragged below the map opens there, one closed opens only from the Widgets menu, and none of it asks the model", async ({ page }) => {
+test("what the author arranges in Design is the app's layout and is saved; a preview runs the app afresh each time it is entered, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
   const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
@@ -750,7 +751,10 @@ test("what the author arranges in the preview is the app's layout: a widget drag
     { key: "types", title: "Cases per type", purpose: "Which types are most common.", queries: query("Cases per type"), ui },
     { key: "again", title: "Types again", purpose: "The same, to arrange.", queries: query("Types again"), ui },
   ];
-  const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }] });
+  const stubs = await stub(page, {
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+    model: [{ say: "Battery is the most common." }],
+  });
   await seedCredential(page);
   await page.addInitScript(({ key, map, widgets }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -760,21 +764,61 @@ test("what the author arranges in the preview is the app's layout: a widget drag
     }));
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
   await page.goto("/build?app=arranged");
-  const preview = page.locator(".builder-preview");
-  await expect(preview.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  const pane = page.locator(".builder-preview");
+  const design = page.getByRole("region", { name: "Design", exact: true }), preview = page.getByRole("region", { name: "Preview", exact: true });
+  const panelOf = (key: string) => pane.locator(`.workspace-panel[data-panel="${key}"]`);
+  // Design: the app as it will be saved, with no conversation.
+  await expect(panelOf("types")).toContainText("BATTERY");
+  await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
+  const sameView = await pane.locator(".esri-view-surface").elementHandle();
 
   // Dragged by its tab to the map's lower edge: below the map.
-  const map = preview.getByTestId("map");
+  const map = pane.getByTestId("map");
   const box = (await map.boundingBox())!;
-  await preview.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await pane.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect(save).toBeEnabled();
   // Closed: it no longer opens with the app.
-  await preview.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
+  await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
   await save.click();
-  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition.layout, key);
-  expect(stored).toEqual({ split: "column", parts: [{ map: true, share: expect.any(Number) }, { tabs: ["again"], share: expect.any(Number) }] });
+  const storedLayout = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition.layout, key);
+  const arranged = { split: "column", parts: [{ map: true, share: expect.any(Number) }, { tabs: ["again"], share: expect.any(Number) }] };
+  expect(await storedLayout()).toEqual(arranged);
+
+  // Preview: the app as its users open it, a conversation of its own.
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
+  await expect(tryApp).toBeEnabled();
+  await expect(panelOf("again")).toContainText("ROBBERY");
+  await expect(panelOf("types")).toHaveCount(0);
+  await tryApp.fill("Which type is most common?"); await tryApp.press("Enter");
+  await expect(preview.getByText("Battery is the most common.")).toBeVisible();
+  // What the author's hand does in the preview is not the app's.
+  await preview.getByRole("combobox", { name: "Open a widget" }).selectOption("types");
+  await expect(panelOf("types")).toContainText("BATTERY");
+  const againTab = pane.locator(".dv-tab", { hasText: "Types again" });
+  await againTab.click();
+  await againTab.getByRole("button", { name: /close/i }).click();
+  await expect(panelOf("again")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  // Back in Design, the draft as it was: no trace of the preview.
+  await page.getByRole("button", { name: "Design", exact: true }).click();
+  await expect(panelOf("again")).toContainText("ROBBERY");
+  await expect(panelOf("types")).toHaveCount(0);
+  await expect(pane.getByText("Battery is the most common.")).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  expect(await storedLayout()).toEqual(arranged);
+  // Entered again, the preview is a new run: nothing of the last one, its conversation or its panels.
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(tryApp).toBeEnabled();
+  await expect(panelOf("again")).toContainText("ROBBERY");
+  await expect(panelOf("types")).toHaveCount(0);
+  await expect(preview.locator(".chat-user")).toHaveCount(0);
+  await expect(preview.getByText("Battery is the most common.")).toHaveCount(0);
+  expect(await sameView!.evaluate((element) => element.isConnected), "the map is not mounted again").toBe(true);
 
   await page.goto("/?app=arranged");
   const below = page.locator('.workspace-panel[data-panel="again"]');
@@ -783,7 +827,7 @@ test("what the author arranges in the preview is the app's layout: a widget drag
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
   await page.getByRole("combobox", { name: "Open a widget" }).selectOption("types");
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
-  expect(stubs.modelRequests).toHaveLength(0);
+  expect(stubs.modelRequests, "only the preview's question asked the model").toHaveLength(1);
 });
 
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
@@ -867,7 +911,7 @@ test("map ideas support both typed references and a choice the builder takes up,
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a draft is written whole and opens in the preview at once, its widget made into it; its change folds with its Undo in sight; edits reset the preview's conversation, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
+test("a draft is written whole and opens in Design at once, its widget made into it; its change folds with its Undo in sight; a write while previewing goes back to Design and the next preview starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   // The app's assistant, in author mode, making the widget the app opens with; on the other map, from its layer.
@@ -898,6 +942,7 @@ test("a draft is written whole and opens in the preview at once, its widget made
   await picker.getByRole("button", { name: "Open" }).click();
   await expect(opening.getByRole("button", { name: "Explore app ideas" })).toBeEnabled();
   const preview = page.getByRole("region", { name: "Preview", exact: true });
+  const design = page.getByRole("region", { name: "Design", exact: true });
   await expect(preview).toHaveCount(0);
   const browsing = page.getByRole("region", { name: "Selected map", exact: true });
   const mapSurface = browsing.locator(".esri-view-surface");
@@ -918,13 +963,13 @@ test("a draft is written whole and opens in the preview at once, its widget made
   expect(stubs.modelRequests, "the builder's, and the app's assistant's making its widget").toHaveLength(2);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
 
-  // Written, with nothing to apply: the preview opens with the widget, on the map already opened for browsing; Save is the confirmation.
+  // Written, with nothing to apply: Design shows it with the widget, on the map already opened for browsing; Save is the confirmation.
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
-  await expect(tryApp).toBeVisible();
-  await expect(preview.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Apply/ })).toHaveCount(0);
   expect(await sameView!.evaluate((element) => element.isConnected)).toBe(true);
-  expect(itemReads(), "the preview reuses the map already opened for browsing").toBe(beforeWrite);
+  expect(itemReads(), "Design reuses the map already opened for browsing").toBe(beforeWrite);
   await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
   await expect(save).toBeEnabled();
 
@@ -942,6 +987,8 @@ test("a draft is written whole and opens in the preview at once, its widget made
   await page.setViewportSize(viewport);
 
   // The app, tried in the preview: a filter on its map.
+  const previewButton = page.getByRole("button", { name: "Preview", exact: true });
+  await previewButton.click();
   const starter = preview.getByRole("button", { name: "Which type of case is most common?" });
   await expect(starter).toBeVisible();
   await tryApp.fill("Only arrests.");
@@ -949,18 +996,17 @@ test("a draft is written whole and opens in the preview at once, its widget made
   await expect(starter).toHaveCount(0);
   await expect(preview.getByText("Only arrests are drawn now.")).toBeVisible();
 
+  // A builder write while previewing is shown in Design; the preview's run is gone.
   await edit.fill("Use short answers."); await edit.press("Enter");
   await expect(page.getByText("Updated the answer preference.")).toBeVisible();
+  await expect(design).toBeVisible();
+  await expect(page.getByText("Only arrests are drawn now.")).toHaveCount(0);
 
-  // A changed app is a new conversation: the one before is folded above a divider, read when opened, not used, not carried.
-  const earlier = preview.locator(".chat-earlier");
-  const said = earlier.getByText("Only arrests are drawn now.");
-  await expect(said).toBeHidden();
-  await earlier.getByText("Before the app changed · 1 question").click();
-  await expect(said).toBeVisible();
-  await expect(earlier.locator(":scope > details > ol")).toHaveAttribute("inert", "");
-  await expect(preview.getByRole("separator")).toHaveText("The app changed. A new conversation starts here.");
+  // Entered again, the preview starts afresh from the draft: on the map as it opened, with nothing of the run before.
+  await previewButton.click();
   await expect(preview.locator('.chat-log > .chat-assistant [data-surface="turn-0"]')).toBeVisible();
+  await expect(preview.locator(".chat-earlier")).toHaveCount(0);
+  await expect(preview.getByText("Only arrests are drawn now.")).toHaveCount(0);
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
@@ -979,7 +1025,7 @@ test("a draft is written whole and opens in the preview at once, its widget made
   expect(stubs.modelRequests, "Undo asks no model").toHaveLength(7);
   await edit.fill("Write it again."); await edit.press("Enter");
   await expect(page.getByText("Written again.")).toBeVisible();
-  await expect(tryApp).toBeEnabled();
+  await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
 
   // Another map lacks a field: the Host asks whether to keep or rewrite.
   await page.getByRole("button", { name: /^Map: / }).click();
@@ -1028,6 +1074,8 @@ test("an author changes an app from one selected answer, retries its question an
   await page.goto("/build?app=review");
   const preview = page.locator(".builder-preview"), builder = page.locator(".builder-conversation");
   const previewAsk = preview.getByRole("textbox", { name: "Ask about this map" });
+  const enterPreview = page.getByRole("button", { name: "Preview", exact: true });
+  await enterPreview.click();
   await previewAsk.fill("Unrelated question."); await previewAsk.press("Enter");
   await expect(preview.getByText("A previous, unrelated preview answer.")).toBeVisible();
   await previewAsk.fill(question); await previewAsk.press("Enter");
@@ -1067,7 +1115,7 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(builder.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await editTitle.fill(title);
   await feedback.press("Enter");
-  // Written at once, as a change with an Undo: the preview starts again under the new preference.
+  // Written at once, as a change with an Undo, and shown in Design: the preview runs again under the new preference.
   const change = builder.locator('[data-surface="builder-change-1"]');
   await expect(change.getByText(guidance)).toBeVisible();
   await expect(builder.getByText("Use this format for review questions.")).toBeVisible();
@@ -1084,6 +1132,8 @@ test("an author changes an app from one selected answer, retries its question an
   await editTitle.fill(title);
   await expect(undo).toBeEnabled();
   await expect(builder.locator(".builder-summary-intent")).toHaveText(intent);
+  await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
+  await enterPreview.click();
   await expect(previewAsk).toHaveValue("");
   await expect(appReply).toHaveCount(0);
   await expect(preview.getByRole("button", { name: "Quote this answer" })).toHaveCount(0);

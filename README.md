@@ -19,18 +19,20 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the widgets it would open
   with; picking one lets the builder write a draft or ask one question first. A draft is written
-  whole (`writeApp`): the title, purpose, catalogs, starters and the widgets it opens with, and the
-  preview opens it at once, each widget appearing as it is made. After that, the conversation changes the title, purpose,
+  whole (`writeApp`): the title, purpose, catalogs, starters and the widgets it opens with, and
+  **Design** shows it at once, each widget appearing as it is made.
+  **Preview** runs the app as its users will, a new conversation each time it is entered; nothing
+  done there is saved, and a builder write goes back to Design. After that, the conversation changes the title, purpose,
   guidance (how to answer, what a word means in this app), catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
   app's widgets: asked for in words, each is made by the app's own assistant (`draftWidget`), shown
-  in the preview, and opened with the app, made again from the map with no model call.
+  in Design, and opened with the app, made again from the map with no model call.
   Every change has an Undo, and nothing is kept until **Save**. Any preview
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
   intent, guidance?, catalogs?, starters?, widgets?, layout? } }` — how each widget is made (its
   queries and Express), never what the map held, and where the ones it opens with go, as the
-  author arranged them by hand in the preview.
+  author arranged them by hand in Design.
 - **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously.

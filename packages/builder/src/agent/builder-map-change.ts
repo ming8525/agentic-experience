@@ -19,7 +19,7 @@
  * move with the app: kept or rewritten, it is written without them, and the
  * card says so.
  *
- * A rewrite is a new conversation, as a changed app is in the preview: the one
+ * A rewrite is a new conversation: the one
  * before is folded away and not carried, since its words are about the other
  * map, and the builder is asked to write the app again for this one.
  */

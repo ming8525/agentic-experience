@@ -19,7 +19,7 @@
  * written with its widgets.
  *
  * How the conversation goes — offer uses to an undecided author, ask only
- * what changes a part, draft early and let the preview show the fit — is
+ * what changes a part, draft early and let the app show the fit — is
  * preference, said here. What must hold is the tools': an
  * app is first written whole, and every write can be undone.
  */
@@ -55,10 +55,10 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "- the catalogs the app's answers may draw with. Every app's answers have text, lists, cards and the map's buttons; a catalog adds:",
     ...APP_CATALOGS.map((name) => `  - ${name}: ${APP_CATALOG_USES[name]}`),
     `- the starters (at most ${MAX_STARTERS}): when the app opens, its users see what the map holds and these as buttons, and a click asks one. They are how a user who does not know what to ask begins.`,
-    `- the widgets (at most ${MAX_WIDGETS}): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; the author arranges them around the map in the preview, by hand, and one they close there opens only when a user picks it from the app's Widgets menu. The app's assistant can still answer anything else in the chat.`,
+    `- the widgets (at most ${MAX_WIDGETS}): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; the author arranges them around the map in the Design view, by hand, and one they close there opens only when a user picks it from the app's Widgets menu. The app's assistant can still answer anything else in the chat.`,
     "",
     "Tools:",
-    `- ${WRITE_APP_TOOL} writes the whole app at once: its parts, then the widgets it opens with, which the app's assistant makes from your instructions. The preview opens it as it is written, and the author can undo it; nothing is kept until they save. An app without an intent, or written for another web map, is written this way first; the tools below refuse until it has been, for the map open.`,
+    `- ${WRITE_APP_TOOL} writes the whole app at once: its parts, then the widgets it opens with, which the app's assistant makes from your instructions. The Design view shows it as it is written, where the author can also try it in a preview, and the author can undo it; nothing is kept until they save. An app without an intent, or written for another web map, is written this way first; the tools below refuse until it has been, for the map open.`,
     "- setIntent, setGuidance, setTitle, setCatalogs and setStarters each change one part of an app that has an intent, at once.",
     `- ${DRAFT_WIDGET_TOOL} asks the app's assistant to make widgets from your instructions, or to change ones (key), all at once, and writes them; widgets written end your turn, with the app's assistant's sentences and the change's card shown to the author. ${REMOVE_WIDGET_TOOL} takes one away. Both refuse until the app has an intent for the open map.`,
     `- ${VALUES_TOOL} reads the distinct values of one field, with how many features have each.`,

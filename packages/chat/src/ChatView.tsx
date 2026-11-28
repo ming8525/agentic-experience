@@ -46,8 +46,8 @@ export interface ChatViewProps<S> {
   readonly turnActions?: (answer: Answer<S>) => { readonly answer?: ReactNode; readonly exchange?: ReactNode };
   /**
    * Conversations before this one, oldest first, each ended by a change to
-   * what answers (the builder's preview, once the app is edited). Shown above
-   * a divider to read, not to use: their buttons belong to an app that is gone.
+   * what answers (the builder's, once the map changes). Shown above a divider
+   * to read, not to use: their buttons belong to a draft that is gone.
    */
   readonly earlier?: readonly (readonly ChatEntry<S>[])[];
   /** What ended each earlier conversation, as the divider says it. */
@@ -218,7 +218,7 @@ function TurnEntries<S>({ entries, live, renderSurface, turnActions }: EntriesPr
   return blocks;
 }
 
-/** A conversation before the app changed, folded to one line that says what it was; open, it is read, not used. */
+/** A conversation before the change that ended it, folded to one line that says what it was; open, it is read, not used. */
 function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: readonly ChatEntry<S>[]; readonly changed: string; readonly renderSurface?: ChatViewProps<S>["renderSurface"] }) {
   const asked = entries.flatMap((entry) => (entry.kind === "user" ? [entry.text] : []));
   return (
@@ -234,7 +234,7 @@ function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: rea
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the app changed" }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the map changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);

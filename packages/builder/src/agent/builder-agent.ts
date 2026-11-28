@@ -16,7 +16,7 @@
  * written whole (`writeApp`), so the tools that write one part refuse until
  * the draft has an intent written for the open map — none yet, or one for the
  * map it was on before. Whole, it comes with the widgets the app opens with:
- * its parts are written first, so the preview opens at once, and its widgets
+ * its parts are written first, so the Design view shows it at once, and its widgets
  * are made as `draftWidget` makes them, each written as it lands. Every write
  * is a change with an Undo (`builder-changes.ts`); Save is the author's one
  * confirmation.
@@ -26,7 +26,7 @@
  * of the open map that leaves it still, given the definition and the
  * instructions only, never this conversation. What it accepts is held to what
  * a widget must be — nothing true only today — and is written to the draft at
- * once, like any part, with an Undo; the preview then opens it as the app will.
+ * once, like any part, with an Undo; the Design view then opens it as the app will.
  * Widgets all written end the turn with the app's assistant's sentences: the
  * change's card shows what was written, so the builder has nothing to add.
  *
@@ -282,13 +282,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (have.length + asked.length - keys.length > MAX_WIDGETS) {
       return `${tool} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
     }
-    // Each is written as soon as it is made, so the preview opens it while the others are still being made; the runner
+    // Each is written as soon as it is made, so the Design view opens it while the others are still being made; the runner
     // reads the turn's writes as one change.
     const made = await Promise.all(asked.map(async ({ instructions, key: revised }) => {
       const outcome = await makeWidget({ ...map, port }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
       // Made side by side, two new ones may choose one key; a new one opens with the app, beside the map, until the
-      // author moves or closes it in the preview.
+      // author moves or closes it in the Design view.
       const written = revised ? { ...widgetReplaced(draft.get(), outcome.widget), widget: outcome.widget } : widgetAdded(draft.get(), outcome.widget);
       const { widget } = written;
       draft.update({ widgets: written.widgets, layout: written.layout });
@@ -298,7 +298,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         line: [
           `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
           `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-          opens ? "It opens with the app; the preview shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the preview. They can open it there from the Widgets menu.",
+          opens ? "It opens with the app; the Design view shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the Design view. Users open it from the app's Widgets menu.",
           ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
         ].join("\n"),
       };
@@ -314,7 +314,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
 
   /**
    * Writes the app whole for the open map, `sourceMap` when the turn began: its parts, then the app's widgets it keeps,
-   * at once, so the preview opens it; then each new or changed widget as it is made. Says what was written, and why
+   * at once, so the Design view opens it; then each new or changed widget as it is made. Says what was written, and why
    * one was not made; refused, writes nothing.
    */
   async function writeWhole(args: unknown, sourceMap: string | undefined, submission: Submission): Promise<string> {
@@ -346,7 +346,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     draft.update({ ...parts, ...widgetsKept({ widgets: own, layout: now.layout }, (key) => kept.has(key)), writtenFor: map.itemId });
     const asked = entries.filter(({ instructions }) => instructions);
     const lines = [
-      `Wrote the app "${parts.title}" for this map; the preview opens it.`,
+      `Wrote the app "${parts.title}" for this map; the Design view shows it.`,
       ...(kept.size > asked.filter(({ key }) => key).length ? [`It keeps: ${widgetKeys()}.`] : []),
       ...(asked.length > 0 ? [await draftWidgets(asked, submission, WRITE_APP_TOOL)] : []),
     ];
@@ -375,7 +375,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const sourceMap = draft.map()?.itemId;
     const writeApp = new ContractTool({
       name: WRITE_APP_TOOL,
-      description: "Writes the whole app at once, and the preview opens it: each part as setIntent, setGuidance, setTitle, setCatalogs and setStarters take it,"
+      description: "Writes the whole app at once, and the Design view shows it: each part as setIntent, setGuidance, setTitle, setCatalogs and setStarters take it,"
         + " and the widgets it opens with, which the app's assistant makes from your instructions, each written as it is made (as long as an answer in the app)."
         + " The author can undo it. Every widget made ends your turn.",
       schema: {
@@ -433,7 +433,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       new ContractTool({
         name: DRAFT_WIDGET_TOOL,
         description: "Asks the app's assistant to make widgets from your instructions, or to change ones by key, all at once, and writes them to the app;"
-          + " the preview shows them. Takes as long as an answer in the app. Widgets written end your turn.",
+          + " the Design view shows them. Takes as long as an answer in the app. Widgets written end your turn.",
         schema: {
           type: "object",
           properties: {

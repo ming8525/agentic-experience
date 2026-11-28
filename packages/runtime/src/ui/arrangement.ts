@@ -1,11 +1,11 @@
 /**
  * A layout (`LayoutNode`) as dockview lays it out, and back: how an app opens
- * its widgets around the map, and what the author arranged in the preview.
+ * its widgets around the map, and what the author arranged in the Design view.
  *
  * Only dockview's serialized form is touched here, never a live one, so both
  * directions are plain data. Read back, a layout keeps only the map and the
- * app's widgets: an answer set out beside them in the preview's conversation
- * is not the app's, and its room goes to its neighbours.
+ * app's widgets: anything else is not the app's, and its room goes to its
+ * neighbours.
  */
 
 import type { SerializedDockview } from "dockview-react";

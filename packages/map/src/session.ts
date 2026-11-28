@@ -196,6 +196,8 @@ export interface MapSession {
    * whose features are exactly what its layer's filter keeps.
    */
   chosenRows(id: string): number[];
+  /** Stops following the user's clicks on the map: the session's conversation is over, and the map goes on to another. */
+  dispose(): void;
 }
 
 // --- reading a model's arguments ------------------------------------------
@@ -387,7 +389,7 @@ export interface MapSessionOptions {
   readonly describeFirst?: readonly string[];
   /**
    * The map is someone else's to move, and what is asked is asked again later with nothing of this session (the builder
-   * drafting a widget beside the preview): queries neither highlight nor zoom, actions are refused, and only the tools
+   * drafting a widget beside the Design view): queries neither highlight nor zoom, actions are refused, and only the tools
    * `OFFERED_STILL` names are offered.
    */
   readonly still?: boolean;
@@ -421,7 +423,7 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
   }
 
   // A feature the user clicks on the map is selected, as a row clicked would be; a click on nothing clears it.
-  port.onFeatureClick((hit) => {
+  const unfollowClicks = port.onFeatureClick((hit) => {
     const next = hit ? { layerId: hit.layerId, objectIds: [hit.objectId], from: `clicked on the map: objectId ${hit.objectId}` }
       : highlighted && { layerId: highlighted.layerId, objectIds: [] };
     if (next) void mark(next).catch(() => undefined);
@@ -1489,6 +1491,10 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     onHighlightChange(listener) {
       highlightListeners.add(listener);
       return () => highlightListeners.delete(listener);
+    },
+    dispose() {
+      unfollowClicks();
+      highlightListeners.clear();
     },
     async describeState(selected) {
       const view = port.viewState();
