@@ -429,7 +429,7 @@ test("widgets asked for together are made side by side, each by its own run of t
     update(next);
   };
   await runner.ask("加两个组件");
-  // The first is written while the other is still being made, so the preview opens it at once.
+  // The first is written while the other is still being made, so the Design view opens it at once.
   assert.deepEqual(writes, [{ calls: 3, keys: ["types"] }, { calls: 4, keys: ["types", "types-2"] }]);
   // Both written, the second under a key of its own, as one change; the builder is not asked again.
   assert.deepEqual(state.widgets.map((widget) => widget.key), ["types", "types-2"]);

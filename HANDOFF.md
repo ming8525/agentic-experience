@@ -42,10 +42,11 @@ conversation can still make anything else. Decided:
 - **Made in the builder's conversation.** `draftWidget(widgets: [{instructions, key?}])` runs the app's agent
   in author mode (`packages/app-agent`) once per widget, side by side, each on a session that moves nothing,
   given the definition and the instructions only. It writes each as soon as it is made, the turn's writes
-  one change with an Undo, like any part; the preview opens each as it lands. All written, the builder's turn ends on the change's card and the
+  one change with an Undo, like any part; Design opens each as it lands. All written, the builder's turn ends on the change's card and the
   app's assistant's sentences; one not made leaves the builder to say why.
-- **The author lays them out in the preview by hand**; the arrangement is the layout. A new widget goes
-  beside the map; one closed there opens only from the Widgets menu.
+- **The author lays them out in Design by hand**; the arrangement is the layout. A new widget goes
+  beside the map; one closed there opens only from the app's Widgets menu. Preview runs the app afresh
+  each time it is entered and writes nothing to the draft.
 - **Widgets name layers by id**: a map change drops them (said on the card).
 - No versioning while in development: an app saved with the earlier `start` loses those panels.
 
@@ -56,8 +57,7 @@ the preview and set out as the app opens; a Widgets menu in the chat opens any w
 takes `widget: key` to open one with no ui written; a variant placed on a widget's key lasts the
 conversation, the Widgets menu included (slice 3). A faster `draftWidget`: widgets asked together are made
 side by side, and the builder no longer replies after them (one model request fewer, and none between
-widgets); two live took 23 s and 8 requests. The preview makes only what a write added or changed while
-nothing was asked there. A widget is one author-mode request: `send_ui` carries its queries (live, one
+widgets); two live took 23 s and 8 requests. Design makes only what a write added or changed. A widget is one author-mode request: `send_ui` carries its queries (live, one
 widget 7–8 s and 2 requests, was 9–11 s and 3). Author-mode input is ~96% cached, so a shorter prompt
 saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
 The design flow is whole and has no Apply: each idea names the widgets it would open with; `writeApp`

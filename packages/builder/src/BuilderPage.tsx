@@ -4,9 +4,12 @@
  *
  * The header holds what belongs to the app as a whole — its title, its map,
  * whether it is saved. The body is the builder's conversation, which writes
- * the definition, beside the preview, which is the app itself — `MapApp`, the
- * component an app's own page renders — with its chat open, so the author
- * sees the app as its users first will.
+ * the definition, beside the app itself — `MapApp`, the component an app's own
+ * page renders — in one of two modes. Design shows the app as it will be
+ * saved: its widgets land there as the builder makes them, and what the
+ * author arranges there is the app's layout. Preview runs the app as its users
+ * will, a new conversation each time it is entered, and nothing done there is
+ * written to the draft; a builder write while previewing goes back to Design.
  *
  * Maps are bound on the portal the author signed in to; the saved definition
  * still records that portal, so the app JSON is unchanged. What the builder
@@ -79,14 +82,21 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [problem, setProblem] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<{ example: AnswerExample; mapId: string; parts: DraftParts } | null>(null);
+  /** Which mode the app is shown in, and the preview's runs so far: each time it is entered is a new one. */
+  const [mode, setMode] = useState<{ readonly previewing: boolean; readonly run: number }>({ previewing: false, run: 0 });
   const composer = useRef<HTMLInputElement>(null);
 
   // The builder's tools read and write the definition between renders.
   const current = useRef({ map, parts });
-  /** Parts of the draft written at once: by the builder's tools, by a change undone, and by the author's hand in the header and the preview. */
+  /** Parts of the draft written at once: by the builder's tools, by a change undone, and by the author's hand in the header and the Design view. */
   const update: BuilderDraft["update"] = (next) => {
     current.current = { ...current.current, parts: { ...current.current.parts, ...next } };
     setParts(current.current.parts);
+  };
+  /** The builder's writes, and its changes undone: shown in Design, never merged into a preview running. */
+  const write: BuilderDraft["update"] = (next) => {
+    update(next);
+    setMode((now) => now.previewing ? { ...now, previewing: false } : now);
   };
   current.current = { map: map && map.itemId === binding?.itemId ? map : null, parts };
   const latestConnection = useRef(connection);
@@ -96,7 +106,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const conversation = useMemo(() => {
     const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
     const catalog = composed.catalog;
-    const draft: BuilderDraft = { map: () => current.current.map, get: () => current.current.parts, update };
+    const draft: BuilderDraft = { map: () => current.current.map, get: () => current.current.parts, update: write };
     // A surface's buttons answer through the runner they belong to.
     let runner: BuilderRunner<BuilderSurface> | undefined = undefined;
     runner = createBuilderRunner<BuilderSurface>({
@@ -252,15 +262,21 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             renderSurface={renderSurface}
             composerTools={<ModelPicker connection={connection} />}
             earlier={earlier}
-            changed="the map changed"
           />
         </section>
-        <section className="builder-preview" aria-label={preview ? "Preview" : binding ? "Selected map" : "Default map"}>
+        <section className="builder-preview" aria-label={preview ? mode.previewing ? "Preview" : "Design" : binding ? "Selected map" : "Default map"}>
+          {preview && <div className="builder-modes" role="group" aria-label="Show the app">
+            <button type="button" aria-pressed={!mode.previewing} disabled={busy} title="The app as it will be saved: arrange its widgets."
+              onClick={() => setMode((now) => ({ ...now, previewing: false }))}>Design</button>
+            <button type="button" aria-pressed={mode.previewing} disabled={busy} title="Try the app as its users will, in a new conversation each time. Nothing done here is saved."
+              onClick={() => setMode((now) => ({ previewing: true, run: now.run + 1 }))}>Preview</button>
+          </div>}
           {binding ? <MapApp
             key={binding.itemId}
             source={preview ?? binding}
             connection={connection}
             chat="collapsible"
+            run={mode.run}
             review={{
               disabled: busy || !openedMap,
               select: (answer) => {
@@ -269,8 +285,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
                 composer.current?.focus();
               },
             }}
-            // What the author arranges in the preview is the app's layout: written at once, with no model and no card.
-            onArranged={(arranged) => update({ widgets: current.current.parts.widgets, layout: arranged })}
+            // What the author arranges in Design is the app's layout: written at once, with no model and no card.
+            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }) } })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");

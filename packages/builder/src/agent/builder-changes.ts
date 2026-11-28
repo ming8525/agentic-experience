@@ -9,7 +9,7 @@
  * the draft was before, with no model.
  *
  * There is no step before a write: the card shows what was written, the
- * preview shows the app, and Undo takes it back. Save is the author's one
+ * Design view shows the app, and Undo takes it back. Save is the author's one
  * confirmation.
  *
  * Undo holds only while the app is still as that change left it: undoing over
@@ -35,7 +35,7 @@ export interface DraftParts {
   readonly starters: readonly string[];
   /** What the app can show without generating, drafted in this conversation (`draftWidget`). */
   readonly widgets: readonly Widget[];
-  /** Where the widgets it opens with go, as the author arranged them in the preview. */
+  /** Where the widgets it opens with go, as the author arranged them in the Design view. */
   readonly layout: LayoutNode | undefined;
   readonly writtenFor: string | null;
 }

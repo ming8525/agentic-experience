@@ -27,7 +27,6 @@
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
@@ -74,12 +73,8 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   canPin(surfaceId: string): boolean;
   /** Opens one of the app's widgets again, made with no model, as the Host places a panel; not while a turn runs. */
   openWidget(key: string): Promise<void>;
-  /**
-   * The app's widgets written again, as the conversation a new one would be: the ones its layout opens set out,
-   * those already open and unchanged left as they are, the rest made. False, changing nothing, once anything was
-   * asked or filtered, or with no room to set them out: then only a new conversation is.
-   */
-  revise(next: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode }): Promise<boolean>;
+  /** Stops following the map, for a page that goes on without this conversation; the session is its owner's. */
+  dispose(): void;
 }
 
 export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptions<S>): ChatRunner<S> {
@@ -221,7 +216,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });
     },
     openWidget: (key) => widgets.open(key),
-    revise: (next) => widgets.revise(next),
+    dispose: () => panels.dispose(),
     canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
     pin(surfaceId) {
       const answer = answers.get(surfaceId);

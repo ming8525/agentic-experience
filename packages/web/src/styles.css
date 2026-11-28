@@ -461,8 +461,14 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* `hidden` alone loses to `.map-app-chat { display: flex }`. */
 .map-app-chat[hidden] { display: none; }
 .map-app-try { position: absolute; top: 16px; right: 16px; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--paper); color: var(--accent); font-size: 12px; box-shadow: 0 2px 8px rgb(15 30 45 / 12%); cursor: pointer; }
-.builder-preview { display: flex; min-width: 0; min-height: 0; }
-.builder-preview > .map-app-body, .builder-preview > .map-app-map { flex: 1; }
+.builder-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.builder-preview > .map-app-body, .builder-preview > .map-app-map { flex: 1; min-height: 0; }
+.builder-modes { display: flex; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.builder-modes button { padding: 4px 12px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.builder-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.builder-modes button:disabled { cursor: default; opacity: .6; }
+.design-notes { display: grid; gap: 4px; max-width: 60%; }
+.design-notes p { margin: 0; }
 
 /*
  * The answers' theme: the official basic components read these variables

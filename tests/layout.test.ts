@@ -29,7 +29,7 @@ test("a layout is set out with the widgets that opened, read back as the app's w
   assert.deepEqual(Object.keys(laid.panels), ["map", "types", "recent"]);
   assert.equal(dockviewLayout(layout, new Map(), { width: 1000, height: 600 }), null, "nothing opened, nothing to set out");
 
-  // The author widened the map; an answer the preview's conversation set out beside the widgets is not the app's,
+  // The author widened the map; a panel set out beside the widgets that is not a widget is not the app's,
   // and its room goes to its neighbours.
   const arranged = structuredClone(laid);
   const [map, column] = arranged.grid.root.data as { size: number; data: unknown[] }[];

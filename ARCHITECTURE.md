@@ -16,7 +16,7 @@ run with real models on three maps (ChicagoCr, USA_FeatureLayers, USA Census sta
 | Binding | Which web map (portal + itemId), what the app is for (intent), which catalogs answers may use | Builder | App definition |
 | Data knowledge | Layers, fields, types, values | Read from the map at runtime | Not stored |
 
-An app stores only the itemId. It does not record which fields it depends on, nor check them on load; that waits until a map really changes under an app and the app silently answers wrong.
+Of the map, an app stores only the itemId; its widgets' queries name layer ids and fields, and that dependency is not checked on load (why: `AGENTS.md`, "Decisions that can be revisited").
 
 ```json
 { "id": "…", "version": 1, "savedAt": "…",
@@ -47,9 +47,10 @@ map         port.ts the map interface; session.ts tools, click actions, the map 
 app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
             map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
             answer-catalog (the app's catalog, as the model is told it)
-runtime     MapApp (workspace + chat), chat-runner (one surface per turn), answer-panels (set out, marked, asked again), conversation-widgets (the layout opened, revised, reopened), preview-lifecycle (revised, restarted, reset as the author writes), arrangement (layout ⇄ dockview)
-builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its widgets made into the preview, then changed part by part, each change undoable;
-            widgets drafted by the app's agent in author mode), the preview on the right, which is the app itself; MapPicker, AppsPage.
+runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a preview), chat-runner (one surface per turn), answer-panels (set out, marked, asked again),
+            conversation-widgets (the layout opened, reopened), design-view (the draft's widgets set out, kept while unchanged), arrangement (layout ⇄ dockview)
+builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its widgets made into the draft, then changed part by part, each change undoable;
+            widgets drafted by the app's agent in author mode), the app itself on the right, in Design (as saved, arranged by hand) or Preview (run afresh, never saved); MapPicker, AppsPage.
             Takes only the app's page from runtime
 ```
 
@@ -69,6 +70,11 @@ Clicking a button in a surface:
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.
 
+The user's own hand on the map: a pan; a feature clicked, which is selected as a row's zoom would select it; a layer shown or hidden in the map's layer list
+(`map-tools.ts`). Each turn is told which layers are hidden, whoever hid them, and which of the map's own tools (legend, layer list) is open; a tool opens one
+(`openMapTool`), one at a time, and an open one never takes the keyboard from the chat. Between conversations (a new preview run, leaving Preview) the Host
+resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
+
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
 after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
@@ -78,18 +84,18 @@ in author mode once per widget asked, side by side, each on a session of its own
 binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
 as a call would be) and the surface compiled as `openWidget` will when the app opens. It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and the preview opens each as it lands: while nothing was
-asked or filtered there, the conversation is revised rather than started again (`ChatRunner.revise`), so a widget open and unchanged stays as it is and only
-those added or changed are made (one gone is taken away, as no user closed it); otherwise the preview starts a new conversation. All written, the builder's turn ends there, its words
+Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`):
+a widget open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while previewing
+is shown in Design, the preview's run thrown away. All written, the builder's turn ends there, its words
 the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's widgets: it reruns
 their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out together as the layout says; one that
 fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
-map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in the preview, and what their hand leaves is
-read back as the layout, keeping only the app's widgets, with no model and without restarting the preview's conversation (`runtime/ui/arrangement.ts`). It is
+map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in Design, and what their hand leaves is
+read back as the layout, keeping only the app's widgets, with no model (`runtime/ui/arrangement.ts`). In Preview their hand changes nothing of the app. It is
 set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout opens from the chat's Widgets menu. From then on they belong to the conversation like any other panel; a user's changes are not kept.
 Each turn is told the widgets (key, title, purpose); `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
 longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is the
-widget's variant: the runner keeps it for the conversation, the Widgets menu reopens it, and the turn is told, until the widget is opened by key again. Widgets name layers by id, so an
+widget's variant: the runner keeps it for the conversation, the Widgets menu reopens it, and the turn is told, until the widget is opened by key again. A variant is never stored with the app. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
@@ -110,6 +116,18 @@ The Filter control (Experience Builder's Filter widget, but with options from th
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `refreshOn: ["filter"]`, or one click would refresh it down to a single option.
 Where a panel first goes is decided by the Host from its content: one with a table goes below the map (shrunk to its content when that is short), others to the right; panels on the same edge become tabs.
+
+Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
+(`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
+`setStarters`) refuse until the draft is written for the open map. A widget's still session offers only the tools `OFFERED_STILL` names
+(`map/session-tools.ts`): nothing that changes the map or finds a place, and a click is refused.
+Design and Preview (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the author, and the map is not
+mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
+conversation and their buttons answering nothing; a widget that fails is named over the map. What the author's hand arranges in Design (a drag, a resize, a
+close) is the app's layout, written with no model and no card; a Host placement or a pixel's rounding is not. Preview runs the app as a user would: a new
+conversation from the draft each time it is entered, on the map as it opened. Leaving it, by switching to Design or by a builder write (shown in Design, never
+merged into a running preview), throws the run away and resets the map. Each mode is a stage with its own workspace; the next starts once the one before is
+idle and let go, so nothing it left can answer into the next.
 
 ## 4. What we took from Experience Builder
 

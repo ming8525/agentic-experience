@@ -45,6 +45,9 @@ export async function tryAuthoring(page: Page) {
   await expect(preview).toHaveCount(0);
   await expect(builder.getByRole("button", { name: "Explore app ideas" })).toBeEnabled(wait);
   await send(builder, "帮我起草一个给同事查阅和比较城市的应用。");
+  // Written, the draft shows in Design; the preview is entered by hand, afresh each time.
+  const enterPreview = page.getByRole("button", { name: "Preview", exact: true });
+  await enterPreview.click(wait);
   await expect(preview.getByRole("textbox")).toBeEnabled(wait);
   await send(preview, population);
   const baseline = await finishAnswer(preview, 1);
@@ -63,6 +66,7 @@ export async function tryAuthoring(page: Page) {
   const accepted = await preference.innerText();
   console.log("Purpose:", await builder.locator(".builder-summary-intent").innerText(), "Preference:", accepted);
   console.log("Wrote the preference; retrying.");
+  await enterPreview.click(wait);
   await send(preview, question);
   const answer = await finishAnswer(preview, 1);
   await expect(answer).toContainText(/Abbeville/i);

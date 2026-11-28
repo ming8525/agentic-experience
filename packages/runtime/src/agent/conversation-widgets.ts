@@ -6,10 +6,7 @@
  * conversation's like any other panel. Any of its widgets opens again the same
  * way when the user asks for it (`open`). An answer set out on a widget's key
  * is what that widget shows for the rest of the conversation, the Widgets menu
- * included, until the widget itself is opened there again. Written again
- * before anyone asks — the builder's preview, as the author drafts — the
- * widgets are revised in place (`revise`): what is open and unchanged stays,
- * and only the rest is made.
+ * included, until the widget itself is opened there again.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -29,14 +26,42 @@ export interface AppWidgets {
   readonly sendUi: SendUi;
 }
 
-interface Failed {
+/** A widget that did not open, and why. */
+export interface WidgetFailure {
   readonly key: string;
   readonly title: string;
   readonly reason: string;
 }
 
+/**
+ * Each widget made again as an answer, with no model, under the surface id `next` gives, in order: through the
+ * session's and `send_ui`'s checks, as a turn's are. Why not, for each that no longer holds.
+ */
+export async function makeWidgets(list: readonly Widget[], options: {
+  readonly session: MapSession; readonly sendUi: SendUi; readonly answers: Map<string, Answer>; next(): string;
+}): Promise<{ readonly made: string[]; readonly failed: WidgetFailure[] }> {
+  const { session, sendUi, answers } = options;
+  const made: string[] = [];
+  const failed: WidgetFailure[] = [];
+  for (const widget of list) {
+    const surfaceId = options.next();
+    try {
+      const widgetMade = await openWidget(widget, session, sendUi, surfaceId);
+      const results = widgetMade.shows.flatMap((id) => session.results.get(id) ?? []);
+      answers.set(surfaceId, {
+        messages: withResults(widgetMade.messages, results), title: widget.title, key: widget.key, shows: widgetMade.shows, ui: widgetMade.ui, widget: widget.key,
+        ...(widget.follows ? { refreshOn: widget.follows } : {}),
+      });
+      made.push(surfaceId);
+    } catch (error) {
+      failed.push({ key: widget.key, title: widget.title, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { made, failed };
+}
+
 export interface ConversationWidgets {
-  /** Settles once the widgets the conversation opened with, and any revision since, are set out. */
+  /** Settles once the widgets the conversation opened with are set out. */
   ready(): Promise<void>;
   /** The app's widgets as they are now. */
   list(): readonly Widget[];
@@ -47,7 +72,6 @@ export interface ConversationWidgets {
   setOut(surfaceId: string): void;
   /** Opens a widget again, as the Host places a panel; not while a turn runs. */
   open(key: string): Promise<void>;
-  revise(next: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode }): Promise<boolean>;
 }
 
 export function createConversationWidgets<S extends TurnSurface>(options: {
@@ -61,10 +85,10 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
   readonly widgets?: AppWidgets;
 }): ConversationWidgets {
   const { session, workspace, canPlace, answers, panels, transcript } = options;
-  let widgets = options.widgets;
+  const { widgets } = options;
   const widgetOf = (key: string) => widgets?.widgets.find((widget) => widget.key === key);
   /** Widgets of the layout that did not open, as each turn is told. */
-  let failed: readonly Failed[] = [];
+  let failed: readonly WidgetFailure[] = [];
   /**
    * The answer an app's widget shows in this conversation instead of its own, by key: the last drawn by a turn and set out
    * on that key, until the widget itself is opened there again. Never kept with the app.
@@ -73,28 +97,9 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
   const note = (entry: ChatEntry<S> & { readonly kind: "note" }) => transcript.append(entry);
 
   let opened = 0;
-  /** Each widget made again as an answer, under the next widget surface, in order; why not, for each that no longer holds. */
-  async function makeEach(list: readonly Widget[], sendUi: SendUi): Promise<{ readonly made: string[]; readonly failed: Failed[] }> {
-    const made: string[] = [];
-    const failed: Failed[] = [];
-    for (const widget of list) {
-      const surfaceId = `widget-${++opened}`;
-      try {
-        const widgetMade = await openWidget(widget, session, sendUi, surfaceId);
-        const results = widgetMade.shows.flatMap((id) => session.results.get(id) ?? []);
-        answers.set(surfaceId, {
-          messages: withResults(widgetMade.messages, results), title: widget.title, key: widget.key, shows: widgetMade.shows, ui: widgetMade.ui, widget: widget.key,
-          ...(widget.follows ? { refreshOn: widget.follows } : {}),
-        });
-        made.push(surfaceId);
-      } catch (error) {
-        failed.push({ key: widget.key, title: widget.title, reason: error instanceof Error ? error.message : String(error) });
-      }
-    }
-    return { made, failed };
-  }
+  const makeEach = (list: readonly Widget[], sendUi: SendUi) => makeWidgets(list, { session, sendUi, answers, next: () => `widget-${++opened}` });
 
-  const said = (list: readonly Failed[]) => list.forEach(({ title, reason }) => note({ kind: "note", text: `The widget "${title}" did not open: ${reason}` }));
+  const said = (list: readonly WidgetFailure[]) => list.forEach(({ title, reason }) => note({ kind: "note", text: `The widget "${title}" did not open: ${reason}` }));
 
   async function whileBusy<T>(run: () => Promise<T>): Promise<T> {
     transcript.setBusy(true);
@@ -130,36 +135,6 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
     });
   }
 
-  async function reviseWidgets(next: Parameters<ConversationWidgets["revise"]>[0]): Promise<boolean> {
-    const state = transcript.getState();
-    if (!widgets || !workspace || !canPlace() || state.busy || state.entries.some((entry) => entry.kind === "user")
-      || session.port.layers.some((layer) => session.port.filterOf(layer.id) !== null)) return false;
-    const before = widgets.widgets;
-    widgets = { sendUi: widgets.sendUi, widgets: next.widgets, ...(next.layout ? { layout: next.layout } : {}) };
-    const keys = layoutKeys(next.layout);
-    const unchanged = (key: string) => {
-      const was = before.find((widget) => widget.key === key), now = widgetOf(key);
-      return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
-    };
-    const kept = workspace.getState().panels.filter((panel) => keys.includes(panel.key) && unchanged(panel.key)).map((panel) => panel.key);
-    // One that did not open, unchanged, would not open now either.
-    const stillFailed = failed.filter(({ key }) => keys.includes(key) && unchanged(key));
-    const making = keys.flatMap((key) => {
-      const widget = widgetOf(key);
-      return widget && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [widget] : [];
-    });
-    const sendUi = widgets.sendUi;
-    await whileBusy(async () => {
-      const outcome = await makeEach(making, sendUi);
-      failed = [...stillFailed, ...outcome.failed];
-      const remade = new Set(outcome.made.map((surfaceId) => answers.get(surfaceId)!.key));
-      workspace.drop(workspace.getState().panels.filter((panel) => !kept.includes(panel.key) && !remade.has(panel.key)).map((panel) => panel.key));
-      if (outcome.made.length > 0 && next.layout) setOutAll(outcome.made, next.layout);
-      said(outcome.failed);
-    });
-    return true;
-  }
-
   function setOut(surfaceId: string): void {
     const panel = panels.place(surfaceId);
     if (!panel || !widgetOf(panel.key)) return;
@@ -167,8 +142,8 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
     else variants.set(panel.key, surfaceId);
   }
 
-  /** What a turn waits for: the widgets the conversation opened with, and any revision since. */
-  let started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
+  /** What a turn waits for: the widgets the conversation opened with. */
+  const started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
 
   return {
     ready: () => started,
@@ -197,12 +172,6 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
         else if (canPlace()) setOut(surfaceId!);
         else inChat(surfaceId!);
       });
-    },
-    revise(next) {
-      // In turn, after the widgets the conversation opened with.
-      const revised = started.then(() => reviseWidgets(next));
-      started = revised.then(() => undefined);
-      return revised;
     },
   };
 }

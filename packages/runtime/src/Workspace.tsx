@@ -7,7 +7,7 @@
  * edge as a tab — except the panels an app opens with, which are set out as
  * its layout says (`ui/arrangement.ts`). After that the user arranges them —
  * drags, resizes, closes — and the Host keeps what they did; in the builder's
- * preview, what the author's hand arranged is the app's layout (`arranged`).
+ * Design view, what the author's hand arranged is the app's layout (`arranged`).
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
  *
@@ -134,7 +134,7 @@ function sync(api: DockviewApi, state: WorkspaceState<unknown>, synced: Synced):
   }
 }
 
-/** What the author's hand arranged in the preview, read as the app's layout. */
+/** What the author's hand arranged in the Design view, read as the app's layout. */
 export interface Arranged {
   /** The layout as the app has it now: what a change is told from. */
   readonly layout: LayoutNode | undefined;
@@ -158,6 +158,8 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!api) return;
+    // Another stage's workspace counts afresh; what the last one set out goes, as it is not this one's.
+    synced.current = { seq: 0, arranged: 0, arranging: false };
     sync(api, workspace.getState(), synced.current);
     return workspace.subscribe(() => sync(api, workspace.getState(), synced.current));
   }, [api, workspace]);
