@@ -1,7 +1,7 @@
 /**
  * What a surface is held to before anything draws it, whoever sent it: a
  * turn's `send_ui`, or a widget made again as it opens
- * (`widgets.ts`). Kept apart from the agent, so an app opens its
+ * (`source.ts`). Kept apart from the agent, so an app opens its
  * panels without loading the model's code.
  */
 

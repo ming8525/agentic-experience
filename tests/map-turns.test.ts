@@ -17,6 +17,7 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
+import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
@@ -588,7 +589,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a widget is made in author mode in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+test("a widget is made by the widget-authoring agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const widget = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({ calls: "send_ui", args: { queries, ui, widget: { key, title, purpose: `${title}，按类型` } } });
   // A number the question asked, said in its description, is not one the answer saw.
@@ -605,8 +606,8 @@ test("a widget is made in author mode in one call, its queries asked with its su
     widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
   ]);
-  const author = createMapAgent({ mode: "author", catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
-  const outcome = await author.generate({ userText: "各类型案件数，可筛选", history: [], schema: "", mapState: "", surfaceId: "w", widgets: { have: [] } });
+  const author = createWidgetAgent({ catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
+  const outcome = await author.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
   assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"].includes(name)), false);
@@ -623,7 +624,7 @@ test("a widget is made in author mode in one call, its queries asked with its su
   assert.match(outcome.widget.ui, /_template\(\$\/results\/r1\/rows, row\)/);
   assert.equal(model.seen.length, 3, "each widget in one call, refused or accepted");
   map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
-  const guessed = await author.generate({ userText: "抢劫案", history: [], schema: "", mapState: "", surfaceId: "w2", widgets: { have: [outcome.widget] } });
+  const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.widget] });
   assert.equal(guessed.widget, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
 
@@ -653,7 +654,7 @@ test("a widget is made in author mode in one call, its queries asked with its su
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
-test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is what it shows for the rest of the conversation, and the turn is told so, until the widget is opened by key again", async () => {
+test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is that panel's latest surface, as on any key, and nothing more is noted of the widget", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: Widget = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
@@ -681,15 +682,15 @@ test("a turn is told the app's widgets and opens one by key, made again with no 
   const answered = runner.getState().entries.at(-1);
   assert.equal(answered?.kind === "assistant" ? answered.text : "", "各类型的案件数。");
 
-  // A surface the conversation draws on the widget's key is what the widget shows.
+  // A surface the conversation draws on the widget's key is that panel's latest.
   await runner.ask("只看抢劫案");
   assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
 
-  // Closed, the turn is still told so; opened by key, the widget is its author's again.
+  // Closed, the widget is told as its author made it, with nothing noted; opened by key, it is its author's again.
   room.close("types");
   const asked = model.seen.length;
   await runner.ask("还原");
-  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数 \(in this conversation it shows one you drew: "抢劫案"\)/);
+  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数\n/);
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-3", title: "案件类型" }]);
 });

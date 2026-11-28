@@ -196,7 +196,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       append({
         kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
       });
-      if (placed) widgets.setOut(surfaceId);
+      if (placed) panels.place(surfaceId);
     } catch (error) {
       if (life.signal.aborted) return;
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
@@ -240,7 +240,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       if (!workspace || !answer || answer.shows.length === 0 || !canPlace()) return;
       const panel = workspace.getState().panels.find((each) => each.key === answer.key);
       if (panel?.from === surfaceId) workspace.show(answer.key);
-      else widgets.setOut(surfaceId);
+      else panels.place(surfaceId);
     },
   };
 }

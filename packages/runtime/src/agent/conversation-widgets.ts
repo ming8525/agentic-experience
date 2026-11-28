@@ -1,13 +1,13 @@
 /**
- * The app's widgets in one conversation (`app-agent/widgets.ts`), with no model.
+ * The app's widgets in one conversation (`app-agent/source.ts`), with no model.
  *
  * The widgets its layout names are made again from their queries as the
  * conversation starts, set out together as the layout says, and then the
  * conversation's like any other panel. The others are on demand: a turn opens
  * one by key when it answers what the user asks (`send_ui`'s `widget`), and so
- * does one the user closed and asks for again. An answer set out on a widget's
- * key is what that widget shows for the rest of the conversation, and each turn
- * is told so, until a turn opens the widget itself again.
+ * does one the user closed and asks for again. Each is opened from its source
+ * by the kernel (`app-agent/source.ts`). An answer set out on a widget's key is
+ * that panel's latest, as on any other key.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -16,7 +16,7 @@ import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-defin
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { openWidget } from "@agentic-workspace/app-agent/widgets.js";
+import { openSource } from "@agentic-workspace/app-agent/source.js";
 import type { Workspace } from "../ui/workspace.js";
 import type { Answer, AnswerPanels, TurnSurface } from "./answer-panels.js";
 
@@ -47,7 +47,7 @@ export async function makeWidgets(list: readonly Widget[], options: {
   for (const widget of list) {
     const surfaceId = options.next();
     try {
-      const widgetMade = await openWidget(widget, session, sendUi, surfaceId);
+      const widgetMade = await openSource(widget, { session, sendUi, surfaceId });
       const results = widgetMade.shows.flatMap((id) => session.results.get(id) ?? []);
       answers.set(surfaceId, {
         messages: withResults(widgetMade.messages, results), title: widget.title, key: widget.key, shows: widgetMade.shows, ui: widgetMade.ui, widget: widget.key,
@@ -67,10 +67,8 @@ export interface ConversationWidgets {
   /** The app's widgets as they are now. */
   list(): readonly Widget[];
   widgetOf(key: string): Widget | undefined;
-  /** What a turn is told of the widgets, by key: one that did not open, one that shows an answer drawn on its key. */
+  /** What a turn is told of the widgets, by key: one that did not open with the app. */
   notes(): Record<string, string>;
-  /** Sets an answer out under its key; one on a widget's key is what that widget shows from now on. */
-  setOut(surfaceId: string): void;
 }
 
 export function createConversationWidgets<S extends TurnSurface>(options: {
@@ -88,11 +86,6 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
   const widgetOf = (key: string) => widgets?.widgets.find((widget) => widget.key === key);
   /** Widgets of the layout that did not open, as each turn is told. */
   let failed: readonly WidgetFailure[] = [];
-  /**
-   * The answer an app's widget shows in this conversation instead of its own, by key: the last drawn by a turn and set out
-   * on that key, until the widget itself is opened there again. Never kept with the app.
-   */
-  const variants = new Map<string, string>();
   const note = (entry: ChatEntry<S> & { readonly kind: "note" }) => transcript.append(entry);
 
   let opened = 0;
@@ -134,13 +127,6 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
     });
   }
 
-  function setOut(surfaceId: string): void {
-    const panel = panels.place(surfaceId);
-    if (!panel || !widgetOf(panel.key)) return;
-    if (answers.get(surfaceId)!.widget === panel.key) variants.delete(panel.key);
-    else variants.set(panel.key, surfaceId);
-  }
-
   /** What a turn waits for: the widgets the conversation opened with. */
   const started = options.widgets && layoutKeys(options.widgets.layout).length > 0 ? openLayout(options.widgets) : Promise.resolve();
 
@@ -152,8 +138,6 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
       // Until it opens after all.
       ...failed.filter(({ key }) => ![...answers.values()].some((answer) => answer.widget === key))
         .map(({ key, reason }) => [key, `it did not open with the app: ${reason}`]),
-      ...[...variants].map(([key, from]) => [key, `in this conversation it shows one you drew: ${JSON.stringify(answers.get(from)!.title)}`]),
     ]),
-    setOut,
   };
 }

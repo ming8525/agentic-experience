@@ -1,0 +1,122 @@
+/**
+ * What both of an app's agents are told, written once: the answer agent's
+ * (`map-prompt.ts`) and the widget-authoring agent's (`widget-prompt.ts`).
+ * Each prompt names the rules it takes, in its own order, and adds its own; a
+ * rule that is the same for both lives here, so the two cannot drift apart.
+ *
+ * Nothing here names a map: a rule that only makes sense for one belongs in
+ * that app's intent. What a component is for is said by its catalog part, with
+ * its examples; this says how a map app uses whatever its catalog has.
+ */
+
+import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
+import type { Widget } from "@agentic-workspace/definition/app-definition.js";
+import { resultPath } from "@agentic-workspace/map/results.js";
+import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
+
+export const RESULT = `$${resultPath("<id>")}`;
+
+/** How a run answers from the map. */
+export const RULES = {
+  fromData: "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
+  language: "Reply in the language the user wrote in, in plain text: no Markdown, which is shown as typed.",
+  fieldValues: "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
+    + " are case-sensitive and often codes: a stored 'Y' or 'FALSE' is not yes or false.",
+  spatial: "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
+    + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
+  summary: "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"
+    + " how much and of what.",
+} as const;
+
+/**
+ * How an app draws, in Express (the syntax `send_ui` takes). Several of these
+ * are also checked when a surface is sent — results the session holds, paths
+ * a result has, no data written, buttons that something answers. Those
+ * checks are where the app stands today, not fixed rules: change them with
+ * what live runs show.
+ */
+export const SURFACE_RULES = {
+  when: "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
+    + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
+    + " button that clears it.",
+  rows: `To show rows, repeat one template over the rows array: row = Row([...]) and List(_template(${RESULT}/rows, row)).`
+    + " Inside the template, paths are relative to the row: $Year, $objectId. One row's value is"
+    + ` ${RESULT}/rows/<n>/<column>, e.g. a single statistic: $${resultPath("r2", "rows", 0, "count")}.`,
+  bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
+    + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
+    + ` values, use formatString("\${${resultPath("r1", "total")}} cases"). This app's data model is written by the app, not by you:`
+    + " never assign to it ($/path = ...), whatever the Express rules below say about populating it.",
+  numbers: "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
+    + ' decimals, a large count grouped. Inside formatString: "${formatNumber(value:${<column>}, decimals:1)}%";'
+    + " alone: formatNumber($<column>, 0, true). Ids, codes and years stay as they are.",
+  buttons: `A button's action is Event(name, {context}), and the name must be one of: ${CLICKABLE_ACTIONS.join(", ")}.`
+    + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
+    + " Map actions run on the map at once, without you.",
+  short: "Keep the sentence a surface says short, and do not restate what the surface shows.",
+} as const;
+
+const SHAPE_NOTES: readonly string[] = [
+  "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"
+  + " are in all, and offer a button that filters the map to all of them.",
+  "A coded value — TRUE or FALSE, Y or N, a code — means something in words: say it as a badge or a label you word,"
+  + " from the value you saw, rather than showing the code. A label names the value; it does not explain the code.",
+];
+
+const numbered = (rules: readonly string[]): string[] => rules.map((rule, index) => `${index + 1}. ${rule}`);
+
+/** What both agents' system prompts are made of; each gives its own role, run and rules. */
+export interface SystemPromptParts {
+  /** Who the model is, in one line. */
+  readonly role: string;
+  readonly intent: string;
+  readonly guidance?: string | undefined;
+  /** How one run goes. */
+  readonly run: string;
+  readonly rules: readonly string[];
+  readonly surfaces: readonly string[];
+  /** A section of the agent's own, after the surfaces. */
+  readonly more?: { readonly title: string; readonly rules: readonly string[] };
+  /** The send tool's name. */
+  readonly sendTool: string;
+  /** The Express contract and the catalog's signatures (`SendUi.prompt`). */
+  readonly uiContract: string;
+  /** Shapes that read well with the app's catalog (`ComposedCatalog.examples`). */
+  readonly shapes?: readonly CatalogExample[] | undefined;
+}
+
+/**
+ * The system prompt: the job and the rules — the parts that are the same for
+ * every map. The schema and the map's state go in each run's message instead,
+ * because both change.
+ */
+export function systemPromptOf({ role, intent, guidance, run, rules, surfaces, more, sendTool, uiContract, shapes = [] }: SystemPromptParts): string {
+  return [
+    role,
+    `What this app is for: ${intent}`,
+    ...(guidance ? [`The author's guidance — how to answer, and what words mean in this app: ${guidance}`] : []),
+    "",
+    run,
+    "",
+    "== Rules ==",
+    ...numbered(rules),
+    "",
+    "== Surfaces ==",
+    ...numbered(surfaces),
+    "",
+    ...(more ? [`== ${more.title} ==`, ...numbered(more.rules), ""] : []),
+    "== Shapes that read well (preferences, not templates: take what fits, compose the rest) ==",
+    ...shapes.flatMap((shape) => [`- ${shape.when}`, shape.express]),
+    ...SHAPE_NOTES.map((note) => `- ${note}`),
+    "",
+    `== How to write a surface (the ui argument of ${sendTool}) ==`,
+    uiContract,
+  ].join("\n");
+}
+
+/** The app's widgets as a run is told them: what each is and answers, and what is noted of it. */
+export function describeWidgets(widgets: readonly Widget[], notes: Readonly<Record<string, string>> = {}): string {
+  return widgets.length
+    ? ["The app's widgets:", ...widgets.map((widget) =>
+      `- key "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}${notes[widget.key] ? ` (${notes[widget.key]})` : ""}`)].join("\n")
+    : "The app has no widgets yet.";
+}

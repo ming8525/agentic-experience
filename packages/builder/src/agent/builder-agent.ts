@@ -22,7 +22,7 @@
  * confirmation.
  *
  * Widgets are made by the app's own assistant, not by this one: `draftWidget`
- * runs the app's agent in author mode, once per widget asked and all at once, (`app-agent/map-agent.ts`) on a session
+ * runs the app's widget-authoring agent, once per widget asked and all at once, (`app-agent/widget-agent.ts`) on a session
  * of the open map that leaves it still, given the definition and the
  * instructions only, never this conversation. What it accepts is held to what
  * a widget must be — nothing true only today — and is written to the draft at
@@ -46,7 +46,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
+import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
   APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
@@ -236,7 +236,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const widgetKeys = () => draft.get().widgets.map((widget) => `"${widget.key}" (${widget.title})`).join(", ") || "none";
 
   /**
-   * The app's assistant, in author mode, making one widget from `instructions` — or changing `revise` — for the app
+   * The app's widget-authoring agent making one widget from `instructions` — or changing `revise` — for the app
    * `app` says, told its widgets `have`: the widget, and what it said; or why it made none.
    */
   async function makeWidget(
@@ -247,16 +247,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the widget is made.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
-    const agent = createMapAgent({
-      mode: "author", catalog: answerCatalog(app.catalogs), session, intent: app.intent,
+    const agent = createWidgetAgent({
+      catalog: answerCatalog(app.catalogs), session, intent: app.intent,
       ...(app.guidance ? { guidance: app.guidance } : {}),
       ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
       onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
     });
     try {
       const outcome = await agent.generate({
-        userText: instructions, history: [], schema: await schema.describe(instructions), mapState: await session.describeState(),
-        surfaceId: "builder-widget", widgets: { have, ...(revise ? { revise } : {}) },
+        instructions, schema: await schema.describe(instructions), mapState: await session.describeState(),
+        surfaceId: "builder-widget", have, ...(revise ? { revise } : {}),
       });
       return outcome.widget ? { widget: outcome.widget, said: outcome.text } : { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
     } catch (error) {

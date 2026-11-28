@@ -1,0 +1,165 @@
+/**
+ * One run of an agent that answers through `send_ui`: the app's answer agent
+ * (`map-agent.ts`) and its widget-authoring agent (`widget-agent.ts`). What is
+ * the same for both is here: the turn harness (`createTurnAgent`), the
+ * session's tools, the compile-and-check of `send_ui` and its repair within
+ * the run. What a call is accepted as is each agent's own.
+ *
+ * `send_ui` takes A2UI Express and refuses with what to fix, so the model
+ * repairs it inside the same run. Compiling and the catalog's own checks are
+ * `@a2ui/agent`'s; the checks of each catalog part come with it
+ * (`ComposedCatalog.checks`); what is checked for a map app is listed here,
+ * each where it lives, as it stands today and open to change with live runs:
+ *
+ * - the surface binds the results the session holds, by paths and columns
+ *   they have, and writes no data (`result-bindings.ts`);
+ * - a button names an action something answers (`actions.ts`);
+ * - a filter control's options are a breakdown's rows (`filter-control.ts`), which also gives it its actions.
+ */
+
+import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import type { BaseLanguageModel } from "@langchain/core/language_models/base";
+
+import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
+import { sentenceOf, SurfaceRefusal, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
+import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
+import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
+import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
+import type { KeptCondition, MapResult, ReplyScope } from "@agentic-workspace/map/results.js";
+import type { MapSession } from "@agentic-workspace/map/session.js";
+import { answerSendUi } from "./answer-checks.js";
+import { withFilterActions } from "./filter-control.js";
+import { surfaceTargets } from "./result-bindings.js";
+import { TurnError } from "./turn-error.js";
+
+/** What either agent is made with. */
+export interface SurfaceAgentOptions {
+  /** What answers are drawn with; the agent needs its schemas, not its implementations. */
+  readonly catalog: ComposedCatalog<ComponentApi>;
+  readonly session: MapSession;
+  /** What the app is for: the binding's intent, written by the builder. */
+  readonly intent: string;
+  readonly guidance?: string;
+  readonly connection?: ConnectionSettings;
+  /** Overrides the transport. Tests pass a scripted model. */
+  readonly model?: BaseLanguageModel;
+  /** Every tool call, with the first line of what the model was told. */
+  onCalled?(name: string, summary: string): void;
+  /** Each model call and tool call as it starts. */
+  onActivity?(activity: TurnActivity): void;
+}
+
+/** What one accepted `send_ui` call made: its surface, the Express it came from, and what the agent makes of it. */
+export type Made<T> = { readonly messages: readonly AgentToRendererMessage[]; readonly ui?: string } & T;
+
+/** A query asked as the model's own queryFeatures call would be: its result, or why not. */
+export type Ask = (query: Readonly<Record<string, unknown>>) => Promise<MapResult>;
+
+/** One run, as an agent asks for it. */
+export interface SurfaceRun<T> {
+  /** The run's message: what the model is asked. */
+  readonly message: string;
+  /** `send_ui`'s parameters, as this agent's calls take them. */
+  readonly parameters: object;
+  /** What a call is accepted as, or throws what to fix. */
+  accept(args: unknown, ask: Ask): Made<T> | Promise<Made<T>>;
+  /** What the model is told of an accepted call. */
+  acceptedReply(made: Made<T>): string;
+  /** The answer a reply is about, which every query and surface stays within. */
+  readonly scope?: ReplyScope | undefined;
+}
+
+/** How a run went. */
+export interface PlayedRun<T> {
+  readonly text: string;
+  /** The accepted call, its surface with the Host's filter actions, or null when the run answered in words. */
+  readonly made: (Made<T> & { readonly messages: AgentToRendererMessage[] }) | null;
+  /** This run's results, in order. */
+  readonly results: readonly MapResult[];
+  /** The successful operations of the run. */
+  readonly targets: readonly string[];
+  readonly called: readonly string[];
+  /** What the filters the model set kept of earlier questions. */
+  readonly kept: readonly KeptCondition[];
+}
+
+export interface SurfaceAgent {
+  readonly sendUi: SendUi;
+  play<T>(run: SurfaceRun<T>, systemPrompt: string, signal?: AbortSignal): Promise<PlayedRun<T>>;
+}
+
+/** The harness both agents run on, for `what` ("a map agent") as a missing connection names it. */
+export function createSurfaceAgent(options: SurfaceAgentOptions, what: string): SurfaceAgent {
+  const { session } = options;
+  const sendUi = answerSendUi(options.catalog, session.results);
+  const model = modelFor(options.model, options.connection, what);
+
+  return {
+    sendUi,
+    async play(run, systemPrompt, signal) {
+      type T = Parameters<typeof run.acceptedReply>[0];
+      const attempts = new Attempts();
+      const results: MapResult[] = [];
+      const targets = new Set<string>();
+      const called: string[] = [];
+      const kept: KeptCondition[] = [];
+      let made: PlayedRun<T>["made"] = null;
+      let said: string | undefined;
+      const { scope } = run;
+
+      const tools = session.tools({
+        onResult: (result) => results.push(result),
+        onTarget: (handle) => targets.add(handle),
+        onKept: (each) => kept.push(...each),
+        onCalled: (name, text) => {
+          called.push(name);
+          options.onCalled?.(name, text.split("\n")[0] ?? "");
+        },
+      }, scope);
+
+      const ask: Ask = async (query) => {
+        const before = results.length;
+        const reply = String(await tools.find((tool) => tool.name === "queryFeatures")!.invoke({ ...query }));
+        const result = results[before];
+        if (!result) throw new Error(reply);
+        if (result.unheld) throw new Error(`it matched nothing. ${result.unheld.join(" ")}`);
+        return result;
+      };
+
+      const send = new ContractTool({
+        name: sendUi.name,
+        description: sendUi.description,
+        schema: run.parameters as unknown as typeof ANY_ARGUMENTS,
+        func: async (args: unknown) => {
+          let accepted: Made<T>;
+          try {
+            accepted = await run.accept(args, ask);
+            if (scope) {
+              const outside = surfaceTargets(accepted.messages, session.results).find((handle) => !scope.allows(handle));
+              if (outside) throw new Error(scope.refusal(outside));
+            }
+          } catch (error) {
+            return attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
+          }
+          made = { ...accepted, messages: withFilterActions(accepted.messages, session.results) };
+          said = sentenceOf(args);
+          // The run ends here (`endWhen`): the sentence came with the surface.
+          return run.acceptedReply(accepted);
+        },
+      });
+
+      const agent = createTurnAgent({
+        model, systemPrompt, tools: [send, ...tools],
+        done: () => made !== null,
+        onActivity: (activity) => options.onActivity?.(activity),
+      });
+      const result = await agent.invoke({ messages: [new HumanMessage(run.message)] }, signal ? { signal } : undefined);
+      const text = made ? said ?? "" : lastText(result.messages as BaseMessage[]).trim();
+      if (made === null && attempts.exhausted) {
+        throw new TurnError(`The model could not produce a surface this app accepts within ${MAX_ATTEMPTS} attempts.`, attempts.reasons.at(-1));
+      }
+      if (!text && made === null) throw new TurnError("The turn ended with neither an answer nor a surface.");
+      return { text, made, results, targets: [...targets], called, kept };
+    },
+  };
+}

@@ -44,9 +44,12 @@ Checked by `tests/boundaries.test.ts`.
 - Only `packages/map/src/arcgis/` imports `@arcgis/core`. Decisions live in
   `packages/map/src/session.ts` and are tested against `tests/support/fake-map.ts`.
 - Only `packages/a2ui` imports the `@a2ui/*` packages.
-- The app's agent, prompt, checks and catalog live in `packages/app-agent`, with no page: the runtime
-  runs its turns, the builder drafts widgets with it. The runtime never imports the builder; the
-  builder takes only the app's page from the runtime.
+- The app's two agents (answering, `map-agent.ts`; widget authoring, `widget-agent.ts`), their
+  prompts, the source kernel, checks and catalog live in `packages/app-agent`, with no page: the
+  runtime runs the answer agent's turns, the builder drafts widgets with the authoring agent. The
+  runtime never imports the builder; the builder takes only the app's page from the runtime.
+- Only the source kernel (`app-agent/src/source.ts`) opens or captures a source: it alone asks a
+  kept query again, reads how a result was asked, renumbers queries or makes a `Widget`.
 
 ### Sign-in
 
@@ -122,8 +125,8 @@ A leaked credential opens the author's private content.
   (`tests/builder-agent.test.ts`).
 - Every turn's writes are one change with an Undo, which runs with no model; Save is the one
   confirmation (`tests/builder-agent.test.ts`; `e2e/tests/conversation.spec.ts`).
-- Widgets are drafted by the app's agent in author mode on a still session, given only the definition
-  and the author's instructions (`tests/builder-agent.test.ts`, `tests/map-session.test.ts`;
+- Widgets are drafted by the app's widget-authoring agent on a still session, given only the
+  definition and the author's instructions (`tests/builder-agent.test.ts`, `tests/map-session.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - Choosing a map or opening an app makes no model request (`e2e/tests/conversation.spec.ts`).
 - Nothing done in Preview is written to the draft or reaches a model, except an answer the author

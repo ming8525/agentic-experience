@@ -44,13 +44,13 @@ definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
 map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list, which a turn may open
-app-agent   the app's model at work, with no page: map-agent (send_ui and its repair; answer mode for users, author mode for widgets),
-            map-prompt, answer-checks (send_ui's checks, also used by widgets), widgets (taking a widget from a surface, opening it again),
-            answer-catalog (the app's catalog, as the model is told it)
+app-agent   the app's model at work, with no page: source (the source kernel: capture, open, check, derive), map-agent and map-prompt (the answer agent),
+            widget-agent and widget-prompt (the widget-authoring agent), surface-turn (the harness both run on: tools, send_ui and its repair),
+            prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a preview), chat-runner (one surface per turn), answer-panels (set out, marked, asked again),
             conversation-widgets (the layout opened, reopened), design-view (the draft's widgets set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its widgets made into the draft, then changed part by part, each change undoable;
-            widgets drafted by the app's agent in author mode), the app itself on the right, in Design (as saved, arranged by hand) or Preview (run afresh, never saved); MapPicker, AppsPage.
+            widgets drafted by the app's widget-authoring agent), the app itself on the right, in Design (as saved, arranged by hand) or Preview (run afresh, never saved); MapPicker, AppsPage.
             Takes only the app's page from runtime
 ```
 
@@ -78,11 +78,13 @@ resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
 after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
-Widgets (`app-agent/widgets.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
-outside itself, with a key, a title and a purpose, stored with the app. The author asks for them in the builder's conversation; `draftWidget` runs the app's agent
-in author mode once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget and carries the queries its surface
+Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
+outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
+opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one (built, not yet offered to
+the model); `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
+app's widget-authoring agent (`widget-agent.ts`) once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget and carries the queries its surface
 binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
-as a call would be) and the surface compiled as `openWidget` will when the app opens. It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
+as a call would be) and the surface opened as the app will open it (`openSource`). It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
 Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`):
 a widget open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while previewing
@@ -94,8 +96,8 @@ map once (`definition/layout.ts`). A new widget goes beside the map; the author 
 read back as the layout, keeping only the app's widgets, with no model (`runtime/ui/arrangement.ts`). In Preview their hand changes nothing of the app. It is
 set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
 Each turn is told the widgets (key, title, purpose) and that opening one that answers is preferred to drawing its own, a preference and not a rule; `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
-longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is the
-widget's variant: the runner keeps it for the conversation and the turn is told, until the widget is opened by key again. A variant is never stored with the app. Widgets name layers by id, so an
+longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is that
+panel's latest, as on any key. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;

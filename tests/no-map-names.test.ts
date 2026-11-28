@@ -20,6 +20,8 @@ import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildMapSystemPrompt } from "@agentic-workspace/app-agent/map-prompt.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { widgetSendParameters } from "@agentic-workspace/app-agent/widget-agent.js";
+import { buildWidgetSystemPrompt, buildWidgetTurnMessage } from "@agentic-workspace/app-agent/widget-prompt.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [
@@ -50,6 +52,10 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt({ sendTool: builderUi.name, uiContract: builderUi.prompt }),
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    // The widget-authoring agent: its prompt, what each run is told besides the map, and its send_ui.
+    buildWidgetSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    buildWidgetTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),
+    JSON.stringify(widgetSendParameters(sendUi)),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
     sendUi.description,
     JSON.stringify(sendUi.parameters),

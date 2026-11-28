@@ -9,7 +9,7 @@
  *
  * Panels belong to one conversation and live as long as it does: nothing here
  * is stored with the app, whose widgets are made again as they open
- * (`app-agent/widgets.ts`). Where a panel sits on screen is the page's, but
+ * (`app-agent/source.ts`). Where a panel sits on screen is the page's, but
  * for the app's layout, which the panels opened with it are set out by.
  */
 
