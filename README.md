@@ -156,7 +156,7 @@ last seen.
   request on the page.
 - **Widgets in turns** (11-26): "How often does an arrest follow a crime?" opened the closed
   "Arrests" widget by key in one model request (`send_ui {widget: "arrests"}`, 53 output tokens).
-  "for robberies only, in the Arrests panel" drew a variant on its key (59: 4 with an arrest, 55
+  "for robberies only, in the Arrests panel" drew its own answer on its key (59: 4 with an arrest, 55
   without, as REST says); "go back to the original" opened the widget by key again in one request.
 - **Two widgets at once** (11-26): "Add two widgets: crimes per district, and the ten most recent
   crimes" made both side by side in one builder turn, 23 s and 8 model requests, ending on the

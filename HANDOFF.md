@@ -34,13 +34,13 @@ conversation can still make anything else. Decided:
   has one. **A widget is a source that needs nothing outside itself**, named (key, title, purpose) and
   stored. Not an A2UI concept: the renderer draws both alike; A2UI macros are reuse of shape, not this.
 - **The author's, one for every user.** What differs per user is data, never structure; a user's
-  changes in a session (a variant placed under a widget's key) are not kept.
+  changes in a session (an answer placed under a widget's key) are not kept.
 - **No model-written conclusions, no map state, nothing true only when it was made** — refused when a
-  widget is taken (`captureWidget`): a number its queries do not ask; a date compared to a literal day;
+  widget is taken (`captureWidget`, in the source kernel `app-agent/source.ts`): a number its queries do not ask; a date compared to a literal day;
   a `base` of a feature result or one row; a button naming features by id, a row by position or a found
   place; a query near a found place. A base of a whole breakdown is its condition, and is kept.
-- **Made in the builder's conversation.** `draftWidget(widgets: [{instructions, key?}])` runs the app's agent
-  in author mode (`packages/app-agent`) once per widget, side by side, each on a session that moves nothing,
+- **Made in the builder's conversation.** `draftWidget(widgets: [{instructions, key?}])` runs the app's
+  widget-authoring agent (`app-agent/widget-agent.ts`) once per widget, side by side, each on a session that moves nothing,
   given the definition and the instructions only. It writes each as soon as it is made, the turn's writes
   one change with an Undo, like any part; Design opens each as it lands. All written, the builder's turn ends on the change's card and the
   app's assistant's sentences; one not made leaves the builder to say why.
@@ -51,15 +51,18 @@ conversation can still make anything else. Decided:
 - **Widgets name layers by id**: a map change drops them (said on the card).
 - No versioning while in development: an app saved with the earlier `start` loses those panels.
 
-Done: widgets, author mode, `draftWidget` and `removeWidget`, opening with no model (slice 1); the
+Done: widgets, their authoring agent, `draftWidget` and `removeWidget`, opening with no model (slice 1); the
 layout as a tree we own (splits with shares, tab groups, the map once), written by the author's hand in
 the preview and set out as the app opens (slice 2). An app saved with the earlier list layout is refused. A turn is told the widgets; `send_ui`
-takes `widget: key` to open one with no ui written; a variant placed on a widget's key lasts the
-conversation (slice 3). A faster `draftWidget`: widgets asked together are made
+takes `widget: key` to open one with no ui written (slice 3); an answer placed on a widget's key is
+that panel's latest, as on any key. A faster `draftWidget`: widgets asked together are made
 side by side, and the builder no longer replies after them (one model request fewer, and none between
-widgets); two live took 23 s and 8 requests. Design makes only what a write added or changed. A widget is one author-mode request: `send_ui` carries its queries (live, one
-widget 7–8 s and 2 requests, was 9–11 s and 3). Author-mode input is ~96% cached, so a shorter prompt
+widgets); two live took 23 s and 8 requests. Design makes only what a write added or changed. A widget is one authoring request: `send_ui` carries its queries (live, one
+widget 7–8 s and 2 requests, was 9–11 s and 3). Authoring input is ~96% cached, so a shorter prompt
 saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
+One source kernel (`app-agent/source.ts`) captures, opens, checks and derives sources; widget
+authoring is an agent of its own beside the answer agent, on the same harness and shared rules, its
+prompt unchanged in substance (no live drafting run since).
 The design flow is whole and has no Apply: each idea names the widgets it would open with; `writeApp`
 writes the app at once — parts, then two or three widgets made side by side into the preview, those it
 keeps by key where the author put them — as one change with an Undo, and Save is the one confirmation
@@ -79,9 +82,11 @@ waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 
 ## Open, in the order proposed
 
-1. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
+1. Offer a change to a panel's source through `send_ui` and draw the changed panel in place:
+   `deriveSource` is built and tested, not offered to the model.
+2. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
    Embeddings (Experience Builder's way) behind the same search only if it does not.
-2. Later candidates: apps as Portal items; streaming.
+3. Later candidates: apps as Portal items; streaming.
 
 ## Live runs
 

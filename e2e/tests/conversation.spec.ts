@@ -689,7 +689,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   const stubs = await stub(page, {
     model: [
       { call: "draftWidget", args: { widgets: [{ instructions: "How many cases there are of each type." }] } },
-      // The app's assistant, in author mode: the widget's queries with its surface, in one call.
+      // The app's widget-authoring agent: the widget's queries with its surface, in one call.
       { call: "send_ui", args: { queries: [byType], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
       { call: "draftWidget", args: { widgets: [{ instructions: "The same, fewest first." }] } },
       { call: "send_ui", args: { queries: [{ ...byType, description: "Cases per type, fewest first" }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", widget: { key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } } },
@@ -935,7 +935,7 @@ test("map ideas support both typed references and a choice the builder takes up,
 test("a draft is written whole and opens in Design at once, its widget made into it; its change folds with its Undo in sight; a write while previewing goes back to Design and the next preview starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
-  // The app's assistant, in author mode, making the widget the app opens with; on the other map, from its layer.
+  // The app's widget-authoring agent, making the widget the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { queries: [{ ...byType, layer }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ instructions: "How many cases there are of each type." }], say } });
   const stubs = await stub(page, {

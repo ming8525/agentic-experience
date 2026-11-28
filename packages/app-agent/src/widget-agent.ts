@@ -1,0 +1,132 @@
+/**
+ * The app's widget-authoring agent: makes one widget for the app's author,
+ * from their instructions, on the harness it shares with the answer agent
+ * (`surface-turn.ts`). The builder drafts every widget with it.
+ *
+ * Its `send_ui` names the widget and comes with the queries the surface binds,
+ * which are asked as the model's own calls would be, in the one call: one model
+ * request per widget, and a system prompt that is the same for every widget of
+ * an app, so it is cached. The call is refused unless the source kernel
+ * captures a widget from it that holds on any day (`source.ts`). Its session is
+ * still, so the tools that change the map are not offered.
+ */
+
+import type { SendUi } from "@agentic-workspace/a2ui/express.js";
+import {
+  MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
+} from "@agentic-workspace/definition/app-definition.js";
+import { resultId } from "@agentic-workspace/map/results.js";
+import { captureWidget, openSource } from "./source.js";
+import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
+import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./widget-prompt.js";
+
+export type { WidgetRequest };
+
+const WIDGET_PARAMETER = {
+  type: "object",
+  description: "The widget this surface makes: required.",
+  properties: {
+    key: { type: "string", description: "What the widget shows, as a short lowercase slug: letters, digits and hyphens." },
+    title: { type: "string", description: `Its tab, in the language of the author's instructions; at most ${MAX_PANEL_TITLE} characters.` },
+    purpose: { type: "string", description: `What it answers, in one sentence; at most ${MAX_WIDGET_PURPOSE} characters.` },
+    follows: {
+      type: "array",
+      items: { type: "string", enum: [...REFRESH_ON] },
+      description: "filter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
+        + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
+    },
+  },
+  required: ["key", "title", "purpose"],
+  additionalProperties: false,
+};
+
+/** The queries a widget's surface binds, asked with it, as the stored widget will be. */
+const QUERIES_PARAMETER = {
+  type: "array",
+  minItems: 1,
+  maxItems: MAX_WIDGET_QUERIES,
+  items: { type: "object", description: "queryFeatures' arguments, as you would call it.", additionalProperties: true },
+  description: "The widget's queries, in order: their results are r1, r2… in the ui, and a later one may name an earlier one"
+    + " (base). Each is asked as a queryFeatures call would be, before the surface is checked.",
+};
+
+/** `send_ui`'s parameters for a widget: the surface, its queries and its name. */
+export function widgetSendParameters(sendUi: SendUi): object {
+  const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
+  return { ...base, properties: { ...base.properties, queries: QUERIES_PARAMETER, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "queries", "widget"] };
+}
+
+/** The queries a call gives, as a widget keeps them; throws what to fix when they are missing or malformed. */
+function queriesOf(args: unknown): Widget["queries"] {
+  const queries = (args as { queries?: unknown } | null)?.queries;
+  if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
+    throw new Error(`queries is missing: give the widget's 1 to ${MAX_WIDGET_QUERIES} queries, queryFeatures' arguments in order, with the ui binding them as r1, r2…`);
+  }
+  const bad = queries.findIndex((query) => !query || typeof query !== "object" || Array.isArray(query));
+  if (bad >= 0) throw new Error(`queries[${bad}] is not queryFeatures' arguments`);
+  return queries.map((args: Record<string, unknown>, index) => ({ id: resultId(index + 1), args }));
+}
+
+/** The widget a call names; throws what to fix when it is missing or malformed. */
+function namedOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows"> {
+  const widget = (args as { widget?: unknown } | null)?.widget;
+  if (!widget || typeof widget !== "object") throw new Error("widget is missing: give widget {key, title, purpose} with the surface");
+  const { key, title, purpose, follows } = widget as Record<string, unknown>;
+  const on = checkRefreshOn(follows, "widget.follows");
+  return { key: checkPanelKey(key, "widget"), title: checkPanelTitle(title, "widget"), purpose: checkPurpose(purpose, "widget"), ...(on ? { follows: on } : {}) };
+}
+
+/** The Express a call gives, as a string or under `ui`. */
+const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+
+export type WidgetAgentOptions = SurfaceAgentOptions;
+
+/** A widget made, with what the model said of it; or only what it said, when it made none. */
+export interface WidgetOutcome {
+  readonly text: string;
+  readonly widget?: Widget;
+}
+
+export interface WidgetAgent {
+  readonly systemPrompt: string;
+  generate(request: WidgetRequest, signal?: AbortSignal): Promise<WidgetOutcome>;
+}
+
+export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
+  const { session } = options;
+  // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
+  if (!session.still) throw new Error("A widget agent needs a still session (createMapSession's `still`).");
+  const agent = createSurfaceAgent(options, "a widget agent");
+  const { sendUi } = agent;
+  const parameters = widgetSendParameters(sendUi);
+  const systemPrompt = buildWidgetSystemPrompt({
+    intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,
+  });
+
+  return {
+    systemPrompt,
+    async generate(request, signal) {
+      const played = await agent.play<{ readonly widget: Widget }>({
+        message: buildWidgetTurnMessage(request),
+        parameters,
+        /** The widget the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
+        accept: async (args, ask) => {
+          const { follows, ...meta } = namedOf(args);
+          const ui = uiOf(args);
+          const made = await openSource({ queries: queriesOf(args), ui: typeof ui === "string" ? ui : "", ...(follows ? { follows } : {}) },
+            { session, sendUi, surfaceId: request.surfaceId, ask });
+          // A new widget takes a key of its own; a changed one keeps its own.
+          const key = request.revise?.key ?? meta.key;
+          if (!request.revise && request.have.some((other) => other.key === key)) {
+            throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
+          }
+          const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}) }, session);
+          if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+          return { messages: made.messages, ui: made.ui, widget: taken.widget };
+        },
+        acceptedReply: (made) => `Widget "${made.widget.key}" accepted.`,
+      }, systemPrompt, signal);
+      return { text: played.text, ...(played.made ? { widget: played.made.widget } : {}) };
+    },
+  };
+}

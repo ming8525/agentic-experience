@@ -199,3 +199,21 @@ test("only packages/a2ui touches the official A2UI packages", () => {
   }
   assert.deepEqual(violations, []);
 });
+
+test("only the source kernel opens or captures a source", () => {
+  // Opening asks a kept query again (`replay`) and renumbers it; capturing reads how a result was asked (`askedOf`),
+  // renumbers it and makes it a widget (`checkWidget`). A second path doing any of these would skip the kernel's checks.
+  const KERNEL = "packages/app-agent/src/source.ts";
+  /** Where each is defined, and so may name it. */
+  const DEFINED = ["packages/map/src/session.ts", "packages/map/src/results.ts", "packages/definition/src/app-definition.ts"];
+  const OPERATIONS = /\.replay\(|\.askedOf\(|\brenamedHandles\b|\brenamedResultsIn\b|\bcheckWidget\(/;
+  const violations: string[] = [];
+  for (const layer of LAYERS) {
+    for (const file of sourceFiles(path.join(ROOT, "packages", layer))) {
+      const relative = path.relative(ROOT, file).split(path.sep).join("/");
+      if (relative === KERNEL || DEFINED.includes(relative)) continue;
+      if (OPERATIONS.test(readFileSync(file, "utf8"))) violations.push(relative);
+    }
+  }
+  assert.deepEqual(violations, []);
+});

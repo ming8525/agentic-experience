@@ -85,7 +85,7 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
 const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
-/** The app's assistant, in author mode, sending a widget whole: a breakdown of `layer` by `field`, a surface binding it, and its name. */
+/** The app's widget-authoring agent, sending a widget whole: a breakdown of `layer` by `field`, a surface binding it, and its name. */
 const widgetMade = (layer: string, field: string, key: string, say?: string): ScriptStep => ({ calls: "send_ui", args: {
   queries: [{ layer, description: `各${field}数`, groupBy: [field], statistics: [{ type: "count", as: "count" }] }],
   ui: `row = Text($${field})\nroot = List(_template($/results/r1/rows, row))`,
@@ -364,13 +364,13 @@ test("the author is told when the app's model sees the map only in part — whic
   assert.match(mapFit(many)!, /^This map is too large for the app's assistant: even outlined, its 60 layers do not fit[^]*the largest are “Census 0” \(400 fields\), “Census 1” \(400 fields\), “Census 2” \(400 fields\)\.$/);
 });
 
-test("a widget is made by the app's assistant in author mode, from the builder's instructions only, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its widgets", async () => {
+test("a widget is made by the app's widget-authoring agent, from the builder's instructions only, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its widgets", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const { runner, model, state, access, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }] } },
-    // The app's assistant, in author mode: the widget's queries with its surface, in one call.
+    // The app's widget-authoring agent: the widget's queries with its surface, in one call.
     { calls: "send_ui", args: { queries: [BY_TYPE], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "各类型案件", purpose: "哪种案件最多" }, say: "按类型列出案件数。" } },
     { calls: "removeWidget", args: { key: "types" } },
     { says: "已移除。" },

@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "An app's model at work on a map: its turns, the checks every surface it sends is held to, and widgets made again from what they were made of. Shared by the app and the builder, which drafts widgets with it.",
+  "description": "An app's model at work on a map: the answer agent, the widget-authoring agent, the checks every surface is held to, and the source kernel that captures and opens what surfaces are made of. Shared by the app and the builder, which drafts widgets with the authoring agent.",
   "exports": {
     "./*.js": "./src/*.ts"
   },
