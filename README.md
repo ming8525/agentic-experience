@@ -105,8 +105,9 @@ Covered, one journey per rule: sign-in across reloads, private layers given the 
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 `base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a widget drafted in the builder from the instructions only and
-opened with the saved app before any model call; a widget dragged below the map in the preview
-opening there, and one closed there opening from the Widgets menu, with no model call; choosing a map with no model call, app ideas, and a
+opened with the saved app before any model call; a widget dragged below the map in Design
+opening there, one closed there on demand, shown to still open and put back by hand, with no model call,
+and opened by key by the preview's assistant; choosing a map with no model call, app ideas, and a
 draft request whose widget is made before its card; a layer lacking a baseline capability; quoting an earlier answer.
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
@@ -151,13 +152,12 @@ last seen.
   in 2015). Saved and reopened, the app showed it before any model request.
 - **Arranging widgets** (11-26): in the preview, "Last 30 days" dragged below the map, the
   boundary moved and "Arrests" closed; the preview's conversation and map stayed. Saved as
-  `row[column[map 50, Last 30 days 50] 45, Crime types 55]`; the app opened so, and "Arrests"
-  came back from the Widgets menu (FALSE 105, TRUE 29), with no model request on the page.
+  `row[column[map 50, Last 30 days 50] 45, Crime types 55]`; the app opened so, with no model
+  request on the page.
 - **Widgets in turns** (11-26): "How often does an arrest follow a crime?" opened the closed
   "Arrests" widget by key in one model request (`send_ui {widget: "arrests"}`, 53 output tokens).
   "for robberies only, in the Arrests panel" drew a variant on its key (59: 4 with an arrest, 55
-  without, as REST says); closed, the Widgets menu brought the variant back with no model request;
-  "go back to the original" opened the widget by key again in one request.
+  without, as REST says); "go back to the original" opened the widget by key again in one request.
 - **Two widgets at once** (11-26): "Add two widgets: crimes per district, and the ten most recent
   crimes" made both side by side in one builder turn, 23 s and 8 model requests, ending on the
   change's card with no builder reply; the district breakdown's 22 rows sum to the layer's 134.

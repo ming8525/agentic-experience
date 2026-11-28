@@ -3,10 +3,11 @@
  *
  * The widgets its layout names are made again from their queries as the
  * conversation starts, set out together as the layout says, and then the
- * conversation's like any other panel. Any of its widgets opens again the same
- * way when the user asks for it (`open`). An answer set out on a widget's key
- * is what that widget shows for the rest of the conversation, the Widgets menu
- * included, until the widget itself is opened there again.
+ * conversation's like any other panel. The others are on demand: a turn opens
+ * one by key when it answers what the user asks (`send_ui`'s `widget`), and so
+ * does one the user closed and asks for again. An answer set out on a widget's
+ * key is what that widget shows for the rest of the conversation, and each turn
+ * is told so, until a turn opens the widget itself again.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -70,8 +71,6 @@ export interface ConversationWidgets {
   notes(): Record<string, string>;
   /** Sets an answer out under its key; one on a widget's key is what that widget shows from now on. */
   setOut(surfaceId: string): void;
-  /** Opens a widget again, as the Host places a panel; not while a turn runs. */
-  open(key: string): Promise<void>;
 }
 
 export function createConversationWidgets<S extends TurnSurface>(options: {
@@ -156,22 +155,5 @@ export function createConversationWidgets<S extends TurnSurface>(options: {
       ...[...variants].map(([key, from]) => [key, `in this conversation it shows one you drew: ${JSON.stringify(answers.get(from)!.title)}`]),
     ]),
     setOut,
-    async open(key) {
-      await started;
-      const widget = widgetOf(key);
-      if (!widget || transcript.getState().busy) return;
-      // What this conversation drew on its key is what it shows, until a turn opens the widget itself.
-      const variant = variants.get(key);
-      if (variant && canPlace()) {
-        setOut(variant);
-        return;
-      }
-      await whileBusy(async () => {
-        const { made: [surfaceId], failed: [failure] } = await makeEach([widget], widgets!.sendUi);
-        if (failure) said([failure]);
-        else if (canPlace()) setOut(surfaceId!);
-        else inChat(surfaceId!);
-      });
-    },
   };
 }

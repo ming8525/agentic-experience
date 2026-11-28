@@ -2,7 +2,9 @@
  * What a map app's page runs on its map, one stage at a time: the app's
  * conversation, or in the builder the map browsed, the Design view, or a
  * preview. Each stage has a workspace of its own and starts once the one before
- * is idle and let go, so nothing it left can answer into the next.
+ * is let go and idle: let go at once, a turn it was running is abandoned and
+ * what that turn would still do to the map is dropped, so nothing it left can
+ * answer into the next.
  *
  * A stage that runs the app (`fresh`) starts on the map as it opened, and so
  * does whatever comes after one (`MapPort.reset`): a preview never starts where
@@ -16,10 +18,10 @@ import type { OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import { createWorkspace, type Workspace } from "./ui/workspace.js";
 
 export interface StageRun {
-  /** Settles once nothing it started still changes the map. */
-  idle(): Promise<void>;
-  /** Stops following the map. */
+  /** Lets go of the map at once: what it is running stops, and nothing it would still do reaches the map. */
   dispose(): void;
+  /** Settles once nothing it started still changes the map; asked once it is let go. */
+  idle(): Promise<void>;
 }
 
 export interface Stage<S, R> {
@@ -67,8 +69,8 @@ export function useStage<S extends { dispose(): void }, R extends StageRun>(
     setStage({ opened, name, workspace, state: "waiting" });
     record.chain = record.chain.then(async (previous) => {
       if (previous) {
-        await previous.idle();
         previous.dispose();
+        await previous.idle();
       }
       // Its panels' surfaces go with it; the page shows this stage's workspace by now.
       record.shown?.clear();

@@ -214,8 +214,9 @@ function describeWidgets(widgets: readonly Widget[], notes: Readonly<Record<stri
 function offerWidgets(widgets: readonly Widget[], notes: Readonly<Record<string, string>> | undefined, placing: boolean): string {
   return [
     describeWidgets(widgets, notes),
-    "Its author made them; each is made again from the map's data when it opens. When one answers what the user asks, open it"
-    + ` rather than drawing your own: ${SEND_UI_TOOL} with widget, its key, and a sentence, and no ui.`
+    "Its author made them; each is made again from the map's data when it opens. Some open with the app; the others, and one"
+    + " the user closed, open only when you open them. When one answers what the user asks, open it rather than drawing your own:"
+    + ` ${SEND_UI_TOOL} with widget, its key, and a sentence, and no ui. When none does, answer as you would without them.`
     + (placing
       ? " To show one differently — another grouping, a condition, more rows — draw your own and place it on the widget's key:"
         + " the widget shows yours for the rest of this conversation, until you open it by key again."

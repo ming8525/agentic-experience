@@ -48,6 +48,8 @@ export interface FakeMap extends MapPort {
   moveView(extent: ViewExtent): void;
   /** The user clicks the map, on a feature or on nothing. */
   click(hit: { readonly layerId: string; readonly objectId: number } | null): void;
+  /** How many follow the user's clicks now. */
+  clickFollowers(): number;
 }
 
 /** A geocoder's best answer for a landmark near the sample map: a point, with an extent to show it in. */
@@ -121,6 +123,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       clickListeners.add(listener);
       return () => clickListeners.delete(listener);
     },
+    clickFollowers: () => clickListeners.size,
     click(hit) {
       for (const listener of clickListeners) listener(hit);
     },

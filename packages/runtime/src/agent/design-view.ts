@@ -5,6 +5,11 @@
  * There is no conversation: a widget that does not open is left out and said
  * here, and its buttons answer nothing.
  *
+ * A widget outside the layout is on demand: still the app's, opened when a turn
+ * opens it by key. It is listed rather than set out, and made the same way, to
+ * see that it still opens (`onDemand`); the author puts it back in the layout by
+ * hand.
+ *
  * Shown again as the builder writes, what is open and unchanged stays as it
  * is; the rest is made, or taken away, and set out as the layout says. What
  * the author's own hand arranged is already shown (`arranged`).
@@ -23,6 +28,15 @@ export interface DesignWidgets {
   readonly layout?: LayoutNode;
 }
 
+/** A widget outside the layout, and whether it still opens as a turn would open it. */
+export interface OnDemandWidget {
+  readonly key: string;
+  readonly title: string;
+  /** Unknown while it is being made. */
+  readonly opens?: boolean;
+  readonly reason?: string;
+}
+
 export interface DesignView {
   /** The draft's widgets and layout, set out; settles once they are. */
   show(next: DesignWidgets): Promise<void>;
@@ -30,6 +44,8 @@ export interface DesignView {
   arranged(layout: LayoutNode | undefined): void;
   /** The widgets of the layout that did not open, and why. */
   failed(): readonly WidgetFailure[];
+  /** The widgets outside the layout, in the app's order. */
+  onDemand(): readonly OnDemandWidget[];
   /** Whether widgets are being made now. */
   busy(): boolean;
   subscribe(listener: () => void): () => void;
@@ -48,6 +64,7 @@ export function createDesignView<S extends TurnSurface>(options: {
   /** What is shown, or being set out: by value, as the draft is written anew each time. */
   let shown: { readonly widgets: string; readonly layout: string; readonly made: readonly Widget[] } = { widgets: "[]", layout: "null", made: [] };
   let failed: readonly WidgetFailure[] = [];
+  let onDemand: readonly OnDemandWidget[] = [];
   let making = 0;
   let disposed = false;
   let opened = 0;
@@ -77,6 +94,31 @@ export function createDesignView<S extends TurnSurface>(options: {
     const set = outcome.made.flatMap((surfaceId) => panels.panelOf(surfaceId) ?? []);
     if (next.layout && (set.length > 0 || relayout)) workspace.open(set, next.layout);
     set.forEach(panels.settle);
+    await check(next.widgets.filter((widget) => !keys.includes(widget.key)), unchanged);
+  }
+
+  /** The widgets outside the layout, each made as a turn would open it, unless it was and is unchanged; never set out. */
+  async function check(demand: readonly Widget[], unchanged: (key: string) => boolean): Promise<void> {
+    const known = new Map(onDemand.filter(({ key }) => unchanged(key)).map((each) => [each.key, each]));
+    onDemand = demand.map(({ key, title }) => known.get(key) ?? { key, title });
+    changed();
+    for (const widget of demand.filter(({ key }) => !known.has(key))) {
+      const { failed: [failure] } = await makeWidgets([widget], { session, sendUi, answers: new Map(), next: () => `design-${++opened}` });
+      if (disposed) return;
+      onDemand = onDemand.map((each) => (each.key === widget.key ? { ...each, opens: !failure, ...(failure ? { reason: failure.reason } : {}) } : each));
+      changed();
+    }
+  }
+
+  /** In turn: each run over what the one before set out. */
+  function inTurn(run: () => Promise<void>): Promise<void> {
+    making += 1;
+    changed();
+    queue = queue.then(run).catch(() => undefined).finally(() => {
+      making -= 1;
+      if (!disposed) changed();
+    });
+    return queue;
   }
 
   return {
@@ -86,19 +128,21 @@ export function createDesignView<S extends TurnSurface>(options: {
       const before = shown.made;
       const relayout = layout !== shown.layout;
       shown = { widgets, layout, made: next.widgets };
-      making += 1;
-      changed();
-      // In turn: each set out over the one before.
-      queue = queue.then(() => setOut(next, before, relayout)).catch(() => undefined).finally(() => {
-        making -= 1;
-        if (!disposed) changed();
-      });
-      return queue;
+      return inTurn(() => setOut(next, before, relayout));
     },
     arranged(layout) {
+      const was = layoutKeys(JSON.parse(shown.layout) as LayoutNode | null ?? undefined);
       shown = { ...shown, layout: JSON.stringify(layout ?? null) };
+      // A widget the author's hand closed is on demand now; a drag changes nothing of that.
+      const keys = layoutKeys(layout), made = shown.made;
+      if (was.length === keys.length && was.every((key) => keys.includes(key))) return;
+      void inTurn(async () => {
+        failed = failed.filter(({ key }) => keys.includes(key));
+        await check(made.filter((widget) => !keys.includes(widget.key)), () => true);
+      });
     },
     failed: () => failed,
+    onDemand: () => onDemand,
     busy: () => making > 0,
     subscribe(listener) {
       listeners.add(listener);

@@ -196,8 +196,13 @@ export interface MapSession {
    * whose features are exactly what its layer's filter keeps.
    */
   chosenRows(id: string): number[];
-  /** Stops following the user's clicks on the map: the session's conversation is over, and the map goes on to another. */
+  /**
+   * Lets go of the map, at once: the session's conversation is over, and the map goes on to another. It stops
+   * following the user's clicks, and whatever a tool still running would do to the map is dropped.
+   */
   dispose(): void;
+  /** Settles once nothing the session asked of the map is still changing it. */
+  idle(): Promise<void>;
 }
 
 // --- reading a model's arguments ------------------------------------------
@@ -389,8 +394,8 @@ export interface MapSessionOptions {
   readonly describeFirst?: readonly string[];
   /**
    * The map is someone else's to move, and what is asked is asked again later with nothing of this session (the builder
-   * drafting a widget beside the Design view): queries neither highlight nor zoom, actions are refused, and only the tools
-   * `OFFERED_STILL` names are offered.
+   * drafting a widget beside the Design view): queries neither highlight nor zoom, the user's clicks select nothing, actions
+   * are refused, and only the tools `OFFERED_STILL` names are offered.
    */
   readonly still?: boolean;
 }
@@ -401,7 +406,35 @@ const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) =
   setLayerFilter: (args) => [args["layer"], record(args["spatial"])["layer"]],
 };
 
-export function createMapSession(port: MapPort, options: MapSessionOptions = {}): MapSession {
+/** What a session may do to the map. */
+type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "openTool" | "highlight" | "goTo" | "showPlace">;
+
+/**
+ * The map as a session moves it: once the session is let go (`stopped`), what it would still do is dropped, and what it
+ * started is counted until it settles.
+ */
+function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promise<unknown>>): MapPort {
+  const track = (move: () => Promise<void>): Promise<void> => {
+    if (stopped()) return Promise.resolve();
+    const running = move().finally(() => moving.delete(running));
+    moving.add(running);
+    return running;
+  };
+  const moves: MapMoves = {
+    setFilter: (layerId, filter) => track(() => port.setFilter(layerId, filter)),
+    setVisible: (layerId, visible) => { if (!stopped()) port.setVisible(layerId, visible); },
+    openTool: (tool) => { if (!stopped()) port.openTool(tool); },
+    highlight: (layerId, objectIds) => track(() => port.highlight(layerId, objectIds)),
+    goTo: (layerId, target) => track(() => port.goTo(layerId, target)),
+    showPlace: (place) => track(() => port.showPlace(place)),
+  };
+  return new Proxy(port, { get: (target, key) => (key in moves ? moves[key as keyof MapMoves] : Reflect.get(target, key)) });
+}
+
+export function createMapSession(given: MapPort, options: MapSessionOptions = {}): MapSession {
+  let disposed = false;
+  const moving = new Set<Promise<unknown>>();
+  const port = stoppablePort(given, () => disposed, moving);
   const results = createResultStore();
   const describeFirst = new Set(options.describeFirst ?? []);
   /** What is highlighted now, so a turn can be told and a panel can mark it. */
@@ -422,8 +455,9 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
     for (const listener of highlightListeners) listener();
   }
 
-  // A feature the user clicks on the map is selected, as a row clicked would be; a click on nothing clears it.
-  const unfollowClicks = port.onFeatureClick((hit) => {
+  // A feature the user clicks on the map is selected, as a row clicked would be; a click on nothing clears it. A still
+  // session selects nothing: the map and its clicks are someone else's.
+  const unfollowClicks = options.still ? () => undefined : port.onFeatureClick((hit) => {
     const next = hit ? { layerId: hit.layerId, objectIds: [hit.objectId], from: `clicked on the map: objectId ${hit.objectId}` }
       : highlighted && { layerId: highlighted.layerId, objectIds: [] };
     if (next) void mark(next).catch(() => undefined);
@@ -1493,8 +1527,12 @@ export function createMapSession(port: MapPort, options: MapSessionOptions = {})
       return () => highlightListeners.delete(listener);
     },
     dispose() {
+      disposed = true;
       unfollowClicks();
       highlightListeners.clear();
+    },
+    async idle() {
+      while (moving.size > 0) await Promise.allSettled([...moving]);
     },
     async describeState(selected) {
       const view = port.viewState();

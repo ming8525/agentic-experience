@@ -743,7 +743,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
 });
 
-test("what the author arranges in Design is the app's layout and is saved; a preview runs the app afresh each time it is entered, and nothing done there reaches the draft or Design", async ({ page }) => {
+test("what the author arranges in Design is the app's layout and is saved; a widget closed there is on demand, still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand widget by key, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
   const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
@@ -753,7 +753,7 @@ test("what the author arranges in Design is the app's layout and is saved; a pre
   ];
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
-    model: [{ say: "Battery is the most common." }],
+    model: [{ call: "send_ui", args: { widget: "types", say: "Battery is the most common." } }],
   });
   await seedCredential(page);
   await page.addInitScript(({ key, map, widgets }) => {
@@ -779,12 +779,18 @@ test("what the author arranges in Design is the app's layout and is saved; a pre
   const box = (await map.boundingBox())!;
   await pane.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect(save).toBeEnabled();
-  // Closed: it no longer opens with the app.
+  // Closed: it no longer opens with the app, and is on demand, not deleted; made with no model, it still opens.
   await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
+  const onDemand = design.getByRole("region", { name: "Widgets on demand" });
+  await expect(onDemand).toContainText("Closing a widget here keeps it in the app, on demand");
+  await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Cases per type");
+  await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Opens");
+  await expect(panelOf("types")).toHaveCount(0);
   await save.click();
-  const storedLayout = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition.layout, key);
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   const arranged = { split: "column", parts: [{ map: true, share: expect.any(Number) }, { tabs: ["again"], share: expect.any(Number) }] };
-  expect(await storedLayout()).toEqual(arranged);
+  expect((await stored()).layout).toEqual(arranged);
+  expect((await stored()).widgets.map((widget: { key: string }) => widget.key)).toEqual(["types", "again"]);
 
   // Preview: the app as its users open it, a conversation of its own.
   await page.getByRole("button", { name: "Preview", exact: true }).click();
@@ -792,11 +798,12 @@ test("what the author arranges in Design is the app's layout and is saved; a pre
   await expect(tryApp).toBeEnabled();
   await expect(panelOf("again")).toContainText("ROBBERY");
   await expect(panelOf("types")).toHaveCount(0);
+  // The app's assistant opens the on-demand widget by key when it answers, made with no ui written; there is no menu.
+  await expect(preview.getByRole("combobox", { name: "Open a widget" })).toHaveCount(0);
   await tryApp.fill("Which type is most common?"); await tryApp.press("Enter");
   await expect(preview.getByText("Battery is the most common.")).toBeVisible();
-  // What the author's hand does in the preview is not the app's.
-  await preview.getByRole("combobox", { name: "Open a widget" }).selectOption("types");
   await expect(panelOf("types")).toContainText("BATTERY");
+  // What the author's hand does in the preview is not the app's.
   const againTab = pane.locator(".dv-tab", { hasText: "Types again" });
   await againTab.click();
   await againTab.getByRole("button", { name: /close/i }).click();
@@ -810,7 +817,7 @@ test("what the author arranges in Design is the app's layout and is saved; a pre
   await expect(panelOf("types")).toHaveCount(0);
   await expect(pane.getByText("Battery is the most common.")).toHaveCount(0);
   await expect(save).toBeDisabled();
-  expect(await storedLayout()).toEqual(arranged);
+  expect((await stored()).layout).toEqual(arranged);
   // Entered again, the preview is a new run: nothing of the last one, its conversation or its panels.
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(tryApp).toBeEnabled();
@@ -820,15 +827,29 @@ test("what the author arranges in Design is the app's layout and is saved; a pre
   await expect(preview.getByText("Battery is the most common.")).toHaveCount(0);
   expect(await sameView!.evaluate((element) => element.isConnected), "the map is not mounted again").toBe(true);
 
+  // Put back in Design by hand, with no model: it opens with the app again, a change Save keeps.
+  await page.getByRole("button", { name: "Design", exact: true }).click();
+  await design.getByRole("region", { name: "Widgets on demand" }).getByRole("button", { name: "Open with the app" }).click();
+  await expect(panelOf("types")).toContainText("BATTERY");
+  await expect(design.getByRole("region", { name: "Widgets on demand" }).locator("li")).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  await save.click();
+  expect(layoutKeysOf((await stored()).layout).sort()).toEqual(["again", "types"]);
+
   await page.goto("/?app=arranged");
   const below = page.locator('.workspace-panel[data-panel="again"]');
   await expect(below).toContainText("ROBBERY");
   expect((await below.boundingBox())!.y).toBeGreaterThan((await page.getByTestId("map").boundingBox())!.y + 40);
-  await expect(page.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Open a widget" }).selectOption("types");
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(page.getByRole("combobox", { name: "Open a widget" })).toHaveCount(0);
   expect(stubs.modelRequests, "only the preview's question asked the model").toHaveLength(1);
 });
+
+/** The keys a stored layout opens. */
+function layoutKeysOf(layout: unknown): string[] {
+  const node = layout as { tabs?: string[]; parts?: unknown[] } | null;
+  return !node ? [] : node.tabs ? [...node.tabs] : (node.parts ?? []).flatMap(layoutKeysOf);
+}
 
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
   const ideas = "Explore app ideas";

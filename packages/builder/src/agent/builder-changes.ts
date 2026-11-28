@@ -57,7 +57,7 @@ function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS
     guidance: parts.guidance,
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
-    widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : ""}`).join(" · ") || "None",
+    widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : " (on demand)"}`).join(" · ") || "None",
   };
 }
 
