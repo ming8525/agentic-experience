@@ -4,6 +4,7 @@ import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage }
 import { createFilesystemMiddleware, StateBackend } from 'deepagents/browser';
 import { ArcGISResponsesModel, ArcGISResponsesError, type ArcGISResponsesConfig, type ArcGISResponsesCallOptions } from '@agentic-workspace/core/model/arcgis-responses-model.js';
 import { RESPONSES_LIMITS, type JSONObject, type ResponsesErrorCode } from '@agentic-workspace/core/model/responses-protocol.js';
+import { watchModelUsage, type ModelUsage } from '@agentic-workspace/core/model/model-usage.js';
 
 // Local fetch stubs and real SDK message/tool types only; never real credentials or services.
 const TOKEN = 'synthetic-token-DO-NOT-USE-AS-A-CREDENTIAL';
@@ -185,7 +186,7 @@ test('a non-conforming config or request is refused rather than repaired, before
   assert.equal(requests.length, 0);
 });
 
-test('the current token never reaches fetch, and a response that echoes it fails the whole turn', async () => {
+test('the current token never reaches fetch, and a response that echoes it fails the whole turn; the usage record, watched, holds only numbers and names', async () => {
   const replayAI = new AIMessage({
     content: 'Reading.',
     tool_calls: [{ type: 'tool_call', name: 'read_file', id: 'call_read', args: { label: TOKEN } }],
@@ -219,6 +220,38 @@ test('the current token never reaches fetch, and a response that echoes it fails
     }), safeError('credential_echo'));
     assert.equal(outputs, 0, 'no AI message reaches the model completion callback');
     assert.equal(requests.length, 1);
+  }
+
+  // Watched, a labelled turn reports each round: its tokens, or how it failed, and the service's code only when it is an
+  // identifier; never the token, a header, or anything asked or answered. An unlabelled model reports nothing.
+  const entries: ModelUsage[] = [];
+  const unwatch = watchModelUsage((usage) => entries.push(usage));
+  try {
+    const usage = { input_tokens: 1200, input_tokens_details: { cached_tokens: 1024 }, output_tokens: 30, output_tokens_details: { reasoning_tokens: 0 } };
+    const errorBody = (code: string) => () => new Response(JSON.stringify({ error: { code, message: `asked-marker ${TOKEN}` } }), { status: 400 });
+    const { fetch } = stubFetch([
+      completed([textItem('answered-marker')], { usage }),
+      errorBody('invalid_encrypted_content'), errorBody(TOKEN), errorBody('a message, not a code'),
+      completed([textItem(`echo ${TOKEN}`)], { usage }),
+      completed([textItem()], { usage }),
+    ]);
+    const turn = createModel({ fetch }).forTurn({ conversation: 'app', agent: 'answer' });
+    const asked = [new HumanMessage('asked-marker')];
+    await turn.invoke(asked, { callbacks: [] });
+    for (let i = 0; i < 3; i++) await assert.rejects(turn.invoke(asked, { callbacks: [] }), safeError('http_error'));
+    await assert.rejects(turn.invoke(asked, { callbacks: [] }), safeError('credential_echo'));
+    await createModel({ fetch }).invoke(asked, { callbacks: [] });
+    assert.deepEqual(entries.map(({ ms, ...entry }) => (assert.ok(ms >= 0), entry)), [
+      { conversation: 'app', agent: 'answer', round: 1, ok: true, status: 200, inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 2, ok: false, code: 'http_error', status: 400, serviceCode: 'invalid_encrypted_content', retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 3, ok: false, code: 'http_error', status: 400, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 4, ok: false, code: 'http_error', status: 400, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 5, ok: false, code: 'credential_echo', status: 200, inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
+    ]);
+    const recorded = JSON.stringify(entries);
+    for (const secret of [TOKEN, 'Bearer', 'marker', 'Authorization']) assert.ok(!recorded.includes(secret), secret);
+  } finally {
+    unwatch();
   }
 });
 

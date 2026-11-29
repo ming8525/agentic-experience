@@ -6,9 +6,9 @@
  * adds is the part an SDK cannot do for us — ArcGIS header auth with a per-call
  * token, an exact-token echo guard in both directions, hard size limits, a few
  * waits for a busy service (429), a fixed safe error vocabulary, fail-closed validation of the raw response before the
- * SDK is allowed to parse it, and dropping reasoning from the replayed history
- * because the ArcGIS gateway cannot verify its own encrypted reasoning
- * (`stripReasoningFromReplay`).
+ * SDK is allowed to parse it, dropping reasoning from the replayed history
+ * (`stripReasoningFromReplay`), and each request's usage for a development
+ * listener (`model-usage.ts`).
  */
 import { ChatOpenAI, ChatOpenAIResponses, type ChatOpenAICallOptions } from "@langchain/openai";
 import type { BaseMessage } from "@langchain/core/messages";
@@ -19,6 +19,7 @@ import {
   ArcGISResponsesError, assertNotAborted, assertNoCredential, assertValidResponsePayload, fail,
   isAuthenticationCode, isPermissionCode, record, RESPONSES_LIMITS,
 } from "./responses-protocol.js";
+import { reportModelUsage, serviceCodeOf, tokenCount, usageWatched, type UsageLabel } from "./model-usage.js";
 
 export { ArcGISResponsesError, assertNotAborted } from "./responses-protocol.js";
 
@@ -29,6 +30,8 @@ export interface ArcGISResponsesConfig {
   /** The service refused `token`. Resolves true when one retry with a new token is worth it. */
   onAuthenticationRejected?: (token: string) => Promise<boolean>;
   fetch?: typeof globalThis.fetch;
+  /** Whose requests these are, for the usage record (`model-usage.ts`); unlabelled requests are not reported. */
+  usage?: UsageLabel;
 }
 export type ArcGISResponsesCallOptions = ChatOpenAICallOptions;
 
@@ -169,6 +172,14 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   }).then(() => assertNotAborted(signal));
 }
 
+/** What a watched request saw, for its usage entry: numbers and codes only. */
+interface Seen {
+  retries: number;
+  status?: number;
+  serviceCode?: string;
+  usage?: unknown;
+}
+
 function createHardenedFetch(
   config: ArcGISResponsesConfig,
   endpoint: string,
@@ -176,7 +187,40 @@ function createHardenedFetch(
 ): typeof globalThis.fetch {
   const baseFetch = config.fetch ?? globalThis.fetch.bind(globalThis);
   const getToken = config.getArcGISToken;
+  const label = config.usage;
   return async (input, init) => {
+    if (!label || !usageWatched()) return request(input, init);
+    const round = state.calls;
+    const started = Date.now();
+    const seen: Seen = { retries: 0 };
+    const report = (error?: unknown) => {
+      const usage = record(seen.usage) ? seen.usage : {};
+      const counts = {
+        inputTokens: tokenCount(usage.input_tokens),
+        cachedInputTokens: tokenCount(record(usage.input_tokens_details) ? usage.input_tokens_details.cached_tokens : undefined),
+        outputTokens: tokenCount(usage.output_tokens),
+        reasoningTokens: tokenCount(record(usage.output_tokens_details) ? usage.output_tokens_details.reasoning_tokens : undefined),
+      };
+      reportModelUsage({
+        conversation: label.conversation, agent: label.agent, round, ok: error === undefined,
+        ...(error === undefined ? {} : { code: error instanceof ArcGISResponsesError ? error.code : "network" as const }),
+        ...(seen.status !== undefined ? { status: seen.status } : {}),
+        ...(seen.serviceCode ? { serviceCode: seen.serviceCode } : {}),
+        ...Object.fromEntries(Object.entries(counts).filter(([, value]) => value !== undefined)),
+        retries: seen.retries, ms: Date.now() - started,
+      });
+    };
+    try {
+      const response = await request(input, init, seen);
+      report();
+      return response;
+    } catch (error) {
+      report(error);
+      throw error;
+    }
+  };
+
+  async function request(input: Parameters<typeof globalThis.fetch>[0], init: RequestInit | undefined, seen?: Seen): Promise<Response> {
     const signal = init?.signal ?? undefined;
     assertNotAborted(signal);
     // The SDK must not be able to retarget the request, stream it, or send a body we have not read.
@@ -198,6 +242,7 @@ function createHardenedFetch(
           const wait = error.waitMs ?? BUSY_WAITS_MS[busy];
           if (busy++ === BUSY_WAITS_MS.length || wait === undefined || wait > MAX_BUSY_WAIT_MS) throw new ArcGISResponsesError("rate_limited");
           await pause(wait, signal);
+          if (seen) seen.retries += 1;
           continue;
         }
         if (!(error instanceof ArcGISResponsesError) || error.code !== "authentication" || !config.onAuthenticationRejected) throw error;
@@ -206,6 +251,7 @@ function createHardenedFetch(
         assertNotAborted(signal);
         if (!retry || refreshed) throw error;
         refreshed = true;
+        if (seen) seen.retries += 1;
       }
     }
 
@@ -229,13 +275,20 @@ function createHardenedFetch(
         throw new ArcGISResponsesError("network");
       }
       assertNotAborted(signal);
+      if (seen) seen.status = response.status;
       if (response.status === 429) throw new ServiceBusy(retryAfterMs(response.headers.get("retry-after")));
       if (!response.ok) {
-        // Do not read error bodies, statusText or the response URL into an error.
+        // Do not read error bodies, statusText or the response URL into an error. Watched, only the
+        // service's error code is read, for the usage record; it never reaches the error.
+        if (seen) seen.serviceCode = await errorCodeOf(response, token, signal);
         throw new ArcGISResponsesError(isPermissionCode(response.status) ? "permission" : isAuthenticationCode(response.status) ? "authentication" : "http_error");
       }
       const payload = await readPayload(response, signal);
       assertNotAborted(signal);
+      if (seen && record(payload)) {
+        seen.usage = payload.usage;
+        if (record(payload.error)) seen.serviceCode = serviceCodeOf(payload.error.code, token);
+      }
       const validated = assertValidResponsePayload(payload, new Set(state.toolNames));
       // Check all payload metadata, the joined assistant text and decoded arguments
       // before the SDK builds an AIMessage.
@@ -246,7 +299,18 @@ function createHardenedFetch(
       // validation and another to parsing.
       return new Response(JSON.stringify(validated.payload), { status: 200, headers: { "Content-Type": "application/json" } });
     }
-  };
+  }
+
+  /** The service's error code in an error body, read bounded, or nothing. */
+  async function errorCodeOf(response: Response, token: string, signal: AbortSignal | undefined): Promise<string | undefined> {
+    try {
+      const payload = await readPayload(response, signal);
+      return record(payload) && record(payload.error) ? serviceCodeOf(payload.error.code, token) : undefined;
+    } catch {
+      assertNotAborted(signal);
+      return undefined;
+    }
+  }
 
   async function readToken(signal: AbortSignal | undefined): Promise<string> {
     let token: string;
@@ -302,13 +366,19 @@ function normalizeToolChoice(choice: unknown, tools: readonly unknown[] | undefi
 /**
  * Reasoning items are dropped from the record the next request replays.
  *
- * `aimodelsdev.arcgis.com` load-balances `/responses` across at least two
- * backends with no session affinity — a success carries `server:
- * Microsoft-IIS/10.0`, a failure `server: istio-envoy` with `x-ms-region: South
- * Central US`. A ZDR encrypted-reasoning blob is bound to the instance that
- * minted it, so replaying one on the second call of a tool loop is a coin flip
- * that fails with `invalid_encrypted_content`. We therefore no longer request
- * the ciphertext — but not requesting it is not enough. For an assistant
+ * A ZDR encrypted-reasoning blob is bound to the backend that minted it.
+ * `aimodelsdev.arcgis.com` keeps a client on one backend only by a cookie
+ * (`__ago-oai-aff-<hash>`: host-only, `SameSite=None`, `Secure`, `HttpOnly`),
+ * which this fetch never returns (`credentials: "omit"`). Re-verified on
+ * 2026-11-29: without it, replay fails in windows that come and go (in one,
+ * 6/6 pairs and 5/5 chains failed with `invalid_encrypted_content`; outside
+ * them 39/39 pairs passed); with `credentials: "include"` every run passed,
+ * 6/6 in a failing window and 4/4 four-round chains, though only one failing
+ * window covered both. The cookie is third-party to the app, so a browser
+ * that blocks those loses affinity, and replay would need a fallback that
+ * resends without reasoning on `invalid_encrypted_content`; `gpt-6-astra`
+ * emitted no reasoning item, so it is untested. Replay stays off: the
+ * ciphertext is not requested — but not requesting it is not enough. For an assistant
  * message with a `response_metadata.output` array, `@langchain/openai`'s
  * converter replays that array verbatim and never reaches its reasoning-aware
  * branch, so a reasoning item would still go back out: no ciphertext, but a
@@ -382,6 +452,7 @@ function toSafeError(error: unknown, signal?: AbortSignal): ArcGISResponsesError
 
 export class ArcGISResponsesModel extends ChatOpenAI {
   readonly #state: TransportState;
+  readonly #config: ArcGISResponsesConfig;
 
   static fromConnection(connection: ConnectionSettings): ArcGISResponsesModel {
     return new ArcGISResponsesModel({
@@ -422,6 +493,12 @@ export class ArcGISResponsesModel extends ChatOpenAI {
     };
     super({ ...fields, responses: new ArcGISResponsesTransport(fields, state) });
     this.#state = state;
+    this.#config = config;
+  }
+
+  /** The same transport for one turn: its requests are reported under `label`, their rounds counted from 1. */
+  forTurn(label: UsageLabel): ArcGISResponsesModel {
+    return new ArcGISResponsesModel({ ...this.#config, usage: label });
   }
 
   _llmType() { return "arcgis-responses"; }

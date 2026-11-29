@@ -193,6 +193,9 @@ importers:
       '@agentic-workspace/chat':
         specifier: workspace:*
         version: link:../../packages/chat
+      '@agentic-workspace/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@agentic-workspace/definition':
         specifier: workspace:*
         version: link:../../packages/definition

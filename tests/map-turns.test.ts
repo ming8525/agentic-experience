@@ -24,7 +24,7 @@ import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
-import { createDesignView } from "@agentic-workspace/runtime/agent/design-view.js";
+import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { withWidget } from "@agentic-workspace/definition/layout.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
@@ -877,4 +877,19 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   await view.show({ widgets: [changed, again], layout: withWidget(byHand, "again") });
   assert.deepEqual(open().map(({ key }) => key), ["types", "again"]);
   assert.deepEqual(view.onDemand(), []);
+
+  // Each entry to Design is a view of its own; what an on-demand widget's check found is the map's, so it is checked
+  // again only once it changed. The layout's widgets are set out each time.
+  const checks: OnDemandChecks = new Map();
+  const enter = async (widgets: readonly Widget[]) => {
+    const entered = createMapSession(map);
+    const design = createDesignView({ session: entered, workspace: createWorkspace<Room>(), sendUi: answerSendUi(catalog, entered.results), createSurface: () => createHeadlessSurface(catalog.catalog), checks });
+    const before = queries();
+    await design.show({ widgets, layout: byHand });
+    design.dispose();
+    return { asked: queries() - before, onDemand: design.onDemand().map(({ key, opens }) => ({ key, opens })) };
+  };
+  assert.deepEqual(await enter([changed, again]), { asked: 2, onDemand: [{ key: "again", opens: true }] });
+  assert.deepEqual(await enter([changed, again]), { asked: 1, onDemand: [{ key: "again", opens: true }] }, "unchanged, not checked again");
+  assert.deepEqual(await enter([changed, { ...again, title: "又一次" }]), { asked: 2, onDemand: [{ key: "again", opens: true }] }, "changed, checked again");
 });

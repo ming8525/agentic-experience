@@ -65,6 +65,7 @@ Node `^20.19.0 || >=22.12.0`, pnpm only.
 pnpm install
 pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
                   # http://127.0.0.1:5175/dev/gallery — recorded answers, drawn (dev only)
+                  # console: modelUsage.table(), .summary() — each model request's tokens (dev only)
 pnpm test
 pnpm typecheck
 pnpm e2e          # Playwright, stubbed; not part of pnpm test

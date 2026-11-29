@@ -469,8 +469,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-modes button:disabled { cursor: default; opacity: .6; }
 .design-notes { display: grid; gap: 4px; max-width: 60%; }
 .design-notes p { margin: 0; }
-/* The Design view: widgets on demand, listed over the map; a widget's buttons answer nothing here, and look it. */
-.design-on-demand { position: absolute; bottom: 16px; left: 16px; max-width: min(420px, 60%); padding: 10px 12px; background: var(--paper); border-radius: 6px; box-shadow: 0 2px 8px rgb(15 30 45 / 12%); font-size: 12px; }
+/* The Design view: widgets on demand, listed beside the workspace where the chat would be, never over the map; a
+   widget's buttons answer nothing here, and look it. */
+.map-app-body.is-design:not(.is-chat-collapsed) { grid-template-columns: minmax(0, 1fr) 300px; }
+.design-side { overflow-y: auto; }
+.design-on-demand { padding: 16px; font-size: 12px; }
 .design-on-demand h2 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
 .design-on-demand .design-hint { margin: 0; color: var(--muted); }
 .design-on-demand ul { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
