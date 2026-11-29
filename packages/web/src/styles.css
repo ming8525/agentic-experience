@@ -462,7 +462,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-summary-catalogs, .builder-summary-starters { margin-top: 4px !important; color: var(--muted); font-size: 12px; }
 .builder-summary-elsewhere { margin-top: 4px !important; color: var(--accent); font-size: 12px; }
 /* How Design set the widgets out: each list folds, and scrolls past a few rows, so the conversation keeps its room. */
-.builder-summary-making { margin-top: 4px !important; color: var(--muted); }
+.builder-summary-making, .builder-summary-folded { margin-top: 4px !important; color: var(--muted); }
 .builder-summary-notes, .builder-summary-on-demand { margin-top: 4px; }
 .builder-summary-notes > summary, .builder-summary-on-demand > summary { cursor: pointer; color: var(--muted); }
 .builder-summary-notes > summary { color: var(--danger); }

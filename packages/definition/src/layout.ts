@@ -298,6 +298,13 @@ function replacedAt(layout: LayoutNode, path: readonly number[], part: LayoutNod
   return { ...layout, parts: layout.parts.map((each, index) => (index === at ? replacedAt(each, rest, part) : each)) };
 }
 
+/** The keys `drawn` shows in one tab group that `layout` sets apart: what a fitted drawing folded, in its order. */
+export function foldedKeys(layout: LayoutNode | undefined, drawn: LayoutNode | undefined): string[] {
+  const groups = (node: LayoutNode | undefined): string[][] => !node || "map" in node ? [] : "tabs" in node ? [[...node.tabs]] : node.parts.flatMap(groups);
+  const kept = groups(layout).map((group) => group.slice().sort().join("\n"));
+  return groups(drawn).filter((group) => group.length > 1 && !kept.includes(group.slice().sort().join("\n"))).flat();
+}
+
 const hasMap = (node: LayoutNode): boolean => "map" in node || ("split" in node && node.parts.some(hasMap));
 
 /**

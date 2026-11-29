@@ -255,7 +255,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
             {widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
-            {design && <DesignSummary status={design} onPutBack={putBack} />}
+            {design && <DesignSummary status={design} titleOf={(key) => widgets.find((widget) => widget.key === key)?.title ?? key} onPutBack={putBack} />}
           </div>}
           <ChatView
             source={conversation}
@@ -315,15 +315,22 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 }
 
 /**
- * How the Design view set the widgets out, in the app's summary: being made, the layout's that did not open, and those
- * on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
+ * How the Design view set the widgets out, in the app's summary: being made, shown as tabs for lack of room though the
+ * layout sets them apart (a drag here keeps what is shown), the layout's that did not open, and those on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
  * keeps its room; neither is shown when it has nothing to say.
  */
-function DesignSummary({ status, onPutBack }: { readonly status: DesignStatus; readonly onPutBack: (key: string) => void }) {
-  const { busy, failed, onDemand, error } = status;
+function DesignSummary({ status, titleOf, onPutBack }: {
+  readonly status: DesignStatus;
+  readonly titleOf: (key: string) => string;
+  readonly onPutBack: (key: string) => void;
+}) {
+  const { busy, failed, onDemand, error, folded } = status;
   const notOpened = failed.length + (error ? 1 : 0);
   return (<>
     {busy && <p className="builder-summary-making" role="status">Making the widgets…</p>}
+    {folded.length > 0 && <p className="builder-summary-folded" title="The app keeps them side by side, and draws them so where there is room.">
+      Shown as tabs here for lack of room: {folded.map((key) => `“${titleOf(key)}”`).join(" · ")}
+    </p>}
     {notOpened > 0 && <details className="builder-summary-notes" open>
       <summary>{error ? "The widgets cannot be set out" : `${failed.length === 1 ? "1 widget" : `${failed.length} widgets`} did not open`}</summary>
       <ul>

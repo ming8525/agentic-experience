@@ -64,6 +64,12 @@ export interface WorkspaceState<S> {
   readonly layout?: LayoutNode;
   /** Panels the user's hand moved or resized in this conversation, until a turn's model moves them. */
   readonly moved: readonly string[];
+  /**
+   * How `layout` is drawn, when the workspace has too little room for it and neighbouring panels share a tab group
+   * there (`fittedLayout`); none when it is drawn as it is. Only what is drawn: `layout` is kept, and drawn as it is
+   * once there is room.
+   */
+  readonly drawn?: LayoutNode;
 }
 
 /** A move a turn's model asks of an open panel: to go where `at` says, or to take a width or height (`resizedPanel`). */
@@ -83,6 +89,8 @@ export interface Workspace<S> {
    * By hand, what is put where it is by the hand is the panels `dragged`, and those whose own size the hand changed.
    */
   arranged(layout: LayoutNode | undefined, by: "hand" | "page", dragged?: readonly string[]): void;
+  /** How the layout is drawn: folded for lack of room, or `undefined` once it is drawn as it is. */
+  drew(layout: LayoutNode | undefined): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
@@ -191,6 +199,12 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const { layout: _, ...rest } = state;
       update({ ...rest, ...(next ? { layout: next } : {}), moved });
     },
+    drew(layout) {
+      const drawn = layout && !sameLayout(layout, state.layout) ? normalLayout(layout) : undefined;
+      if (sameLayout(drawn, state.drawn)) return;
+      const { drawn: _, ...rest } = state;
+      update({ ...rest, ...(drawn ? { drawn } : {}) });
+    },
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
     },
@@ -245,6 +259,9 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
     ...(state.panels.length
       ? [`Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
         + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."]
+      : []),
+    ...(state.panels.length && state.drawn
+      ? [`Drawn now, as the screen has too little room for it: ${describeLayout(state.drawn)}. The arrangement above is kept, and drawn as it is once there is room.`]
       : []),
     ...(state.moved.length
       ? [`Put where they are by the user's hand: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]

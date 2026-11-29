@@ -6,9 +6,11 @@
  * drawn here through dockview (`ui/arrangement.ts`); dockview's own state is
  * never the truth. What the user's hand does — drags, resizes, closes — is read
  * back into the layout, and so is what dockview could not keep as asked (a
- * panel's least size, or panels made one tab group where the workspace is too
- * small to set them side by side: `fittedLayout`, again whenever it is resized);
- * in the builder's Design view, what the author's hand
+ * panel's least size). Where the workspace is too small to set panels side by
+ * side, the layout is drawn fitted (`fittedLayout`: neighbours share a tab
+ * group), fitted again whenever it is resized; that is only how it is drawn
+ * (`WorkspaceState.drawn`), never the layout, so it is drawn as it is again
+ * once there is room. In the builder's Design view, what the author's hand
  * arranged is also the app's layout (`arranged`).
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
@@ -24,7 +26,7 @@ import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps }
 import "dockview-react/dist/styles/dockview.css";
 
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { fittedLayout, sameLayout } from "@agentic-workspace/definition/layout.js";
+import { fittedLayout, normalLayout, sameLayout } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import type { Workspace } from "./ui/workspace.js";
 
@@ -89,11 +91,23 @@ function holdMap(api: DockviewApi): void {
   group.locked = true;
 }
 
-/** What `sync` has done, between calls: the focus brought forward, and whether it is setting the layout out now. */
-interface Synced { seq: number; arranging: boolean }
+/**
+ * What `sync` has done, between calls: the focus brought forward, whether it is setting the layout out now, and the
+ * last fitted layout it set out with what dockview drew of it, so a fitted drawing held to least sizes is not set out
+ * again and again.
+ */
+interface Synced { seq: number; arranging: boolean; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
 
 /** The arrangement dockview shows, every panel kept. */
 const shownLayout = (api: DockviewApi) => layoutOf(api.toJSON(), () => true);
+
+/** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
+function target(api: DockviewApi, workspace: Workspace<unknown>) {
+  const state = workspace.getState();
+  const layout = normalLayout(state.layout, (key) => state.panels.some((panel) => panel.key === key));
+  const fitted = fittedLayout(layout, { width: api.width, height: api.height });
+  return { fitted, folded: !sameLayout(fitted, layout) };
+}
 
 /**
  * Makes dockview show what the workspace holds: gone panels closed, the layout set out when what is shown differs
@@ -103,6 +117,8 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
   const state = workspace.getState();
   const fresh = state.panels.filter((panel) => !api.getPanel(panel.key));
   let laidOut = false;
+  // The layout as the room it has now draws it: fitted, unfolding again as the workspace grows.
+  const { fitted, folded } = target(api, workspace);
   // Gone from the workspace, or set out anew: not the user's hand.
   synced.arranging = true;
   try {
@@ -110,9 +126,8 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
       if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
     }
     const shown = shownLayout(api);
-    // Too small for what it shows, as when the workspace was made smaller: set out again, fitted.
-    const crowded = !sameLayout(fittedLayout(shown, { width: api.width, height: api.height }), shown);
-    if (fresh.length > 0 || crowded || !sameLayout(shown, state.layout)) {
+    const kept = synced.fitted && sameLayout(synced.fitted.target, fitted) && sameLayout(synced.fitted.shown, shown);
+    if (fresh.length > 0 || (!sameLayout(shown, fitted) && !kept)) {
       const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
       const laid = dockviewLayout(state.layout, open, { width: api.width, height: api.height });
       if (laid) {
@@ -140,9 +155,19 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
     synced.seq = state.focus.seq;
     api.getPanel(state.focus.key)?.api.setActive();
   }
-  const report = () => workspace.arranged(shownLayout(api), "page");
-  // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled.
+  // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled. A fold
+  // is only how it is drawn: the layout is kept, and the drawing told beside it.
+  const report = () => {
+    const drawn = shownLayout(api);
+    synced.fitted = { target: fitted, shown: drawn };
+    if (folded) workspace.drew(drawn);
+    else {
+      workspace.drew(undefined);
+      workspace.arranged(drawn, "page");
+    }
+  };
   if (laidOut) requestAnimationFrame(report);
+  else if (!folded && state.drawn) requestAnimationFrame(() => workspace.drew(undefined));
   for (const panel of fresh) {
     if (panel.edge === "bottom" && api.getPanel(panel.key)?.group.panels.length === 1) fitBelow(api, panel.key, report);
   }
@@ -195,10 +220,14 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     let touched = false;
     const read = (dragged: readonly string[] = []) => requestAnimationFrame(() => {
       const { workspace: room, arranged: watching } = current.current;
+      // Only the fitted drawing again, as after a click on a tab of a folded group: the hand changed nothing.
+      const { fitted, folded } = target(api, room);
+      if (folded && dragged.length === 0 && sameLayout(shownLayout(api), fitted)) return;
       room.arranged(shownLayout(api), "hand", dragged);
       if (!watching) return;
       const layout = layoutOf(api.toJSON(), watching.isWidget);
-      if (!sameLayout(layout, watching.layout)) watching.onChange(layout);
+      const size = { width: api.width, height: api.height };
+      if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isWidget), size))) watching.onChange(layout);
     });
     // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes.
     const touch = (event: PointerEvent) => {

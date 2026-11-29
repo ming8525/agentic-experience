@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, fittedLayout, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
+import { describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
 
@@ -46,6 +46,18 @@ test("a layout is set out with the widgets that opened, fitted to the workspace'
   const drawn = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), narrow)!;
   assert.deepEqual(layoutKeys(layoutOf(drawn, () => true)), ["b1", "b2", "r"]);
   assert.equal(describeLayout(layoutOf(drawn, () => true)), 'row(column(map 60%, tabs("b1", "b2") 40%) 65%, "r" 35%)');
+  // A fold is only how it is drawn: the workspace keeps its layout, tells a turn both, and, once there is room, draws it
+  // as it is again and tells only it.
+  const room = createWorkspace<{ dispose(): void }>();
+  room.open(["b1", "b2", "r"].map((key) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>), crowded);
+  room.drew(fittedLayout(crowded, narrow));
+  assert.equal(describeLayout(room.getState().layout), describeLayout(crowded));
+  assert.deepEqual(foldedKeys(room.getState().layout, room.getState().drawn), ["b1", "b2"]);
+  assert.match(describeWorkspace(room.getState()), /Drawn now, as the screen has too little room for it: row\(column\(map 60%, tabs\("b1", "b2"\) 40%\) 65%, "r" 35%\)\. The arrangement above is kept/);
+  room.drew(fittedLayout(crowded, { width: 1100, height: 700 }));
+  assert.equal(room.getState().drawn, undefined, "drawn as it is: nothing told beside it");
+  assert.doesNotMatch(describeWorkspace(room.getState()), /Drawn now/);
+
   // Narrower than the map and one panel: nothing left to fold, so the least sizes give way to the workspace.
   const tiny = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), { width: 400, height: 700 })!;
   assert.ok(tiny.panels["map"]!.minimumWidth! + tiny.panels["r"]!.minimumWidth! <= 400, "the least sizes never ask for more than the workspace has");

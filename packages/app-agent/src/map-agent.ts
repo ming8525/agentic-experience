@@ -248,7 +248,8 @@ function arrangeTool(layout: TurnLayout): ContractTool {
         // The shares asked, not yet what is drawn: the page holds each part to its least size, and the next turn is told that.
         return `Arranged: ${describeLayout(layout.arrange(moves))}. These are the shares asked; a panel is drawn at least`
           + ` ${LEAST_PANEL.width}×${LEAST_PANEL.height} px and the map ${LEAST_MAP.width}×${LEAST_MAP.height}, so on a small screen a small`
-          + " share is drawn larger; the next turn tells the arrangement as drawn.";
+          + " share is drawn larger, and panels with no room side by side are drawn as tabs of one group until there is; the next turn"
+          + " tells the arrangement as drawn.";
       } catch (error) {
         return `Nothing was moved: ${error instanceof Error ? error.message : String(error)}`;
       }
