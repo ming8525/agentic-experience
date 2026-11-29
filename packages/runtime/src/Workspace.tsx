@@ -2,12 +2,12 @@
  * The workspace: the map, always there and always the largest thing, and the
  * panels answers were set out in around it (`ui/workspace.ts`).
  *
- * Where a panel first goes is the Host's: beside the map, or below it for
- * something wide (`WorkspacePanel.edge`), joining the panels already on that
- * edge as a tab — except the panels an app opens with, which are set out as
- * its layout says (`ui/arrangement.ts`). After that the user arranges them —
- * drags, resizes, closes — and the Host keeps what they did; in the builder's
- * Design view, what the author's hand arranged is the app's layout (`arranged`).
+ * Where the panels sit is the workspace's layout (`WorkspaceState.layout`),
+ * drawn here through dockview (`ui/arrangement.ts`); dockview's own state is
+ * never the truth. What the user's hand does — drags, resizes, closes — is read
+ * back into the layout, and so is what dockview could not keep as asked (a
+ * panel's least size); in the builder's Design view, what the author's hand
+ * arranged is also the app's layout (`arranged`).
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
  *
@@ -20,11 +20,10 @@ import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps }
 import "dockview-react/dist/styles/dockview.css";
 
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { dockviewLayout, layoutOf, MAP_PANEL, sameLayout } from "./ui/arrangement.js";
-import type { Workspace, WorkspaceState } from "./ui/workspace.js";
-/** The share of the workspace a first panel takes from the map: beside it, or below it. */
-const FIRST_PANEL_SHARE = 0.4;
-const FIRST_BOTTOM_SHARE = 0.35;
+import { sameLayout } from "@agentic-workspace/definition/layout.js";
+import { dockviewLayout, layoutOf, MAP_PANEL } from "./ui/arrangement.js";
+import type { Workspace } from "./ui/workspace.js";
+
 const MIN_BOTTOM_HEIGHT = 120;
 
 interface Slots {
@@ -58,7 +57,7 @@ const COMPONENTS = { map: MapPanel, answer: AnswerPanel };
  * less than its share: three rows need not take a third of the screen. Once,
  * when it is placed; after that its height is the user's.
  */
-function fitBelow(api: DockviewApi, key: string): void {
+function fitBelow(api: DockviewApi, key: string, fitted: () => void): void {
   // Twice: once for dockview to mount the panel, once for React to draw into it.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const panel = api.getPanel(key);
@@ -70,7 +69,10 @@ function fitBelow(api: DockviewApi, key: string): void {
     const content = element.offsetHeight;
     element.style.height = "";
     const height = Math.max(MIN_BOTTOM_HEIGHT, content + chrome);
-    if (height < group) panel.group.api.setSize({ height });
+    if (height < group) {
+      panel.group.api.setSize({ height });
+      fitted();
+    }
   }));
 }
 
@@ -81,56 +83,59 @@ function holdMap(api: DockviewApi): void {
   group.locked = true;
 }
 
-/** What `sync` has done, between calls: the focus brought forward, the arrangement set out, and whether it is setting one out now. */
-interface Synced { seq: number; arranged: number; arranging: boolean }
+/** What `sync` has done, between calls: the focus brought forward, and whether it is setting the layout out now. */
+interface Synced { seq: number; arranging: boolean }
+
+/** The arrangement dockview shows, every panel kept. */
+const shownLayout = (api: DockviewApi) => layoutOf(api.toJSON(), () => true);
 
 /**
- * Makes the layout show what the workspace holds: panels opened together set
- * out as their layout says, other new panels placed, gone ones closed, the
- * focus brought forward.
+ * Makes dockview show what the workspace holds: gone panels closed, the layout set out when what is shown differs
+ * from it, the focus brought forward.
  */
-function sync(api: DockviewApi, state: WorkspaceState<unknown>, synced: Synced): void {
-  // Gone from the workspace, not closed by the user's hand: not the author's arrangement either.
+function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): void {
+  const state = workspace.getState();
+  const fresh = state.panels.filter((panel) => !api.getPanel(panel.key));
+  let laidOut = false;
+  // Gone from the workspace, or set out anew: not the user's hand.
   synced.arranging = true;
   try {
     for (const panel of [...api.panels]) {
       if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
     }
-  } finally { synced.arranging = false; }
-  if (state.arrangement && state.arrangement.seq !== synced.arranged) {
-    synced.arranged = state.arrangement.seq;
-    const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
-    const laid = dockviewLayout(state.arrangement.layout, open, { width: api.width, height: api.height });
-    if (laid) {
-      // The map is moved, never mounted again; a panel the layout leaves out is placed below, as any other.
-      synced.arranging = true;
-      try { api.fromJSON(laid, { reuseExistingPanels: true }); } finally { synced.arranging = false; }
-      holdMap(api);
+    if (fresh.length > 0 || !sameLayout(shownLayout(api), state.layout)) {
+      const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
+      const laid = dockviewLayout(state.layout, open, { width: api.width, height: api.height });
+      if (laid) {
+        // Each group keeps the tab it shows; the map is moved, never mounted again.
+        const active = new Set(api.groups.flatMap((group) => group.activePanel?.id ?? []));
+        const keep = (node: typeof laid.grid.root): void => {
+          if (node.type === "branch") (node.data as (typeof laid.grid.root)[]).forEach(keep);
+          else {
+            const group = node.data as { views: string[]; activeView?: string };
+            group.activeView = group.views.find((view) => active.has(view)) ?? group.activeView;
+          }
+        };
+        keep(laid.grid.root);
+        api.fromJSON(laid, { reuseExistingPanels: true });
+        holdMap(api);
+        laidOut = true;
+      }
     }
-  }
+  } finally { synced.arranging = false; }
   for (const panel of state.panels) {
     const shown = api.getPanel(panel.key);
-    if (shown) {
-      if (shown.title !== panel.title) shown.api.setTitle(panel.title);
-      continue;
-    }
-    // Beside the panels already out on its edge, as a tab; the first one on an edge splits off the map there.
-    const edgeOf = (id: string) => state.panels.find((each) => each.key === id)?.edge;
-    const onEdge = api.panels.filter((each) => each.id !== MAP_PANEL && edgeOf(each.id) === panel.edge);
-    const beside = api.activePanel && onEdge.includes(api.activePanel) ? api.activePanel : onEdge.at(-1);
-    api.addPanel({
-      id: panel.key, component: "answer", title: panel.title, params: { key: panel.key }, renderer: "always",
-      ...(beside
-        ? { position: { referenceGroup: beside.group } }
-        : panel.edge === "bottom"
-          ? { position: { referencePanel: MAP_PANEL, direction: "below" }, initialHeight: Math.round(api.height * FIRST_BOTTOM_SHARE) }
-          : { position: { referencePanel: MAP_PANEL, direction: "right" }, initialWidth: Math.round(api.width * FIRST_PANEL_SHARE) }),
-    });
-    if (!beside && panel.edge === "bottom") fitBelow(api, panel.key);
+    if (shown && shown.title !== panel.title) shown.api.setTitle(panel.title);
   }
   if (state.focus && state.focus.seq !== synced.seq) {
     synced.seq = state.focus.seq;
     api.getPanel(state.focus.key)?.api.setActive();
+  }
+  const report = () => workspace.arranged(shownLayout(api), "page");
+  // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled.
+  if (laidOut) requestAnimationFrame(report);
+  for (const panel of fresh) {
+    if (panel.edge === "bottom" && api.getPanel(panel.key)?.group.panels.length === 1) fitBelow(api, panel.key, report);
   }
 }
 
@@ -152,16 +157,17 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
   readonly arranged?: Arranged;
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
-  const synced = useRef<Synced>({ seq: 0, arranged: 0, arranging: false });
+  const synced = useRef<Synced>({ seq: 0, arranging: false });
   const current = useRef({ workspace, arranged });
   current.current = { workspace, arranged };
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!api) return;
     // Another stage's workspace counts afresh; what the last one set out goes, as it is not this one's.
-    synced.current = { seq: 0, arranged: 0, arranging: false };
-    sync(api, workspace.getState(), synced.current);
-    return workspace.subscribe(() => sync(api, workspace.getState(), synced.current));
+    synced.current = { seq: 0, arranging: false };
+    const room = workspace as Workspace<unknown>;
+    sync(api, room, synced.current);
+    return room.subscribe(() => sync(api, room, synced.current));
   }, [api, workspace]);
 
   // Read after the user's own hand — a drag, a resize, a close — never after the Host placed or arranged something.
@@ -170,7 +176,8 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     if (!api || !root) return;
     let touched = false;
     const read = () => requestAnimationFrame(() => {
-      const watching = current.current.arranged;
+      const { workspace: room, arranged: watching } = current.current;
+      room.arranged(shownLayout(api), "hand");
       if (!watching) return;
       const layout = layoutOf(api.toJSON(), watching.isWidget);
       if (!sameLayout(layout, watching.layout)) watching.onChange(layout);
@@ -182,7 +189,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     const settle = () => { if (touched) { touched = false; read(); } };
     root.addEventListener("pointerdown", touch, true);
     window.addEventListener("pointerup", settle, true);
-    const moved = api.onDidMovePanel(read);
+    const moved = api.onDidMovePanel(() => { if (!synced.current.arranging) read(); });
     const dropped = api.onDidDrop(read);
     const removed = api.onDidRemovePanel(() => { if (!synced.current.arranging) read(); });
     return () => {

@@ -741,7 +741,7 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   await new Promise((resolve) => setTimeout(resolve, 0));
   // Opened together, to be set out as the layout says.
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);
-  assert.deepEqual(room.getState().arrangement?.layout, layout);
+  assert.deepEqual(room.getState().layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
   assert.deepEqual(opened.built, [], "no model was asked");
   assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.deepEqual(opened.surfaces[0]!.errors, []);
@@ -751,6 +751,7 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   // Then its panel is the conversation's: the turn is told it, and the widget that did not open.
   await opened.runner.ask("这些是什么？");
   assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
+  assert.match(opened.model.seen[0]!, /Arranged around the map: row\(map 60%, "types" 40%\)\./);
   assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
 
   // Closed, it is on demand: asked for, a turn opens it by key, made again from its queries with no ui written.
@@ -847,7 +848,7 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   await view.show({ widgets: [types, again], layout: beside("types", "again") });
   assert.deepEqual(open(), [{ key: "types", from: "design-1" }, { key: "again", from: "design-2" }]);
   assert.equal(queries(), 2, "only the widget added was asked");
-  assert.deepEqual(room.getState().arrangement?.layout, beside("types", "again"));
+  assert.deepEqual(room.getState().layout, beside("types", "again"));
 
   const changed = { ...types, title: "案件类型" };
   await view.show({ widgets: [changed, again], layout: beside("types", "again") });
@@ -859,11 +860,11 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   assert.equal(queries(), 3);
 
   // What the author's hand arranged is already shown: not set out again.
-  const arranged = room.getState().arrangement;
+  const arranged = room.getState().layout;
   const byHand: LayoutNode = { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types"], share: 30 }] };
   view.arranged(byHand);
   await view.show({ widgets: [changed, gone], layout: byHand });
-  assert.equal(room.getState().arrangement, arranged);
+  assert.equal(room.getState().layout, arranged);
   assert.equal(queries(), 3);
 
   // Closed by hand, a widget is on demand: listed with whether it still opens, made as a turn would open it, never set out.

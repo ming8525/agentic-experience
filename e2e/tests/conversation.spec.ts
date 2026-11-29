@@ -371,7 +371,7 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a surface the model places moves to a workspace panel and the chat keeps its words; closed, it is back in the chat, the next turn is told so, and pinning sets it out again", async ({ page }) => {
+test("a surface the model places moves to a workspace panel and the chat keeps its words; dragged by hand, the next turn is told where it sits now; closed, it is back in the chat, the next turn is told so, and pinning sets it out again", async ({ page }) => {
   const chartStep = (title: string): Step => ({
     call: "send_ui",
     args: {
@@ -384,6 +384,7 @@ test("a surface the model places moves to a workspace panel and the chat keeps i
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
       chartStep("Cases per type"),
+      { say: "It is below the map." },
       { say: "That chart was closed." },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
@@ -400,19 +401,31 @@ test("a surface the model places moves to a workspace panel and the chat keeps i
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The workspace beside the map has no panels.");
 
+  // Dragged by its tab to the map's lower edge: the next turn is told the arrangement as it is, and that the user moved it.
+  const map = page.locator(".map-app-map");
+  const box = (await map.boundingBox())!;
+  await tab.dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
+  await ask(page, "Where is the chart?");
+  await expect(page.getByText("It is below the map.")).toBeVisible();
+  const told = JSON.stringify(stubs.modelRequests[2]!.body.input);
+  expect(told).toMatch(/Arranged around the map: column\(map \d+%, \\"cases-by-type\\" \d+%\)/);
+  expect(told).toContain('Moved or resized by the user since your last turn: \\"cases-by-type\\".');
+
   await tab.locator(".dv-default-tab-action").click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
   await ask(page, "Is the chart still there?");
   await expect(page.getByText("That chart was closed.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain('Closed by the user:\\n- key \\"cases-by-type\\": \\"Cases per type\\", showing r1');
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain('Closed by the user:\\n- key \\"cases-by-type\\": \\"Cases per type\\", showing r1');
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).not.toContain("Moved or resized by the user");
 
   await answer.hover();
   await answer.getByRole("button", { name: "Move to workspace" }).click();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
   await expect(answer.getByRole("button", { name: "Show in workspace" })).toBeAttached();
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
-  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.modelRequests).toHaveLength(4);
 });
 
 test("a turn changes a panel's query: the panel shows the new answer, and both answers read back as they were", async ({ page }) => {

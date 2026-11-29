@@ -76,8 +76,10 @@ The user's own hand on the map: a pan; a feature clicked, which is selected as a
 resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
 
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
-An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where a panel first goes is the Host's;
-after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
+An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where the panels sit is the
+workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
+keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
+the Host's. Panels and their layout belong to the current conversation and are cleared when it resets.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
@@ -100,8 +102,8 @@ panel's latest, as on any key. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
-once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results) and which the user closed,
-never where they are.
+once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
+the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and, once, which panels the user's hand moved or resized since the last turn.
 A turn may change an open panel instead of drawing it again: it is told each panel's queries and Express by the handles it shows (`capturePanel`, from what
 the panel shows now), and `send_ui`'s `change {panel, queries?, title?}` gives new arguments by those handles, new `ui` binding them, or both. The kernel
 maps the handles to the source (`deriveSource` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding
@@ -125,7 +127,7 @@ The Filter control (Experience Builder's Filter widget, but with options from th
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `refreshOn: ["filter"]`, or one click would refresh it down to a single option.
-Where a panel first goes is decided by the Host from its content: one with a table goes below the map (shrunk to its content when that is short), others to the right; panels on the same edge become tabs.
+Where a new panel goes is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map (shrunk to its content when that is short), others to the right; panels on the same edge become tabs.
 
 Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
 (`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
