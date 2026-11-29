@@ -8,7 +8,8 @@
  * A widget outside the layout is on demand: still the app's, opened when a turn
  * opens it by key. It is listed rather than set out, and made the same way, to
  * see that it still opens (`onDemand`); the author puts it back in the layout by
- * hand.
+ * hand. What a check found is remembered past this view (`checks`), so entering
+ * Design again checks a widget only when it, or the map, changed since.
  *
  * Shown again as the builder writes, what is open and unchanged stays as it
  * is; the rest is made, or taken away, and set out as the layout says. What
@@ -37,6 +38,9 @@ export interface OnDemandWidget {
   readonly reason?: string;
 }
 
+/** Whether each widget opened when checked, by the widget as written: kept for one map, past any one Design view. */
+export type OnDemandChecks = Map<string, Pick<OnDemandWidget, "opens" | "reason">>;
+
 export interface DesignView {
   /** The draft's widgets and layout, set out; settles once they are. */
   show(next: DesignWidgets): Promise<void>;
@@ -57,8 +61,10 @@ export function createDesignView<S extends TurnSurface>(options: {
   readonly workspace: Workspace<S>;
   readonly sendUi: SendUi;
   createSurface(): S;
+  /** What earlier checks on this map found; the caller keeps one per map, so another map checks afresh. */
+  readonly checks?: OnDemandChecks;
 }): DesignView {
-  const { session, workspace, sendUi } = options;
+  const { session, workspace, sendUi, checks = new Map() } = options;
   const answers = new Map<string, Answer>();
   const panels = createAnswerPanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** What is shown, or being set out: by value, as the draft is written anew each time. */
@@ -97,15 +103,21 @@ export function createDesignView<S extends TurnSurface>(options: {
     await check(next.widgets.filter((widget) => !keys.includes(widget.key)), unchanged);
   }
 
-  /** The widgets outside the layout, each made as a turn would open it, unless it was and is unchanged; never set out. */
+  /**
+   * The widgets outside the layout, each made as a turn would open it, unless it was checked as it is now, here or on
+   * this map before; never set out.
+   */
   async function check(demand: readonly Widget[], unchanged: (key: string) => boolean): Promise<void> {
     const known = new Map(onDemand.filter(({ key }) => unchanged(key)).map((each) => [each.key, each]));
-    onDemand = demand.map(({ key, title }) => known.get(key) ?? { key, title });
+    const found = (widget: Widget) => checks.get(JSON.stringify(widget));
+    onDemand = demand.map((widget) => known.get(widget.key) ?? { key: widget.key, title: widget.title, ...found(widget) });
     changed();
-    for (const widget of demand.filter(({ key }) => !known.has(key))) {
+    for (const widget of demand.filter((each) => !known.has(each.key) && !found(each))) {
       const { failed: [failure] } = await makeWidgets([widget], { session, sendUi, answers: new Map(), next: () => `design-${++opened}` });
       if (disposed) return;
-      onDemand = onDemand.map((each) => (each.key === widget.key ? { ...each, opens: !failure, ...(failure ? { reason: failure.reason } : {}) } : each));
+      const result = { opens: !failure, ...(failure ? { reason: failure.reason } : {}) };
+      checks.set(JSON.stringify(widget), result);
+      onDemand = onDemand.map((each) => (each.key === widget.key ? { ...each, ...result } : each));
       changed();
     }
   }

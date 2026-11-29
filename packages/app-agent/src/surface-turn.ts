@@ -23,6 +23,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { sentenceOf, SurfaceRefusal, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
+import type { UsageLabel } from "@agentic-workspace/core/model/model-usage.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
 import type { KeptCondition, MapResult, Replacing, ReplyScope } from "@agentic-workspace/map/results.js";
@@ -88,8 +89,8 @@ export interface SurfaceAgent {
   play<T>(run: SurfaceRun<T>, systemPrompt: string, signal?: AbortSignal): Promise<PlayedRun<T>>;
 }
 
-/** The harness both agents run on, for `what` ("a map agent") as a missing connection names it. */
-export function createSurfaceAgent(options: SurfaceAgentOptions, what: string): SurfaceAgent {
+/** The harness both agents run on, for `what` ("a map agent") as a missing connection names it, its turns labelled `usage`. */
+export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, usage: UsageLabel): SurfaceAgent {
   const { session } = options;
   const sendUi = answerSendUi(options.catalog, session.results);
   const model = modelFor(options.model, options.connection, what);
@@ -152,7 +153,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string): 
       });
 
       const agent = createTurnAgent({
-        model, systemPrompt, tools: [send, ...tools],
+        model, systemPrompt, tools: [send, ...tools], usage,
         done: () => made !== null,
         onActivity: (activity) => options.onActivity?.(activity),
       });

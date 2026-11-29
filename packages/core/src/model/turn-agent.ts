@@ -13,6 +13,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
 import type { ConnectionSettings } from "./dialogue-safety.js";
+import type { UsageLabel } from "./model-usage.js";
 import { endWhen, reportActivity, withoutTools, type TurnActivity } from "./tool-loop.js";
 
 /** Refused submissions a turn may make: an attempt, a correction, and one more. */
@@ -58,11 +59,18 @@ export interface TurnAgentOptions {
   /** A turn that drew is done: its sentence came with what it drew. */
   done(): boolean;
   onActivity?(activity: TurnActivity): void;
+  /** Whose turn it is, for the usage record: the transport counts the turn's rounds under it. */
+  readonly usage?: UsageLabel;
 }
 
-export function createTurnAgent({ model, systemPrompt, tools, done, onActivity }: TurnAgentOptions) {
+/** The model for one turn: the transport, labelled for the usage record; any other model as it is. */
+export function turnModel<M>(model: M, usage: UsageLabel | undefined): M | ArcGISResponsesModel {
+  return usage && model instanceof ArcGISResponsesModel ? model.forTurn(usage) : model;
+}
+
+export function createTurnAgent({ model, systemPrompt, tools, done, onActivity, usage }: TurnAgentOptions) {
   return createDeepAgent({
-    model,
+    model: turnModel(model, usage),
     systemPrompt,
     tools,
     subagents: [],

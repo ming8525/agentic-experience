@@ -197,7 +197,7 @@ const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args
 
 export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { session } = options;
-  const agent = createSurfaceAgent(options, "a map agent");
+  const agent = createSurfaceAgent(options, "a map agent", { conversation: "app", agent: "answer" });
   const { sendUi } = agent;
   const systemPrompt = buildMapSystemPrompt({
     intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,

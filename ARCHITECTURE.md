@@ -135,7 +135,8 @@ Design and Preview (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown
 mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
 conversation and their buttons answering nothing, drawn muted; a widget that fails is named over the map. What the author's hand arranges in Design (a drag, a resize, a
 close) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a click inside a panel or the map is not. Closing a widget
-there makes it on demand, never deletes it (that is `removeWidget`): Design lists the on-demand widgets, each made with no model to show whether it still opens, and
+there makes it on demand, never deletes it (that is `removeWidget`): Design lists the on-demand widgets beside the workspace, each made with no model to show whether it still opens (checked again only once the widget, the
+map or the catalogs changed since, not on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Preview runs the app as a user would: a new
 conversation from the draft each time it is entered, on the map as it opened. Leaving it, by switching to Design or by a builder write (shown in Design, never
 merged into a running preview), throws the run away at once, a turn running included, and resets the map. Each mode is a stage with its own workspace; the

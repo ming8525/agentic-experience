@@ -44,7 +44,7 @@ import { absolutePaths, componentsOf, eventNames } from "@agentic-workspace/a2ui
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
-import { Attempts, createTurnAgent, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
+import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
@@ -497,7 +497,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       },
     }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") ?? [];
     return createTurnAgent({
-      model, systemPrompt, tools: [...tools, ...readTools],
+      model, systemPrompt, tools: [...tools, ...readTools], usage: { conversation: "builder", agent: "builder" },
       done: () => submission.surface !== null || submission.ended,
       onActivity: (activity) => options.onActivity?.(activity),
     });
@@ -510,7 +510,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (turn.exploreIdeas) {
         if (!map) throw new Error("Choose a web map to explore app ideas.");
         options.onActivity?.({ kind: "model" });
-        const { ideas, question } = await offerAppIdeas(model, map, options.ideasLanguage, signal);
+        const { ideas, question } = await offerAppIdeas(turnModel(model, { conversation: "builder", agent: "ideas" }), map, options.ideasLanguage, signal);
         const surface = ideas.length ? ideaChoices(catalog, ideas, turn.surfaceId) : [];
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };

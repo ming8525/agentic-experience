@@ -168,13 +168,16 @@ false. Mostly covered by `tests/map-session.test.ts`.
 
 Each was made for a reason that may change; revisit it when the reason no longer holds.
 
-- **No reasoning replayed to the ArcGIS Responses transport.** Seen on 2026-10-28 (`5eda040`): a
-  turn's second call failed intermittently with `invalid_encrypted_content`, as the gateway
-  load-balances with no session affinity and encrypted reasoning is bound to the instance that made
-  it. Now: no `include`, reasoning stripped from replayed history (`stripReasoningFromReplay`,
-  `core/src/model/arcgis-responses-model.ts`), so tool results carry what the next round needs. Not
-  re-verified since. An opt-in replay flag was prototyped to check again and not merged; ask the
-  author for it.
+- **No reasoning replayed to the ArcGIS Responses transport.** Encrypted reasoning is bound to the
+  backend that made it, and the gateway keeps a client on one backend only by an affinity cookie,
+  which our fetch never returns (`credentials: "omit"`). Re-verified 2026-11-29: without it, replay
+  fails with `invalid_encrypted_content` in windows that come and go; with `credentials: "include"`
+  every run passed, though only one failing window covered both. Kept off: the cookie is third-party
+  to the app, so browsers that block those lose affinity, replay would need a fallback that resends
+  without reasoning, and `gpt-6-astra` emitted no reasoning to test. Now: no `include`, reasoning
+  stripped from replayed history (`stripReasoningFromReplay`, `core/src/model/arcgis-responses-model.ts`),
+  so tool results carry what the next round needs. An opt-in replay flag was prototyped and not
+  merged; ask the author for it.
 - **An accepted surface ends the turn** (`endWhen`), for latency: the sentence came with the
   surface, so another model round would add nothing but time.
 - **An app's dependence on its map is not checked on load.** A check waits until maps really change

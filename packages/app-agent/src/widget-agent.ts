@@ -96,7 +96,7 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
   const { session } = options;
   // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
   if (!session.still) throw new Error("A widget agent needs a still session (createMapSession's `still`).");
-  const agent = createSurfaceAgent(options, "a widget agent");
+  const agent = createSurfaceAgent(options, "a widget agent", { conversation: "builder", agent: "widget" });
   const { sendUi } = agent;
   const parameters = widgetSendParameters(sendUi);
   const systemPrompt = buildWidgetSystemPrompt({
