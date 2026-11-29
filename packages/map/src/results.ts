@@ -37,6 +37,18 @@ export interface KeptCondition {
   readonly description: string;
   /** The part of its where clause retyped, when it was retyped rather than named. */
   readonly where?: string;
+  /** Named by handle from a result the app opened (`MapResult.opened`), which no one asked in the conversation. */
+  readonly opened?: true;
+}
+
+/**
+ * The query a change to a source replaces, while the change's query is asked:
+ * its where clause, and the result it made. What the two share is the source's
+ * own, kept from that result's question if it was one, and from nothing else.
+ */
+export interface Replacing {
+  readonly where?: string;
+  readonly result?: string;
 }
 
 export interface MapResult {
@@ -51,6 +63,12 @@ export interface MapResult {
   readonly spatial?: string;
   /** Conditions it keeps from earlier turns' questions. */
   readonly kept?: readonly KeptCondition[];
+  /**
+   * Asked as the app keeps it (a widget opening, or a refresh of what one
+   * showed), not a question the model asked: its conditions are no earlier
+   * question's, so a retyped one is never kept from it.
+   */
+  readonly opened?: true;
   /**
    * Statistics: the features each row stands for, by position. A row carries
    * `ref` (`<id>/<n>`) naming its entry, so a click can zoom to or filter by a

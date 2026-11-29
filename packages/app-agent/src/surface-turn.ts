@@ -25,7 +25,7 @@ import { sentenceOf, SurfaceRefusal, type AgentToRendererMessage, type SendUi } 
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
-import type { KeptCondition, MapResult, ReplyScope } from "@agentic-workspace/map/results.js";
+import type { KeptCondition, MapResult, Replacing, ReplyScope } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { answerSendUi } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
@@ -52,8 +52,8 @@ export interface SurfaceAgentOptions {
 /** What one accepted `send_ui` call made: its surface, the Express it came from, and what the agent makes of it. */
 export type Made<T> = { readonly messages: readonly AgentToRendererMessage[]; readonly ui?: string } & T;
 
-/** A query asked as the model's own queryFeatures call would be: its result, or why not. */
-export type Ask = (query: Readonly<Record<string, unknown>>) => Promise<MapResult>;
+/** A query asked as the model's own queryFeatures call would be: its result, or why not; for a change, with the query it replaces. */
+export type Ask = (query: Readonly<Record<string, unknown>>, replacing?: Replacing) => Promise<MapResult>;
 
 /** One run, as an agent asks for it. */
 export interface SurfaceRun<T> {
@@ -103,6 +103,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string): 
       const targets = new Set<string>();
       const called: string[] = [];
       const kept: KeptCondition[] = [];
+      let replacing: Replacing | undefined;
       let made: PlayedRun<T>["made"] = null;
       let said: string | undefined;
       const { scope } = run;
@@ -111,15 +112,17 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string): 
         onResult: (result) => results.push(result),
         onTarget: (handle) => targets.add(handle),
         onKept: (each) => kept.push(...each),
+        replacing: () => replacing,
         onCalled: (name, text) => {
           called.push(name);
           options.onCalled?.(name, text.split("\n")[0] ?? "");
         },
       }, scope);
 
-      const ask: Ask = async (query) => {
+      const ask: Ask = async (query, replaced) => {
         const before = results.length;
-        const reply = String(await tools.find((tool) => tool.name === "queryFeatures")!.invoke({ ...query }));
+        replacing = replaced;
+        const reply = String(await tools.find((tool) => tool.name === "queryFeatures")!.invoke({ ...query }).finally(() => { replacing = undefined; }));
         const result = results[before];
         if (!result) throw new Error(reply);
         if (result.unheld) throw new Error(`it matched nothing. ${result.unheld.join(" ")}`);

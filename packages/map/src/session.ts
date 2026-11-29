@@ -25,7 +25,7 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type ReplyScope, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_HIGHLIGHT, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, toolContracts, type MapToolName,
@@ -151,6 +151,8 @@ export interface MapSessionHooks {
   onCalled?(name: string, text: string): void;
   /** A filter the model set keeps conditions of earlier questions; a query's are its result's `kept`. */
   onKept?(kept: readonly KeptCondition[]): void;
+  /** While a change to a source asks a query of it, the query it replaces. */
+  replacing?(): Replacing | undefined;
 }
 
 export interface MapSession {
@@ -805,14 +807,21 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   /**
    * The conditions of earlier questions a query keeps: what its base and
    * spatial source name, and kept themselves, and the parts of its where
-   * clause an earlier result's where clause already had.
+   * clause an earlier question's where clause already had. A result the app
+   * opened is no one's question: named by handle it is still kept, as the
+   * app's; retyped, its where clause is never the source. A change's query
+   * (`replacing`) names only its source's own queries, and what it shares
+   * with the query it replaces is the source's own: kept from that query's
+   * question if it was one, never matched to another.
    */
-  function keptFrom(earlier: Earlier, args: Record<string, unknown>, asked: string | undefined, handle: string | undefined): KeptCondition[] {
+  function keptFrom(earlier: Earlier, args: Record<string, unknown>, asked: string | undefined, handle: string | undefined, replacing?: Replacing): KeptCondition[] {
     const kept: KeptCondition[] = [];
     const named = (handle: string) => {
       const result = results.get(resultOf(handle));
       if (!result) return;
-      if (earlier.results.has(result.id)) kept.push({ from: handle, description: result.description });
+      if (earlier.results.has(result.id) && !(replacing && result.opened)) {
+        kept.push({ from: handle, description: result.description, ...(result.opened ? { opened: true as const } : {}) });
+      }
       kept.push(...result.kept ?? []);
     };
     if (handle) named(handle);
@@ -821,8 +830,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (typeof spatial["ref"] === "string") named(spatial["ref"].trim());
     const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
     if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
-    const before = results.list().filter((result) => earlier.results.has(result.id) && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
+    const before = results.list().filter((result) => earlier.results.has(result.id) && !result.opened && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
+    const own = replacing ? conjuncts(replacing.where ?? "1=1").map(sameClause) : [];
+    const replaced = replacing?.result ? results.get(replacing.result) : undefined;
     for (const part of conjuncts(asked ?? "1=1")) {
+      if (own.includes(sameClause(part))) {
+        if (replaced && earlier.results.has(replaced.id) && !replaced.opened) kept.push({ from: replaced.id, description: replaced.description, where: part });
+        continue;
+      }
       const source = before.find((result) => conjuncts(result.condition.where).some((clause) => sameClause(clause) === sameClause(part)));
       if (source) kept.push({ from: source.id, description: source.description, where: part });
     }
@@ -830,7 +845,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   }
 
   function keptText(kept: readonly KeptCondition[], what: "query" | "filter"): string[] {
-    return kept.length === 0 ? [] : [`It keeps what earlier questions asked for — ${kept.map((entry) => `${entry.from} (${entry.description})${entry.where ? `: ${entry.where}` : ""}`).join("; ")}.`
+    return kept.length === 0 ? [] : [`It keeps what earlier questions asked for — ${kept.map((entry) => `${entry.from} (${entry.description}${entry.opened ? ", which the app showed" : ""})${entry.where ? `: ${entry.where}` : ""}`).join("; ")}.`
       + ` The user is shown this under the answer. If the question did not ask for it, ${what === "query" ? "query" : "set the filter"} again without it.`];
   }
 
@@ -975,7 +990,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       throw new Refusal(`the query failed: ${error instanceof Error ? error.message : String(error)}. Check the where clause and the field names against the schema, and call again.`);
     }
 
-    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, asked, base?.id);
+    // Asked by the model, or asked again as the app keeps it (`again`, `still`): only the first is a question.
+    const opened = again ? again.opened : still;
+    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, asked, base?.id, still ? undefined : hooks.replacing?.());
     const id = results.nextId();
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
@@ -993,6 +1010,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       condition: placed(where, spatial),
       ...(spatial ? { spatial: spatial.text } : {}),
       ...(kept.length > 0 ? { kept } : {}),
+      ...(opened ? { opened: true as const } : {}),
       ...(rowConditions ? { rowConditions } : {}),
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),

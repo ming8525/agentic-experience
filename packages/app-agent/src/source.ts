@@ -27,7 +27,7 @@
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import { AppDefinitionError, checkWidget, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult } from "@agentic-workspace/map/results.js";
+import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
@@ -64,7 +64,7 @@ export interface OpenOptions {
   readonly sendUi: SendUi;
   readonly surfaceId: string;
   /** How each query is asked: by default as the app asks a kept one; a widget's author asks as their own calls. */
-  ask?(args: Readonly<Record<string, unknown>>): Promise<MapResult>;
+  ask?(args: Readonly<Record<string, unknown>>, replacing?: Replacing): Promise<MapResult>;
   /** Said when the surface would break `follows`, where whoever opens it cannot leave `follows` out. */
   followsKept?: string;
 }
@@ -337,7 +337,11 @@ export async function deriveSource(
         const { id } = source.queries[next++]!;
         const held = open.held?.get(id);
         const same = held !== undefined && !again.has(id) ? open.session.results.get(held) : undefined;
-        const result = same ?? await (changed.has(id) ? open.ask ?? replay : replay)(args);
+        // A changed query is asked with the one it replaces: what they share is the source's own, not kept from another question.
+        const where = current.queries.find((query) => query.id === id)?.args["where"];
+        const result = same ?? await (changed.has(id) && open.ask
+          ? open.ask(args, { ...(typeof where === "string" ? { where } : {}), ...(held !== undefined ? { result: held } : {}) })
+          : replay(args));
         to.set(result.id, held ?? id);
         return result;
       },

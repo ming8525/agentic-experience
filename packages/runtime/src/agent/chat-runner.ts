@@ -194,7 +194,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         actions: [...new Set(eventNames(components))],
       } : undefined;
       // A follow-up may mean an earlier question's condition or not; either way the user sees that it was kept.
-      const caveats = outcome.kept.map((entry) => `Kept from an earlier question: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
+      const caveats = outcome.kept.map((entry) => `${entry.opened ? "Kept from what the app showed" : "Kept from an earlier question"}: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
       append({
         kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
       });

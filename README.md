@@ -134,7 +134,7 @@ transport replays no reasoning.
 
 ## Verification
 
-**Automated** (2026-11-27): 101/101 tests pass (`pnpm test`), 27/27 stubbed browser journeys pass
+**Automated** (2026-11-29): 112/112 tests pass (`pnpm test`), 28/28 stubbed browser journeys pass
 (`pnpm e2e`), `pnpm typecheck` is clean, `pnpm build` succeeds. The map session is tested
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
@@ -145,6 +145,14 @@ last seen.
 
 ### ChicagoCr — 134 crimes, one hosted point layer
 
+- **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
+  widget-authoring agent and both captured; Design and Preview worked, and both opened with the app.
+- **Changing a panel** (11-29): five follow-ups, each sent as `change` with the right handles and no
+  refusal, four without the user naming a panel; one that changed only the look ran no query. Earlier
+  answers came back to the chat unchanged; an unrelated question drew a new panel. Not seen: an update
+  in place (the model rewrote the heading with every data change, so each was drawn again), prompt-cache
+  hits (not measured), a change after a filter refresh. Kept-note re-checked 11-29 after the fix: no
+  note on a widget's own or opening conditions; a look-only change names the earlier question.
 - **Widgets** (11-26): asked for in the builder's chat, a ranking of types was made by the app's
   assistant in author mode with the preview's map left still (ROBBERY 59, BATTERY 53, ASSAULT 22);
   "the last 30 days, from whatever day the app opens" was stored as `Date >= CURRENT_TIMESTAMP -
