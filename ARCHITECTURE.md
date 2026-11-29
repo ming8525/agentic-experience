@@ -156,7 +156,7 @@ grouping actions by widget, and a manifest-driven renderer.
 
 ## 5. Known weak points
 
-- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. A condition written differently (e.g. another date) is not detected.
+- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. Only a question is a source: a query the app ran opening a widget, or asking it again, is not (named by handle it is still said, as what the app showed), and a change's query keeps its source's own conditions, said only when an earlier question gave them. A condition the user asks for again in the same words is said as kept, since the session cannot tell it from one carried over; one written differently (e.g. another date) is not detected.
 - **Apps live only in this browser** (`localStorage`); another browser, or sharing, cannot open them. Needs Portal item storage.
 - **Private layers only on the Portal's own or federated servers.** Private services elsewhere (needing another sign-in or a subscription) still do not open.
 - **The sign-in renews only until the refresh token expires** (an hour on devext); then it returns to the sign-in page, and the conversation on the page is lost.

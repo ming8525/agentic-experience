@@ -536,6 +536,57 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.equal(workspace.getState().panels.length, 1);
 });
 
+test("what an answer keeps is only an earlier question's, named as that question: never a query the app ran opening a widget, nor a widget's own condition; what an earlier turn asked and a change still shows is said", async () => {
+  type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
+  const COUNT = { type: "count", as: "count" };
+  const TYPES = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [COUNT] };
+  const ARRESTED = { ...TYPES, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
+  const arrestsOf = (where: string, description: string) => ({ layer: "crimes", description, where, statistics: [COUNT] });
+  const types: Widget = {
+    key: "types", title: "案件类型", purpose: "各类型的案件数", queries: [{ id: "r1", args: TYPES }],
+    ui: "root = List(_template($/results/r1/rows, Text($count)))",
+  };
+  const arrests: Widget = {
+    key: "arrests", title: "逮捕状态", purpose: "有无逮捕的案件数",
+    queries: [{ id: "r1", args: arrestsOf("Arrest = 'true'", "有逮捕的案件数") }, { id: "r2", args: arrestsOf("Arrest = 'false'", "无逮捕的案件数") }],
+    ui: "root = Column([List(_template($/results/r1/rows, Text($count))), List(_template($/results/r2/rows, Text($count)))])",
+  };
+  const change = (panel: string, args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel, ...args } } });
+  const room = createWorkspace<Room>();
+  const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "arrests"], share: 40 }] };
+  const { runner, map } = setup([
+    change("types", { queries: { r1: ARRESTED } }),
+    change("arrests", {
+      queries: { r2: arrestsOf("Arrest = 'true' AND Primary_Ty = 'ROBBERY'", "有逮捕的抢劫"), r3: arrestsOf("Arrest = 'false' AND Primary_Ty = 'ROBBERY'", "无逮捕的抢劫") },
+    }),
+    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r4/description), List(_template($/results/r4/rows, Text($count)))])", change: { panel: "types" } } },
+    change("types", { queries: { r4: { ...ARRESTED, description: "2015 年有逮捕的各类型案件数", where: "Arrest = 'true' AND Year = 2015" } } }),
+    { calls: "queryFeatures", args: { layer: "crimes", description: "其中有多少", base: "r2/1", statistics: [COUNT] } }, { says: "共 3 起。" },
+  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [types, arrests], layout } });
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 3 }]];
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(room.getState().panels.map(({ key, shows }) => ({ key, shows })), [{ key: "types", shows: ["r1"] }, { key: "arrests", shows: ["r2", "r3"] }]);
+  const caveats = () => {
+    const last = runner.getState().entries.at(-1)!;
+    return last.kind === "assistant" ? last.caveats : null;
+  };
+
+  // The condition is this turn's, though a widget's opening query had it: that was no question.
+  await runner.ask("只看有逮捕的");
+  assert.deepEqual(caveats(), undefined);
+  // The arrest conditions are the widget's own, though the turn before asked one of them.
+  await runner.ask("逮捕状态只算抢劫");
+  assert.deepEqual(caveats(), undefined);
+  // What the panel still shows was asked a turn ago, and is named as that question; so is what a change keeps of it.
+  await runner.ask("换个样子");
+  assert.deepEqual(caveats(), ["Kept from an earlier question: “有逮捕的各类型案件数”"]);
+  await runner.ask("只看 2015 年");
+  assert.deepEqual(caveats(), ["Kept from an earlier question: “有逮捕的各类型案件数” (Arrest = 'true')"]);
+  // Named by handle, what the app showed is still kept: said as the app's, not as a question.
+  await runner.ask("那些有逮捕的里有多少");
+  assert.deepEqual(caveats(), ["Kept from what the app showed: “有逮捕的案件数”"]);
+});
+
 test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights, and a table whose selected the model wrote is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const tableOf = (result: string, selected = ""): ScriptStep => ({

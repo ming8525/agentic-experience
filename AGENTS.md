@@ -160,7 +160,9 @@ false. Mostly covered by `tests/map-session.test.ts`.
   it was not asked to.
 - **An answer never silently keeps an earlier question's condition.** What a query or filter keeps by
   handle, place or a retyped part of a where clause is told to the model and drawn under the answer by
-  the Host (`MapResult.kept`; `tests/map-turns.test.ts`).
+  the Host (`MapResult.kept`; `tests/map-turns.test.ts`). A query the app ran to open a widget is no
+  one's question and a widget's own condition is kept from nothing; named by handle, what the app
+  showed is still said, as the app's.
 
 ## Decisions that can be revisited
 

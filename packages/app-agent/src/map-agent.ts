@@ -274,10 +274,16 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         targets: displayed.length ? displayed : played.targets,
         called: played.called,
         // What a surface presents is what it binds, and the map it filtered; a sentence rests on every query of the turn.
-        // A change presents every result it binds, kept from the panel or asked again by the kernel as much as asked now.
+        // A change presents every result it binds, kept from the panel or asked again by the kernel as much as asked now;
+        // one an earlier turn asked is itself kept from that question, and what the app opened is the panel's own.
         kept: [
           ...made?.changed
-            ? bound.flatMap((id) => session.results.get(id)?.kept ?? [])
+            ? bound.flatMap((id) => {
+              const result = session.results.get(id);
+              if (!result) return [];
+              const asked = !result.opened && !played.results.some((each) => each.id === id);
+              return [...asked ? [{ from: id, description: result.description }] : [], ...result.kept ?? []];
+            })
             : played.results.filter((result) => !made || bound.includes(result.id)).flatMap((result) => result.kept ?? []),
           ...played.kept,
         ]
