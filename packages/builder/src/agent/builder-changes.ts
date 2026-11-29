@@ -21,7 +21,7 @@
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
+import { describeLayout, layoutKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -58,10 +58,13 @@ function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
     widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : " (on demand)"}`).join(" · ") || "None",
+    layout: parts.layout
+      ? describeLayout(parts.layout, (key) => `“${parts.widgets.find((widget) => widget.key === key)?.title ?? key}”`)
+      : "The map alone",
   };
 }
 
-const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets" } as const;
+const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets", layout: "Layout" } as const;
 
 /** Where a change's card stands, for its button. */
 export interface ChangeState {
@@ -132,7 +135,7 @@ export interface ChangeCard {
 function changedParts(before: DraftParts, after: DraftParts) {
   const was = shownParts(before);
   const now = shownParts(after);
-  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: before.widgets.length === 0 };
+  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: before.widgets.length === 0, layout: before.layout === undefined };
   return (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
     .filter((part) => was[part] !== now[part])
     .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "" : `Was: ${was[part]}` }));

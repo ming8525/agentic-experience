@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, layoutKeys, normalLayout, placesOf, sameLayout, widgetAdded, widgetReplaced, widgetsKept, withPanel, withWidget } from "@agentic-workspace/definition/layout.js";
+import { describeLayout, layoutKeys, normalLayout, placesOf, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
 
@@ -50,11 +50,16 @@ test("a layout is set out with the widgets that opened, read back as the app's w
     { split: "column", share: 1, parts: [{ split: "row", share: 1, parts: [{ tabs: ["a"], share: 1 }, { tabs: ["b"], share: 1 }] }] },
   ] }), { split: "row", parts: [{ map: true, share: 67 }, { tabs: ["a"], share: 17 }, { tabs: ["b"], share: 16 }] });
 
-  // A new widget goes beside the map, then into the first tab group; with none left, there is no layout.
-  const one = withWidget(undefined, "a");
-  assert.deepEqual(one, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], share: 40 }] });
-  assert.deepEqual(layoutKeys(withWidget(one, "b")), ["a", "b"]);
-  assert.equal(normalLayout(withWidget(one, "b"), (key) => key !== "a" && key !== "b"), undefined);
+  // A new widget goes where a new panel goes, a wide one below the map, or where it is asked; put back the same way;
+  // with none left, there is no layout.
+  const wide = { wide: (each: Widget) => each.key === "t" };
+  const one = widgetAdded({ widgets: [], layout: undefined }, { key: "a" } as Widget, wide);
+  assert.deepEqual(one.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], share: 40 }] });
+  const three = widgetAdded(widgetAdded(one, { key: "b" } as Widget, wide), { key: "t" } as Widget, wide);
+  assert.equal(describeLayout(three.layout), 'row(column(map 65%, "t" 35%) 60%, column("a" 50%, "b" 50%) 40%)');
+  assert.equal(describeLayout(widgetAdded(one, { key: "b" } as Widget, { at: { tabWith: "a" } }).layout), 'row(map 60%, tabs("a", "b") 40%)');
+  assert.equal(describeLayout(widgetPutBack({ widgets: three.widgets, layout: normalLayout(three.layout, (key) => key !== "t") }, "t", wide)), describeLayout(three.layout));
+  assert.equal(normalLayout(three.layout, (key) => key === "t" ? false : key !== "a" && key !== "b"), undefined);
 
   // Widgets are written with their layout: a new one under a key of its own, opening with the app; one replaced
   // where it was; the rest kept, the layout without the others.

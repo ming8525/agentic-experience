@@ -27,6 +27,10 @@
  * instructions only, never this conversation. What it accepts is held to what
  * a widget must be — nothing true only today — and is written to the draft at
  * once, like any part, with an Undo; the Design view then opens it as the app will.
+ * A new one opens with the app where the builder asked (`at`), or where a new
+ * panel goes; `arrangeWidgets` moves, resizes, takes out of the opening layout
+ * or puts back the app's widgets, held to the layout Save checks (`checkLayout`)
+ * and written with the turn's change, like the author's own hand in Design.
  * Widgets all written end the turn with the app's assistant's sentences: the
  * change's card shows what was written, so the builder has nothing to add.
  *
@@ -45,20 +49,23 @@ import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
-import { answerCatalog, catalogsDrawn } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
-  APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkStarters, checkTitle,
+  APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
-import { layoutKeys, widgetAdded, widgetReplaced, widgetsKept } from "@agentic-workspace/definition/layout.js";
+import {
+  checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
+  withoutPanel, type PanelAt,
+} from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
 import {
-  buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, REMOVE_WIDGET_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
+  ARRANGE_WIDGETS_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, REMOVE_WIDGET_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
 } from "./builder-prompt.js";
 import type { ChangeTarget, DraftParts } from "./builder-changes.js";
@@ -85,6 +92,23 @@ const WIDGET_ENTRY = {
   additionalProperties: false,
 } as const;
 
+/** Where a widget goes around the map, as `draftWidget` and `arrangeWidgets` take it. */
+const AT_SCHEMA = {
+  type: "object",
+  description: "{side, of, share?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
+    + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}); {tabWith} adds it as a tab beside one.`,
+  properties: {
+    side: { type: "string", enum: ["left", "right", "top", "bottom"] },
+    of: { type: "string" },
+    share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+    tabWith: { type: "string" },
+  },
+  additionalProperties: false,
+} as const;
+
+/** A widget is wide when it draws a table: a new one goes below the map. */
+const PLACING = { wide: (widget: Widget) => drawsTable(widget.ui) };
+
 /** The parts of an app written whole, each held to the saved definition's checks. */
 function checkParts(value: unknown) {
   const args = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
@@ -108,12 +132,18 @@ function checkDrawnWith(catalogs: readonly AppCatalogName[], widgets: readonly W
   if (leftOut.length > 0) throw new Error(`catalogs leaves out what the app's widgets draw with: ${leftOut.join("; ")}. ${advice}`);
 }
 
+/** A widget asked for: what it shows, the one to keep or change, and where it goes as given (checked when written). */
+interface WidgetEntry { readonly instructions: string; readonly key?: string; readonly at?: unknown }
+
 /** The widget entries a tool was given, trimmed. */
-function widgetEntries(args: unknown): { readonly instructions: string; readonly key?: string }[] {
+function widgetEntries(args: unknown): WidgetEntry[] {
   const entries = (args as { widgets?: unknown } | null)?.widgets;
   return Array.isArray(entries) ? entries.map((entry) => {
-    const { instructions, key } = (entry ?? {}) as Record<string, unknown>;
-    return { instructions: typeof instructions === "string" ? instructions.trim() : "", ...(typeof key === "string" && key.trim() ? { key: key.trim() } : {}) };
+    const { instructions, key, at } = (entry ?? {}) as Record<string, unknown>;
+    return {
+      instructions: typeof instructions === "string" ? instructions.trim() : "", ...(typeof key === "string" && key.trim() ? { key: key.trim() } : {}),
+      ...(at !== undefined && at !== null ? { at } : {}),
+    };
   }) : [];
 }
 
@@ -271,9 +301,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
    * Asks the app's assistant for each widget asked — new, or one to change by key — all at once, and writes each to
    * the draft as it is made. Every one written ends the turn (`Submission.drafted`).
    */
-  async function draftWidgets(
-    asked: readonly { readonly instructions: string; readonly key?: string }[], submission: Submission, tool = DRAFT_WIDGET_TOOL,
-  ): Promise<string> {
+  async function draftWidgets(asked: readonly WidgetEntry[], submission: Submission, tool = DRAFT_WIDGET_TOOL): Promise<string> {
     const map = draft.map()!;
     const port = map.port;
     if (!port) return `${tool} was refused: the map is still opening. Try again once it has.`;
@@ -285,14 +313,31 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (have.length + asked.length - keys.length > MAX_WIDGETS) {
       return `${tool} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
     }
+    // Where each goes is checked against what opens with the app now, before any is made.
+    let places: (PanelAt | undefined)[];
+    try {
+      places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, layoutKeys(draft.get().layout), key, `widgets[${index}].at`)));
+    } catch (error) {
+      return `${tool} was refused: ${error instanceof Error ? error.message : String(error)}`;
+    }
     // Each is written as soon as it is made, so the Design view opens it while the others are still being made; the runner
     // reads the turn's writes as one change.
-    const made = await Promise.all(asked.map(async ({ instructions, key: revised }) => {
+    const made = await Promise.all(asked.map(async ({ instructions, key: revised }, index) => {
       const outcome = await makeWidget({ ...map, port }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
-      // Made side by side, two new ones may choose one key; a new one opens with the app, beside the map, until the
-      // author moves or closes it in the Design view.
-      const written = revised ? { ...widgetReplaced(draft.get(), outcome.widget), widget: outcome.widget } : widgetAdded(draft.get(), outcome.widget);
+      // Made side by side, two new ones may choose one key; a new one opens with the app where it was asked to go, or
+      // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
+      // A part the place names that went meanwhile places it as if none was named.
+      const at = places[index];
+      const named = at && ("tabWith" in at ? at.tabWith : at.of);
+      const usable = named && (named === "map" || layoutKeys(draft.get().layout).includes(named)) ? at : undefined;
+      const written = revised
+        ? (() => {
+          const replaced = widgetReplaced(draft.get(), outcome.widget);
+          const layout = usable ? movedPanel(replaced.layout, revised, usable) ?? replaced.layout : replaced.layout;
+          return { widgets: replaced.widgets, layout, widget: outcome.widget };
+        })()
+        : widgetAdded(draft.get(), outcome.widget, { ...PLACING, ...(usable ? { at: usable } : {}) });
       const { widget } = written;
       draft.update({ widgets: written.widgets, layout: written.layout });
       const opens = layoutKeys(written.layout).includes(widget.key);
@@ -301,7 +346,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         line: [
           `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
           `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
-          opens ? "It opens with the app; the Design view shows it, and the author arranges it there." : "It does not open with the app: the author closed it in the Design view, so it is on demand, opened when the app's assistant finds it answers what a user asks.",
+          opens ? `It opens with the app, arranged ${describeLayout(written.layout)}; the Design view shows it.` : "It does not open with the app: it is on demand, opened when the app's assistant finds it answers what a user asks.",
           ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
         ].join("\n"),
       };
@@ -402,9 +447,49 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return text;
       },
     });
+    const arrangeWidgets = new ContractTool({
+      name: ARRANGE_WIDGETS_TOOL,
+      description: "Arranges the widgets the app opens with around its map, at once, as the author's hand does in the Design view: moves or resizes one,"
+        + " takes one out of the opening layout (on demand), or puts one on demand back. All moves are made or none; the author can undo them.",
+      schema: {
+        type: "object",
+        properties: {
+          moves: {
+            type: "array", minItems: 1,
+            description: "In order: {widget, at} moves it, or puts it back when on demand; {widget, share} gives its part that share of its split;"
+              + " {widget, onDemand: true} takes it out of the opening layout.",
+            items: {
+              type: "object",
+              properties: { widget: { type: "string" }, at: AT_SCHEMA, share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE }, onDemand: { type: "boolean", enum: [true] } },
+              required: ["widget"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["moves"],
+        additionalProperties: false,
+      } as unknown as typeof ANY_ARGUMENTS,
+      func: async (args: unknown) => {
+        called.push(ARRANGE_WIDGETS_TOOL);
+        let text = notYet(ARRANGE_WIDGETS_TOOL);
+        if (text === undefined) {
+          try {
+            const layout = arranged((args as { moves?: unknown } | null)?.moves);
+            draft.update({ widgets: draft.get().widgets, layout });
+            const onDemand = draft.get().widgets.filter((widget) => !layoutKeys(layout).includes(widget.key));
+            text = `Arranged: ${describeLayout(layout)}.${onDemand.length ? ` On demand: ${onDemand.map((widget) => `"${widget.key}"`).join(", ")}.` : ""}`;
+          } catch (error) {
+            text = `${ARRANGE_WIDGETS_TOOL} was refused, and nothing was moved: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        }
+        report(ARRANGE_WIDGETS_TOOL, text);
+        return text;
+      },
+    });
     const tools = [
       send,
       writeApp,
+      arrangeWidgets,
       tool("setIntent", `Writes the app's intent: what the app is for, addressed to the app's assistant. At most ${MAX_INTENT_CHARACTERS} characters.`, "intent", (value) => {
         const intent = checkIntent(value);
         draft.update({ intent });
@@ -447,7 +532,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
               description: "One entry per widget, everything the author asked for at once.",
               items: {
                 ...WIDGET_ENTRY,
-                properties: { ...WIDGET_ENTRY.properties, key: { type: "string", description: "The widget to change; leave it out for a new one." } },
+                properties: {
+                  ...WIDGET_ENTRY.properties, key: { type: "string", description: "The widget to change; leave it out for a new one." },
+                  at: { ...AT_SCHEMA, description: `Where it opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+                },
                 required: ["instructions"],
               },
             },
@@ -501,6 +589,34 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       done: () => submission.surface !== null || submission.ended,
       onActivity: (activity) => options.onActivity?.(activity),
     });
+  }
+
+  /** The draft's layout with `moves` made, in order, held to what Save checks; throws what to fix, naming the widgets. */
+  function arranged(moves: unknown): LayoutNode | undefined {
+    if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{widget, at}, {widget, share} or {widget, onDemand: true}, …].");
+    const { widgets } = draft.get();
+    let layout = draft.get().layout;
+    moves.forEach((move, index) => {
+      const where = `moves[${index}]`;
+      const { widget: key, at, share, onDemand, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
+      const open = layoutKeys(layout);
+      if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) throw new Error(`${where}.widget ${JSON.stringify(key)} is not one of the app's widgets: ${widgetKeys()}.`);
+      if (Object.keys(rest).length > 0 || [at, share, onDemand].filter((each) => each !== undefined).length !== 1) {
+        throw new Error(`${where}: give one of at, share or onDemand: true.`);
+      }
+      if (onDemand !== undefined) {
+        if (onDemand !== true) throw new Error(`${where}.onDemand must be true.`);
+        layout = withoutPanel(layout, key);
+      } else if (share !== undefined) {
+        if (!open.includes(key)) throw new Error(`${where}: "${key}" is on demand, so it has no share; put it back with at first.`);
+        if (!(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) throw new Error(`${where}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
+        layout = resizedPanel(layout, key, share as number);
+      } else {
+        const place = checkPanelAt(at, open, key, `${where}.at`);
+        layout = open.includes(key) ? movedPanel(layout, key, place) : widgetPutBack({ widgets, layout }, key, { ...PLACING, at: place });
+      }
+    });
+    return layout && checkLayout(layout, widgets);
   }
 
   return {

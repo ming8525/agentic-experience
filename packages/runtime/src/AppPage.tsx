@@ -23,7 +23,8 @@ import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { withWidget } from "@agentic-workspace/definition/layout.js";
+import { widgetPutBack } from "@agentic-workspace/definition/layout.js";
+import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -352,7 +353,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
           ? definition && (design
             ? listsOnDemand && <>
               <DesignNotes stage={stage} />
-              <DesignOnDemand stage={stage} onPutBack={(key) => design.onArranged(withWidget(definition.layout, key))} />
+              <DesignOnDemand stage={stage} onPutBack={(key) => design.onArranged(widgetPutBack({ widgets: definition.widgets ?? [], layout: definition.layout }, key, { wide: (widget) => drawsTable(widget.ui) }))} />
             </>
             : <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />)
           : talks && <p className="chat-note">The conversation starts once the map has loaded.</p>}
