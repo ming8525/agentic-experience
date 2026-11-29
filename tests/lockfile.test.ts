@@ -3,7 +3,7 @@
  *
  * A `node_modules` two package managers have both written loads two copies of
  * `@preact/signals-core`, and the symptom is a renderer that looks like it is
- * not reactive — which is how `AGENTS.md` rule 3 came to be wrong for a day.
+ * not reactive — which is why `AGENTS.md` says pnpm only.
  * This repository uses pnpm; a second lockfile is how a mixed tree happens.
  *
  * A workspace finds a second way. pnpm resolves an optional peer from the
