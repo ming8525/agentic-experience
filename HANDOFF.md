@@ -93,4 +93,5 @@ waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 ## Live runs
 
 `E2E_LIVE=1 pnpm e2e` (:5175, a human sign-in) is the smoke test; `E2E_LIVE=builder` runs the
-preview-feedback journey on US Major Cities. Conventions are in `AGENTS.md`.
+preview-feedback journey on US Major Cities; `E2E_LIVE=eval`, the builder's evaluation set (`README.md`).
+Conventions are in `AGENTS.md`.

@@ -101,7 +101,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
     sendUi,
     async play(run, systemPrompt, signal) {
       type T = Parameters<typeof run.acceptedReply>[0];
-      const attempts = new Attempts();
+      const attempts = new Attempts(usage);
       const results: MapResult[] = [];
       const targets = new Set<string>();
       const called: string[] = [];

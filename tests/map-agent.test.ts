@@ -4,7 +4,8 @@
  * Each was found in a live run and none is about a particular map: the repair
  * loop, the compiler's wording it depends on, the surface being the Host's,
  * the current refusal of data writes, the cap on attempts, and the catalogs
- * an app names.
+ * an app names. Each refusal is also reported, with whose turn it was, to
+ * whoever watches in development (`refusals.ts`).
  */
 
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import test from "node:test";
 
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { MAX_ATTEMPTS } from "@agentic-workspace/core/model/turn-agent.js";
+import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { createMapAgent, TurnError } from "@agentic-workspace/app-agent/map-agent.js";
 import type { MapTurnContext } from "@agentic-workspace/app-agent/map-prompt.js";
 import { composeCatalog } from "@agentic-workspace/a2ui/catalog.js";
@@ -38,7 +40,13 @@ function agentRunning(script: readonly ScriptStep[]) {
 
 test("a rejected surface is repaired inside the same turn, on the upstream wording, with no tool forced; an accepted one ends the turn with the sentence it said", async () => {
   const { agent, model } = agentRunning([SLIDER, GOOD]);
-  const result = await agent.generate(TURN);
+  const refused: Refusal[] = [];
+  const unwatch = watchRefusals((each) => refused.push(each));
+  const result = await agent.generate(TURN).finally(unwatch);
+  assert.equal(refused.length, 1);
+  assert.deepEqual({ ...refused[0], reason: undefined }, { conversation: "app", agent: "answer", tool: "send_ui", reason: undefined });
+  assert.match(refused[0]!.reason, /Component 'Slider' is not defined in the catalog/);
+  assert.doesNotMatch(refused[0]!.reason, /\n/, "one line, for a log");
 
   assert.equal(result.surface.length, 1, "only the accepted surface comes back");
   assert.equal(result.text, "共 134 起。");

@@ -7,17 +7,24 @@
  * input and output tokens, the cached share), `.clear()`. Entries are the
  * transport's numbers and names (`core/model/model-usage.ts`), nothing asked or
  * answered and no credential. `main.tsx` imports this only in development.
+ *
+ * Beside them, what the turns' checks refused (`core/model/refusals.ts`), on
+ * `.refusals`: the Host's reasons, which may name the map's fields and values,
+ * one console line each. `.clear()` empties both.
  */
 
 import { watchModelUsage, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
+import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 
 /** Entries kept: enough for a long session, bounded so it never grows without end. */
 const KEPT = 2_000;
 
 export function installModelUsageLog(): void {
   const entries: (ModelUsage & { readonly at: string })[] = [];
+  const refusals: (Refusal & { readonly at: string })[] = [];
   const log = {
     entries,
+    refusals,
     table: () => console.table(entries),
     summary: () => {
       const by = new Map<string, { requests: number; failed: number; input: number; cached: number; output: number }>();
@@ -33,7 +40,7 @@ export function installModelUsageLog(): void {
       }
       console.table(Object.fromEntries([...by].map(([key, row]) => [key, { ...row, cachedShare: row.input ? Math.round((100 * row.cached) / row.input) / 100 : 0 }])));
     },
-    clear: () => { entries.length = 0; },
+    clear: () => { entries.length = 0; refusals.length = 0; },
   };
   (window as unknown as { modelUsage: typeof log }).modelUsage = log;
   watchModelUsage((usage) => {
@@ -43,5 +50,10 @@ export function installModelUsageLog(): void {
       ? `${usage.inputTokens ?? "?"} in (${usage.cachedInputTokens ?? 0} cached), ${usage.outputTokens ?? "?"} out`
       : `failed: ${usage.code}${usage.status ? ` ${usage.status}` : ""}${usage.serviceCode ? ` ${usage.serviceCode}` : ""}`;
     console.debug(`[model] ${usage.conversation}/${usage.agent} round ${usage.round}: ${what}, ${(usage.ms / 1000).toFixed(1)} s`);
+  });
+  watchRefusals((refusal) => {
+    refusals.push({ ...refusal, at: new Date().toISOString() });
+    if (refusals.length > KEPT) refusals.shift();
+    console.debug(`[refused] ${refusal.conversation ?? "?"}/${refusal.agent ?? "?"} ${refusal.tool}: ${refusal.reason}`);
   });
 }
