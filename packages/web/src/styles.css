@@ -360,7 +360,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app-map { position: relative; min-width: 0; height: 100%; }
 .workspace-panel { height: 100%; overflow: auto; padding: 12px 16px; font-size: 13px; line-height: 1.55; color: var(--ink); container: panel / size; }
 .workspace-note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
-/* A surface fits its panel: a row's items wrap rather than squeeze, and a table scrolls under its header within the panel's height. */
+/* A surface fits its panel: a row's items wrap rather than squeeze, and a table scrolls under its header within the panel's height
+   (the one table there, within the height left: `a2ui/fill.ts`). */
 .workspace-panel a2ui-basic-row { flex-wrap: wrap; }
 .workspace-panel .a2ui-table-scroll { max-height: 100cqh; overflow: auto; }
 .map-app-view { position: absolute; inset: 0; }

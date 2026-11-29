@@ -170,16 +170,48 @@ export function movedPanel(layout: LayoutNode | undefined, key: string, at: Pane
   return withPanel(withoutPanel(layout, key), key, at);
 }
 
-/** With the tab group holding `key` given `share` percent of its split, its neighbours keeping their proportions. */
-export function resizedPanel(layout: LayoutNode | undefined, key: string, share: number): LayoutNode | undefined {
-  const resize = (node: LayoutNode): LayoutNode => {
-    if (!("split" in node)) return node;
-    const index = node.parts.findIndex((part) => "tabs" in part && part.tabs.includes(key));
-    if (index < 0) return { ...node, parts: node.parts.map(resize) };
-    const rest = weightOf(node.parts) - (node.parts[index]!.share ?? 1);
-    return { ...node, parts: node.parts.map((part, at) => ({ ...part, share: at === index ? share : ((100 - share) * (part.share ?? 1)) / rest })) };
+/** How a part is resized: its width within the nearest row holding it, or its height within the nearest column, in percent. */
+export type PanelSize = { readonly width: number } | { readonly height: number };
+
+/**
+ * With the part holding `key` given the width or height `size` asks, as a share of the nearest split running that way
+ * that holds it with something else; its neighbours there keep their proportions. Throws when no such split holds it.
+ */
+export function resizedPanel(layout: LayoutNode | undefined, key: string, size: PanelSize): LayoutNode | undefined {
+  const [split, share] = "width" in size ? ["row", size.width] as const : ["column", size.height] as const;
+  // The splits from the root down to the tab group holding `key`, with the index of the part each passes through.
+  const path = (node: LayoutNode): { node: LayoutNode; index: number }[] | undefined => {
+    if ("tabs" in node) return node.tabs.includes(key) ? [] : undefined;
+    if (!("split" in node)) return undefined;
+    for (const [index, part] of node.parts.entries()) {
+      const below = path(part);
+      if (below) return [{ node, index }, ...below];
+    }
+    return undefined;
   };
-  return layout && normalLayout(resize(layout));
+  const found = layout && path(layout);
+  if (!found) return layout;
+  let at = found.length - 1;
+  while (at >= 0 && !("split" in found[at]!.node && (found[at]!.node as { split: string }).split === split)) at--;
+  if (at < 0) throw new AppDefinitionError(`"${key}" already takes the workspace's whole ${"width" in size ? "width" : "height"}: no ${split} sets it beside another part.`);
+  const resize = (node: LayoutNode, depth: number): LayoutNode => {
+    if (!("split" in node)) return node;
+    const { index } = found[depth]!;
+    if (depth < at) return { ...node, parts: node.parts.map((part, each) => (each === index ? resize(part, depth + 1) : part)) };
+    const rest = weightOf(node.parts) - (node.parts[index]!.share ?? 1);
+    return { ...node, parts: node.parts.map((part, each) => ({ ...part, share: each === index ? share : ((100 - share) * (part.share ?? 1)) / rest })) };
+  };
+  return normalLayout(resize(layout, 0));
+}
+
+/** A resize a model asks, `{width}` or `{height}` in whole percents from `MIN_SHARE` to `MAX_SHARE`; throws what to fix. */
+export function checkPanelSize(width: unknown, height: unknown, at: string): PanelSize {
+  if ((width === undefined) === (height === undefined)) throw new AppDefinitionError(`${at}: give width or height, not both.`);
+  const [name, value] = width !== undefined ? ["width", width] as const : ["height", height] as const;
+  if (!(Number.isInteger(value) && (value as number) >= MIN_SHARE && (value as number) <= MAX_SHARE)) {
+    throw new AppDefinitionError(`${at}.${name} must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
+  }
+  return name === "width" ? { width: value as number } : { height: value as number };
 }
 
 /** The share of the workspace's width and height the part holding `key` (or the map) takes, from 0 to 1. */
@@ -197,6 +229,10 @@ export function extentOf(layout: LayoutNode | undefined, key: string | "map"): {
   };
   return layout ? find(layout, 1, 1) : key === "map" ? { width: 1, height: 1 } : undefined;
 }
+
+/** The least a panel, and the map, is drawn at, in pixels: a share that would draw one smaller draws it at this. */
+export const LEAST_PANEL = { width: 220, height: 140 };
+export const LEAST_MAP = { width: 280, height: 200 };
 
 /** The least and most share of its split a model may give a part. */
 export const MIN_SHARE = 10;

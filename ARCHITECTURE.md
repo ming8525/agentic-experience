@@ -80,9 +80,9 @@ An answer in the chat never changes; a panel has a key, the key shows what was p
 workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
 keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
 the Host's. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
-(`MIN_PANEL`, `MIN_MAP`), so a split never crushes one. A panel is a size container its surface fits: rows wrap, a table scrolls under its header within
-the panel's height, and the panel's one chart takes the height left (`data-fill-height`, `VegaChart.tsx`); every chart refits its width when its
-container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
+(`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
+height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
+height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
@@ -105,11 +105,12 @@ panel's latest, as on any key. Widgets name layers by id, so an
 app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title, at?}` in `send_ui`, or the user pins it. `at` is a side of the map or of an
 open panel with the share it takes, or a tab beside one (`PanelAt`, checked by `checkPanelAt` against the layout as the turn runs; a part closed meanwhile
-places it as if no `at` was given). An opened widget takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves or resizes open panels
-during the turn, all or none, and replies with the arrangement that follows (`Workspace.arrange`). The Host decides: only while the page is wide enough and the surface binds a result;
+places it as if no `at` was given). An opened widget takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves open panels, or gives
+one a width or height (a percent of the nearest row or column holding it beside something else, `resizedPanel`), during the turn, all or none, and replies
+with the arrangement that follows (`Workspace.arrange`), saying that the shares are as asked and least sizes may draw a part larger. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
 once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
-the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and, once, which panels the user's hand moved or resized since the last turn.
+the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and which panels the user's hand put where they are; that lasts the conversation, until the model moves one.
 A turn may change an open panel instead of drawing it again: it is told each panel's queries and Express by the handles it shows (`capturePanel`, from what
 the panel shows now), and `send_ui`'s `change {panel, queries?, title?}` gives new arguments by those handles, new `ui` binding them, or both. The kernel
 maps the handles to the source (`deriveSource` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding

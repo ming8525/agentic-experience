@@ -426,7 +426,7 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   await expect(page.getByText("It is below the map.")).toBeVisible();
   const told = JSON.stringify(stubs.modelRequests[2]!.body.input);
   expect(told).toMatch(/Arranged around the map: column\(map \d+%, \\"cases-by-type\\" \d+%\)/);
-  expect(told).toContain('Moved or resized by the user since your last turn: \\"cases-by-type\\".');
+  expect(told).toContain('Put where they are by the user\'s hand: \\"cases-by-type\\".');
 
   await tab.locator(".dv-default-tab-action").click();
   await expect(panel).toHaveCount(0);
@@ -434,7 +434,7 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   await ask(page, "Is the chart still there?");
   await expect(page.getByText("That chart was closed.")).toBeVisible();
   expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain('Closed by the user:\\n- key \\"cases-by-type\\": \\"Cases per type\\", showing r1');
-  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).not.toContain("Moved or resized by the user");
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).not.toContain("by the user's hand");
 
   await answer.hover();
   await answer.getByRole("button", { name: "Move to workspace" }).click();
@@ -497,7 +497,7 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
         args: {
           ui: [
             'title = Text(formatString("Cases per type, ${/results/r1/filter}"))',
-            'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})',
+            'chart = VegaChart({mark: "bar", height: 180, data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})',
             "root = Column([title, chart])",
           ].join("\n"),
           say: "Cases per type, charted.",
@@ -514,6 +514,13 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await ask(page, "Chart the cases by type.");
   const panel = page.locator('.workspace-panel[data-panel="cases-by-type"]');
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
+  // The spec gave its height, so the chart keeps it as the panel changes size, and only its width follows.
+  const drawn = () => panel.locator(".a2ui-vega-chart svg").evaluate((svg) => svg.getBoundingClientRect().toJSON() as DOMRect);
+  await expect.poll(async () => Math.round((await drawn()).height)).toBe(180);
+  const wide = (await drawn()).width;
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(wide - 10);
+  expect(Math.round((await drawn()).height)).toBe(180);
   // No filter, nothing to say; and a bound filter is empty rather than the Host's words.
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
@@ -530,14 +537,14 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
 });
 
-test("a table placed in the workspace goes below the map, and a click on a row locates it without the model", async ({ page }) => {
+test("a table placed in the workspace goes below the map, scrolls under its header within the height left, and a click on a row locates it without the model", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe", "Primary_Ty"] } },
       {
         call: "send_ui",
         args: {
-          ui: `root = Table(rows=$/results/r1/rows, columns=[{key: "Case_Numbe", label: "Case"}, {key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
+          ui: `root = Column([Text($/results/r1/description), Table(rows=$/results/r1/rows, columns=[{key: "Case_Numbe", label: "Case"}, {key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))])`,
           say: "The robberies of 2015, as a table.",
           place: { key: "robberies", title: "Robberies in 2015" },
         },
@@ -560,6 +567,13 @@ test("a table placed in the workspace goes below the map, and a click on a row l
   expect(fitted.height, "every row in sight").toBeGreaterThanOrEqual((await table.boundingBox())!.height);
   const content = await panel.evaluate((element) => [...element.children].reduce((bottom, child) => Math.max(bottom, child.getBoundingClientRect().bottom), 0));
   expect(fitted.y + fitted.height - content, "no empty space under the table").toBeLessThan(40);
+
+  // Made shorter than it needs, the table scrolls under its header below the text, and the panel itself does not.
+  await page.setViewportSize({ width: 1280, height: 820 });
+  const scroll = panel.locator(".a2ui-table-scroll");
+  await expect.poll(() => scroll.evaluate((element) => element.scrollHeight > element.clientHeight + 1)).toBe(true);
+  await expect.poll(() => panel.evaluate((element) => element.scrollHeight - element.clientHeight), "one scrollbar").toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 1000 });
 
   const before = stubs.queries.length;
   await table.getByRole("row", { name: /HY288269/ }).click();

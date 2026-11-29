@@ -8,15 +8,16 @@
  *
  * A single view fits where it is drawn, as that changes: its width is its
  * container's, and inside a region that asks for it (`data-fill-height`, a
- * workspace panel) the one chart there takes the height its region has left,
- * unless the spec gave one. Elsewhere, and for a composed spec, the height is
- * fixed.
+ * workspace panel) the one chart or table there takes the height its region
+ * has left (`fill.ts`), unless the component or its spec gave a height.
+ * Elsewhere, and for a composed spec, the height is fixed.
  */
 
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 import { useEffect, useRef, useState } from "react";
 
 import { vegaChartApi } from "./chart.js";
+import { filledHeight, watchFill } from "./fill.js";
 
 const DEFAULT_HEIGHT = 290;
 /** The least a chart filling its region is drawn at; past that, the region scrolls. */
@@ -66,24 +67,11 @@ function sized(spec: Record<string, unknown>, width: number, height: number): Re
   return { width, height, autosize: { type: "fit", contains: "padding" }, ...spec };
 }
 
-/**
- * The height `chart`, now `current` tall, takes in the region it fills: what the region has left beside what else it
- * holds, at least `MIN_FILL_HEIGHT`. Undefined outside such a region, or when another chart shares it.
- */
-function filledHeight(chart: HTMLElement, current: number): number | undefined {
-  const region = chart.closest<HTMLElement>("[data-fill-height]");
-  if (!region || region.querySelectorAll(".a2ui-vega-chart").length !== 1 || !region.firstElementChild) return undefined;
-  const style = getComputedStyle(region);
-  const room = region.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  const held = region.lastElementChild!.getBoundingClientRect().bottom - region.firstElementChild.getBoundingClientRect().top;
-  return Math.max(MIN_FILL_HEIGHT, Math.floor(current + room - held));
-}
-
 export const vegaChart = createComponentImplementation(vegaChartApi, ({ props }) => {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const spec = props.spec as Record<string, unknown> | undefined;
-  const given = typeof props.height === "number" ? props.height : undefined;
+  const given = typeof props.height === "number" ? props.height : typeof spec?.["height"] === "number" ? spec["height"] as number : undefined;
   const height = given ?? DEFAULT_HEIGHT;
   const key = JSON.stringify(spec ?? null);
 
@@ -92,7 +80,7 @@ export const vegaChart = createComponentImplementation(vegaChartApi, ({ props })
     if (!element || !spec || typeof spec !== "object") return;
     let finalize: (() => void) | undefined;
     let cancelled = false;
-    let observer: ResizeObserver | undefined;
+    let stop: (() => void) | undefined;
     void (async () => {
       const [{ default: embed }, vega] = await Promise.all([import("vega-embed"), import("vega")]);
       const loader = vega.loader();
@@ -109,28 +97,20 @@ export const vegaChart = createComponentImplementation(vegaChartApi, ({ props })
       // Drawn again at the size it now has room for, once per frame at most: a sash drag is not a window resize. Sizes
       // are read off what is drawn: a view gives back the plot's size, without the axes and title its size includes.
       const { view } = result;
-      let queued = false;
       const fit = () => {
-        queued = false;
         const drawn = element.querySelector("svg")?.getBoundingClientRect();
         if (cancelled || !drawn) return;
         const width = element.clientWidth;
-        const next = given ?? filledHeight(element, drawn.height) ?? height;
+        const next = given ?? filledHeight(element, drawn.height, MIN_FILL_HEIGHT) ?? height;
         if (width > 0 && (Math.abs(width - drawn.width) > 1 || Math.abs(next - drawn.height) > 1)) void view.width(width).height(next).runAsync();
       };
-      observer = new ResizeObserver(() => {
-        if (!queued) { queued = true; requestAnimationFrame(fit); }
-      });
-      observer.observe(element);
-      const region = element.closest("[data-fill-height]");
-      if (region) observer.observe(region);
-      fit();
+      stop = watchFill(element, fit);
     })().catch((reason: unknown) => {
       if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
     });
     return () => {
       cancelled = true;
-      observer?.disconnect();
+      stop?.();
       finalize?.();
     };
     // The spec is compared by value: a re-render with the same bound rows draws nothing new.

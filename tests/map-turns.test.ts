@@ -451,7 +451,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   // Moved by the model with arrangePanels, all or none, its reply the arrangement that follows.
   await runner.ask("把列表移到地图下面");
   assert.match(model.seen[9]!, /Nothing was moved: moves\[0\]\.at\.of "gone" is not open: give the map or an open panel: "types", "robberies"\./);
-  assert.match(model.seen[10]!, /Arranged: row\("types" 30%, column\(map 65%, "robberies" 35%\) 70%\)\./);
+  assert.match(model.seen[10]!, /Arranged: row\("types" 30%, column\(map 65%, "robberies" 35%\) 70%\)\. These are the shares asked; a panel is drawn at least 220×140 px.*the next turn tells the arrangement as drawn\./);
   assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65%, "robberies" 35%) 70%)');
 });
 

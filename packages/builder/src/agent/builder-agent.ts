@@ -57,7 +57,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
-  checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
+  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
   withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -456,11 +456,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         properties: {
           moves: {
             type: "array", minItems: 1,
-            description: "In order: {widget, at} moves it, or puts it back when on demand; {widget, share} gives its part that share of its split;"
-              + " {widget, onDemand: true} takes it out of the opening layout.",
+            description: "In order: {widget, at} moves it, or puts it back when on demand; {widget, width} gives its part that percent of the"
+              + " nearest row holding it beside something else, {widget, height} that percent of the nearest column; {widget, onDemand: true}"
+              + " takes it out of the opening layout.",
             items: {
               type: "object",
-              properties: { widget: { type: "string" }, at: AT_SCHEMA, share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE }, onDemand: { type: "boolean", enum: [true] } },
+              properties: {
+                widget: { type: "string" }, at: AT_SCHEMA, width: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+                height: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE }, onDemand: { type: "boolean", enum: [true] },
+              },
               required: ["widget"],
               additionalProperties: false,
             },
@@ -593,24 +597,24 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
 
   /** The draft's layout with `moves` made, in order, held to what Save checks; throws what to fix, naming the widgets. */
   function arranged(moves: unknown): LayoutNode | undefined {
-    if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{widget, at}, {widget, share} or {widget, onDemand: true}, …].");
+    if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{widget, at}, {widget, width}, {widget, height} or {widget, onDemand: true}, …].");
     const { widgets } = draft.get();
     let layout = draft.get().layout;
     moves.forEach((move, index) => {
       const where = `moves[${index}]`;
-      const { widget: key, at, share, onDemand, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
+      const { widget: key, at, width, height, onDemand, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
       const open = layoutKeys(layout);
       if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) throw new Error(`${where}.widget ${JSON.stringify(key)} is not one of the app's widgets: ${widgetKeys()}.`);
-      if (Object.keys(rest).length > 0 || [at, share, onDemand].filter((each) => each !== undefined).length !== 1) {
-        throw new Error(`${where}: give one of at, share or onDemand: true.`);
+      if (Object.keys(rest).length > 0 || [at, width ?? height, onDemand].filter((each) => each !== undefined).length !== 1) {
+        throw new Error(`${where}: give one of at, width, height or onDemand: true.`);
       }
       if (onDemand !== undefined) {
         if (onDemand !== true) throw new Error(`${where}.onDemand must be true.`);
         layout = withoutPanel(layout, key);
-      } else if (share !== undefined) {
-        if (!open.includes(key)) throw new Error(`${where}: "${key}" is on demand, so it has no share; put it back with at first.`);
-        if (!(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) throw new Error(`${where}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
-        layout = resizedPanel(layout, key, share as number);
+      } else if (at === undefined) {
+        const size = checkPanelSize(width, height, where);
+        if (!open.includes(key)) throw new Error(`${where}: "${key}" is on demand, so it has no size; put it back with at first.`);
+        layout = resizedPanel(layout, key, size);
       } else {
         const place = checkPanelAt(at, open, key, `${where}.at`);
         layout = open.includes(key) ? movedPanel(layout, key, place) : widgetPutBack({ widgets, layout }, key, { ...PLACING, at: place });
