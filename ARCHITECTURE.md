@@ -80,8 +80,7 @@ An answer in the chat never changes; a panel has a key, the key shows what was p
 after that the user drags, resizes and closes it. Panels belong to the current conversation and are cleared when it resets.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
-opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one (built, not yet offered to
-the model); `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
+opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
 app's widget-authoring agent (`widget-agent.ts`) once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget and carries the queries its surface
 binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
 as a call would be) and the surface opened as the app will open it (`openSource`). It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
@@ -103,6 +102,15 @@ An answer reaches a panel in one of two ways: the model gives `place {key, title
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
 once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results) and which the user closed,
 never where they are.
+A turn may change an open panel instead of drawing it again: it is told each panel's queries and Express by the handles it shows (`capturePanel`, from what
+the panel shows now), and `send_ui`'s `change {panel, queries?, title?}` gives new arguments by those handles, new `ui` binding them, or both. The kernel
+maps the handles to the source (`deriveSource` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding
+any other result, checked before anything is asked, so it is never taken for a result just made), asks each changed query through the turn's own
+`queryFeatures`, asks again what names a changed one, keeps the results of the rest, and opens the surface through every check, the panel's `follows`
+kept (a change that breaks it is refused). What the new answer's results keep is said under it. The result is a new answer on the panel's key, with its own
+surface and data model; the earlier one goes back to the chat as it was. Preferring a change for a variation is a preference in the system prompt, not a rule.
+A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. A change that kept the
+Express is put into the open panel in place (its new results where the drawn answer bound the old, `answer-panels.ts`); anything else is drawn afresh.
 Panels that refresh on the filter: when `send_ui`'s `place` has `refreshOn: ["filter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
 While the map has a filter, the Host writes on the panel which filter its data is under (nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter

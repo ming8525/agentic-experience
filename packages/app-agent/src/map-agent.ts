@@ -9,18 +9,26 @@
  * app's widgets are offered by key: one the model opens is made again from its
  * source as the app opens it (`source.ts`), with no ui written, and goes under
  * its own key.
+ *
+ * A panel the workspace shows may be changed rather than drawn again
+ * (`send_ui`'s `change`): new arguments for some of the queries behind it, new
+ * Express keeping them, or both, written in the handles the turn sees for its
+ * results. The kernel derives the new source from the panel's (`deriveSource`),
+ * asking each changed query as the model's own call; the outcome is a new
+ * answer, set out on the panel's key, and the panel's earlier answer is left as
+ * it was.
  */
 
-import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import {
   MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { refreshProblem } from "./answer-checks.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext } from "./map-prompt.js";
+import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
-import { openSource } from "./source.js";
-import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
+import { deriveSource, openSource } from "./source.js";
+import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
 import { TurnError } from "./turn-error.js";
 
 export { TurnError };
@@ -44,6 +52,8 @@ export interface MapTurnOutcome {
   readonly place?: Placement;
   /** The app's widget the surface is, opened by its key with no ui written. */
   readonly opened?: string;
+  /** The panel whose source the surface is a change of, by key, and whether the change kept its Express; `place` is that panel's. */
+  readonly changed?: { readonly key: string; readonly keptUi: boolean };
 }
 
 /** A workspace panel, as the model names it. */
@@ -81,6 +91,69 @@ const openParameter = (widgets: readonly Widget[]) => ({
     + " map's data and goes where the app puts its widgets, so place is not needed.",
 });
 
+/**
+ * For a conversation's `send_ui` while the page has a workspace: a panel to change instead of drawing anew. The same
+ * whichever panels are open, so opening or closing one leaves the cached tools as they were; the turn message lists the
+ * panels, and a key that is none of them is refused.
+ */
+const CHANGE_PARAMETER = {
+  type: "object",
+  description: "Change a workspace panel instead of drawing it anew: new arguments for some of the queries behind it, new ui"
+    + " keeping them (give ui with change), or both. It stays on its key and keeps what it follows; the chat keeps this answer"
+    + " and the panel's earlier one apart.",
+  properties: {
+    panel: { type: "string", description: "The key of a panel the turn lists as one you can change." },
+    queries: {
+      type: "object",
+      additionalProperties: { type: "object" },
+      description: "By the handle the panel shows a result under: queryFeatures' arguments for it, whole, as you would call it."
+        + " Its base may name only the panel's own results before it.",
+    },
+    title: { type: "string", description: `A new title for its tab, when what it shows changed; at most ${MAX_PANEL_TITLE} characters.` },
+  },
+  required: ["panel"],
+  additionalProperties: false,
+};
+
+/** A conversation's `send_ui` parameters: the surface and where it goes, with the app's widgets to open, when it has some, and a panel to change, while there is a workspace. */
+export function answerSendParameters(sendUi: SendUi, widgets: readonly Widget[], workspace: boolean): object {
+  const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
+  // The app's widgets open by key, with no ui; a change may keep the panel's.
+  return widgets.length > 0 || workspace
+    ? {
+      ...base, required: [],
+      properties: {
+        ...base.properties, place: PLACE_PARAMETER,
+        ...(widgets.length > 0 ? { widget: openParameter(widgets) } : {}), ...(workspace ? { change: CHANGE_PARAMETER } : {}),
+      },
+    }
+    : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
+}
+
+/** The change a call asks for, if any, with the panel it changes; throws what to fix when it is malformed or names no panel the turn was told. */
+function changeOf(args: unknown, panels: readonly PanelSource[]): {
+  readonly panel: PanelSource; readonly queries?: Record<string, Record<string, unknown>>; readonly ui?: string; readonly title?: string;
+} | undefined {
+  const { change, widget, place, ui } = (args as { change?: unknown; widget?: unknown; place?: unknown; ui?: unknown } | null) ?? {};
+  if (change === undefined || change === null) return undefined;
+  if (typeof change !== "object") throw new Error("change is not an object: give change {panel, queries?, title?}");
+  if (widget !== undefined) throw new Error("give either change, to change a panel, or widget, to show one of the app's widgets, not both");
+  if (place !== undefined) throw new Error("a change stays on its panel's key: give place only to draw a new surface");
+  const { panel: key, queries, title } = change as { panel?: unknown; queries?: unknown; title?: unknown };
+  const panel = panels.find((each) => each.key === key);
+  if (!panel) {
+    throw new Error(`change.panel ${JSON.stringify(key)} is not a panel you can change: ${panels.map((each) => `"${each.key}"`).join(", ") || "there is none"}`);
+  }
+  if (queries !== undefined && (!queries || typeof queries !== "object" || Array.isArray(queries)
+    || Object.values(queries).some((each) => !each || typeof each !== "object" || Array.isArray(each)))) {
+    throw new Error("change.queries is not queryFeatures' arguments by handle: give {\"<handle>\": {…}}");
+  }
+  return {
+    panel, ...(queries ? { queries: queries as Record<string, Record<string, unknown>> } : {}), ...(typeof ui === "string" ? { ui } : {}),
+    ...(title !== undefined ? { title: checkPanelTitle(title, "change") } : {}),
+  };
+}
+
 /** The app's widget a call opens, if it names one; throws what to fix when it names none of them, or writes ui too. */
 function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined {
   const { widget: key, ui } = (args as { widget?: unknown; ui?: unknown } | null) ?? {};
@@ -115,6 +188,8 @@ interface Answered {
   readonly place?: Placement;
   /** The key of the app's widget it opened. */
   readonly opened?: string;
+  /** The panel it changed. */
+  readonly changed?: NonNullable<MapTurnOutcome["changed"]>;
 }
 
 /** The Express a call gives, as a string or under `ui`. */
@@ -124,11 +199,6 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
   const { session } = options;
   const agent = createSurfaceAgent(options, "a map agent");
   const { sendUi } = agent;
-  const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
-  // The app's widgets open by key, with no ui.
-  const parametersFor = (widgets: readonly Widget[]) => widgets.length > 0
-    ? { ...base, properties: { ...base.properties, place: PLACE_PARAMETER, widget: openParameter(widgets) }, required: [] }
-    : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
   const systemPrompt = buildMapSystemPrompt({
     intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,
   });
@@ -137,6 +207,8 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
     systemPrompt,
     async generate(turn, signal) {
       const widgets = turn.widgets?.have ?? [];
+      // Only while the page has a workspace to show the change in.
+      const panels = turn.workspace !== undefined ? turn.panels ?? [] : [];
       // Words and choices stay in the chat, and so does everything while the page has no workspace.
       const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) =>
         place && turn.workspace !== undefined && boundResults(messages).length > 0 ? { place } : {};
@@ -161,15 +233,32 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         return { messages: made.messages, ui: made.ui, opened: widget.key, ...placed(place, made.messages) };
       }
 
+      /**
+       * A panel's source changed: the queries the change names asked as the model's own calls (`ask`), the others kept
+       * or asked again by the kernel, the Express through every check; a new answer on the panel's key.
+       */
+      async function changed({ panel, queries, ui, title }: NonNullable<ReturnType<typeof changeOf>>, ask: Ask) {
+        const derived = await deriveSource(panel.source, { ...(queries ? { queries } : {}), ...(ui !== undefined ? { ui } : {}) }, {
+          session, sendUi, surfaceId: turn.surfaceId, held: panel.held, ask,
+        });
+        if ("problems" in derived) throw new Error(`panel "${panel.key}" was not changed: ${derived.problems.join("; ")}`);
+        const place = { key: panel.key, title: title ?? panel.title, ...(panel.source.follows ? { refreshOn: panel.source.follows } : {}) };
+        return {
+          messages: derived.opened.messages, ui: derived.opened.ui, changed: { key: panel.key, keptUi: ui === undefined }, ...placed(place, derived.opened.messages),
+        };
+      }
+
       const played = await agent.play<Answered>({
         message: buildMapTurnMessage(turn),
-        parameters: parametersFor(widgets),
+        parameters: answerSendParameters(sendUi, widgets, turn.workspace !== undefined),
         scope: turn.reply && replyScope(session.results, turn.reply.targets),
-        accept: async (args) => {
+        accept: async (args, ask) => {
+          const change = typeof args === "string" ? undefined : changeOf(args, panels);
+          if (change) return await changed(change, ask);
           const opened = typeof args === "string" ? undefined : openedOf(args, widgets);
           return opened ? await reopened(opened) : answered(args);
         },
-        acceptedReply: () => "Surface accepted and shown.",
+        acceptedReply: (made) => made.changed ? `Panel "${made.changed.key}" changed and shown.` : "Surface accepted and shown.",
       }, systemPrompt, signal);
 
       const { made } = played;
@@ -185,10 +274,17 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         targets: displayed.length ? displayed : played.targets,
         called: played.called,
         // What a surface presents is what it binds, and the map it filtered; a sentence rests on every query of the turn.
-        kept: [...played.results.filter((result) => !made || bound.includes(result.id)).flatMap((result) => result.kept ?? []), ...played.kept]
+        // A change presents every result it binds, kept from the panel or asked again by the kernel as much as asked now.
+        kept: [
+          ...made?.changed
+            ? bound.flatMap((id) => session.results.get(id)?.kept ?? [])
+            : played.results.filter((result) => !made || bound.includes(result.id)).flatMap((result) => result.kept ?? []),
+          ...played.kept,
+        ]
           .filter((entry, index, all) => all.findIndex((other) => other.from === entry.from && other.where === entry.where) === index),
         ...(made?.place ? { place: made.place } : {}),
         ...(made?.opened ? { opened: made.opened } : {}),
+        ...(made?.changed ? { changed: made.changed } : {}),
       };
     },
   };

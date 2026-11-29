@@ -25,6 +25,13 @@ export interface WorkspacePanel<S> {
   readonly view: S;
   /** The answer it shows: its surface's id in the chat. */
   readonly from: string;
+  /** The id of the surface its view draws, its own: never a chat answer's, so a click names the panel. */
+  readonly surface: string;
+  /**
+   * The answer its view was drawn from, whose Express it draws and at whose results' paths it holds data: `from`, or an
+   * earlier answer on its key with the same Express when only the data changed since (`answer-panels.ts`).
+   */
+  readonly drawn: string;
   /** The results it shows now, in the order its surface binds them. */
   readonly shows: readonly string[];
   /** Asked again when these layers' filters change, or the view (`place.refreshOn`). */

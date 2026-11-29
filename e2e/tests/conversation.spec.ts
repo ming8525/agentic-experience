@@ -415,6 +415,50 @@ test("a surface the model places moves to a workspace panel and the chat keeps i
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
+test("a turn changes a panel's query: the panel shows the new answer, and both answers read back as they were", async ({ page }) => {
+  const BY_TYPE = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: BY_TYPE },
+      {
+        call: "send_ui",
+        args: {
+          ui: 'row = Text(formatString("${Primary_Ty}: ${count}"))\nroot = List(_template($/results/r1/rows, row))',
+          say: "Cases per type.",
+          place: { key: "types", title: "Cases per type" },
+        },
+      },
+      { call: "send_ui", args: { change: { panel: "types", queries: { r1: { ...BY_TYPE, description: "Cases with an arrest per type", where: "Arrest = 'TRUE'" } }, title: "With an arrest" }, say: "Only those with an arrest." } },
+    ],
+    statistics: (params) => params.get("where")?.includes("Arrest") ? [{ Primary_Ty: "ROBBERY", count: 1 }] : [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+  });
+  await ask(page, "Cases per type?");
+  const panel = page.locator('.workspace-panel[data-panel="types"]');
+  await expect(panel.getByText("BATTERY: 4")).toBeVisible();
+
+  await ask(page, "Only those with an arrest.");
+  const second = page.locator(".chat-assistant", { hasText: "Only those with an arrest." });
+  await expect(second).toBeVisible();
+  // The turn was told the panel's query by the handle it shows, and its change was asked as the model's own query.
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("Panels you can change with send_ui's change");
+  sent(stubs, (params) => params.get("where")?.includes("Arrest = 'TRUE'") ?? false);
+  // The panel shows the new answer under its new title; the earlier one is back in the chat as it was answered.
+  await expect(panel.getByText("ROBBERY: 1")).toBeVisible();
+  await expect(panel.getByText("BATTERY: 4")).toHaveCount(0);
+  await expect(page.locator(".dv-tab", { hasText: "With an arrest" })).toBeVisible();
+  const first = page.locator(".chat-assistant", { hasText: "Cases per type." });
+  await expect(first.locator('[data-surface="turn-1"]').getByText("BATTERY: 4")).toBeVisible();
+  await expect(second.locator(".chat-placed")).toHaveText("In the workspace: With an arrest");
+
+  // Closed, the changed answer is back in the chat too, as it was answered; the first has not moved.
+  await page.locator(".dv-tab", { hasText: "With an arrest" }).locator(".dv-default-tab-action").click();
+  await expect(second.locator('[data-surface="turn-2"]').getByText("ROBBERY: 1")).toBeVisible();
+  await expect(second.locator('[data-surface="turn-2"]').getByText("BATTERY: 4")).toHaveCount(0);
+  await expect(first.locator('[data-surface="turn-1"]').getByText("ROBBERY: 2")).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+});
+
 test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which; the chat's answer keeps what it showed", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [

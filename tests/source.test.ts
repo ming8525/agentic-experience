@@ -1,6 +1,7 @@
 /**
  * The source kernel's `deriveSource`: a new source from a panel's current one
- * and a change, opened as any source is. Built, not yet offered to a model.
+ * and a change, opened as any source is. A turn offers it through `send_ui`'s
+ * `change` (`tests/map-turns.test.ts`).
  */
 
 import assert from "node:assert/strict";
@@ -27,7 +28,7 @@ async function answered() {
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ ...BY_TYPE });
   const ui = LIST.replace("r1", "r3");
   const messages = sendUi.parse({ ui }, "turn-1");
-  const captured = captureSource({ ui, messages, shows: boundResults(messages) }, session);
+  const captured = captureSource({ ui, shows: boundResults(messages) }, session);
   assert.ok("source" in captured);
   return { map, session, sendUi, current: captured.source };
 }

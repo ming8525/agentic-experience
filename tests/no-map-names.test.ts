@@ -18,7 +18,8 @@ import { builderQuestions } from "@agentic-workspace/builder/agent/builder-openi
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { buildMapSystemPrompt } from "@agentic-workspace/app-agent/map-prompt.js";
+import { buildMapSystemPrompt, buildMapTurnMessage, type PanelSource } from "@agentic-workspace/app-agent/map-prompt.js";
+import { answerSendParameters } from "@agentic-workspace/app-agent/map-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { widgetSendParameters } from "@agentic-workspace/app-agent/widget-agent.js";
 import { buildWidgetSystemPrompt, buildWidgetTurnMessage } from "@agentic-workspace/app-agent/widget-prompt.js";
@@ -48,10 +49,15 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
   const builderUi = createSendUi(builderQuestions.catalog, builderQuestions);
+  // What a turn is told besides the map and the conversation: a widget to open, a panel to change.
+  const widget = { key: "k", title: "", purpose: "", queries: [{ id: "r1", args: {} }], ui: "" };
+  const panel: PanelSource = { key: "k", title: "", source: { queries: [{ id: "r1", args: {} }], ui: "", follows: ["filter"] }, held: new Map([["r1", "r1"]]) };
   const read = [
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt({ sendTool: builderUi.name, uiContract: builderUi.prompt }),
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    buildMapTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", widgets: { have: [widget] }, panels: [panel] }),
+    JSON.stringify(answerSendParameters(sendUi, [widget], true)),
     // The widget-authoring agent: its prompt, what each run is told besides the map, and its send_ui.
     buildWidgetSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
     buildWidgetTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),

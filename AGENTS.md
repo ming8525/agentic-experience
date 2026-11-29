@@ -93,7 +93,9 @@ A leaked credential opens the author's private content.
 ### Answers and results
 
 - An answer in the chat never changes, so the conversation reads back as it happened; each keeps its
-  own surface and data model (`tests/map-turns.test.ts`).
+  own surface and data model (`tests/map-turns.test.ts`). A panel draws a surface of its own, never a
+  chat answer's; a change to a panel is a new answer on its key, whether the panel is updated in place
+  or drawn again (`tests/map-turns.test.ts`; `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 

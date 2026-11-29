@@ -156,12 +156,14 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]));
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
+      const changeable = told !== undefined ? panels.sources() : [];
       const have = widgets.list();
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
         ...(have.length > 0 ? { widgets: { have, notes: widgets.notes() } } : {}),
+        ...(changeable.length > 0 ? { panels: changeable } : {}),
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
@@ -196,7 +198,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       append({
         kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
       });
-      if (placed) panels.place(surfaceId);
+      // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.
+      const dataOf = outcome.changed?.keptUi ? changeable.find((each) => each.key === outcome.changed!.key)?.from : undefined;
+      if (placed) panels.place(surfaceId, dataOf);
     } catch (error) {
       if (life.signal.aborted) return;
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
@@ -213,7 +217,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     report: append,
     async click(name, context, surfaceId) {
       if (isMapAction(name)) {
-        const panel = workspace?.getState().panels.find((each) => each.from === surfaceId);
+        const panel = workspace?.getState().panels.find((each) => each.surface === surfaceId);
         // A panel that follows the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
         const stay = panel?.refreshes?.on.includes("view") ?? false;
         const outcome = await session.act(name, context, { stay });
