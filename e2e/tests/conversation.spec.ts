@@ -168,15 +168,16 @@ test("replying to an older answer locates its three features after another resul
   expect(stubs.queries.slice(mark).filter(p => p.get("returnExtentOnly") === "true").map(p => p.get("where"))).toEqual(["FID IN (1, 2, 3)"]);
 });
 
-test("a statistic over a SQL expression goes to the service as the expression, and its order as MAX(<expression>) DESC", async ({ page }) => {
-  const expression = "CAST(Year AS FLOAT) / 2";
+test("a statistic over a SQL expression goes to the service as the expression, its division decimal, and its order as MAX(<expression>) DESC", async ({ page }) => {
+  const asked = "Year / 2";
+  const expression = "Year / CAST(2 AS FLOAT)";
   const stubs = await openMap(page, {
     model: [
       {
         call: "queryFeatures",
         args: {
           layer: LAYER_ID, description: "Half the latest year per type",
-          statistics: [{ type: "max", field: expression, as: "half" }], groupBy: ["Primary_Ty"], orderBy: ["half DESC"], limit: 5,
+          statistics: [{ type: "max", field: asked, as: "half" }], groupBy: ["Primary_Ty"], orderBy: ["half DESC"], limit: 5,
         },
       },
       { say: "Every type peaks in 2015." },
@@ -207,8 +208,8 @@ test("a calculated column goes out as <expression> AS <name>, ordered by the exp
 
   await expect(page.getByText("Done.")).toBeVisible();
   const query = sent(stubs, (params) => params.get("outFields")?.includes(" AS scaled") === true);
-  expect(query.get("outFields")).toBe("FID,Case_Numbe,FID / 10 AS scaled");
-  expect(query.get("orderByFields")).toBe("FID / 10 DESC");
+  expect(query.get("outFields")).toBe("FID,Case_Numbe,FID / CAST(10 AS FLOAT) AS scaled");
+  expect(query.get("orderByFields")).toBe("FID / CAST(10 AS FLOAT) DESC");
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: objectId, Case_Numbe, scaled.");
 });
 

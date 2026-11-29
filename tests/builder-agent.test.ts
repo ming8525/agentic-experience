@@ -14,6 +14,7 @@ import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, 
 import { UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspace/builder/agent/builder-changes.js";
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
+import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { CRIMES, createFakeMap } from "./support/fake-map.js";
@@ -220,7 +221,12 @@ test("an app written again keeps the widgets it names by key, where the author a
   const arranged: LayoutNode = { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types"], share: 30 }] };
   access.update({ widgets: [types], layout: arranged });
 
-  await runner.ask("改成给辖区民警用");
+  const reported: Refusal[] = [];
+  const unwatch = watchRefusals((each) => reported.push(each));
+  await runner.ask("改成给辖区民警用").finally(unwatch);
+  // For whoever is watching in development: the refused write, and the widget the run ended without.
+  assert.deepEqual(reported.map(({ tool, notMade }) => ({ tool, notMade })), [{ tool: "writeApp", notMade: undefined }, { tool: "writeApp", notMade: true }]);
+  assert.equal(reported[1]!.reason, "\"各消防栓状态\": The app's assistant said: 这张地图没有消防栓。");
   assert.match(model.seen[1]!, /writeApp was not accepted \(attempt 1 of 3\)[^]*the app has no widget "gone" made for this map\. Its widgets: "types" \(各类型案件\)/);
   assert.match(model.seen[3]!, /Wrote the app "辖区案件" for this map[^]*For "各消防栓状态", writeApp made no widget: The app's assistant said: 这张地图没有消防栓。/);
   assert.equal(model.calls, 4, "a widget not made is for the builder to explain");

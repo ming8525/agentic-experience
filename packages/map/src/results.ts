@@ -93,6 +93,16 @@ export interface MapResult {
   /** Column names, in order. A feature row also has `objectId`. */
   readonly columns: readonly string[];
   readonly rows: readonly Row[];
+  /** Features: the layer's id field, which each row carries as `objectId`, not by its name. */
+  readonly objectIdField?: string;
+}
+
+/** Why a row of `result` has no column `name`, with the column that holds it when there is one. */
+export function noSuchColumn(result: Pick<MapResult, "columns" | "objectIdField">, name: string): string {
+  const id = result.objectIdField && name.toLowerCase() === result.objectIdField.toLowerCase() && result.columns.includes("objectId");
+  return id
+    ? `"${name}" is the layer's id field, which each row has as "objectId": read "objectId" instead`
+    : `each row has: ${result.columns.join(", ")}`;
 }
 
 const RESULTS = "/results/";

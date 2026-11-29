@@ -8,6 +8,10 @@
  * Host's own words, which may name the map's layers, fields and values, never
  * the credential or what the model wrote. It is how an evaluation counts which
  * checks a run had to repair.
+ *
+ * A widget the builder asked for and the widget agent made none of is reported
+ * the same way, as `notMade`: not a refusal the model could repair in its turn,
+ * but what the run ended without.
  */
 
 import type { UsageLabel } from "./model-usage.js";
@@ -16,6 +20,8 @@ export interface Refusal extends Partial<UsageLabel> {
   readonly tool: string;
   /** What is wrong, its lines joined, at most `REASON_CHARACTERS` long. */
   readonly reason: string;
+  /** Not a submission refused: a widget asked for that was not made, and why. */
+  readonly notMade?: true;
 }
 
 /** Enough for a list of problems; a refusal that names many values is cut. */

@@ -358,6 +358,92 @@ function isExpression(term: string): boolean {
   return !/^[\w.]+$/.test(term.trim());
 }
 
+/**
+ * An expression whose every division is decimal: `a / b` sent as
+ * `a / CAST(b AS FLOAT)`. Integers divide as integers in SQL, so a share of two
+ * counts would come back cut to a whole number, or 0, a rule no prompt can
+ * make hold. A hosted service types the column from the expression, so only a
+ * cast makes it decimal: `a * 1.0 / b` and `a / 100.0` still come back whole.
+ * The divisor binds tightest — a name, a number, a call, a parenthesis or a
+ * CASE … END, with its sign — so casting it changes nothing else. One already
+ * cast, and quoted strings, are left as they are.
+ */
+export function decimalDivision(expression: string): string {
+  let out = "";
+  let at = 0;
+  while (at < expression.length) {
+    const char = expression[at]!;
+    if (char === "'") {
+      const end = stringEnd(expression, at);
+      out += expression.slice(at, end);
+      at = end;
+    } else if (char === "/") {
+      const from = at + 1 + /^\s*/.exec(expression.slice(at + 1))![0].length;
+      const end = operandEnd(expression, from);
+      if (end === undefined) {
+        out += char;
+        at += 1;
+        continue;
+      }
+      const operand = decimalDivision(expression.slice(from, end));
+      out += /^CAST\s*\(.*\bAS\s+FLOAT\s*\)$/is.test(operand) ? `/ ${operand}` : `/ CAST(${operand} AS FLOAT)`;
+      at = end;
+    } else {
+      out += char;
+      at += 1;
+    }
+  }
+  return out;
+}
+
+/** Just past the quoted string that opens at `at`, its doubled quotes inside it. */
+function stringEnd(text: string, at: number): number {
+  let end = at + 1;
+  while (end < text.length) {
+    if (text[end] === "'" && text[end + 1] === "'") end += 2;
+    else if (text[end] === "'") return end + 1;
+    else end += 1;
+  }
+  return end;
+}
+
+/** Just past the parenthesis or CASE … END that opens at `at`, nested ones and quoted strings skipped; undefined if it never closes. */
+function groupEnd(text: string, at: number): number | undefined {
+  let depth = 0;
+  let end = at;
+  while (end < text.length) {
+    const rest = text.slice(end);
+    if (rest[0] === "'") {
+      end = stringEnd(text, end);
+      continue;
+    }
+    const word = /^[A-Za-z_]\w*/.exec(rest)?.[0];
+    if (word) {
+      const upper = word.toUpperCase();
+      if (upper === "CASE") depth += 1;
+      else if (upper === "END" && --depth === 0) return end + word.length;
+      end += word.length;
+      continue;
+    }
+    if (rest[0] === "(") depth += 1;
+    else if (rest[0] === ")" && --depth === 0) return end + 1;
+    end += 1;
+  }
+  return undefined;
+}
+
+/** Just past the operand that starts at `at` — its sign, then a CASE … END, a parenthesis, a number, or a name with any call — or undefined. */
+function operandEnd(text: string, at: number): number | undefined {
+  const sign = /^[-+]\s*/.exec(text.slice(at))?.[0].length ?? 0;
+  const from = at + sign;
+  const rest = text.slice(from);
+  if (/^CASE\b/i.test(rest) || rest[0] === "(") return groupEnd(text, from);
+  const atom = /^(?:\d+(?:\.\d+)?|[A-Za-z_][\w.]*)/.exec(rest)?.[0];
+  if (!atom) return undefined;
+  const call = /^\s*\(/.exec(text.slice(from + atom.length));
+  return call ? groupEnd(text, from + atom.length + call[0].length - 1) : from + atom.length;
+}
+
 /** Sorts rows the session assembled itself, which no service ordered. Missing values last. */
 function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined): Row[] {
   if (!orderBy) return [...rows];
@@ -505,7 +591,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   function fieldOrExpression(layer: LayerInfo, term: string): string {
     const known = layer.fields.find((entry) => entry.name.toLowerCase() === term.toLowerCase());
     if (known || !isExpression(term)) return (known ?? fieldNamed(layer, term)).name;
-    return term.trim();
+    return decimalDivision(term.trim());
   }
 
   /**
@@ -531,7 +617,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (layer.fields.some((entry) => entry.name.toLowerCase() === as.toLowerCase()) || calculated.some((entry) => entry.as === as)) {
         throw new Refusal(`a calculated column is named "${as}", which another column has; name it otherwise`);
       }
-      calculated.push({ expression: match[1]!, as });
+      calculated.push({ expression: decimalDivision(match[1]!), as });
     }
     return { fields, calculated };
   }
@@ -1018,6 +1104,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
+      ...(features ? { objectIdField: layer.objectIdField } : {}),
     });
     askedWith.set(result.id, args);
     hooks.onResult?.(result);

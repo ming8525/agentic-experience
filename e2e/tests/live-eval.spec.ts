@@ -9,7 +9,8 @@
  * takes the first idea). A turn that writes no app gets one fixed follow-up, so
  * every run ends written or says it did not. What is recorded is the process,
  * not quality: widgets set out and on demand and what each draws, the ones
- * that did not open, the builder's tool calls, time, the model usage the dev
+ * that did not open, those the widget agent made none of (`notMade`, with
+ * why), the builder's tool calls, time, the model usage the dev
  * build keeps (`window.modelUsage`, numbers only), and what the checks refused,
  * with the Host's reasons (`.refusals`), so a repaired run is told from one that
  * read the map first. Quality is the person's
@@ -59,18 +60,23 @@ const ONLY = process.env["EVAL_CASES"]?.split(",").map((id) => id.trim()).filter
 const chosen = CASES.filter((each) => !ONLY || ONLY.includes(each.id));
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-results");
 
-// Wide enough for the Design view's three columns to leave the workspace an app's width.
+// Wide enough for the builder's chat to leave the Design view an app's width.
 test.use({ headless: false, viewport: { width: 1440, height: 900 } });
 
 interface Usage { readonly agent: string; readonly ok: boolean; readonly inputTokens?: number; readonly cachedInputTokens?: number; readonly outputTokens?: number; readonly ms: number }
 
-interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string }
+interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string; readonly notMade?: true }
 
-async function refusals(page: Page): Promise<Refused[]> {
-  return page.evaluate(() => {
+/** What the checks refused, and apart, the widgets asked for that were not made. */
+async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[] }> {
+  const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { refusals?: Refused[] } }).modelUsage;
-    return (log?.refusals ?? []).map(({ agent, tool, reason }) => ({ ...(agent ? { agent } : {}), tool, reason }));
+    return (log?.refusals ?? []).map(({ agent, tool, reason, notMade }) => ({ ...(agent ? { agent } : {}), tool, reason, ...(notMade ? { notMade } : {}) }));
   });
+  return {
+    refused: all.filter((each) => !each.notMade),
+    notMade: all.filter((each) => each.notMade).map(({ tool, reason }) => ({ tool, reason })),
+  };
 }
 
 async function usage(page: Page): Promise<Usage[]> {
@@ -160,7 +166,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   const errors = await builder.locator(".chat-error").allInnerTexts();
   const summary = async (selector: string) => (await builder.locator(selector).allInnerTexts()).join("\n") || null;
   const entries = await usage(page);
-  const refused = await refusals(page);
+  const { refused, notMade } = await refusals(page);
 
   mkdirSync(OUT, { recursive: true });
   const shot = `${each.id}-${repeat}.png`;
@@ -175,7 +181,10 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       catalogs: await summary(".builder-summary-catalogs"),
       startersAndWidgets: await summary(".builder-summary-starters"),
     },
-    widgets: { open: panels.length, onDemand: onDemand.length, failed: failed.length, panels, onDemandKeys: onDemand, failures: failed },
+    widgets: {
+      open: panels.length, onDemand: onDemand.length, failed: failed.length, notMade: notMade.length,
+      panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
+    },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
     errors,
     ms: { turn: turnMs, settled: settledMs },
@@ -200,6 +209,7 @@ function summarise(runs: readonly unknown[]) {
     runs: list.length,
     open: mean(list, (run) => run.widgets.open),
     failed: mean(list, (run) => run.widgets.failed),
+    notMade: mean(list, (run) => run.widgets.notMade),
     charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
     filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
     stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),

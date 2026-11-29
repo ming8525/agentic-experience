@@ -48,6 +48,7 @@ import { absolutePaths, componentsOf, eventNames } from "@agentic-workspace/a2ui
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
+import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
@@ -324,7 +325,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // reads the turn's writes as one change.
     const made = await Promise.all(asked.map(async ({ instructions, key: revised }, index) => {
       const outcome = await makeWidget({ ...map, port }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
-      if ("problem" in outcome) return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
+      if ("problem" in outcome) {
+        reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
+        return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
+      }
       // Made side by side, two new ones may choose one key; a new one opens with the app where it was asked to go, or
       // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
       // A part the place names that went meanwhile places it as if none was named.
