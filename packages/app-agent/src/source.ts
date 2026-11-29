@@ -16,7 +16,9 @@
  *   that conversation;
  * - **derive**: a new source from a change to a panel's current one: new
  *   arguments for some of its queries, new Express, or both
- *   (`deriveSource`). Nothing about it is trusted for where it came from.
+ *   (`deriveSource`), written in the source's ids or in the handles the
+ *   session holds its results under (`HeldSource`). Nothing about it is
+ *   trusted for where it came from.
  *
  * Nothing else asks a kept query again or renumbers one
  * (`tests/boundaries.test.ts`).
@@ -25,7 +27,7 @@
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import { AppDefinitionError, checkWidget, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, type MapResult } from "@agentic-workspace/map/results.js";
+import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
@@ -33,6 +35,12 @@ import { boundResults } from "./result-bindings.js";
 
 /** What a surface is drawn from: its Express, and the queries behind its bindings, r1, r2… in order. */
 export type Source = Pick<Widget, "queries" | "ui" | "follows">;
+
+/** A source captured in a conversation, with the session's result each of its queries stands for, by the source's id. */
+export interface HeldSource {
+  readonly source: Source;
+  readonly held: ReadonlyMap<string, string>;
+}
 
 /** A surface `send_ui`'s checks accepted, before the Host put data in. */
 export interface AcceptedSurface {
@@ -57,6 +65,8 @@ export interface OpenOptions {
   readonly surfaceId: string;
   /** How each query is asked: by default as the app asks a kept one; a widget's author asks as their own calls. */
   ask?(args: Readonly<Record<string, unknown>>): Promise<MapResult>;
+  /** Said when the surface would break `follows`, where whoever opens it cannot leave `follows` out. */
+  followsKept?: string;
 }
 
 /** A date written as a value: what compares a date field to one day. */
@@ -162,20 +172,44 @@ function askedBehind(shows: readonly string[], session: MapSession): { readonly 
   return { asked, problems };
 }
 
-/** The queries renumbered r1, r2… in the order they ran, so one names only those before it, and the Express with them. */
-function renumbered(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, ui: string): Pick<Source, "queries" | "ui"> {
+/** The queries renumbered r1, r2… in the order they ran, so one names only those before it, and the Express with them; and the session's id of each. */
+function renumbered(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, ui: string): Pick<Source, "queries" | "ui"> & Pick<HeldSource, "held"> {
   const order = [...asked.keys()].sort((a, b) => parseHandle(a)!.n - parseHandle(b)!.n);
   const to = new Map(order.map((id, index) => [id, resultId(index + 1)]));
-  return { queries: order.map((id) => ({ id: to.get(id)!, args: renamedHandles(asked.get(id)!, to) })), ui: renamedResultsIn(ui, to) };
+  return {
+    queries: order.map((id) => ({ id: to.get(id)!, args: renamedHandles(asked.get(id)!, to) })), ui: renamedResultsIn(ui, to),
+    held: new Map(order.map((id) => [to.get(id)!, id])),
+  };
 }
 
-/** The source of an accepted surface, any panel's: how it is made, or why it cannot be made again. */
+/** The source of an accepted surface, any panel's: how it is made, and the results it stands for; or why it cannot be made again. */
 export function captureSource(
-  surface: AcceptedSurface, session: MapSession, follows?: Source["follows"],
-): { readonly source: Source } | { readonly problems: readonly string[] } {
+  surface: Pick<AcceptedSurface, "ui" | "shows">, session: MapSession, follows?: Source["follows"],
+): HeldSource | { readonly problems: readonly string[] } {
   const { asked, problems } = askedBehind(surface.shows, session);
   if (problems.length > 0) return { problems };
-  return { source: { ...renumbered(asked, surface.ui), ...(follows ? { follows } : {}) } };
+  const { held, ...made } = renumbered(asked, surface.ui);
+  return { source: { ...made, ...(follows ? { follows } : {}) }, held };
+}
+
+/**
+ * The source of what a panel shows now: the answer it shows, whose Express
+ * binds the results it was answered with, and `now`, the results in their
+ * place since the panel was asked again on the map, in the same order.
+ */
+export function capturePanel(
+  answer: Pick<AcceptedSurface, "ui" | "shows">, now: readonly string[], session: MapSession, follows?: Source["follows"],
+): HeldSource | { readonly problems: readonly string[] } {
+  const ui = renamedResultsIn(answer.ui, new Map(answer.shows.map((id, index) => [id, now[index] ?? id])));
+  return captureSource({ ui, shows: now }, session, follows);
+}
+
+/** A held source's queries and Express as the session calls its results: the handles a turn sees. */
+export function sourceAsHeld({ source, held }: HeldSource): Pick<Source, "queries" | "ui"> {
+  return {
+    queries: source.queries.map(({ id, args }) => ({ id: held.get(id) ?? id, args: renamedHandles(args, held) })),
+    ui: renamedResultsIn(source.ui, held),
+  };
 }
 
 /** What in an accepted surface would not hold as a widget: what cannot be asked again, or is true only today. `said` is its own words. */
@@ -207,7 +241,11 @@ export function captureWidget(
  * `sendUi`, as a turn's would be. Throws why, when a query or the surface no
  * longer holds.
  */
-export async function openSource(source: Source, { session, sendUi, surfaceId, ask = (args) => session.replay(args) }: OpenOptions): Promise<OpenedSurface> {
+export async function openSource(source: Source, { session, sendUi, surfaceId, ask = (args) => session.replay(args), followsKept }: OpenOptions): Promise<OpenedSurface> {
+  const ids = source.queries.map(({ id }) => id);
+  // Before any is asked, while an id it binds cannot yet be one just made.
+  const unasked = resultsBoundIn(source.ui).find((id) => !ids.includes(id));
+  if (unasked) throw new Error(`the surface binds ${unasked}, which none of its queries makes: bind ${ids.join(", ")}, its queries in order`);
   const to = new Map<string, string>();
   for (const { id, args } of source.queries) {
     try {
@@ -220,48 +258,94 @@ export async function openSource(source: Source, { session, sendUi, surfaceId, a
   const messages = sendUi.parse({ ui }, surfaceId);
   const stray = boundResults(messages).find((id) => ![...to.values()].includes(id));
   if (stray) throw new Error(`the surface binds ${stray}, which none of its queries makes: bind ${source.queries.map(({ id }) => id).join(", ")}, its queries in order`);
-  const unrefreshable = refreshProblem(source.follows, messages, session.results, "follows");
+  const unrefreshable = refreshProblem(source.follows, messages, session.results, "follows", followsKept);
   if (unrefreshable) throw new Error(unrefreshable);
   return { surfaceId, ui, messages: withFilterActions(messages, session.results), shows: boundResults(messages) };
 }
 
-/** A change to a source: new arguments for some of its queries, by id, new Express binding r1, r2…, or both. */
+/** A change to a source: new arguments for some of its queries, new Express, or both; naming its queries by their ids, or by the handles it is held under. */
 export interface SourceChange {
   readonly queries?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly ui?: string;
 }
 
+/** How a derived source is opened: as any source is, and, for one held in a conversation, by the handles a turn sees. */
+export interface DeriveOptions extends OpenOptions {
+  /**
+   * The results the source stands for (`HeldSource.held`). The change and its
+   * refusals name the source's queries by them, and a query the change leaves
+   * alone, naming none it changes, keeps its result rather than being asked again.
+   */
+  readonly held?: ReadonlyMap<string, string>;
+}
+
 /**
- * The source `change` makes of `current`, opened as any source is: its queries
- * asked as new results, its Express through every check. Refused with why, in
- * the source's own ids: a query it has not, or a surface that no longer holds,
- * such as columns the Express binds that a changed query no longer gives.
+ * The source `change` makes of `current`, opened as any source is: the queries
+ * it changes asked by `open.ask`, the ones naming them asked again as a kept
+ * query is, its Express through every check. Refused with why, named as the
+ * change names the queries: one the source has not, a changed query naming
+ * another result than the source's own before it, Express binding a result
+ * neither makes, or a surface that no longer holds, such as columns the Express
+ * binds that a changed query no longer gives.
  */
 export async function deriveSource(
-  current: Source, change: SourceChange, open: OpenOptions,
+  current: Source, change: SourceChange, open: DeriveOptions,
 ): Promise<{ readonly source: Source; readonly opened: OpenedSurface } | { readonly problems: readonly string[] }> {
   const ids = current.queries.map(({ id }) => id);
-  const unknown = Object.keys(change.queries ?? {}).filter((id) => !ids.includes(id));
-  if (unknown.length > 0) return { problems: [`it changes ${unknown.join(", ")}, which the source has no query for: its queries are ${ids.join(", ")}`] };
-  if (Object.keys(change.queries ?? {}).length === 0 && change.ui === undefined) return { problems: ["it changes nothing: give new arguments for a query, new ui, or both"] };
+  const named = ids.map((id) => open.held?.get(id) ?? id);
+  /** The source's query each name stands for. */
+  const idOf = new Map(named.map((name, index) => [name, ids[index]!]));
+  const changes = Object.entries(change.queries ?? {});
+  const unknown = changes.map(([name]) => name).filter((name) => !idOf.has(name));
+  if (unknown.length > 0) return { problems: [`it changes ${unknown.join(", ")}, which the source has no query for: its queries are ${named.join(", ")}`] };
+  if (changes.length === 0 && change.ui === undefined) return { problems: ["it changes nothing: give new arguments for a query, new ui, or both"] };
+  const problems: string[] = [];
+  for (const [name, args] of changes) {
+    const before = named.slice(0, named.indexOf(name));
+    const outside = handlesOf(args).find((handle) => !before.includes(resultOf(handle)));
+    if (outside) {
+      problems.push(`the query for ${name} names ${outside}, which is not one of the source's queries before it (${before.join(", ") || "none"}):`
+        + " a change stays within the source's own queries");
+    }
+  }
+  // Checked as the change names them, before any is asked: an id it binds is never taken for one just made.
+  const unbound = change.ui === undefined ? undefined : resultsBoundIn(change.ui).find((id) => !idOf.has(id));
+  if (unbound) problems.push(`the ui binds ${unbound}, which neither the change nor the source makes: bind ${named.join(", ")}`);
+  if (problems.length > 0) return { problems };
+
+  const changed = new Map(changes.map(([name, args]) => [idOf.get(name)!, renamedHandles(args, idOf)]));
   const source: Source = {
-    queries: current.queries.map((query) => ({ id: query.id, args: change.queries?.[query.id] ?? query.args })),
-    ui: change.ui ?? current.ui,
+    queries: current.queries.map((query) => ({ id: query.id, args: changed.get(query.id) ?? query.args })),
+    ui: change.ui === undefined ? current.ui : renamedResultsIn(change.ui, idOf),
     ...(current.follows ? { follows: current.follows } : {}),
   };
+  // Asked again: what the change gives new arguments, and what names one asked again.
+  const again = new Set<string>();
+  for (const { id, args } of source.queries) {
+    if (changed.has(id) || handlesOf(args).some((handle) => again.has(resultOf(handle)))) again.add(id);
+  }
+  const replay = (args: Readonly<Record<string, unknown>>) => open.session.replay(args);
+  /** The session's results, as the change names the queries they are of. */
   const to = new Map<string, string>();
+  let next = 0;
   try {
     const opened = await openSource(source, {
       ...open,
+      // A derived source keeps its source's follows, so a change cannot leave it out.
+      followsKept: "A change keeps what the source follows; to show this without it, draw a new surface.",
       ask: async (args) => {
-        const result = await (open.ask ?? ((each) => open.session.replay(each)))(args);
-        to.set(result.id, source.queries[to.size]!.id);
+        const { id } = source.queries[next++]!;
+        const held = open.held?.get(id);
+        const same = held !== undefined && !again.has(id) ? open.session.results.get(held) : undefined;
+        const result = same ?? await (changed.has(id) ? open.ask ?? replay : replay)(args);
+        to.set(result.id, held ?? id);
         return result;
       },
     });
     return { source, opened };
   } catch (error) {
-    // What the session called the new results is told as the source calls them.
-    return { problems: [renamedResultsIn(error instanceof Error ? error.message : String(error), to)] };
+    // Told as the change names them: a refusal names results bare ("r4 ran…") as well as at their paths.
+    const said = error instanceof Error ? error.message : String(error);
+    return { problems: [said.replace(/\br\d+\b/g, (id) => to.get(id) ?? id)] };
   }
 }

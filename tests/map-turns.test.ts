@@ -482,6 +482,60 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
 });
 
+test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const BY_TYPE = { layer: "crimes", description: "2015 年各类型案件数", where: "Year = 2015", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const ARRESTED = { ...BY_TYPE, description: "2015 年有逮捕的各类型案件数", where: "Year = 2015 AND Arrest = 'true'" };
+  const LIST = (result: string) => `row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/${result}/rows, row))`;
+  const change = (args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel: "types", ...args } } });
+  const { runner, map, model, surfaces } = setup([
+    { calls: "queryFeatures", args: BY_TYPE },
+    { calls: "send_ui", args: { ui: LIST("r1"), place: { key: "types", title: "各类型案件", refreshOn: ["filter"] } } },
+    change({ queries: { r9: ARRESTED } }),
+    change({ queries: { r1: { ...ARRESTED, ignoreFilter: true } } }),
+    { calls: "send_ui", args: { ui: LIST("r2"), change: { panel: "types", queries: { r1: ARRESTED } } } },
+    change({ queries: { r1: ARRESTED }, title: "有逮捕的各类型案件" }),
+    { calls: "send_ui", args: { ui: `root = Column([Text($/results/r3/description), ${"List(_template($/results/r3/rows, Text($count)))"}])`, change: { panel: "types" } } },
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }], [{ Primary_Ty: "ROBBERY", count: 9 }], [{ Primary_Ty: "ROBBERY", count: 4 }]];
+  const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
+  await runner.ask("2015 年各类型案件");
+  const [first, panel] = surfaces;
+  const view = workspace.getState().panels[0]!.view;
+
+  await runner.ask("只看有逮捕的");
+  // The turn is told the panel's queries and ui by the handles it shows.
+  assert.match(model.seen[2]!, /- key "types", following filter:\n {2}r1: \{"layer":"crimes","description":"2015 年各类型案件数","where":"Year = 2015"[^\n]*\n {2}ui:\n {4}row = Row/);
+  // Refused in the handles the model wrote, naming what the panel has.
+  assert.match(model.seen[3]!, /panel "types" was not changed: it changes r9, which the source has no query for: its queries are r1/);
+  // A change keeps what the panel follows, and says so.
+  assert.match(model.seen[4]!, /panel "types" was not changed: follows: r1 ran within a base or ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the source follows; to show this without it, draw a new surface\./);
+  assert.doesNotMatch(model.seen[4]!, /leave follows out/);
+  // r2 is the result the refused attempt just made, which neither this change nor the panel makes.
+  assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the source makes: bind r1/);
+  const changed = runner.getState().entries.at(-1)!;
+  assert.ok(changed.kind === "assistant");
+  assert.deepEqual(changed.caveats, ["Kept from an earlier question: “2015 年各类型案件数” (Year = 2015)"], "what the changed query keeps is drawn under it");
+  // Only the data changed: the same panel view, given the new answer's results; the chat holds both answers apart.
+  const [now] = workspace.getState().panels;
+  assert.deepEqual({ from: now!.from, title: now!.title, shows: now!.shows, same: now!.view === view }, { from: "turn-2", title: "有逮捕的各类型案件", shows: ["r3"], same: true });
+  assert.equal(surfaces.length, 3, "no panel surface drawn again");
+  assert.deepEqual(texts(panel!), ["ROBBERY", 4]);
+  assert.deepEqual(texts(surfaces[2]!), ["ROBBERY", 4]);
+  assert.deepEqual(texts(first!), ["ROBBERY", 59], "the earlier answer is what it was answered with");
+
+  // New Express keeping the queries: the result the panel shows is kept, not asked again, and the panel is drawn again.
+  const queries = map.queries().length;
+  await runner.ask("换个样子");
+  assert.equal(map.queries().length, queries);
+  const [redrawn] = workspace.getState().panels;
+  assert.deepEqual({ from: redrawn!.from, shows: redrawn!.shows, same: redrawn!.view === view }, { from: "turn-3", shows: ["r3"], same: false });
+  assert.deepEqual(texts(surfaces.at(-1)!), ["2015 年有逮捕的各类型案件数", 4]);
+  assert.deepEqual([texts(first!), texts(surfaces[2]!)], [["ROBBERY", 59], ["ROBBERY", 4]], "both earlier answers read as they were");
+  // Nothing of a change belongs to the app: the next turn is told the panel as it is now.
+  assert.equal(workspace.getState().panels.length, 1);
+});
+
 test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights, and a table whose selected the model wrote is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const tableOf = (result: string, selected = ""): ScriptStep => ({

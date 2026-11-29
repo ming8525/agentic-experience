@@ -62,7 +62,9 @@ widget 7–8 s and 2 requests, was 9–11 s and 3). Authoring input is ~96% cach
 saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
 One source kernel (`app-agent/source.ts`) captures, opens, checks and derives sources; widget
 authoring is an agent of its own beside the answer agent, on the same harness and shared rules, its
-prompt unchanged in substance (no live drafting run since).
+prompt unchanged in substance (no live drafting run since). A turn can change an open panel
+(`send_ui`'s `change`): new query arguments, new Express, or both, in the handles it sees; a new
+answer on the key, in place when only the data changed (not yet run live).
 The design flow is whole and has no Apply: each idea names the widgets it would open with; `writeApp`
 writes the app at once — parts, then two or three widgets made side by side into the preview, those it
 keeps by key where the author put them — as one change with an Undo, and Save is the one confirmation
@@ -82,8 +84,8 @@ waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 
 ## Open, in the order proposed
 
-1. Offer a change to a panel's source through `send_ui` and draw the changed panel in place:
-   `deriveSource` is built and tested, not offered to the model.
+1. Run a panel change live: whether the model prefers a change for a variation, and writes it in
+   the panel's handles. Open: a closed panel cannot be changed, and saving a changed panel as a widget.
 2. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
    Embeddings (Experience Builder's way) behind the same search only if it does not.
 3. Later candidates: apps as Portal items; streaming.

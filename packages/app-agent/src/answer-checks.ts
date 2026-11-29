@@ -25,16 +25,17 @@ export function answerSendUi(catalog: ComposedCatalog<ComponentApi>, store: Resu
 
 /**
  * Why a panel cannot be asked again on `refreshOn`, or undefined when it can: it would show nothing the change changes.
- * `field` is what the model wrote it as.
+ * `field` is what the model wrote it as. `kept`: said instead of leaving `field` out, where the model cannot.
  */
 export function refreshProblem(
   refreshOn: readonly RefreshOn[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore, field = "place.refreshOn",
+  kept?: string,
 ): string | undefined {
   const bound = boundResults(messages).map((id) => store.get(id));
   const fixed = refreshOn?.includes("filter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
   if (fixed.length > 0) {
     return `${field}: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
-      + ` ask it again. Bind results queried inside the layer's filter, or leave ${field} out.`;
+      + ` ask it again. Bind results queried inside the layer's filter${kept ? `. ${kept}` : `, or leave ${field} out.`}`;
   }
   // Its own click would ask it again, and it would show only what was chosen.
   const components = componentsOf(messages);
@@ -42,12 +43,13 @@ export function refreshProblem(
     && (eventNames(components).includes("setLayerFilter") || components.some((component) => component.component === filterApi.name))) {
     return `${field}: the surface sets a layer's filter`
       + ", so a panel asked again on the filter would be asked again"
-      + ' on its own click and show only what was chosen. Leave "filter" out: the panel marks what the filter is set to.';
+      + " on its own click and show only what was chosen. "
+      + (kept ? `Leave out what sets the filter. ${kept}` : 'Leave "filter" out: the panel marks what the filter is set to.');
   }
   const still = refreshOn?.includes("view") ? bound.filter((result) => result && !result.view) : [];
   if (still.length > 0) {
     return `${field}: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
-      + ' cannot change it. Query with spatial {"view": true} for a panel that follows the view, or leave "view" out.';
+      + ` cannot change it. Query with spatial {"view": true} for a panel that follows the view${kept ? `. ${kept}` : ', or leave "view" out.'}`;
   }
   return undefined;
 }
