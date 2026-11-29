@@ -269,16 +269,26 @@ export function checkPanelAt(value: unknown, open: readonly string[], key: strin
   return { side, of: of as string, share: (share as number | undefined) ?? fallback };
 }
 
-/** Where each key sits, as text that changes when it moves, is resized or changes place in its tab group. */
-export function placesOf(layout: LayoutNode | undefined): Map<string, string> {
-  const places = new Map<string, string>();
-  const walk = (node: LayoutNode, path: string) => {
-    const here = `${path}/${node.share ?? ""}`;
-    if ("tabs" in node) node.tabs.forEach((key, index) => places.set(key, `${here}#${index}`));
-    else if ("split" in node) node.parts.forEach((part, index) => walk(part, `${here}${node.split}${index}`));
+/**
+ * The keys whose own part a hand resized from `was` to `now`: its tab group in the same place in both, its share of its
+ * split changed by more than a pixel's rounding. A part that moved, or that a neighbour's going reshaped, is not one;
+ * nor are the panels of a split that was itself resized, whose own shares stay.
+ */
+export function resizedKeys(was: LayoutNode | undefined, now: LayoutNode | undefined): string[] {
+  const groups = (layout: LayoutNode | undefined) => {
+    const found = new Map<string, { readonly path: string; readonly share: number }>();
+    const walk = (node: LayoutNode, path: string) => {
+      if ("tabs" in node) node.tabs.forEach((key) => found.set(key, { path, share: node.share ?? 100 }));
+      else if ("split" in node) node.parts.forEach((part, index) => walk(part, `${path}/${node.split}${index}`));
+    };
+    if (layout) walk(layout, "");
+    return found;
   };
-  if (layout) walk(layout, "");
-  return places;
+  const before = groups(was);
+  return [...groups(now)].filter(([key, { path, share }]) => {
+    const then = before.get(key);
+    return then !== undefined && then.path === path && Math.abs(then.share - share) > 1;
+  }).map(([key]) => key);
 }
 
 /** One layout and another, the same but for a share a pixel's rounding moved by a percent. */

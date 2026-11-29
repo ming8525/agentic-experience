@@ -179,9 +179,9 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     const root = element.current;
     if (!api || !root) return;
     let touched = false;
-    const read = () => requestAnimationFrame(() => {
+    const read = (dragged: readonly string[] = []) => requestAnimationFrame(() => {
       const { workspace: room, arranged: watching } = current.current;
-      room.arranged(shownLayout(api), "hand");
+      room.arranged(shownLayout(api), "hand", dragged);
       if (!watching) return;
       const layout = layoutOf(api.toJSON(), watching.isWidget);
       if (!sameLayout(layout, watching.layout)) watching.onChange(layout);
@@ -191,10 +191,11 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       if (!(event.target instanceof Element && event.target.closest(".workspace-panel, .workspace-map"))) touched = true;
     };
     const settle = () => { if (touched) { touched = false; read(); } };
+    // A drag names the panel it moved: only that one is put where it is by the hand.
     root.addEventListener("pointerdown", touch, true);
     window.addEventListener("pointerup", settle, true);
-    const moved = api.onDidMovePanel(() => { if (!synced.current.arranging) read(); });
-    const dropped = api.onDidDrop(read);
+    const moved = api.onDidMovePanel(({ panel }) => { if (!synced.current.arranging) read([panel.id]); });
+    const dropped = api.onDidDrop(() => read());
     const removed = api.onDidRemovePanel(() => { if (!synced.current.arranging) read(); });
     return () => {
       root.removeEventListener("pointerdown", touch, true);
