@@ -982,7 +982,7 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/build?app=crowded");
   const builder = page.locator(".builder-conversation");
-  await expect(builder.locator(".builder-summary-folded")).toHaveText("Shown as tabs here for lack of room: “below-1” · “below-2”");
+  await expect(builder.locator(".builder-summary-folded")).toHaveText("Shown as tabs here for lack of room: “below-1” · “below-2”. Dragging here saves what is shown.");
   await page.locator(".dv-tab").filter({ hasText: "below-2" }).click();
   await expect(panelOf("below-2")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();

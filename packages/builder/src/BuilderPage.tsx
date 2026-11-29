@@ -316,7 +316,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
 /**
  * How the Design view set the widgets out, in the app's summary: being made, shown as tabs for lack of room though the
- * layout sets them apart (a drag here keeps what is shown), the layout's that did not open, and those on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
+ * layout sets them apart (a drag here saves what is shown, tabs and all), the layout's that did not open, and those on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
  * keeps its room; neither is shown when it has nothing to say.
  */
 function DesignSummary({ status, titleOf, onPutBack }: {
@@ -328,8 +328,8 @@ function DesignSummary({ status, titleOf, onPutBack }: {
   const notOpened = failed.length + (error ? 1 : 0);
   return (<>
     {busy && <p className="builder-summary-making" role="status">Making the widgets…</p>}
-    {folded.length > 0 && <p className="builder-summary-folded" title="The app keeps them side by side, and draws them so where there is room.">
-      Shown as tabs here for lack of room: {folded.map((key) => `“${titleOf(key)}”`).join(" · ")}
+    {folded.length > 0 && <p className="builder-summary-folded" title="The app keeps them side by side, and draws them so where there is room, unless a drag here saves the tabs.">
+      Shown as tabs here for lack of room: {folded.map((key) => `“${titleOf(key)}”`).join(" · ")}. Dragging here saves what is shown.
     </p>}
     {notOpened > 0 && <details className="builder-summary-notes" open>
       <summary>{error ? "The widgets cannot be set out" : `${failed.length === 1 ? "1 widget" : `${failed.length} widgets`} did not open`}</summary>
