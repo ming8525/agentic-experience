@@ -594,14 +594,22 @@ test("a value no field holds is an expression for the service — a statistic, a
   // Found live: a share of two integer fields came back cut to a whole number (21.0% for 21.6%), so every division is sent
   // as a decimal one, whatever the model wrote; a quoted string is left as it is.
   const share = "pop2000 / ss6.gdb.States.area";
-  const sent = "pop2000 * 1.0 / ss6.gdb.States.area";
+  const sent = "pop2000 / CAST(ss6.gdb.States.area AS FLOAT)";
   const { map, call } = usa();
   await call("queryFeatures", { layer: "cities", description: "x", orderBy: [`${share} DESC`], limit: 5 });
   await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "max", field: share, as: "share" }], orderBy: ["share DESC"] });
   assert.deepEqual(map.queries()[0]!.orderBy, [`${sent} DESC`]);
   assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: sent, as: "share" }]);
-  await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "sum", field: "CASE WHEN state_name = 'a/b' THEN (pop2000-pop1990)*100/pop1990 END", as: "change" }] });
-  assert.deepEqual(map.queries()[2]!.statistics, [{ type: "sum", field: "CASE WHEN state_name = 'a/b' THEN (pop2000-pop1990)*100 * 1.0 / pop1990 END", as: "change" }]);
+  // The divisor is cast, as a hosted service types the column from the expression (`* 1.0` still came back whole): a name,
+  // a call, a parenthesis or a CASE … END, nested divisions too; one already cast and a quoted "/" are left.
+  const divided = async (field: string) => {
+    await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "sum", field, as: "v" }] });
+    return map.queries().at(-1)!.statistics![0]!.field;
+  };
+  assert.equal(await divided("CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / COUNT(*)"), "CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / CAST(COUNT(*) AS FLOAT)");
+  assert.equal(await divided("pop2000 / (pop1990 + pop2000 / 2)"), "pop2000 / CAST((pop1990 + pop2000 / CAST(2 AS FLOAT)) AS FLOAT)");
+  assert.equal(await divided("pop2000 / CASE WHEN pop1990 = 0 THEN NULL ELSE pop1990 END"), "pop2000 / CAST(CASE WHEN pop1990 = 0 THEN NULL ELSE pop1990 END AS FLOAT)");
+  assert.equal(await divided("CAST(pop2000 AS FLOAT) / CAST(pop1990 AS FLOAT)"), "CAST(pop2000 AS FLOAT) / CAST(pop1990 AS FLOAT)");
   assert.deepEqual(map.queries()[1]!.orderBy, ["share DESC"]);
 
   assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),

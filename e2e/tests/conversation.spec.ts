@@ -170,7 +170,7 @@ test("replying to an older answer locates its three features after another resul
 
 test("a statistic over a SQL expression goes to the service as the expression, its division decimal, and its order as MAX(<expression>) DESC", async ({ page }) => {
   const asked = "Year / 2";
-  const expression = "Year * 1.0 / 2";
+  const expression = "Year / CAST(2 AS FLOAT)";
   const stubs = await openMap(page, {
     model: [
       {
@@ -208,8 +208,8 @@ test("a calculated column goes out as <expression> AS <name>, ordered by the exp
 
   await expect(page.getByText("Done.")).toBeVisible();
   const query = sent(stubs, (params) => params.get("outFields")?.includes(" AS scaled") === true);
-  expect(query.get("outFields")).toBe("FID,Case_Numbe,FID * 1.0 / 10 AS scaled");
-  expect(query.get("orderByFields")).toBe("FID * 1.0 / 10 DESC");
+  expect(query.get("outFields")).toBe("FID,Case_Numbe,FID / CAST(10 AS FLOAT) AS scaled");
+  expect(query.get("orderByFields")).toBe("FID / CAST(10 AS FLOAT) DESC");
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: objectId, Case_Numbe, scaled.");
 });
 

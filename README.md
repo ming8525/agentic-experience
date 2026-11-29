@@ -171,6 +171,12 @@ Before the layout fix (`1219bfe`, 1280×720): 2.25 / 1.69 / 1.69.
 S, V, K: serves the intent, varied, would keep. Seen across runs: breakdowns repeated in two widgets,
 tables where a chart fits (no chart on US Major Cities), and requests only partly covered.
 
+After the stated-number and id-field fixes (11-29, `a136e02`, one run per case, not rated): 22 widgets from
+28 widget requests (the baseline, per run: 22.5 from 37), 5 refusals (11), no widget left unmade, none
+overflowed. No widget in it divided on the service. Checked directly on ChicagoCr's hosted layer: the
+arrest share `CASE WHEN Arrest = 'true' THEN 100 ELSE 0 END / 134` sums to 0 as written, and 21.64
+with the divisor cast to `FLOAT`, as the session now sends it; `* 1.0` and `/ 100.0` stay whole.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
