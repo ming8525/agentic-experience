@@ -126,7 +126,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
                 field: {
                   type: "string",
                   description: "The field to aggregate, or a SQL expression over fields for a value per feature that no field"
-                    + " holds, e.g. a share: CAST(<part> AS FLOAT) / <whole>. Integers divide as integers. For count, omit it.",
+                    + " holds, e.g. a share: <part> * 100 / <whole>. Division is decimal. For count, omit it.",
                 },
                 as: { type: "string", description: "The output column name, e.g. count or avg_age." },
               },

@@ -13,7 +13,7 @@
 import type { ComposedCatalog, SurfaceCheck, SurfaceProblem } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { absolutePaths, componentsOf, dataWrites, eventsOf, templateScopes } from "@agentic-workspace/a2ui/tree.js";
-import { parseHandle, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { noSuchColumn, parseHandle, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {
@@ -100,7 +100,7 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
         if (result.columns.includes(name) || reported.has(`${componentId}/${name}`)) continue;
         reported.add(`${componentId}/${name}`);
         problems.push(`component "${componentId}" reads "${name}" from each row of ${reads.path}, which its rows do not have`
-          + ` (each row has: ${result.columns.join(", ")})`);
+          + ` (${noSuchColumn(result, name)})`);
       }
     }
     for (const path of absolutePaths(components)) {
@@ -113,7 +113,7 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       } else if (named.part === "rows" && named.row !== undefined && !(/^\d+$/.test(named.row) && Number(named.row) < result.rows.length)) {
         problems.push(`${path} names row "${named.row}", but ${result.id} kept rows 0 to ${result.rows.length - 1}`);
       } else if (named.part === "rows" && named.column !== undefined && !result.columns.includes(named.column)) {
-        problems.push(`${path} names "${named.column}", which ${result.id}'s rows do not have (each row has: ${result.columns.join(", ")})`);
+        problems.push(`${path} names "${named.column}", which ${result.id}'s rows do not have (${noSuchColumn(result, named.column)})`);
       }
     }
     return problems.length > 0

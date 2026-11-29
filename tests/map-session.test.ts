@@ -591,12 +591,17 @@ test("a field is matched by its name, in any case, whatever characters the name 
 test("a value no field holds is an expression for the service — a statistic, an order, or a column where the service returns one", async () => {
   // Found live: a share of two fields was refused in orderBy, and the model
   // guessed thresholds over six calls instead.
-  const share = "CAST(pop2000 AS FLOAT) / ss6.gdb.States.area";
+  // Found live: a share of two integer fields came back cut to a whole number (21.0% for 21.6%), so every division is sent
+  // as a decimal one, whatever the model wrote; a quoted string is left as it is.
+  const share = "pop2000 / ss6.gdb.States.area";
+  const sent = "pop2000 * 1.0 / ss6.gdb.States.area";
   const { map, call } = usa();
   await call("queryFeatures", { layer: "cities", description: "x", orderBy: [`${share} DESC`], limit: 5 });
   await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "max", field: share, as: "share" }], orderBy: ["share DESC"] });
-  assert.deepEqual(map.queries()[0]!.orderBy, [`${share} DESC`]);
-  assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: share, as: "share" }]);
+  assert.deepEqual(map.queries()[0]!.orderBy, [`${sent} DESC`]);
+  assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: sent, as: "share" }]);
+  await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "sum", field: "CASE WHEN state_name = 'a/b' THEN (pop2000-pop1990)*100/pop1990 END", as: "change" }] });
+  assert.deepEqual(map.queries()[2]!.statistics, [{ type: "sum", field: "CASE WHEN state_name = 'a/b' THEN (pop2000-pop1990)*100 * 1.0 / pop1990 END", as: "change" }]);
   assert.deepEqual(map.queries()[1]!.orderBy, ["share DESC"]);
 
   assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),
@@ -610,7 +615,7 @@ test("a value no field holds is an expression for the service — a statistic, a
   const queryHosted = createMapSession(hosted).tools().find((entry) => entry.name === "queryFeatures")!;
   await queryHosted.invoke({ layer: "states", description: "x", outFields: ["state_name", `${share} AS share`], orderBy: ["share DESC"], limit: 5 });
   assert.deepEqual(hosted.queries()[0]!.outFields, ["state_name"]);
-  assert.deepEqual(hosted.queries()[0]!.calculated, [{ expression: share, as: "share" }]);
+  assert.deepEqual(hosted.queries()[0]!.calculated, [{ expression: sent, as: "share" }]);
   assert.deepEqual(hosted.queries()[0]!.orderBy, ["share DESC"]);
   assert.match(String(await queryHosted.invoke({ layer: "states", description: "x", outFields: [share] })), /is an expression; name its column: "<expression> AS <name>"/);
 });

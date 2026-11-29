@@ -120,7 +120,7 @@ For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to 
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
 The builder's evaluation set is `E2E_LIVE=eval pnpm e2e` (one sign-in, about 8 minutes): fixed requests on ChicagoCr and
 US Major Cities — vague, for an audience, rich, and the first idea taken — each built twice from a fresh `/build`. It
-records per run the widgets and what each draws, the builder's tool calls, what the checks refused, time and tokens,
+records per run the widgets and what each draws, those not made and why, the builder's tool calls, what the checks refused, time and tokens,
 with a screenshot to rate by hand, in `e2e/eval-results/` (ignored by git: a page may show the account), and prints
 per-case means. `EVAL_REPEATS` and `EVAL_CASES` narrow it.
 
@@ -149,6 +149,27 @@ loading with the real SDK and stubbed services.
 **Live**: the real UI on devext with GPT-6 Astra after a human sign-in, one run each, answers
 checked against independent REST queries. Observations, not rates; the date is when each was
 last seen.
+
+### Builder evaluation set — ChicagoCr and US Major Cities
+
+Baseline (11-29, `79d6b4d`, 1440×900, two runs per case): all 16 runs wrote an app, no widget failed to
+open, none overflowed the workspace. 74 widget requests for 45 widgets, 22 refusals. Rated by hand from
+the screenshots, 1 (no) to 3 (yes): serves the intent **2.31**, varied **1.81**, would keep **1.75**.
+Before the layout fix (`1219bfe`, 1280×720): 2.25 / 1.69 / 1.69.
+
+| Case | Open | Charts | Filters | Stats | Widget requests | Widget refusals | Input k | Settled s | S | V | K |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| chicago-vague | 3.0 | 1.0 | 0 | 0.5 | 3.0 | 0 | 33.8 | 14.5 | 2.0 | 2.0 | 2.0 |
+| chicago-audience | 3.0 | 0.5 | 0 | 1.0 | 5.5 | 1.0 | 61.0 | 25.5 | 3.0 | 2.5 | 1.5 |
+| chicago-rich | 3.5 | 1.0 | 1.0 | 1.0 | 6.0 | 1.5 | 69.0 | 26.8 | 3.0 | 3.0 | 2.5 |
+| chicago-idea | 2.5 | 0 | 0 | 0 | 4.0 | 1.0 | 47.2 | 25.8 | 2.0 | 1.0 | 1.5 |
+| cities-vague | 3.0 | 0 | 0 | 1.0 | 4.5 | 1.5 | 47.8 | 17.7 | 2.0 | 2.0 | 2.0 |
+| cities-audience | 2.0 | 0 | 0 | 0 | 4.5 | 2.0 | 52.1 | 21.5 | 1.0 | 1.0 | 1.0 |
+| cities-rich | 3.0 | 0 | 0 | 0 | 5.5 | 2.5 | 56.1 | 19.3 | 3.0 | 1.0 | 2.0 |
+| cities-idea | 2.5 | 0 | 0 | 1.0 | 4.0 | 1.5 | 45.3 | 28.4 | 2.5 | 2.0 | 1.5 |
+
+S, V, K: serves the intent, varied, would keep. Seen across runs: breakdowns repeated in two widgets,
+tables where a chart fits (no chart on US Major Cities), and requests only partly covered.
 
 ### ChicagoCr — 134 crimes, one hosted point layer
 

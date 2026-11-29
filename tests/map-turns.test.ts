@@ -268,7 +268,7 @@ test("a binding into a result that names nothing it has is refused at submission
     iconListSurface(),
   ]);
   await runner.ask("2015 年的抢劫案在哪？");
-  assert.match(model.seen[2]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: objectId, /);
+  assert.match(model.seen[2]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \("FID" is the layer's id field, which each row has as "objectId": read "objectId" instead\)/);
   assert.match(model.seen[2]!, /the feature id is "objectId"/);
   // A single row is bound by index; the row and the column must be there.
   assert.match(model.seen[3]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1/);
@@ -714,7 +714,7 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const widget = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({ calls: "send_ui", args: { queries, ui, widget: { key, title, purpose: `${title}，按类型` } } });
   // A number the question asked, said in its description, is not one the answer saw.
-  const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))";
@@ -722,7 +722,8 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
     widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
     widget("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
-    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = List(_template($/results/r1/rows, row))', BY_TYPE),
+    // Found live: none, one, and an asked year shortened ("2015–16") were refused as numbers seen; they are not.
+    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row))])', BY_TYPE),
     // Another run: a value guessed in a where clause.
     widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
@@ -736,7 +737,8 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   // What would be true only today is refused, each with what to do, and repaired in the run.
   const told = model.seen.join("\n");
   assert.match(told, /a "zoomTo" button names features by their ids/);
-  assert.match(told, /its words state 2, which its queries do not ask for/);
+  // Said with the words it is in, so the model can find it.
+  assert.match(told, /its words state 2 \(in “共 2 起”\), which its queries do not ask for/);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= DATE '2015-06-01'\)/);
   // Kept: the query as the model called it and the Express as it sent it, numbered from r1.
   assert.ok(outcome.widget);

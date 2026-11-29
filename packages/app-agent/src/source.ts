@@ -74,7 +74,27 @@ const DATE_LITERAL = /\b(?:DATE|TIMESTAMP)\s*'[^']*'|'\d{4}-\d{2}-\d{2}[^']*'/i;
 
 /** The numbers a text states, as digits: "1,250" and "1250" are one. */
 function numbersIn(text: string): string[] {
-  return [...text.replace(/\$\{[^}]*\}/g, "").matchAll(/\d+(?:[.,]\d+)*/g)].map((match) => match[0].replace(/,/g, ""));
+  return numbersAt(text).map(({ number }) => number);
+}
+
+/** Each number a text states, with what is just before it, and the words around it to quote. */
+function numbersAt(text: string): { readonly number: string; readonly before: string; readonly phrase: string }[] {
+  const plain = text.replace(/\$\{[^}]*\}/g, "…");
+  return [...plain.matchAll(/\d+(?:[.,]\d+)*/g)].map((match) => {
+    const start = match.index, end = start + match[0].length;
+    const from = Math.max(0, start - 24), to = Math.min(plain.length, end + 24);
+    const phrase = `${from > 0 ? "…" : ""}${plain.slice(from, to).trim()}${to < plain.length ? "…" : ""}`;
+    return { number: match[0].replace(/,/g, ""), before: plain.slice(0, start), phrase };
+  });
+}
+
+/**
+ * Whether a number in words is one a widget may state whatever its data: none or one ("0 incidents", a "0.0" pattern),
+ * or a number the queries ask, shortened after a dash or an apostrophe ("2000–07", "’07" for 2007).
+ */
+function statedFreely(number: string, before: string, held: ReadonlySet<string>): boolean {
+  if (Number(number) === 0 || Number(number) === 1) return true;
+  return /[-‐–—/'’]\s*$/.test(before) && [...held].some((each) => each.length > number.length && each.endsWith(number));
 }
 
 /** The words a surface writes itself: literal strings, not names, bindings or what its buttons and filters send. */
@@ -146,10 +166,15 @@ function frozenProblems(
     const layers = session.port.layers.filter((layer) => JSON.stringify(args).includes(JSON.stringify(layer.id))).map((layer) => layer.title);
     return numbersIn(JSON.stringify(args) + " " + layers.join(" "));
   }));
-  const stated = [...new Set([...said, ...wordsOf(surface.messages)].flatMap(numbersIn))].filter((number) => !held.has(number));
-  if (stated.length > 0) {
-    problems.push(`its words state ${stated.join(", ")}, which its queries do not ask for: a number seen when it was made.`
-      + " Bind the value from a result, or leave it out.");
+  const stated = new Map<string, string>();
+  for (const text of [...said, ...wordsOf(surface.messages)]) {
+    for (const { number, before, phrase } of numbersAt(text)) {
+      if (!held.has(number) && !statedFreely(number, before, held) && !stated.has(number)) stated.set(number, phrase);
+    }
+  }
+  if (stated.size > 0) {
+    problems.push(`its words state ${[...stated].map(([number, phrase]) => `${number} (in “${phrase}”)`).join(", ")}, which its queries do not ask for:`
+      + " a number seen when it was made. Bind the value from a result, or leave it out.");
   }
   return problems;
 }

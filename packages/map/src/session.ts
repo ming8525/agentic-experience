@@ -358,6 +358,17 @@ function isExpression(term: string): boolean {
   return !/^[\w.]+$/.test(term.trim());
 }
 
+/**
+ * An expression whose every division is decimal: `a / b` sent as `a * 1.0 / b`.
+ * Integers divide as integers in SQL, so a share of two counts would come back
+ * cut to a whole number, a rule no prompt can make hold. Multiplying the left
+ * operand, at the same precedence as the division, changes nothing else;
+ * a quoted string is left as it is.
+ */
+export function decimalDivision(expression: string): string {
+  return expression.split(/('(?:[^']|'')*')/).map((part, index) => (index % 2 === 1 ? part : part.replace(/\s*\/\s*/g, " * 1.0 / "))).join("");
+}
+
 /** Sorts rows the session assembled itself, which no service ordered. Missing values last. */
 function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined): Row[] {
   if (!orderBy) return [...rows];
@@ -505,7 +516,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   function fieldOrExpression(layer: LayerInfo, term: string): string {
     const known = layer.fields.find((entry) => entry.name.toLowerCase() === term.toLowerCase());
     if (known || !isExpression(term)) return (known ?? fieldNamed(layer, term)).name;
-    return term.trim();
+    return decimalDivision(term.trim());
   }
 
   /**
@@ -531,7 +542,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (layer.fields.some((entry) => entry.name.toLowerCase() === as.toLowerCase()) || calculated.some((entry) => entry.as === as)) {
         throw new Refusal(`a calculated column is named "${as}", which another column has; name it otherwise`);
       }
-      calculated.push({ expression: match[1]!, as });
+      calculated.push({ expression: decimalDivision(match[1]!), as });
     }
     return { fields, calculated };
   }
@@ -1018,6 +1029,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
+      ...(features ? { objectIdField: layer.objectIdField } : {}),
     });
     askedWith.set(result.id, args);
     hooks.onResult?.(result);
