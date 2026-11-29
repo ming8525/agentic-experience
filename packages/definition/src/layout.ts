@@ -7,7 +7,7 @@
  * widgets the app has.
  */
 
-import type { LayoutNode, Widget } from "./app-definition.js";
+import type { LayoutNode, LayoutTabs, Widget } from "./app-definition.js";
 
 /** An app's widgets and where the ones it opens with go. */
 export interface WidgetsAndLayout {
@@ -106,4 +106,72 @@ function inPercents(node: LayoutNode): LayoutNode {
     shares[index]! += left > 0 ? 1 : -1;
   }
   return { ...node, parts: node.parts.map((part, index) => ({ ...inPercents(part), share: shares[index]! })) };
+}
+
+/** Where a panel goes: off a side of the map or of the tab group holding a key, or as a tab beside a key. */
+export type PanelAt =
+  | { readonly side: "left" | "right" | "top" | "bottom"; readonly of: "map" | string; readonly share: number }
+  | { readonly tabWith: string };
+
+/**
+ * With `key` set out where `at` says, in the form an app keeps; as it was when `key` is already in it or `at` names
+ * a key it does not hold. A side splits the part it is beside, which keeps the rest of its room: `share` percent of
+ * that part goes to the new one.
+ */
+export function withPanel(layout: LayoutNode | undefined, key: string, at: PanelAt): LayoutNode | undefined {
+  if (layoutKeys(layout).includes(key)) return layout;
+  const root: LayoutNode = layout ?? { split: "row", parts: [{ map: true }] };
+  const target = (node: LayoutNode) => "tabWith" in at
+    ? "tabs" in node && node.tabs.includes(at.tabWith)
+    : at.of === "map" ? "map" in node : "tabs" in node && node.tabs.includes(at.of);
+  let placed = false;
+  const place = (node: LayoutNode): LayoutNode => {
+    if (placed) return node;
+    if ("split" in node) return { ...node, parts: node.parts.map(place) };
+    if (!target(node)) return node;
+    placed = true;
+    if ("tabWith" in at) return { ...node, tabs: [...(node as LayoutTabs).tabs, key] };
+    const before = at.side === "left" || at.side === "top";
+    const { share, ...beside } = node;
+    const added: LayoutNode = { tabs: [key], share: at.share };
+    const kept = { ...beside, share: 100 - at.share };
+    return { split: at.side === "left" || at.side === "right" ? "row" : "column", parts: before ? [added, kept] : [kept, added], ...(share === undefined ? {} : { share }) };
+  };
+  const next = place(root);
+  return placed ? normalLayout(next) : layout;
+}
+
+/** Where each key sits, as text that changes when it moves, is resized or changes place in its tab group. */
+export function placesOf(layout: LayoutNode | undefined): Map<string, string> {
+  const places = new Map<string, string>();
+  const walk = (node: LayoutNode, path: string) => {
+    const here = `${path}/${node.share ?? ""}`;
+    if ("tabs" in node) node.tabs.forEach((key, index) => places.set(key, `${here}#${index}`));
+    else if ("split" in node) node.parts.forEach((part, index) => walk(part, `${here}${node.split}${index}`));
+  };
+  if (layout) walk(layout, "");
+  return places;
+}
+
+/** One layout and another, the same but for a share a pixel's rounding moved by a percent. */
+export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | undefined): boolean {
+  if (!one || !other) return one === other;
+  if (Math.abs((one.share ?? 0) - (other.share ?? 0)) > 1) return false;
+  if ("map" in one || "map" in other) return "map" in one && "map" in other;
+  if ("tabs" in one || "tabs" in other) return "tabs" in one && "tabs" in other && one.tabs.join() === other.tabs.join();
+  return one.split === other.split && one.parts.length === other.parts.length && one.parts.every((part, index) => sameLayout(part, other.parts[index]));
+}
+
+/**
+ * A layout as a model reads it: `row` sets parts side by side, left to right; `column`, top to bottom; each part's
+ * share of its split in percent; a tab group lists its keys.
+ */
+export function describeLayout(layout: LayoutNode | undefined): string {
+  const part = (node: LayoutNode): string => {
+    const share = node.share === undefined ? "" : ` ${node.share}%`;
+    if ("map" in node) return `map${share}`;
+    if ("tabs" in node) return `${node.tabs.length > 1 ? `tabs(${node.tabs.map((key) => `"${key}"`).join(", ")})` : `"${node.tabs[0]}"`}${share}`;
+    return `${node.split}(${node.parts.map(part).join(", ")})${share}`;
+  };
+  return layout ? part(layout) : "map";
 }

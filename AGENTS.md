@@ -86,6 +86,11 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 
+### The workspace
+
+- Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
+  it. Each turn is told it, and once what the user moved since (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
+
 ### The map
 
 - In a conversation the map changes only through tools, the four click actions (`zoomTo`,

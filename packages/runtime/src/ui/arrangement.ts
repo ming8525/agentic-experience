@@ -64,12 +64,3 @@ export function layoutOf(serialized: SerializedDockview, isWidget: (key: string)
   };
   return normalLayout(read(serialized.grid.root, serialized.grid.orientation === ROW ? "row" : "column"), isWidget);
 }
-
-/** One layout and another, the same but for a share a pixel's rounding moved by a percent. */
-export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | undefined): boolean {
-  if (!one || !other) return one === other;
-  if (Math.abs((one.share ?? 0) - (other.share ?? 0)) > 1) return false;
-  if ("map" in one || "map" in other) return "map" in one && "map" in other;
-  if ("tabs" in one || "tabs" in other) return "tabs" in one && "tabs" in other && one.tabs.join() === other.tabs.join();
-  return one.split === other.split && one.parts.length === other.parts.length && one.parts.every((part, index) => sameLayout(part, other.parts[index]));
-}

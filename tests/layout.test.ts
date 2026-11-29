@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, normalLayout, widgetAdded, widgetReplaced, widgetsKept, withWidget } from "@agentic-workspace/definition/layout.js";
-import { dockviewLayout, layoutOf, sameLayout } from "@agentic-workspace/runtime/ui/arrangement.js";
+import { describeLayout, layoutKeys, normalLayout, placesOf, sameLayout, widgetAdded, widgetReplaced, widgetsKept, withPanel, withWidget } from "@agentic-workspace/definition/layout.js";
+import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
+import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
 
 test("a layout is set out with the widgets that opened, read back as the app's widgets only in whole percents, and changed with no screen", () => {
   const layout: LayoutNode = { split: "row", parts: [
@@ -63,4 +64,38 @@ test("a layout is set out with the widgets that opened, read back as the app's w
   const replaced = widgetReplaced(added, widget("a", "changed"));
   assert.deepEqual([replaced.widgets.map(({ title }) => title), replaced.layout], [["changed", "again"], added.layout]);
   assert.deepEqual(widgetsKept(added, (key) => key === "a-2"), { widgets: [added.widgets[1]], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a-2"], share: 40 }] } });
+});
+
+test("a panel is set out off any side of the map or of a panel, or as a tab beside one; the workspace holds where each panel sits, the Host places a new one, and a turn is told the arrangement and, once, what the user's hand moved", () => {
+  const beside: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], share: 40 }] };
+  assert.deepEqual(withPanel(undefined, "a", { side: "right", of: "map", share: 40 }), beside);
+  assert.deepEqual(withPanel(beside, "b", { side: "left", of: "map", share: 25 }), { split: "row", parts: [{ tabs: ["b"], share: 15 }, { map: true, share: 45 }, { tabs: ["a"], share: 40 }] });
+  assert.deepEqual(withPanel(beside, "b", { side: "bottom", of: "a", share: 50 }), { split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["a"], share: 50 }, { tabs: ["b"], share: 50 }] }] });
+  assert.deepEqual(withPanel(beside, "b", { tabWith: "a" }), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b"], share: 40 }] });
+  assert.equal(withPanel(beside, "b", { tabWith: "nope" }), beside, "a key it does not hold places nothing");
+  assert.equal(describeLayout(withPanel(beside, "b", { tabWith: "a" })), 'row(map 60%, tabs("a", "b") 40%)');
+  assert.notEqual(placesOf(beside).get("a"), placesOf({ ...beside, parts: [{ map: true, share: 70 }, { tabs: ["a"], share: 30 }] }).get("a"), "resized is moved");
+
+  const room = createWorkspace<{ dispose(): void }>();
+  const panel = (key: string, edge?: "bottom") => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [], ...(edge ? { edge } : {}) }) as WorkspacePanel<{ dispose(): void }>;
+  room.place(panel("a"));
+  room.place(panel("b"));
+  room.place(panel("t", "bottom"));
+  assert.deepEqual(room.getState().layout, { split: "row", parts: [
+    { split: "column", share: 60, parts: [{ map: true, share: 65 }, { tabs: ["t"], share: 35 }] },
+    { tabs: ["a", "b"], share: 40 },
+  ] }, "beside the map, then a tab beside it; something wide below the map");
+  assert.match(describeWorkspace(room.getState()), /Arranged around the map: row\(column\(map 65%, "t" 35%\) 60%, tabs\("a", "b"\) 40%\)\. A row sets its parts side by side, left to right/);
+
+  // What the page fitted is not the user's hand; what the hand moved is told once.
+  room.arranged({ split: "row", parts: [{ split: "column", share: 60, parts: [{ map: true, share: 80 }, { tabs: ["t"], share: 20 }] }, { tabs: ["a", "b"], share: 40 }] }, "page");
+  assert.deepEqual(room.getState().moved, []);
+  room.arranged({ split: "row", parts: [{ tabs: ["a", "b"], share: 30 }, { split: "column", share: 70, parts: [{ map: true, share: 80 }, { tabs: ["t"], share: 20 }] }] }, "hand");
+  assert.match(describeWorkspace(room.getState()), /Moved or resized by the user since your last turn: "a", "b", "t"\./);
+  room.told();
+  assert.doesNotMatch(describeWorkspace(room.getState()), /Moved or resized/);
+
+  // Closed, a panel leaves the layout and its room goes to its neighbours.
+  room.close("t");
+  assert.deepEqual(room.getState().layout, { split: "row", parts: [{ tabs: ["a", "b"], share: 30 }, { map: true, share: 70 }] });
 });

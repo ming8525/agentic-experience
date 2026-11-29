@@ -9,11 +9,16 @@
  *
  * Panels belong to one conversation and live as long as it does: nothing here
  * is stored with the app, whose widgets are made again as they open
- * (`app-agent/source.ts`). Where a panel sits on screen is the page's, but
- * for the app's layout, which the panels opened with it are set out by.
+ * (`app-agent/source.ts`).
+ *
+ * Where each panel sits is a layout (`LayoutNode`) held here, the one truth of
+ * the arrangement: the page draws it and reads the user's hand back into it
+ * (`Workspace.tsx`), and a turn is told it. A new panel goes where the Host
+ * puts it; panels an app opens with, where its layout says.
  */
 
 import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+import { describeLayout, layoutKeys, normalLayout, placesOf, sameLayout, withPanel } from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
 export { REFRESH_ON, type RefreshOn } from "@agentic-workspace/definition/app-definition.js";
@@ -42,7 +47,6 @@ export interface WorkspacePanel<S> {
   readonly edge?: "bottom";
 }
 
-
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
 export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;
 
@@ -52,8 +56,10 @@ export interface WorkspaceState<S> {
   readonly closed: readonly ClosedPanel[];
   /** The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. */
   readonly focus?: { readonly key: string; readonly seq: number };
-  /** How the panels last opened together are to be set out around the map (`open`); `seq` tells one opening from the next. */
-  readonly arrangement?: { readonly layout: LayoutNode; readonly seq: number };
+  /** Where the open panels sit around the map, each once; none while only the map is out. */
+  readonly layout?: LayoutNode;
+  /** Panels the user's hand moved or resized since a turn was last told the workspace (`told`). */
+  readonly moved: readonly string[];
 }
 
 export interface Workspace<S> {
@@ -63,6 +69,10 @@ export interface Workspace<S> {
   place(panel: WorkspacePanel<S>): void;
   /** Shows `panels` at once, set out around the map as `layout` says: an app's widgets as it opens. */
   open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
+  /** The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it. */
+  arranged(layout: LayoutNode | undefined, by: "hand" | "page"): void;
+  /** A turn was told the workspace: what the user moved is told once. */
+  told(): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
@@ -74,8 +84,25 @@ export interface Workspace<S> {
   clear(): void;
 }
 
+/** The share of its part a first panel takes beside the map, or below it. */
+const FIRST_PANEL_SHARE = 40;
+const FIRST_BOTTOM_SHARE = 35;
+
+/**
+ * `layout` with `panel` where the Host puts a new one: as a tab beside the panels on its edge of the map (the one last
+ * placed, when it is there), or the first on that edge, split off the map.
+ */
+function placedNew(layout: LayoutNode | undefined, panel: WorkspacePanel<unknown>, open: readonly WorkspacePanel<unknown>[], focus: string | undefined): LayoutNode | undefined {
+  const shown = layoutKeys(layout);
+  const onEdge = open.filter((each) => each.key !== panel.key && each.edge === panel.edge && shown.includes(each.key)).map((each) => each.key);
+  const beside = focus && onEdge.includes(focus) ? focus : onEdge.at(-1);
+  return withPanel(layout, panel.key, beside
+    ? { tabWith: beside }
+    : panel.edge === "bottom" ? { side: "bottom", of: "map", share: FIRST_BOTTOM_SHARE } : { side: "right", of: "map", share: FIRST_PANEL_SHARE });
+}
+
 export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
-  let state: WorkspaceState<S> = { panels: [], closed: [] };
+  let state: WorkspaceState<S> = { panels: [], closed: [], moved: [] };
   let seq = 0;
   const listeners = new Set<() => void>();
   function update(next: WorkspaceState<S>): void {
@@ -83,6 +110,11 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     for (const listener of listeners) listener();
   }
   const focusOn = (key: string) => ({ key, seq: ++seq });
+  /** The layout keeping only what is still open, and what the user moved of it. */
+  const without = (keys: readonly string[]) => {
+    const layout = normalLayout(state.layout, (key) => !keys.includes(key));
+    return { ...(layout ? { layout } : {}), moved: state.moved.filter((key) => !keys.includes(key)) };
+  };
 
   return {
     getState: () => state,
@@ -93,21 +125,41 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     place(panel) {
       const before = state.panels.find((each) => each.key === panel.key);
       if (before && before.view !== panel.view) before.view.dispose();
+      const panels = before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel];
+      const layout = before ? state.layout : placedNew(state.layout, panel, panels, state.focus?.key);
       update({
-        panels: before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel],
+        panels,
         closed: state.closed.filter((each) => each.key !== panel.key),
         focus: focusOn(panel.key),
+        ...(layout ? { layout } : {}),
+        moved: state.moved,
       });
     },
     open(panels, layout) {
       const keys = new Set(panels.map((panel) => panel.key));
       for (const before of state.panels) if (keys.has(before.key)) before.view.dispose();
+      const open = [...state.panels.filter((each) => !keys.has(each.key)), ...panels];
+      // What the layout leaves out is placed as any new panel would be.
+      let next = normalLayout(layout, (key) => open.some((panel) => panel.key === key));
+      for (const panel of open) if (!layoutKeys(next).includes(panel.key)) next = placedNew(next, panel, open, undefined);
       update({
-        panels: [...state.panels.filter((each) => !keys.has(each.key)), ...panels],
+        panels: open,
         closed: state.closed.filter((each) => !keys.has(each.key)),
         ...(state.focus ? { focus: state.focus } : {}),
-        arrangement: { layout, seq: ++seq },
+        ...(next ? { layout: next } : {}),
+        moved: state.moved.filter((key) => !keys.has(key)),
       });
+    },
+    arranged(layout, by) {
+      const next = normalLayout(layout, (key) => state.panels.some((panel) => panel.key === key));
+      if (sameLayout(next, state.layout)) return;
+      const was = placesOf(state.layout), now = placesOf(next);
+      const moved = by === "hand" ? [...now].filter(([key, place]) => was.get(key) !== place).map(([key]) => key) : [];
+      const { layout: _, ...rest } = state;
+      update({ ...rest, ...(next ? { layout: next } : {}), moved: [...new Set([...state.moved, ...moved])] });
+    },
+    told() {
+      if (state.moved.length > 0) update({ ...state, moved: [] });
     },
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
@@ -125,7 +177,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         panels: state.panels.filter((each) => each !== panel),
         closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
         ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}),
-        ...(state.arrangement ? { arrangement: state.arrangement } : {}),
+        ...without([key]),
       });
     },
     drop(keys) {
@@ -136,13 +188,13 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         panels: state.panels.filter((each) => !gone.includes(each)),
         closed: state.closed,
         ...(state.focus && !keys.includes(state.focus.key) ? { focus: state.focus } : {}),
-        ...(state.arrangement ? { arrangement: state.arrangement } : {}),
+        ...without(keys),
       });
     },
     clear() {
       if (state.panels.length === 0 && state.closed.length === 0) return;
       for (const panel of state.panels) panel.view.dispose();
-      update({ panels: [], closed: [] });
+      update({ panels: [], closed: [], moved: [] });
     },
   };
 }
@@ -150,7 +202,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
 /** How many closed panels a turn is told of. */
 const CLOSED_TOLD = 5;
 
-/** The workspace as a turn is told it: what each panel is and shows, never where it is. */
+/** The workspace as a turn is told it: what each panel is and shows, where it sits, and what the user moved. */
 export function describeWorkspace(state: WorkspaceState<unknown>): string {
   const line = (panel: ClosedPanel & Pick<WorkspacePanel<unknown>, "refreshes">) =>
     `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
@@ -160,6 +212,13 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
     state.panels.length
       ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")
       : "The workspace beside the map has no panels.",
+    ...(state.panels.length
+      ? [`Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
+        + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."]
+      : []),
+    ...(state.moved.length
+      ? [`Moved or resized by the user since your last turn: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]
+      : []),
     ...(state.closed.length
       ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]
       : []),

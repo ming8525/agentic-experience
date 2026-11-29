@@ -156,6 +156,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]));
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
+      if (told !== undefined) workspace!.told();
       const changeable = told !== undefined ? panels.sources() : [];
       const have = widgets.list();
       const turnAgent = await untilEnded(agentFor(connection));
