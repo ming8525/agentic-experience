@@ -12,7 +12,9 @@
  * may only be split off its edges.
  *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
- * map view or a chart keeps its state wherever it is dragged.
+ * map view or a chart keeps its state wherever it is dragged. A panel is a
+ * size container its surface fits: rows wrap, a table scrolls under its
+ * header, and its one chart takes the height left (`data-fill-height`).
  */
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -21,7 +23,7 @@ import "dockview-react/dist/styles/dockview.css";
 
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
 import { sameLayout } from "@agentic-workspace/definition/layout.js";
-import { dockviewLayout, layoutOf, MAP_PANEL } from "./ui/arrangement.js";
+import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import type { Workspace } from "./ui/workspace.js";
 
 const MIN_BOTTOM_HEIGHT = 120;
@@ -43,7 +45,7 @@ function AnswerPanel({ params }: IDockviewPanelProps<{ readonly key: string }>) 
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const panel = state.panels.find((each) => each.key === params.key);
   return panel
-    ? <div className="workspace-panel" data-panel={panel.key}>
+    ? <div className="workspace-panel" data-panel={panel.key} data-fill-height>
       {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
       {renderPanel(panel.view)}
     </div>
@@ -65,10 +67,12 @@ function fitBelow(api: DockviewApi, key: string, fitted: () => void): void {
     if (!panel || !element) return;
     const group = panel.group.element.getBoundingClientRect().height;
     const chrome = group - element.offsetHeight;
-    element.style.height = "auto";
-    const content = element.offsetHeight;
-    element.style.height = "";
-    const height = Math.max(MIN_BOTTOM_HEIGHT, content + chrome);
+    // A panel is a size container, so it has no height of its own content: what it holds is measured, top to bottom.
+    const [first, last] = [element.firstElementChild, element.lastElementChild];
+    if (!first || !last) return;
+    const style = getComputedStyle(element);
+    const content = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const height = Math.max(MIN_BOTTOM_HEIGHT, Math.ceil(content + chrome));
     if (height < group) {
       panel.group.api.setSize({ height });
       fitted();
@@ -207,7 +211,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
         components={COMPONENTS}
         disableFloatingGroups
         onReady={(event) => {
-          event.api.addPanel({ id: MAP_PANEL, component: "map", title: "Map", renderer: "always" });
+          event.api.addPanel({ id: MAP_PANEL, component: "map", title: "Map", renderer: "always", ...MIN_MAP });
           holdMap(event.api);
           // A user's close goes back to the workspace, which holds what is open; setting out a layout closes nothing.
           event.api.onDidRemovePanel((panel) => {

@@ -404,12 +404,24 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   const [left, beside] = [(await panel.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
   expect(left.x + left.width).toBeLessThanOrEqual(beside.x + 1);
   expect(left.width / (left.width + beside.width)).toBeCloseTo(0.3, 1);
+  // Its one chart fills the panel: as wide as the panel's content, and as tall as the panel has room for.
+  const chart = panel.locator(".a2ui-vega-chart svg").first();
+  const fills = async () => {
+    const [box, room] = [(await chart.boundingBox())!, (await panel.boundingBox())!];
+    return { width: box.width / (room.width - 32), bottom: room.y + room.height - (box.y + box.height) };
+  };
+  await expect.poll(async () => (await fills()).width).toBeGreaterThan(0.95);
+  await expect.poll(async () => (await fills()).bottom).toBeLessThan(40);
+  expect((await chart.boundingBox())!.height).toBeGreaterThan(290);
 
   // Dragged by its tab to the map's lower edge: the next turn is told the arrangement as it is, and that the user moved it.
   const map = page.locator(".map-app-map");
   const box = (await map.boundingBox())!;
   await tab.dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
+  // Below the map, wide and short: the chart follows, as wide again and within the panel's height.
+  await expect.poll(async () => (await fills()).width).toBeGreaterThan(0.95);
+  await expect.poll(async () => (await fills()).bottom).toBeGreaterThanOrEqual(0);
   await ask(page, "Where is the chart?");
   await expect(page.getByText("It is below the map.")).toBeVisible();
   const told = JSON.stringify(stubs.modelRequests[2]!.body.input);
@@ -541,11 +553,11 @@ test("a table placed in the workspace goes below the map, and a click on a row l
   const map = (await page.locator(".map-app-map").boundingBox())!;
   const placed = (await panel.boundingBox())!;
   expect(placed.y, "below the map").toBeGreaterThanOrEqual(map.y + map.height - 1);
-  // Seven rows need less than its share: the panel is as tall as what it holds, and the map keeps the rest.
-  // Seven rows need less than its share: the panel is as tall as what it holds, and the map keeps the rest.
+  // Seven rows need less than its share: the panel is as tall as what it holds, all of it, and the map keeps the rest.
   const workspaceHeight = (await page.locator(".workspace").boundingBox())!.height;
   await expect.poll(async () => (await panel.boundingBox())!.height).toBeLessThan(workspaceHeight * 0.35 - 20);
   const fitted = (await panel.boundingBox())!;
+  expect(fitted.height, "every row in sight").toBeGreaterThanOrEqual((await table.boundingBox())!.height);
   const content = await panel.evaluate((element) => [...element.children].reduce((bottom, child) => Math.max(bottom, child.getBoundingClientRect().bottom), 0));
   expect(fitted.y + fitted.height - content, "no empty space under the table").toBeLessThan(40);
 

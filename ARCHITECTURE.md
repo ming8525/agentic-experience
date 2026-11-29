@@ -79,7 +79,10 @@ Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cann
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where the panels sit is the
 workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
 keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
-the Host's. Panels and their layout belong to the current conversation and are cleared when it resets.
+the Host's. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
+(`MIN_PANEL`, `MIN_MAP`), so a split never crushes one. A panel is a size container its surface fits: rows wrap, a table scrolls under its header within
+the panel's height, and the panel's one chart takes the height left (`data-fill-height`, `VegaChart.tsx`); every chart refits its width when its
+container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the

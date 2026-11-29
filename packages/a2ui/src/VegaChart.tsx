@@ -5,6 +5,12 @@
  * A spec comes from a model, so the chart loads nothing — no data URL, no
  * image, no link — and evaluates expressions with Vega's interpreter rather
  * than generated code. Its data is what the surface bound.
+ *
+ * A single view fits where it is drawn, as that changes: its width is its
+ * container's, and inside a region that asks for it (`data-fill-height`, a
+ * workspace panel) the one chart there takes the height its region has left,
+ * unless the spec gave one. Elsewhere, and for a composed spec, the height is
+ * fixed.
  */
 
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
@@ -13,6 +19,8 @@ import { useEffect, useRef, useState } from "react";
 import { vegaChartApi } from "./chart.js";
 
 const DEFAULT_HEIGHT = 290;
+/** The least a chart filling its region is drawn at; past that, the region scrolls. */
+const MIN_FILL_HEIGHT = 160;
 
 // Light surface: a fixed categorical order, recessive axes and grid, ink for text.
 const CONFIG = {
@@ -49,17 +57,34 @@ function themed(element: Element): typeof CONFIG {
   };
 }
 
-/** A single view takes the container's width and the chart's height; a composed one sizes itself. */
-function sized(spec: Record<string, unknown>, height: number): Record<string, unknown> {
-  if (["facet", "repeat", "concat", "hconcat", "vconcat"].some((key) => key in spec)) return spec;
-  return { width: "container", height, autosize: { type: "fit", contains: "padding" }, ...spec };
+/** A spec of several views, which sizes itself. */
+const composed = (spec: Record<string, unknown>) => ["facet", "repeat", "concat", "hconcat", "vconcat"].some((key) => key in spec);
+
+/** A single view at `width` and `height`, padding included; a composed one sizes itself. */
+function sized(spec: Record<string, unknown>, width: number, height: number): Record<string, unknown> {
+  if (composed(spec)) return spec;
+  return { width, height, autosize: { type: "fit", contains: "padding" }, ...spec };
+}
+
+/**
+ * The height `chart`, now `current` tall, takes in the region it fills: what the region has left beside what else it
+ * holds, at least `MIN_FILL_HEIGHT`. Undefined outside such a region, or when another chart shares it.
+ */
+function filledHeight(chart: HTMLElement, current: number): number | undefined {
+  const region = chart.closest<HTMLElement>("[data-fill-height]");
+  if (!region || region.querySelectorAll(".a2ui-vega-chart").length !== 1 || !region.firstElementChild) return undefined;
+  const style = getComputedStyle(region);
+  const room = region.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const held = region.lastElementChild!.getBoundingClientRect().bottom - region.firstElementChild.getBoundingClientRect().top;
+  return Math.max(MIN_FILL_HEIGHT, Math.floor(current + room - held));
 }
 
 export const vegaChart = createComponentImplementation(vegaChartApi, ({ props }) => {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const spec = props.spec as Record<string, unknown> | undefined;
-  const height = typeof props.height === "number" ? props.height : DEFAULT_HEIGHT;
+  const given = typeof props.height === "number" ? props.height : undefined;
+  const height = given ?? DEFAULT_HEIGHT;
   const key = JSON.stringify(spec ?? null);
 
   useEffect(() => {
@@ -67,20 +92,45 @@ export const vegaChart = createComponentImplementation(vegaChartApi, ({ props })
     if (!element || !spec || typeof spec !== "object") return;
     let finalize: (() => void) | undefined;
     let cancelled = false;
+    let observer: ResizeObserver | undefined;
     void (async () => {
       const [{ default: embed }, vega] = await Promise.all([import("vega-embed"), import("vega")]);
       const loader = vega.loader();
       const refuse = () => Promise.reject(new Error("a chart loads nothing"));
       loader.load = refuse;
       loader.sanitize = refuse;
-      const result = await embed(element, sized(spec, height) as never, { actions: false, renderer: "svg", ast: true, config: themed(element) as never, loader });
-      if (cancelled) result.finalize();
-      else finalize = () => result.finalize();
+      const result = await embed(element, sized(spec, element.clientWidth || 300, height) as never, { actions: false, renderer: "svg", ast: true, config: themed(element) as never, loader });
+      if (cancelled) {
+        result.finalize();
+        return;
+      }
+      finalize = () => result.finalize();
+      if (composed(spec)) return;
+      // Drawn again at the size it now has room for, once per frame at most: a sash drag is not a window resize. Sizes
+      // are read off what is drawn: a view gives back the plot's size, without the axes and title its size includes.
+      const { view } = result;
+      let queued = false;
+      const fit = () => {
+        queued = false;
+        const drawn = element.querySelector("svg")?.getBoundingClientRect();
+        if (cancelled || !drawn) return;
+        const width = element.clientWidth;
+        const next = given ?? filledHeight(element, drawn.height) ?? height;
+        if (width > 0 && (Math.abs(width - drawn.width) > 1 || Math.abs(next - drawn.height) > 1)) void view.width(width).height(next).runAsync();
+      };
+      observer = new ResizeObserver(() => {
+        if (!queued) { queued = true; requestAnimationFrame(fit); }
+      });
+      observer.observe(element);
+      const region = element.closest("[data-fill-height]");
+      if (region) observer.observe(region);
+      fit();
     })().catch((reason: unknown) => {
       if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
     });
     return () => {
       cancelled = true;
+      observer?.disconnect();
       finalize?.();
     };
     // The spec is compared by value: a re-render with the same bound rows draws nothing new.

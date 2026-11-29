@@ -358,8 +358,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   --dv-inactivegroup-hiddenpanel-tab-color: var(--muted); --dv-separator-border: var(--line); --dv-paneview-header-border-color: var(--line);
   --dv-tabs-and-actions-container-font-size: 12px; --dv-drag-over-background-color: rgb(8 127 140 / 12%); --dv-drag-over-border-color: var(--accent); }
 .map-app-map { position: relative; min-width: 0; height: 100%; }
-.workspace-panel { height: 100%; overflow: auto; padding: 12px 16px; font-size: 13px; line-height: 1.55; color: var(--ink); }
+.workspace-panel { height: 100%; overflow: auto; padding: 12px 16px; font-size: 13px; line-height: 1.55; color: var(--ink); container: panel / size; }
 .workspace-note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+/* A surface fits its panel: a row's items wrap rather than squeeze, and a table scrolls under its header within the panel's height. */
+.workspace-panel a2ui-basic-row { flex-wrap: wrap; }
+.workspace-panel .a2ui-table-scroll { max-height: 100cqh; overflow: auto; }
 .map-app-view { position: absolute; inset: 0; }
 .map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
 .map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--chat-bg); }
