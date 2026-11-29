@@ -8,8 +8,9 @@
  * A widget outside the layout is on demand: still the app's, opened when a turn
  * opens it by key. It is listed rather than set out, and made the same way, to
  * see that it still opens (`onDemand`); the author puts it back in the layout by
- * hand. What a check found is remembered past this view (`checks`), so entering
- * Design again checks a widget only when it, or the map, changed since.
+ * hand. A check that passed is remembered past this view (`checks`), so entering
+ * Design again checks such a widget only when it, or the map, changed since; a
+ * failure may have been passing (the network), so it is checked again.
  *
  * Shown again as the builder writes, what is open and unchanged stays as it
  * is; the rest is made, or taken away, and set out as the layout says. What
@@ -38,7 +39,7 @@ export interface OnDemandWidget {
   readonly reason?: string;
 }
 
-/** Whether each widget opened when checked, by the widget as written: kept for one map, past any one Design view. */
+/** The widgets that opened when checked, by the widget as written: kept for one map, past any one Design view. */
 export type OnDemandChecks = Map<string, Pick<OnDemandWidget, "opens" | "reason">>;
 
 export interface DesignView {
@@ -104,7 +105,7 @@ export function createDesignView<S extends TurnSurface>(options: {
   }
 
   /**
-   * The widgets outside the layout, each made as a turn would open it, unless it was checked as it is now, here or on
+   * The widgets outside the layout, each made as a turn would open it, unless it was checked as it is now here, or passed on
    * this map before; never set out.
    */
   async function check(demand: readonly Widget[], unchanged: (key: string) => boolean): Promise<void> {
@@ -116,7 +117,7 @@ export function createDesignView<S extends TurnSurface>(options: {
       const { failed: [failure] } = await makeWidgets([widget], { session, sendUi, answers: new Map(), next: () => `design-${++opened}` });
       if (disposed) return;
       const result = { opens: !failure, ...(failure ? { reason: failure.reason } : {}) };
-      checks.set(JSON.stringify(widget), result);
+      if (!failure) checks.set(JSON.stringify(widget), result);
       onDemand = onDemand.map((each) => (each.key === widget.key ? { ...each, ...result } : each));
       changed();
     }
