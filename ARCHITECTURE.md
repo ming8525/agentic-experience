@@ -80,7 +80,10 @@ An answer in the chat never changes; a panel has a key, the key shows what was p
 workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
 keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
 the Host's. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
-(`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
+(`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A layout is kept in shares and drawn in pixels: where it cannot be drawn with every part at its least
+size, as in a narrow window or with many panels, it is drawn fitted, neighbouring panels made one tab group along the way it overflows (`fittedLayout`), again
+whenever the workspace is resized; what still cannot fit draws its least sizes smaller (`leastWithin`), so no part is pushed out of the workspace. What is
+drawn is what the next turn is told. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing

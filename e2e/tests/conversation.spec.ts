@@ -938,6 +938,41 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   expect(stubs.modelRequests, "only the preview's question asked the model").toHaveLength(1);
 });
 
+test("a layout that cannot be drawn with every part at its least size in the workspace it has is drawn fitted: neighbouring panels share a tab group and nothing is pushed out of the workspace", async ({ page }) => {
+  const key = "agentic-workspace/app/crowded";
+  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const widgets = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", queries: query(each), ui }));
+  await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widgets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "crowded", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Crowded", intent: "Help residents follow cases.", map, widgets,
+        // Two side by side below the map and one to its right: 660 px at their least.
+        layout: { split: "row", parts: [
+          { split: "column", share: 65, parts: [{ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["below-1"], share: 50 }, { tabs: ["below-2"], share: 50 }] }] },
+          { tabs: ["right"], share: 35 },
+        ] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  // The app's chat takes 440 px of 1040: the workspace has about 600.
+  await page.setViewportSize({ width: 1040, height: 800 });
+  await page.goto("/?app=crowded");
+  const panelOf = (each: string) => page.locator(`.workspace-panel[data-panel="${each}"]`);
+  await expect(panelOf("right")).toContainText("BATTERY");
+  await expect(panelOf("below-1")).toContainText("BATTERY");
+  const workspace = (await page.locator(".workspace").boundingBox())!;
+  expect(workspace.width).toBeLessThan(620);
+  for (const group of await page.locator(".dv-groupview").all()) {
+    const box = (await group.boundingBox())!;
+    expect(box.x + box.width, "no group is pushed out of the workspace").toBeLessThanOrEqual(workspace.x + workspace.width + 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(workspace.y + workspace.height + 1);
+  }
+  // The two below share one group, one shown at a time.
+  await expect(page.locator(".dv-tab").filter({ hasText: "below-1" }).locator("xpath=..")).toContainText("below-2");
+});
+
 /** The keys a stored layout opens. */
 function layoutKeysOf(layout: unknown): string[] {
   const node = layout as { tabs?: string[]; parts?: unknown[] } | null;

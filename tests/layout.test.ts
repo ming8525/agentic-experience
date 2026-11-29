@@ -1,18 +1,19 @@
 /**
  * An app's layout is its own, not the layout library's: set out for dockview
- * with the widgets that opened, read back from it keeping only the app's
- * widgets, in whole percents, and changed with no screen at all.
+ * with the widgets that opened, fitted to the pixels it has, read back from it
+ * keeping only the app's widgets, in whole percents, and changed with no screen
+ * at all.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
+import { describeLayout, fittedLayout, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
 
-test("a layout is set out with the widgets that opened, read back as the app's widgets only in whole percents, and changed with no screen", () => {
+test("a layout is set out with the widgets that opened, fitted to the workspace's pixels, read back as the app's widgets only in whole percents, and changed with no screen", () => {
   const layout: LayoutNode = { split: "row", parts: [
     { map: true, share: 60 },
     { split: "column", share: 40, parts: [{ tabs: ["types", "gone"], share: 50 }, { tabs: ["recent"], share: 50 }] },
@@ -30,6 +31,24 @@ test("a layout is set out with the widgets that opened, read back as the app's w
   assert.deepEqual(Object.keys(laid.panels), ["map", "types", "recent"]);
   assert.ok(Object.values(laid.panels).every((panel) => panel.minimumWidth! > 0 && panel.minimumHeight! > 0), "a split never crushes a panel or the map");
   assert.equal(dockviewLayout(layout, new Map(), { width: 1000, height: 600 }), null, "nothing opened, nothing to set out");
+
+  // Two panels side by side below the map and one to its right need 660 px at their least: in a workspace about
+  // 600 px wide the two below become one tab group, and nothing is pushed out of it; with room, it is drawn as kept.
+  const crowded: LayoutNode = { split: "row", parts: [
+    { split: "column", share: 65, parts: [{ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["b1"], share: 50 }, { tabs: ["b2"], share: 50 }] }] },
+    { tabs: ["r"], share: 35 },
+  ] };
+  const narrow = { width: 600, height: 700 };
+  assert.equal(leastExtent(crowded).width, Math.max(LEAST_MAP.width, 2 * LEAST_PANEL.width) + LEAST_PANEL.width);
+  assert.equal(describeLayout(fittedLayout(crowded, narrow)), 'row(column(map 60%, tabs("b1", "b2") 40%) 65%, "r" 35%)');
+  assert.ok(leastExtent(fittedLayout(crowded, narrow)!).width <= narrow.width);
+  assert.equal(describeLayout(fittedLayout(crowded, { width: 1100, height: 700 })), describeLayout(crowded));
+  const drawn = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), narrow)!;
+  assert.deepEqual(layoutKeys(layoutOf(drawn, () => true)), ["b1", "b2", "r"]);
+  assert.equal(describeLayout(layoutOf(drawn, () => true)), 'row(column(map 60%, tabs("b1", "b2") 40%) 65%, "r" 35%)');
+  // Narrower than the map and one panel: nothing left to fold, so the least sizes give way to the workspace.
+  const tiny = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), { width: 400, height: 700 })!;
+  assert.ok(tiny.panels["map"]!.minimumWidth! + tiny.panels["r"]!.minimumWidth! <= 400, "the least sizes never ask for more than the workspace has");
 
   // The author widened the map; a panel set out beside the widgets that is not a widget is not the app's,
   // and its room goes to its neighbours.
