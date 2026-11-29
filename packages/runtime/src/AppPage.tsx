@@ -23,6 +23,7 @@ import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -168,6 +169,8 @@ export interface DesignStatus {
   readonly onDemand: readonly OnDemandWidget[];
   /** Why the widgets cannot be set out at all. */
   readonly error?: string;
+  /** The widgets shown as tabs here for lack of room that the layout sets apart, by key: the app keeps them apart. */
+  readonly folded: readonly string[];
 }
 
 const NONE: readonly never[] = [];
@@ -312,9 +315,14 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const reportStatus = useRef(design?.onStatus);
   reportStatus.current = design?.onStatus;
   const designError = stage.state === "failed" ? stage.error : undefined;
+  const room = useSyncExternalStore(workspace.subscribe, workspace.getState);
+  const folded = foldedKeys(room.layout, room.drawn).join("\n");
   useEffect(() => {
-    reportStatus.current?.({ busy: designed.busy, failed: designed.failed, onDemand: designed.onDemand, ...(designError ? { error: designError } : {}) });
-  }, [designed.busy, designed.failed, designed.onDemand, designError]);
+    reportStatus.current?.({
+      busy: designed.busy, failed: designed.failed, onDemand: designed.onDemand, ...(designError ? { error: designError } : {}),
+      folded: folded ? folded.split("\n") : [],
+    });
+  }, [designed.busy, designed.failed, designed.onDemand, designError, folded]);
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>

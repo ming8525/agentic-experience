@@ -970,7 +970,22 @@ test("a layout that cannot be drawn with every part at its least size in the wor
     expect(box.y + box.height).toBeLessThanOrEqual(workspace.y + workspace.height + 1);
   }
   // The two below share one group, one shown at a time.
-  await expect(page.locator(".dv-tab").filter({ hasText: "below-1" }).locator("xpath=..")).toContainText("below-2");
+  const groupOf = (each: string) => page.locator(".dv-tab").filter({ hasText: each }).locator("xpath=..");
+  await expect(groupOf("below-1")).toContainText("below-2");
+
+  // Only drawn so: with room again, they are side by side as the app keeps them.
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await expect(groupOf("below-1")).not.toContainText("below-2");
+  await expect(panelOf("below-2")).toBeVisible();
+
+  // In Design, the author is told what is shown as tabs only here; a click on its tab changes nothing of the app.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto("/build?app=crowded");
+  const builder = page.locator(".builder-conversation");
+  await expect(builder.locator(".builder-summary-folded")).toHaveText("Shown as tabs here for lack of room: “below-1” · “below-2”");
+  await page.locator(".dv-tab").filter({ hasText: "below-2" }).click();
+  await expect(panelOf("below-2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
 /** The keys a stored layout opens. */
