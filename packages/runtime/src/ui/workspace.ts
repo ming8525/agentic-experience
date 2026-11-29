@@ -20,8 +20,8 @@
 
 import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, describeLayout, extentOf, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
-  withPanel, type PanelAt,
+  checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
+  withNewPanel, withPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
@@ -93,28 +93,9 @@ export interface Workspace<S> {
   clear(): void;
 }
 
-/** The share of its part a first panel takes beside the map, or below it. */
-const FIRST_PANEL_SHARE = 40;
-const FIRST_BOTTOM_SHARE = 35;
-/** The least part of the workspace's height a panel beside the map is split down to, or of its width one below it; past it, a tab. */
-const MIN_STACKED = 0.25;
-
-/**
- * `layout` with a new panel on `key` where the Host puts it: the first on its edge of the map (right, or below for
- * something wide) splits off the map; the next splits the largest panel on that edge, beside ones stacked down the
- * side and below ones set side by side, while both halves keep `MIN_STACKED`; past that it is a tab beside the panel
- * last placed there.
- */
+/** `layout` with a new panel on `key` where the Host puts it (`withNewPanel`), beside the panels on its edge. */
 function placedNew(layout: LayoutNode | undefined, key: string, edge: WorkspacePanel<unknown>["edge"], open: readonly WorkspacePanel<unknown>[], focus: string | undefined): LayoutNode | undefined {
-  const shown = layoutKeys(layout);
-  const onEdge = open.filter((each) => each.key !== key && each.edge === edge && shown.includes(each.key)).map((each) => each.key);
-  if (onEdge.length === 0) {
-    return withPanel(layout, key, edge === "bottom" ? { side: "bottom", of: "map", share: FIRST_BOTTOM_SHARE } : { side: "right", of: "map", share: FIRST_PANEL_SHARE });
-  }
-  const along = (each: string) => { const extent = extentOf(layout, each)!; return edge === "bottom" ? extent.width : extent.height; };
-  const largest = onEdge.reduce((best, each) => (along(each) > along(best) ? each : best));
-  if (along(largest) / 2 >= MIN_STACKED) return withPanel(layout, key, { side: edge === "bottom" ? "right" : "bottom", of: largest, share: 50 });
-  return withPanel(layout, key, { tabWith: focus && onEdge.includes(focus) ? focus : onEdge.at(-1)! });
+  return withNewPanel(layout, key, edge, open.filter((each) => each.edge === edge).map((each) => each.key), focus);
 }
 
 /** `layout` with a panel on `key` where `at` says, moved there when it is open; else, when new, where the Host puts it. */

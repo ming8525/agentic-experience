@@ -798,7 +798,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
     expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] }),
     expect.objectContaining({ key: "fewest", title: "Fewest first" }),
   ]);
-  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "fewest"], share: 40 }] });
+  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] });
   await page.getByRole("link", { name: "Open app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
   expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);

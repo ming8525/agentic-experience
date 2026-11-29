@@ -26,7 +26,6 @@ import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
-import { withWidget } from "@agentic-workspace/definition/layout.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -892,7 +891,7 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   assert.deepEqual(open(), [{ key: "types", from: "design-3" }]);
   assert.equal(queries(), 4);
   // Put back in the layout by hand, it is set out again.
-  await view.show({ widgets: [changed, again], layout: withWidget(byHand, "again") });
+  await view.show({ widgets: [changed, again], layout: { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types", "again"], share: 30 }] } });
   assert.deepEqual(open().map(({ key }) => key), ["types", "again"]);
   assert.deepEqual(view.onDemand(), []);
 

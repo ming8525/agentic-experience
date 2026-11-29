@@ -93,7 +93,7 @@ is shown in Design, the preview's run thrown away. All written, the builder's tu
 the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's widgets: it reruns
 their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out together as the layout says; one that
 fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
-map once (`definition/layout.ts`). A new widget goes beside the map; the author then drags, resizes and closes in Design, and what their hand leaves is
+map once (`definition/layout.ts`). A new widget goes where the builder put it (below); the author, or the builder, then arranges it in Design, and what their hand leaves is
 read back as the layout, keeping only the app's widgets, with no model (`runtime/ui/arrangement.ts`). In Preview their hand changes nothing of the app. It is
 set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
 Each turn is told the widgets (key, title, purpose) and that opening one that answers is preferred to drawing its own, a preference and not a rule; `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
@@ -136,7 +136,9 @@ side below) while both halves keep a quarter of the workspace; past that it beco
 
 Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
 (`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
-`setStarters`) refuse until the draft is written for the open map. A widget's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
+`setStarters`) refuse until the draft is written for the open map. A new widget opens where `draftWidget`'s `at` says, else where a new panel goes
+(`widgetAdded`, a table below the map); `arrangeWidgets` moves, resizes, takes out of the opening layout or puts back the app's widgets, all or none,
+held to `checkLayout`, and replies with the layout. Each builder turn is told the layout (`describeLayout`), and a change's card shows it, by title. A widget's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Preview (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the author, and the map is not
 mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no

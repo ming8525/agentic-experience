@@ -6,6 +6,7 @@
  */
 
 import assert from "node:assert/strict";
+import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import test from "node:test";
 
 import { createBuilderAgent, type BuilderAgent, type BuilderDraft } from "@agentic-workspace/builder/agent/builder-agent.js";
@@ -403,6 +404,46 @@ test("a widget is made by the app's widget-authoring agent, from the builder's i
   assert.match(texts().join(" "), /Its widget was made from the other map's layers/);
 });
 
+test("the builder arranges the app's widgets as the author's hand does: a new one where it asks, then moved, resized, taken out and put back, all or none and held to what Save checks, as the turn's one change with an Undo; each turn is told the layout", async () => {
+  const port = createFakeMap();
+  port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", Arrest: "Y", count: 2 }]];
+  const { runner, model, state, click, surfaces } = builderRunning([
+    { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }] } },
+    widgetMade("crimes", "Primary_Ty", "types", "一。"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "是否逮捕", at: { side: "left", of: "nope" } }] } },
+    { calls: "draftWidget", args: { widgets: [{ instructions: "是否逮捕", at: { side: "left", of: "map", share: 25 } }] } },
+    widgetMade("crimes", "Arrest", "arrests", "二。"),
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", share: 30 }, { widget: "nope", onDemand: true }] } },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "bottom", of: "map" } }, { widget: "arrests", onDemand: true }] } },
+    { says: "已调整。" },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { tabWith: "types" } }] } },
+    { says: "放回来了。" },
+  ], { intent: INTENT, port });
+
+  await runner.ask("加一个各类型案件数的组件");
+  assert.equal(describeLayout(state.layout), 'row(map 60%, "types" 40%)');
+  // Where it asks, checked against what opens with the app before anything is made.
+  await runner.ask("在地图左边加一个是否逮捕的组件");
+  assert.match(model.seen[3]!, /draftWidget was refused: widgets\[0\]\.at\.of "nope" is not open: give the map or an open panel: "types"\./);
+  assert.equal(describeLayout(state.layout), 'row("arrests" 15%, map 45%, "types" 40%)');
+
+  // Told the layout; a move naming no widget moves nothing; the rest are made together, as one change with an Undo.
+  await runner.ask("把类型放到地图下面，逮捕的先不要打开");
+  assert.match(model.seen[5]!, /\nlayout: row\("arrests" 15%, map 45%, "types" 40%\) \(a row sets its parts side by side/);
+  assert.match(model.seen[6]!, /arrangeWidgets was refused, and nothing was moved: moves\[1\]\.widget "nope" is not one of the app's widgets: "types" \(各Primary_Ty\), "arrests" \(各Arrest\)\./);
+  assert.match(model.seen[7]!, /Arranged: column\(map 65%, "types" 35%\)\. On demand: "arrests"\./);
+  assert.deepEqual(state.layout, { split: "column", parts: [{ map: true, share: 65 }, { tabs: ["types"], share: 35 }] });
+  assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Layout" && each["value"] === "column(map 65%, “各Primary_Ty” 35%)"));
+
+  // One on demand is put back where it is asked; Undo takes the change back, with no model.
+  await runner.ask("把逮捕的放回来，和类型放一起");
+  assert.equal(describeLayout(state.layout), 'column(map 65%, tabs("types", "arrests") 35%)');
+  const asked = model.seen.length;
+  await click("undo");
+  assert.equal(describeLayout(state.layout), 'column(map 65%, "types" 35%)');
+  assert.equal(model.seen.length, asked);
+});
+
 test("widgets asked for together are made side by side, each by its own run of the app's assistant and written as soon as it is made, as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }]];
@@ -436,7 +477,7 @@ test("widgets asked for together are made side by side, each by its own run of t
   assert.deepEqual(writes, [{ calls: 3, keys: ["types"] }, { calls: 4, keys: ["types", "types-2"] }]);
   // Both written, the second under a key of its own, as one change; the builder is not asked again.
   assert.deepEqual(state.widgets.map((widget) => widget.key), ["types", "types-2"]);
-  assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "types-2"], share: 40 }] });
+  assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["types-2"], share: 50 }] }] });
   assert.equal(model.seen.length, 4);
   const said = runner.getState().entries.at(-1);
   assert.equal(said?.kind === "assistant" ? said.text : undefined, "一。 二。");

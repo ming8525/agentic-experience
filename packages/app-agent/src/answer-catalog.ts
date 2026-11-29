@@ -18,7 +18,7 @@ import { glyph } from "@agentic-workspace/a2ui/glyph.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
 import { FILTER } from "@agentic-workspace/a2ui/filter.js";
-import { TABLE } from "@agentic-workspace/a2ui/table.js";
+import { TABLE, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, functionsCalled } from "@agentic-workspace/a2ui/tree.js";
 import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
@@ -68,13 +68,22 @@ function partNames(part: CatalogPart): Set<string> {
  * text is not taken for one; Express that does not compile draws with none.
  */
 export function catalogsDrawn(ui: string): AppCatalogName[] {
+  const names = namesDrawn(ui);
+  return APP_CATALOGS.filter((catalog) => [...partNames(APP_CATALOG_PARTS[catalog])].some((name) => names.has(name)));
+}
+
+/** Whether a surface's Express draws a table, which is wide and reads best below the map; false when it does not compile. */
+export function drawsTable(ui: string): boolean {
+  return namesDrawn(ui).has(tableApi.name);
+}
+
+/** The components and functions a surface's Express names, compiled against every catalog; none when it does not compile. */
+function namesDrawn(ui: string): Set<string> {
   const every = answerCatalog(APP_CATALOGS);
-  let names: Set<string>;
   try {
     const components = componentsOf(createSendUi(every.catalog, { macros: every.macros }).parse({ ui }, "catalogs"));
-    names = new Set([...components.map((component) => component.component), ...functionsCalled(components)]);
+    return new Set([...components.map((component) => component.component), ...functionsCalled(components)]);
   } catch {
-    return [];
+    return new Set();
   }
-  return APP_CATALOGS.filter((catalog) => [...partNames(APP_CATALOG_PARTS[catalog])].some((name) => names.has(name)));
 }

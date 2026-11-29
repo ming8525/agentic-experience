@@ -92,7 +92,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   it. Each turn is told it, and once what the user moved since (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
 - The model moves panels only through `place.at` and `arrangePanels`, checked against what is open, all or none; a
   refusal names the open panels (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
-  conversation.
+  conversation. The builder arranges the app's widgets through `draftWidget`'s `at` and `arrangeWidgets`, held to
+  `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
 
 ### The map
 

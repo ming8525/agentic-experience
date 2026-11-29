@@ -15,11 +15,29 @@ export interface WidgetsAndLayout {
   readonly layout: LayoutNode | undefined;
 }
 
-/** With a new widget, under a key of its own (`-2`, `-3`… after one taken), opening with the app as `withWidget` puts it. */
-export function widgetAdded({ widgets, layout }: WidgetsAndLayout, widget: Widget): WidgetsAndLayout & { readonly widget: Widget } {
+/** Where a new widget goes: where `at` says, else as a new panel goes (`withNewPanel`), something wide (`wide`) below the map. */
+export interface WidgetPlacing {
+  readonly at?: PanelAt;
+  readonly wide?: (widget: Widget) => boolean;
+}
+
+/** With a new widget, under a key of its own (`-2`, `-3`… after one taken), opening with the app where `placing` puts it. */
+export function widgetAdded({ widgets, layout }: WidgetsAndLayout, widget: Widget, placing: WidgetPlacing = {}): WidgetsAndLayout & { readonly widget: Widget } {
   let added = widget;
   for (let n = 2; widgets.some((each) => each.key === added.key); n++) added = { ...widget, key: `${widget.key}-${n}` };
-  return { widgets: [...widgets, added], layout: withWidget(layout, added.key), widget: added };
+  return { widgets: [...widgets, added], layout: placedWidget(widgets, layout, added, placing), widget: added };
+}
+
+/** The layout with the app's widget `key`, on demand, opening with the app again where `placing` puts it. */
+export function widgetPutBack({ widgets, layout }: WidgetsAndLayout, key: string, placing: WidgetPlacing = {}): LayoutNode | undefined {
+  const widget = widgets.find((each) => each.key === key);
+  return widget ? placedWidget(widgets, layout, widget, placing) : layout;
+}
+
+function placedWidget(widgets: readonly Widget[], layout: LayoutNode | undefined, widget: Widget, placing: WidgetPlacing): LayoutNode | undefined {
+  const edge = (each: Widget) => (placing.wide?.(each) ? "bottom" as const : undefined);
+  const onEdge = widgets.filter((each) => edge(each) === edge(widget)).map((each) => each.key);
+  return (placing.at && withPanel(layout, widget.key, placing.at)) ?? withNewPanel(layout, widget.key, edge(widget), onEdge);
 }
 
 /** With the widget of the same key replaced, where it was. */
@@ -32,32 +50,33 @@ export function widgetsKept({ widgets, layout }: WidgetsAndLayout, keep: (key: s
   return { widgets: widgets.filter((widget) => keep(widget.key)), layout: normalLayout(layout, keep) };
 }
 
-/** The share a first widget takes from the map. */
-const FIRST_WIDGET_SHARE = 40;
-
 /** The keys a layout opens, in its order. */
 export function layoutKeys(layout: LayoutNode | undefined): string[] {
   if (!layout || "map" in layout) return [];
   return "tabs" in layout ? [...layout.tabs] : layout.parts.flatMap(layoutKeys);
 }
 
-/** With `key` as the last tab of its first tab group, or beside the map when it has none. */
-export function withWidget(layout: LayoutNode | undefined, key: string): LayoutNode {
-  if (layoutKeys(layout).includes(key)) return layout!;
-  let added = false;
-  const add = (node: LayoutNode): LayoutNode => {
-    if (added || "map" in node) return node;
-    if ("tabs" in node) {
-      added = true;
-      return { ...node, tabs: [...node.tabs, key] };
-    }
-    return { ...node, parts: node.parts.map(add) };
-  };
-  const next = layout && add(layout);
-  return next && added ? next : {
-    split: "row",
-    parts: [{ map: true, share: 100 - FIRST_WIDGET_SHARE }, { tabs: [key], share: FIRST_WIDGET_SHARE }],
-  };
+/** The share of its part a first panel takes beside the map, or below it. */
+const FIRST_PANEL_SHARE = 40;
+const FIRST_BOTTOM_SHARE = 35;
+/** The least part of the workspace's height a panel beside the map is split down to, or of its width one below it; past it, a tab. */
+const MIN_STACKED = 0.25;
+
+/**
+ * With `key` where a new panel goes when no one said where: the first on its edge of the map (right, or below for
+ * something wide) splits off the map; the next splits the largest panel on that edge (`onEdge`), beside ones stacked
+ * down the side and below ones set side by side, while both halves keep `MIN_STACKED`; past that it is a tab beside
+ * `focus`, when on that edge, or the last of them.
+ */
+export function withNewPanel(layout: LayoutNode | undefined, key: string, edge: "bottom" | undefined, onEdge: readonly string[], focus?: string): LayoutNode | undefined {
+  const shown = onEdge.filter((each) => each !== key && layoutKeys(layout).includes(each));
+  if (shown.length === 0) {
+    return withPanel(layout, key, edge === "bottom" ? { side: "bottom", of: "map", share: FIRST_BOTTOM_SHARE } : { side: "right", of: "map", share: FIRST_PANEL_SHARE });
+  }
+  const along = (each: string) => { const extent = extentOf(layout, each)!; return edge === "bottom" ? extent.width : extent.height; };
+  const largest = shown.reduce((best, each) => (along(each) > along(best) ? each : best));
+  if (along(largest) / 2 >= MIN_STACKED) return withPanel(layout, key, { side: edge === "bottom" ? "right" : "bottom", of: largest, share: 50 });
+  return withPanel(layout, key, { tabWith: focus && shown.includes(focus) ? focus : shown.at(-1)! });
 }
 
 /** Without the keys `keep` refuses, in the form an app keeps; none when only the map is left. */
@@ -237,13 +256,13 @@ export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | unde
 
 /**
  * A layout as a model reads it: `row` sets parts side by side, left to right; `column`, top to bottom; each part's
- * share of its split in percent; a tab group lists its keys.
+ * share of its split in percent; a tab group lists its keys, each as `name` says.
  */
-export function describeLayout(layout: LayoutNode | undefined): string {
+export function describeLayout(layout: LayoutNode | undefined, name: (key: string) => string = (key) => `"${key}"`): string {
   const part = (node: LayoutNode): string => {
     const share = node.share === undefined ? "" : ` ${node.share}%`;
     if ("map" in node) return `map${share}`;
-    if ("tabs" in node) return `${node.tabs.length > 1 ? `tabs(${node.tabs.map((key) => `"${key}"`).join(", ")})` : `"${node.tabs[0]}"`}${share}`;
+    if ("tabs" in node) return `${node.tabs.length > 1 ? `tabs(${node.tabs.map(name).join(", ")})` : name(node.tabs[0]!)}${share}`;
     return `${node.split}(${node.parts.map(part).join(", ")})${share}`;
   };
   return layout ? part(layout) : "map";
