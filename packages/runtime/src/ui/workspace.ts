@@ -20,7 +20,7 @@
 
 import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
+  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
   withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
@@ -78,8 +78,11 @@ export interface Workspace<S> {
   arrange(moves: readonly unknown[]): LayoutNode | undefined;
   /** Shows `panels` at once, set out around the map as `layout` says: an app's widgets as it opens. */
   open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
-  /** The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it. */
-  arranged(layout: LayoutNode | undefined, by: "hand" | "page"): void;
+  /**
+   * The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it.
+   * By hand, what is put where it is by the hand is the panels `dragged`, and those whose own size the hand changed.
+   */
+  arranged(layout: LayoutNode | undefined, by: "hand" | "page", dragged?: readonly string[]): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
@@ -178,13 +181,15 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (!sameLayout(next, state.layout) || moved.length !== state.moved.length) update({ ...state, ...(next ? { layout: next } : {}), moved });
       return state.layout;
     },
-    arranged(layout, by) {
+    arranged(layout, by, dragged = []) {
       const next = normalLayout(layout, (key) => state.panels.some((panel) => panel.key === key));
-      if (sameLayout(next, state.layout)) return;
-      const was = placesOf(state.layout), now = placesOf(next);
-      const moved = by === "hand" ? [...now].filter(([key, place]) => was.get(key) !== place).map(([key]) => key) : [];
+      // A neighbour a drag reshaped, or the panels of a split the hand resized as a whole, were not put anywhere by it.
+      const hand = by === "hand" ? [...dragged.filter((key) => layoutKeys(next).includes(key)), ...resizedKeys(state.layout, next)] : [];
+      const moved = [...new Set([...state.moved, ...hand])];
+      // The drag may be told after the layout it made was read.
+      if (sameLayout(next, state.layout) && moved.length === state.moved.length) return;
       const { layout: _, ...rest } = state;
-      update({ ...rest, ...(next ? { layout: next } : {}), moved: [...new Set([...state.moved, ...moved])] });
+      update({ ...rest, ...(next ? { layout: next } : {}), moved });
     },
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
