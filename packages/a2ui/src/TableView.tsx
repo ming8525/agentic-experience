@@ -1,12 +1,18 @@
 /**
  * The browser half of `table.ts`: a table whose rows may be clicked, by pointer
  * or keyboard, and whose selected rows are marked and scrolled into view.
+ * It scrolls under its header; in a region it fills (`fill.ts`), within the
+ * height that region has left.
  */
 
 import { createComponentImplementation } from "@a2ui/react";
 import { useEffect, useRef } from "react";
 
+import { filledHeight, watchFill } from "./fill.js";
 import { cellText, clickRow, selectedRows, tableApi, type TableColumn } from "./table.js";
+
+/** The least height a table filling a region scrolls within: its header and a few rows. */
+const MIN_FILL_HEIGHT = 120;
 
 export const table = createComponentImplementation(tableApi, ({ props, context }) => {
   const rows = Array.isArray(props.rows) ? props.rows as Record<string, unknown>[] : [];
@@ -16,12 +22,21 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
   const selected = selectedRows(props.selected);
   const first = Math.min(...selected);
   const body = useRef<HTMLTableSectionElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = scroll.current;
+    if (!element) return;
+    return watchFill(element, () => {
+      const height = filledHeight(element, element.getBoundingClientRect().height, MIN_FILL_HEIGHT);
+      element.style.maxHeight = height === undefined ? "" : `${height}px`;
+    });
+  }, []);
   // A selection made elsewhere, on the map, is brought into sight.
   useEffect(() => {
     if (Number.isFinite(first)) body.current?.rows[first]?.scrollIntoView({ block: "nearest" });
   }, [first]);
   return (
-    <div className="a2ui-table-scroll">
+    <div className="a2ui-table-scroll" ref={scroll}>
       <table className="a2ui-table" data-clickable={clickable || undefined}>
         <thead>
           <tr>{columns.map((column) => <th key={column.key} scope="col" data-align={column.align}>{column.label}</th>)}</tr>

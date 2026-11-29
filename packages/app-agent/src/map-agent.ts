@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
@@ -112,13 +112,15 @@ const ARRANGE_PARAMETERS = {
     moves: {
       type: "array",
       minItems: 1,
-      description: "In order: {panel, at} moves an open panel; {panel, share} gives its part that share of its split.",
+      description: "In order: {panel, at} moves an open panel; {panel, width} gives its part that percent of the nearest row holding it"
+        + " beside something else, {panel, height} that percent of the nearest column.",
       items: {
         type: "object",
         properties: {
           panel: { type: "string", description: "The key of an open panel." },
           at: AT_PARAMETER,
-          share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+          width: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+          height: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
         },
         required: ["panel"],
         additionalProperties: false,
@@ -236,14 +238,17 @@ function placementOf(args: unknown, layout: TurnLayout | undefined): Placement |
 function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
-    description: "Move or resize open workspace panels: a side of the map or of another panel, a tab beside one, or a share of its split."
+    description: "Move or resize open workspace panels: a side of the map or of another panel, a tab beside one, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
     func: async (args: unknown) => {
       const moves = (args as { moves?: unknown } | null)?.moves;
       try {
-        if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{panel, at} or {panel, share}, …]");
-        return `Arranged: ${describeLayout(layout.arrange(moves))}.`;
+        if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{panel, at}, {panel, width} or {panel, height}, …]");
+        // The shares asked, not yet what is drawn: the page holds each part to its least size, and the next turn is told that.
+        return `Arranged: ${describeLayout(layout.arrange(moves))}. These are the shares asked; a panel is drawn at least`
+          + ` ${LEAST_PANEL.width}×${LEAST_PANEL.height} px and the map ${LEAST_MAP.width}×${LEAST_MAP.height}, so on a small screen a small`
+          + " share is drawn larger; the next turn tells the arrangement as drawn.";
       } catch (error) {
         return `Nothing was moved: ${error instanceof Error ? error.message : String(error)}`;
       }

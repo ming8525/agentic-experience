@@ -20,8 +20,8 @@
 
 import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
-  withNewPanel, withPanel, type PanelAt,
+  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
+  withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
@@ -62,12 +62,12 @@ export interface WorkspaceState<S> {
   readonly focus?: { readonly key: string; readonly seq: number };
   /** Where the open panels sit around the map, each once; none while only the map is out. */
   readonly layout?: LayoutNode;
-  /** Panels the user's hand moved or resized since a turn was last told the workspace (`told`). */
+  /** Panels the user's hand moved or resized in this conversation, until a turn's model moves them. */
   readonly moved: readonly string[];
 }
 
-/** A move a turn's model asks of an open panel: to go where `at` says, or to take `share` percent of its split. */
-export type PanelMove = { readonly panel: string } & ({ readonly at: PanelAt } | { readonly share: number });
+/** A move a turn's model asks of an open panel: to go where `at` says, or to take a width or height (`resizedPanel`). */
+export type PanelMove = { readonly panel: string } & ({ readonly at: PanelAt } | PanelSize);
 
 export interface Workspace<S> {
   getState(): WorkspaceState<S>;
@@ -80,8 +80,6 @@ export interface Workspace<S> {
   open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
   /** The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it. */
   arranged(layout: LayoutNode | undefined, by: "hand" | "page"): void;
-  /** A turn was told the workspace: what the user moved is told once. */
-  told(): void;
   /** Brings an open panel forward, as placing it again would. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
@@ -135,12 +133,14 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (before && before.view !== panel.view) before.view.dispose();
       const panels = before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel];
       const layout = placedAt(state, panel.key, panel.edge, at);
+      // Put somewhere by the model, it is no longer where the user's hand put it.
+      const moved = before && at ? state.moved.filter((key) => key !== panel.key) : state.moved;
       update({
         panels,
         closed: state.closed.filter((each) => each.key !== panel.key),
         focus: focusOn(panel.key),
         ...(layout ? { layout } : {}),
-        moved: state.moved,
+        moved,
       });
     },
     open(panels, layout) {
@@ -163,17 +163,19 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       moves.forEach((move, index) => {
         const where = `moves[${index}]`;
         const open = layoutKeys(next);
-        const { panel, at, share, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
+        const { panel, at, width, height, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
         if (typeof panel !== "string" || !open.includes(panel)) {
           throw new Error(`${where}.panel ${JSON.stringify(panel)} is not open: ${open.map((key) => `"${key}"`).join(", ") || "no panel is"}.`);
         }
-        if (Object.keys(rest).length > 0 || (at === undefined) === (share === undefined)) throw new Error(`${where}: give {panel, at} to move it or {panel, share} to resize it.`);
-        if (share !== undefined) {
-          if (!(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) throw new Error(`${where}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
-          next = resizedPanel(next, panel, share as number);
-        } else next = movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`));
+        if (Object.keys(rest).length > 0 || [at, width, height].filter((each) => each !== undefined).length !== 1) {
+          throw new Error(`${where}: give {panel, at} to move it, or {panel, width} or {panel, height} to resize it.`);
+        }
+        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`));
       });
-      if (!sameLayout(next, state.layout)) update({ ...state, ...(next ? { layout: next } : {}) });
+      // What the model moved is no longer where the user's hand put it.
+      const asked = moves.map((move) => (move as { panel: string }).panel);
+      const moved = state.moved.filter((key) => !asked.includes(key));
+      if (!sameLayout(next, state.layout) || moved.length !== state.moved.length) update({ ...state, ...(next ? { layout: next } : {}), moved });
       return state.layout;
     },
     arranged(layout, by) {
@@ -183,9 +185,6 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const moved = by === "hand" ? [...now].filter(([key, place]) => was.get(key) !== place).map(([key]) => key) : [];
       const { layout: _, ...rest } = state;
       update({ ...rest, ...(next ? { layout: next } : {}), moved: [...new Set([...state.moved, ...moved])] });
-    },
-    told() {
-      if (state.moved.length > 0) update({ ...state, moved: [] });
     },
     show(key) {
       if (state.panels.some((each) => each.key === key)) update({ ...state, focus: focusOn(key) });
@@ -243,7 +242,7 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
         + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."]
       : []),
     ...(state.moved.length
-      ? [`Moved or resized by the user since your last turn: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]
+      ? [`Put where they are by the user's hand: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]
       : []),
     ...(state.closed.length
       ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]

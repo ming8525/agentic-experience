@@ -10,14 +10,14 @@
 
 import type { SerializedDockview } from "dockview-react";
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { normalLayout } from "@agentic-workspace/definition/layout.js";
+import { LEAST_MAP, LEAST_PANEL, normalLayout } from "@agentic-workspace/definition/layout.js";
 
 /** The map's panel: always there, alone in its group, with no tab to drag or close. */
 export const MAP_PANEL = "map";
 
 /** The least a panel, or the map, is drawn at: a split or the user's hand stops there, and the layout reads back what it kept. */
-export const MIN_PANEL = { minimumWidth: 220, minimumHeight: 140 };
-export const MIN_MAP = { minimumWidth: 280, minimumHeight: 200 };
+export const MIN_PANEL = { minimumWidth: LEAST_PANEL.width, minimumHeight: LEAST_PANEL.height };
+export const MIN_MAP = { minimumWidth: LEAST_MAP.width, minimumHeight: LEAST_MAP.height };
 
 type GridNode = SerializedDockview["grid"]["root"];
 type Orientation = SerializedDockview["grid"]["orientation"];

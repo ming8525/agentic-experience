@@ -157,7 +157,6 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]));
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
-      if (told !== undefined) workspace!.told();
       // Looked at and moved as the turn runs; a turn the conversation ended moves nothing more.
       const layout: TurnLayout | undefined = workspace && told !== undefined ? {
         current: () => workspace.getState().layout,

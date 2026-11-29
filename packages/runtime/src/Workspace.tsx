@@ -13,8 +13,8 @@
  *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
  * map view or a chart keeps its state wherever it is dragged. A panel is a
- * size container its surface fits: rows wrap, a table scrolls under its
- * header, and its one chart takes the height left (`data-fill-height`).
+ * size container its surface fits: rows wrap, and its one chart or table
+ * takes the height left (`data-fill-height`, `a2ui/fill.ts`).
  */
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";

@@ -413,7 +413,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { calls: "draftWidget", args: { widgets: [{ instructions: "是否逮捕", at: { side: "left", of: "nope" } }] } },
     { calls: "draftWidget", args: { widgets: [{ instructions: "是否逮捕", at: { side: "left", of: "map", share: 25 } }] } },
     widgetMade("crimes", "Arrest", "arrests", "二。"),
-    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", share: 30 }, { widget: "nope", onDemand: true }] } },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", width: 30 }, { widget: "nope", onDemand: true }] } },
     { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "bottom", of: "map" } }, { widget: "arrests", onDemand: true }] } },
     { says: "已调整。" },
     { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { tabWith: "types" } }] } },
