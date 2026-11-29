@@ -315,8 +315,12 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const reportStatus = useRef(design?.onStatus);
   reportStatus.current = design?.onStatus;
   const designError = stage.state === "failed" ? stage.error : undefined;
-  const room = useSyncExternalStore(workspace.subscribe, workspace.getState);
-  const folded = foldedKeys(room.layout, room.drawn).join("\n");
+  // A string, so a workspace change that folds nothing anew renders nothing here.
+  const folded = useSyncExternalStore(workspace.subscribe, () => {
+    if (!design) return "";
+    const { layout, drawn } = workspace.getState();
+    return foldedKeys(layout, drawn).join("\n");
+  });
   useEffect(() => {
     reportStatus.current?.({
       busy: designed.busy, failed: designed.failed, onDemand: designed.onDemand, ...(designError ? { error: designError } : {}),
