@@ -878,7 +878,7 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   assert.deepEqual(open().map(({ key }) => key), ["types", "again"]);
   assert.deepEqual(view.onDemand(), []);
 
-  // Each entry to Design is a view of its own; what an on-demand widget's check found is the map's, so it is checked
+  // Each entry to Design is a view of its own; a check an on-demand widget passed is the map's, so it is checked
   // again only once it changed. The layout's widgets are set out each time.
   const checks: OnDemandChecks = new Map();
   const enter = async (widgets: readonly Widget[]) => {
@@ -892,4 +892,10 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   assert.deepEqual(await enter([changed, again]), { asked: 2, onDemand: [{ key: "again", opens: true }] });
   assert.deepEqual(await enter([changed, again]), { asked: 1, onDemand: [{ key: "again", opens: true }] }, "unchanged, not checked again");
   assert.deepEqual(await enter([changed, { ...again, title: "又一次" }]), { asked: 2, onDemand: [{ key: "again", opens: true }] }, "changed, checked again");
+  // A check that failed may pass next time (the network): it is not remembered, and the next entry checks again.
+  const flaky = { ...again, title: "不稳" };
+  map.failNext = new Error("offline");
+  assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: false }] });
+  assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: true }] }, "failed, checked again");
+  assert.deepEqual(await enter([flaky]), { asked: 0, onDemand: [{ key: "again", opens: true }] }, "passed, not checked again");
 });

@@ -150,10 +150,15 @@ last seen.
   widget-authoring agent and both captured; Design and Preview worked, and both opened with the app.
 - **Changing a panel** (11-29): five follow-ups, each sent as `change` with the right handles and no
   refusal, four without the user naming a panel; one that changed only the look ran no query. Earlier
-  answers came back to the chat unchanged; an unrelated question drew a new panel. Not seen: an update
-  in place (the model rewrote the heading with every data change, so each was drawn again), prompt-cache
-  hits (not measured), a change after a filter refresh. Kept-note re-checked 11-29 after the fix: no
-  note on a widget's own or opening conditions; a look-only change names the earlier question.
+  answers came back to the chat unchanged; an unrelated question drew a new panel. A panel following the
+  filter refreshed under a new filter, and a change to it ("only the top two") kept the filter and started
+  from what it showed; the first answer stayed unchanged in the chat. Not seen: an update in place (the
+  model rewrote the heading with every data change, so each was drawn again). Kept-note re-checked 11-29
+  after the fix: no note on a widget's own or opening conditions; a look-only change names the earlier
+  question.
+- **Prompt cache** (11-29, from `modelUsage`): within a turn, later rounds reuse nearly all their input.
+  Across turns, round 1 reuses ~9.1k of ~9.8k input tokens (tools and system prompt), also after a panel
+  opens or refreshes. One round-1 miss in five turns, likely backend routing without affinity.
 - **Widgets** (11-26): asked for in the builder's chat, a ranking of types was made by the app's
   assistant in author mode with the preview's map left still (ROBBERY 59, BATTERY 53, ASSAULT 22);
   "the last 30 days, from whatever day the app opens" was stored as `Date >= CURRENT_TIMESTAMP -

@@ -158,11 +158,11 @@ function useDesign(stage: Stage<SurfaceRuntime, PageRun>) {
   return { view, busy, failed, onDemand };
 }
 
-/** What the Design view says over the map: widgets being made, and each of the layout's that did not open. */
+/** What the Design view says beside the workspace, clear of the map's controls: widgets being made, and each of the layout's that did not open. */
 function DesignNotes({ stage }: { readonly stage: Stage<SurfaceRuntime, PageRun> }) {
   const { busy, failed } = useDesign(stage);
-  if (stage.state === "failed") return <p className="map-app-status dialogue-error" role="alert">The widgets cannot be set out: {stage.error}</p>;
-  return (busy || failed.length > 0) && <div className="map-app-status design-notes" role="status">
+  if (stage.state === "failed") return <p className="design-notes dialogue-error" role="alert">The widgets cannot be set out: {stage.error}</p>;
+  return (busy || failed.length > 0) && <div className="design-notes" role="status">
     {busy && <p>Making the widgets…</p>}
     {failed.map(({ key, title, reason }) => <p key={key}>The widget “{title}” did not open: {reason}</p>)}
   </div>;
@@ -322,8 +322,8 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const [shown, setShown] = useState(true);
   const talks = !!definition && !design;
   useEffect(() => { if (!talks) setShown(true); }, [talks]);
-  // In Design the column beside the workspace lists the widgets on demand, if the app has widgets.
-  const listsOnDemand = !!design && !!definition?.widgets?.length;
+  // In Design the column beside the workspace says how the widgets are set out and lists those on demand, if the app has widgets.
+  const listsOnDemand = !!design && (!!definition?.widgets?.length || stage.state === "failed");
   const collapsed = talks ? chat === "collapsible" && !shown : !listsOnDemand;
 
   return (
@@ -340,7 +340,6 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
             The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
           </p>
         )}
-        {design && definition && opened && <DesignNotes stage={stage} />}
         {talks && chat === "collapsible" && opened && (
           <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide the app's chat" : "Show the app's chat"}
@@ -351,7 +350,10 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
       <aside className={listsOnDemand ? "map-app-chat design-side" : "map-app-chat"} hidden={collapsed}>
         {opened
           ? definition && (design
-            ? listsOnDemand && <DesignOnDemand stage={stage} onPutBack={(key) => design.onArranged(withWidget(definition.layout, key))} />
+            ? listsOnDemand && <>
+              <DesignNotes stage={stage} />
+              <DesignOnDemand stage={stage} onPutBack={(key) => design.onArranged(withWidget(definition.layout, key))} />
+            </>
             : <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />)
           : talks && <p className="chat-note">The conversation starts once the map has loaded.</p>}
       </aside>

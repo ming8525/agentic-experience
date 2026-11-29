@@ -467,9 +467,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-modes button { padding: 4px 12px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
 .builder-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .builder-modes button:disabled { cursor: default; opacity: .6; }
-.design-notes { display: grid; gap: 4px; max-width: 60%; }
+.design-notes { display: grid; gap: 4px; margin: 0; padding: 16px 16px 0; font-size: 12px; }
 .design-notes p { margin: 0; }
-/* The Design view: widgets on demand, listed beside the workspace where the chat would be, never over the map; a
+/* The Design view: its notes and the widgets on demand, beside the workspace where the chat would be, never over the map; a
    widget's buttons answer nothing here, and look it. */
 .map-app-body.is-design:not(.is-chat-collapsed) { grid-template-columns: minmax(0, 1fr) 300px; }
 .design-side { overflow-y: auto; }
