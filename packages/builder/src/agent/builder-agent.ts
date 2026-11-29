@@ -635,7 +635,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
-      const submission: Submission = { surface: null, attempts: new Attempts(), called: [], drafted: [], ended: false };
+      const submission: Submission = { surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], ended: false };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({
         ...turn, map, ...parts, elsewhere: map !== null && parts.intent !== "" && writtenFor !== map.itemId,

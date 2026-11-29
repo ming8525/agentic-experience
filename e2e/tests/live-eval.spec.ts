@@ -1,0 +1,241 @@
+/**
+ * The builder's evaluation set: fixed author requests on fixed maps, each run
+ * the same way, so a change to the builder's workflow is compared against a
+ * baseline rather than judged from one run. Runs only with `E2E_LIVE=eval`,
+ * headed, against the dev server on :5175; you sign in once in the popup and
+ * every case runs in that tab.
+ *
+ * Each case starts on a fresh /build, opens its map, and sends its request (or
+ * takes the first idea). A turn that writes no app gets one fixed follow-up, so
+ * every run ends written or says it did not. What is recorded is the process,
+ * not quality: widgets set out and on demand and what each draws, the ones
+ * that did not open, the builder's tool calls, time, the model usage the dev
+ * build keeps (`window.modelUsage`, numbers only), and what the checks refused,
+ * with the Host's reasons (`.refusals`), so a repaired run is told from one that
+ * read the map first. Quality is the person's
+ * rating, from the screenshot, written into the record afterwards.
+ *
+ * Records and screenshots go to `e2e/eval-results/`, which git ignores: a page
+ * may show the signed-in account. `EVAL_REPEATS` (default 2) and `EVAL_CASES`
+ * (comma-separated ids) narrow a run.
+ */
+
+import { execSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+
+/** ChicagoCr, the sample map. */
+const CHICAGO = "6ff29945e7264bb8a07bf2f6668a0588";
+/** US Major Cities. */
+const CITIES = "504e67e205ca4351989f3806a71a971f";
+
+interface EvalCase {
+  readonly id: string;
+  readonly map: string;
+  /** What the author types, or the first idea taken. */
+  readonly ask: string | { readonly idea: true };
+}
+
+const CASES: readonly EvalCase[] = [
+  { id: "chicago-vague", map: CHICAGO, ask: "Draft an app for this map." },
+  { id: "chicago-audience", map: CHICAGO, ask: "Build an app for a neighbourhood safety group that wants to see what kinds of crime happen and whether arrests follow." },
+  { id: "chicago-rich", map: CHICAGO, ask: "Build an overview app for analysts: headline numbers, how things change over the years, a breakdown they can filter the map by, and the records in view." },
+  { id: "chicago-idea", map: CHICAGO, ask: { idea: true } },
+  { id: "cities-vague", map: CITIES, ask: "Draft an app for this map." },
+  { id: "cities-audience", map: CITIES, ask: "帮我起草一个给同事查阅和比较城市的应用。" },
+  { id: "cities-rich", map: CITIES, ask: "Build an app for planners comparing cities by population: the largest cities, how population is spread across states, and a table of the cities in view." },
+  { id: "cities-idea", map: CITIES, ask: { idea: true } },
+];
+
+/** Sent once when a turn writes no app: the same for every case, so runs stay comparable. */
+const FOLLOW_UP = "Choose what you think fits best and write the app.";
+const SIGN_IN_MS = 180_000;
+const TURN_MS = 300_000;
+
+const REPEATS = Number(process.env["EVAL_REPEATS"] ?? 2);
+const ONLY = process.env["EVAL_CASES"]?.split(",").map((id) => id.trim()).filter(Boolean);
+const chosen = CASES.filter((each) => !ONLY || ONLY.includes(each.id));
+const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-results");
+
+// Wide enough for the Design view's three columns to leave the workspace an app's width.
+test.use({ headless: false, viewport: { width: 1440, height: 900 } });
+
+interface Usage { readonly agent: string; readonly ok: boolean; readonly inputTokens?: number; readonly cachedInputTokens?: number; readonly outputTokens?: number; readonly ms: number }
+
+interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string }
+
+async function refusals(page: Page): Promise<Refused[]> {
+  return page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { refusals?: Refused[] } }).modelUsage;
+    return (log?.refusals ?? []).map(({ agent, tool, reason }) => ({ ...(agent ? { agent } : {}), tool, reason }));
+  });
+}
+
+async function usage(page: Page): Promise<Usage[]> {
+  return page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { entries: Usage[] } }).modelUsage;
+    return (log?.entries ?? []).map(({ agent, ok, inputTokens, cachedInputTokens, outputTokens, ms }) => ({ agent, ok, inputTokens, cachedInputTokens, outputTokens, ms }));
+  });
+}
+
+function usageByAgent(entries: readonly Usage[]) {
+  const by: Record<string, { requests: number; failed: number; input: number; cached: number; output: number; ms: number }> = {};
+  for (const entry of entries) {
+    const row = by[entry.agent] ??= { requests: 0, failed: 0, input: 0, cached: 0, output: 0, ms: 0 };
+    row.requests += 1;
+    row.failed += entry.ok ? 0 : 1;
+    row.input += entry.inputTokens ?? 0;
+    row.cached += entry.cachedInputTokens ?? 0;
+    row.output += entry.outputTokens ?? 0;
+    row.ms += entry.ms;
+  }
+  return by;
+}
+
+/** One case, from a fresh builder to its widgets set out. */
+async function runCase(page: Page, each: EvalCase, repeat: number) {
+  await page.goto("/build");
+  const builder = page.locator(".builder-conversation");
+  const mapButton = page.locator(".builder-map > button");
+  await expect(mapButton).toBeEnabled({ timeout: SIGN_IN_MS });
+  await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());
+
+  await mapButton.click();
+  const picker = page.getByRole("dialog");
+  await picker.getByLabel("Web map item id").fill(each.map);
+  await picker.getByRole("button", { name: "Open" }).click();
+  const ideas = builder.getByRole("button", { name: "Explore app ideas" });
+  await expect(ideas).toBeEnabled({ timeout: 120_000 });
+  const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
+
+  const started = Date.now();
+  /** Waits for the turn a click or a send started: busy, then idle. */
+  const turn = async (start: () => Promise<void>) => {
+    await start();
+    await expect(mapButton).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
+    await expect(mapButton).toBeEnabled({ timeout: TURN_MS });
+  };
+  const send = (text: string) => turn(async () => {
+    const box = builder.getByRole("textbox", { name: "Ask the builder" });
+    await box.fill(text);
+    await box.press("Enter");
+  });
+
+  if (typeof each.ask === "string") await send(each.ask);
+  else {
+    await turn(() => ideas.click());
+    // The first direction offered; with none (a map it finds no basis in), the follow-up below asks for the app.
+    const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
+    if (await first.count() > 0) await turn(() => first.click());
+  }
+  const written = () => builder.locator(".builder-summary-intent").count().then((count) => count > 0);
+  let followedUp = false;
+  if (!(await written())) {
+    followedUp = true;
+    await send(FOLLOW_UP);
+  }
+  const turnMs = Date.now() - started;
+
+  const pane = page.locator(".builder-preview");
+  await expect(pane.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
+  const settledMs = Date.now() - started;
+
+  const panels = await pane.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
+    key: node.getAttribute("data-panel"),
+    draws: {
+      chart: node.querySelectorAll(".a2ui-vega-chart").length,
+      table: node.querySelectorAll(".a2ui-table-scroll").length,
+      tableRows: node.querySelectorAll(".a2ui-table-scroll tbody tr").length,
+      filter: node.querySelectorAll(".a2ui-filter").length,
+      stat: node.querySelectorAll(".a2ui-stat").length,
+    },
+  })));
+  const onDemand = await pane.locator(".design-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
+  const failed = await pane.locator(".design-notes p").allInnerTexts();
+  // Folded steps have no inner text: read their text content.
+  const steps = await builder.locator(".chat-steps ol > li").allTextContents();
+  const tools = steps.map((step) => step.split(":")[0]!.trim());
+  const errors = await builder.locator(".chat-error").allInnerTexts();
+  const summary = async (selector: string) => (await builder.locator(selector).allInnerTexts()).join("\n") || null;
+  const entries = await usage(page);
+  const refused = await refusals(page);
+
+  mkdirSync(OUT, { recursive: true });
+  const shot = `${each.id}-${repeat}.png`;
+  await page.screenshot({ path: join(OUT, shot) });
+
+  return {
+    case: each.id, repeat, map: { itemId: each.map, title: mapTitle }, ask: each.ask, followedUp,
+    written: await written(),
+    app: {
+      title: await summary(".builder-summary-title"),
+      intent: await summary(".builder-summary-intent"),
+      catalogs: await summary(".builder-summary-catalogs"),
+      startersAndWidgets: await summary(".builder-summary-starters"),
+    },
+    widgets: { open: panels.length, onDemand: onDemand.length, failed: failed.length, panels, onDemandKeys: onDemand, failures: failed },
+    tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
+    errors,
+    ms: { turn: turnMs, settled: settledMs },
+    usage: usageByAgent(entries),
+    refused,
+    screenshot: shot,
+    /** Filled in by the person, from the screenshot: 1 (no) to 3 (yes). */
+    rating: { servesIntent: null, varied: null, wouldKeep: null, note: null },
+  };
+}
+
+/** Per case, the mean of each repeat that ran: what two runs of the set are compared by. */
+function summarise(runs: readonly unknown[]) {
+  type Run = Awaited<ReturnType<typeof runCase>>;
+  const by = new Map<string, Run[]>();
+  for (const run of runs as (Run | { case: string; failed: string })[]) {
+    if (!("failed" in run)) by.set(run.case, [...by.get(run.case) ?? [], run]);
+  }
+  const mean = (list: readonly Run[], of: (run: Run) => number) => Math.round((10 * list.reduce((sum, run) => sum + of(run), 0)) / list.length) / 10;
+  const total = (run: Run, key: "requests" | "input" | "output") => Object.values(run.usage).reduce((sum, row) => sum + row[key], 0);
+  return Object.fromEntries([...by].map(([id, list]) => [id, {
+    runs: list.length,
+    open: mean(list, (run) => run.widgets.open),
+    failed: mean(list, (run) => run.widgets.failed),
+    charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
+    filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
+    stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),
+    builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
+    widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
+    widgetRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "widget").length),
+    requests: mean(list, (run) => total(run, "requests")),
+    inputK: mean(list, (run) => total(run, "input") / 1000),
+    outputK: mean(list, (run) => total(run, "output") / 1000),
+    settledS: mean(list, (run) => run.ms.settled / 1000),
+  }]));
+}
+
+test("live eval: the builder's fixed requests, each run the same way", async ({ page }) => {
+  test.setTimeout(SIGN_IN_MS + chosen.length * REPEATS * 2 * TURN_MS);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/build");
+  await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
+  await expect(page.getByRole("textbox", { name: "Ask the builder" })).toBeEnabled({ timeout: SIGN_IN_MS });
+
+  const commit = execSync("git rev-parse --short HEAD").toString().trim();
+  const startedAt = new Date().toISOString();
+  const file = join(OUT, `eval-${startedAt.replace(/[:.]/g, "-")}-${commit}.json`);
+  const runs: unknown[] = [];
+  for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
+    for (const each of chosen) {
+      try {
+        runs.push(await runCase(page, each, repeat));
+      } catch (error) {
+        runs.push({ case: each.id, repeat, failed: error instanceof Error ? error.message.split("\n")[0] : String(error) });
+      }
+      mkdirSync(OUT, { recursive: true });
+      writeFileSync(file, JSON.stringify({ commit, startedAt, repeats: REPEATS, runs }, null, 2));
+      console.log(`[eval] ${each.id} #${repeat} recorded`);
+    }
+  }
+  console.log(`[eval] ${runs.length} runs in ${file}`);
+  console.table(summarise(runs));
+});

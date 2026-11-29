@@ -14,6 +14,7 @@ import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import { ArcGISResponsesModel } from "./arcgis-responses-model.js";
 import type { ConnectionSettings } from "./dialogue-safety.js";
 import type { UsageLabel } from "./model-usage.js";
+import { reportRefusal } from "./refusals.js";
 import { endWhen, reportActivity, withoutTools, type TurnActivity } from "./tool-loop.js";
 
 /** Refused submissions a turn may make: an attempt, a correction, and one more. */
@@ -33,6 +34,9 @@ export function modelFor<M extends BaseLanguageModel>(model: M | undefined, conn
 export class Attempts {
   readonly reasons: string[] = [];
 
+  /** `usage`: whose turn it is, for the refusals reported in development (`refusals.ts`). */
+  constructor(private readonly usage?: UsageLabel) {}
+
   get exhausted(): boolean {
     return this.reasons.length >= MAX_ATTEMPTS;
   }
@@ -40,6 +44,7 @@ export class Attempts {
   refuse(tool: string, error: unknown, advice?: string): string {
     const reason = error instanceof Error ? error.message : String(error);
     this.reasons.push(reason);
+    reportRefusal({ ...this.usage, tool, reason });
     const remaining = MAX_ATTEMPTS - this.reasons.length;
     return [
       `${tool} was not accepted (attempt ${this.reasons.length} of ${MAX_ATTEMPTS}), and nothing was shown.`,

@@ -65,7 +65,8 @@ Node `^20.19.0 || >=22.12.0`, pnpm only.
 pnpm install
 pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
                   # http://127.0.0.1:5175/dev/gallery — recorded answers, drawn (dev only)
-                  # console: modelUsage.table(), .summary() — each model request's tokens (dev only)
+                  # console: modelUsage.table(), .summary() — each model request's tokens;
+                  #          modelUsage.refusals — what the checks refused, and why (dev only)
 pnpm test
 pnpm typecheck
 pnpm e2e          # Playwright, stubbed; not part of pnpm test
@@ -117,6 +118,11 @@ asks the real model about ChicagoCr and expects 134. Traces, videos and screensh
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
+The builder's evaluation set is `E2E_LIVE=eval pnpm e2e` (one sign-in, about 8 minutes): fixed requests on ChicagoCr and
+US Major Cities — vague, for an audience, rich, and the first idea taken — each built twice from a fresh `/build`. It
+records per run the widgets and what each draws, the builder's tool calls, what the checks refused, time and tokens,
+with a screenshot to rate by hand, in `e2e/eval-results/` (ignored by git: a page may show the account), and prints
+per-case means. `EVAL_REPEATS` and `EVAL_CASES` narrow it.
 
 ## Model connection
 
