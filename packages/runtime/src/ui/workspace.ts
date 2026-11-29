@@ -13,12 +13,16 @@
  *
  * Where each panel sits is a layout (`LayoutNode`) held here, the one truth of
  * the arrangement: the page draws it and reads the user's hand back into it
- * (`Workspace.tsx`), and a turn is told it. A new panel goes where the Host
- * puts it; panels an app opens with, where its layout says.
+ * (`Workspace.tsx`), and a turn is told it. A new panel goes where the model
+ * asked (`PanelAt`), or else where the Host puts it; panels an app opens with,
+ * where its layout says. A turn's model moves open ones (`arrange`).
  */
 
 import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, layoutKeys, normalLayout, placesOf, sameLayout, withPanel } from "@agentic-workspace/definition/layout.js";
+import {
+  checkPanelAt, describeLayout, extentOf, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, normalLayout, placesOf, resizedPanel, sameLayout,
+  withPanel, type PanelAt,
+} from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
 export { REFRESH_ON, type RefreshOn } from "@agentic-workspace/definition/app-definition.js";
@@ -62,11 +66,16 @@ export interface WorkspaceState<S> {
   readonly moved: readonly string[];
 }
 
+/** A move a turn's model asks of an open panel: to go where `at` says, or to take `share` percent of its split. */
+export type PanelMove = { readonly panel: string } & ({ readonly at: PanelAt } | { readonly share: number });
+
 export interface Workspace<S> {
   getState(): WorkspaceState<S>;
   subscribe(listener: () => void): () => void;
-  /** Shows `panel` under its key, replacing what the key showed. */
-  place(panel: WorkspacePanel<S>): void;
+  /** Shows `panel` under its key, replacing what the key showed: where `at` says, or a new one where the Host puts it. */
+  place(panel: WorkspacePanel<S>, at?: PanelAt): void;
+  /** Moves open panels, in order; throws what to fix, naming what is open, and moves none then. */
+  arrange(moves: readonly unknown[]): LayoutNode | undefined;
   /** Shows `panels` at once, set out around the map as `layout` says: an app's widgets as it opens. */
   open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
   /** The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it. */
@@ -87,18 +96,36 @@ export interface Workspace<S> {
 /** The share of its part a first panel takes beside the map, or below it. */
 const FIRST_PANEL_SHARE = 40;
 const FIRST_BOTTOM_SHARE = 35;
+/** The least part of the workspace's height a panel beside the map is split down to, or of its width one below it; past it, a tab. */
+const MIN_STACKED = 0.25;
 
 /**
- * `layout` with `panel` where the Host puts a new one: as a tab beside the panels on its edge of the map (the one last
- * placed, when it is there), or the first on that edge, split off the map.
+ * `layout` with a new panel on `key` where the Host puts it: the first on its edge of the map (right, or below for
+ * something wide) splits off the map; the next splits the largest panel on that edge, beside ones stacked down the
+ * side and below ones set side by side, while both halves keep `MIN_STACKED`; past that it is a tab beside the panel
+ * last placed there.
  */
-function placedNew(layout: LayoutNode | undefined, panel: WorkspacePanel<unknown>, open: readonly WorkspacePanel<unknown>[], focus: string | undefined): LayoutNode | undefined {
+function placedNew(layout: LayoutNode | undefined, key: string, edge: WorkspacePanel<unknown>["edge"], open: readonly WorkspacePanel<unknown>[], focus: string | undefined): LayoutNode | undefined {
   const shown = layoutKeys(layout);
-  const onEdge = open.filter((each) => each.key !== panel.key && each.edge === panel.edge && shown.includes(each.key)).map((each) => each.key);
-  const beside = focus && onEdge.includes(focus) ? focus : onEdge.at(-1);
-  return withPanel(layout, panel.key, beside
-    ? { tabWith: beside }
-    : panel.edge === "bottom" ? { side: "bottom", of: "map", share: FIRST_BOTTOM_SHARE } : { side: "right", of: "map", share: FIRST_PANEL_SHARE });
+  const onEdge = open.filter((each) => each.key !== key && each.edge === edge && shown.includes(each.key)).map((each) => each.key);
+  if (onEdge.length === 0) {
+    return withPanel(layout, key, edge === "bottom" ? { side: "bottom", of: "map", share: FIRST_BOTTOM_SHARE } : { side: "right", of: "map", share: FIRST_PANEL_SHARE });
+  }
+  const along = (each: string) => { const extent = extentOf(layout, each)!; return edge === "bottom" ? extent.width : extent.height; };
+  const largest = onEdge.reduce((best, each) => (along(each) > along(best) ? each : best));
+  if (along(largest) / 2 >= MIN_STACKED) return withPanel(layout, key, { side: edge === "bottom" ? "right" : "bottom", of: largest, share: 50 });
+  return withPanel(layout, key, { tabWith: focus && onEdge.includes(focus) ? focus : onEdge.at(-1)! });
+}
+
+/** `layout` with a panel on `key` where `at` says, moved there when it is open; else, when new, where the Host puts it. */
+function placedAt(state: WorkspaceState<unknown>, key: string, edge: WorkspacePanel<unknown>["edge"], at: PanelAt | undefined): LayoutNode | undefined {
+  const open = layoutKeys(state.layout).includes(key);
+  // A part `at` names that closed meanwhile places it as any new panel.
+  const named = at && ("tabWith" in at ? at.tabWith : at.of);
+  const usable = at && (named === "map" || layoutKeys(state.layout).includes(named!)) && named !== key ? at : undefined;
+  if (open) return usable ? movedPanel(state.layout, key, usable) : state.layout;
+  const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as WorkspacePanel<unknown>];
+  return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, state.focus?.key);
 }
 
 export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
@@ -122,11 +149,11 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    place(panel) {
+    place(panel, at) {
       const before = state.panels.find((each) => each.key === panel.key);
       if (before && before.view !== panel.view) before.view.dispose();
       const panels = before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel];
-      const layout = before ? state.layout : placedNew(state.layout, panel, panels, state.focus?.key);
+      const layout = placedAt(state, panel.key, panel.edge, at);
       update({
         panels,
         closed: state.closed.filter((each) => each.key !== panel.key),
@@ -141,7 +168,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const open = [...state.panels.filter((each) => !keys.has(each.key)), ...panels];
       // What the layout leaves out is placed as any new panel would be.
       let next = normalLayout(layout, (key) => open.some((panel) => panel.key === key));
-      for (const panel of open) if (!layoutKeys(next).includes(panel.key)) next = placedNew(next, panel, open, undefined);
+      for (const panel of open) if (!layoutKeys(next).includes(panel.key)) next = placedNew(next, panel.key, panel.edge, open, undefined);
       update({
         panels: open,
         closed: state.closed.filter((each) => !keys.has(each.key)),
@@ -149,6 +176,24 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         ...(next ? { layout: next } : {}),
         moved: state.moved.filter((key) => !keys.has(key)),
       });
+    },
+    arrange(moves) {
+      let next = state.layout;
+      moves.forEach((move, index) => {
+        const where = `moves[${index}]`;
+        const open = layoutKeys(next);
+        const { panel, at, share, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
+        if (typeof panel !== "string" || !open.includes(panel)) {
+          throw new Error(`${where}.panel ${JSON.stringify(panel)} is not open: ${open.map((key) => `"${key}"`).join(", ") || "no panel is"}.`);
+        }
+        if (Object.keys(rest).length > 0 || (at === undefined) === (share === undefined)) throw new Error(`${where}: give {panel, at} to move it or {panel, share} to resize it.`);
+        if (share !== undefined) {
+          if (!(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) throw new Error(`${where}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
+          next = resizedPanel(next, panel, share as number);
+        } else next = movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`));
+      });
+      if (!sameLayout(next, state.layout)) update({ ...state, ...(next ? { layout: next } : {}) });
+      return state.layout;
     },
     arranged(layout, by) {
       const next = normalLayout(layout, (key) => state.panels.some((panel) => panel.key === key));

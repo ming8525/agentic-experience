@@ -7,7 +7,7 @@
  * widgets the app has.
  */
 
-import type { LayoutNode, LayoutTabs, Widget } from "./app-definition.js";
+import { AppDefinitionError, type LayoutNode, type LayoutTabs, type Widget } from "./app-definition.js";
 
 /** An app's widgets and where the ones it opens with go. */
 export interface WidgetsAndLayout {
@@ -139,6 +139,79 @@ export function withPanel(layout: LayoutNode | undefined, key: string, at: Panel
   };
   const next = place(root);
   return placed ? normalLayout(next) : layout;
+}
+
+/** Without `key`, its room given to its neighbours, in the form an app keeps. */
+export function withoutPanel(layout: LayoutNode | undefined, key: string): LayoutNode | undefined {
+  return normalLayout(layout, (each) => each !== key);
+}
+
+/** With the panel `key` holds moved where `at` says; `at` names a part the layout holds, never `key` itself. */
+export function movedPanel(layout: LayoutNode | undefined, key: string, at: PanelAt): LayoutNode | undefined {
+  return withPanel(withoutPanel(layout, key), key, at);
+}
+
+/** With the tab group holding `key` given `share` percent of its split, its neighbours keeping their proportions. */
+export function resizedPanel(layout: LayoutNode | undefined, key: string, share: number): LayoutNode | undefined {
+  const resize = (node: LayoutNode): LayoutNode => {
+    if (!("split" in node)) return node;
+    const index = node.parts.findIndex((part) => "tabs" in part && part.tabs.includes(key));
+    if (index < 0) return { ...node, parts: node.parts.map(resize) };
+    const rest = weightOf(node.parts) - (node.parts[index]!.share ?? 1);
+    return { ...node, parts: node.parts.map((part, at) => ({ ...part, share: at === index ? share : ((100 - share) * (part.share ?? 1)) / rest })) };
+  };
+  return layout && normalLayout(resize(layout));
+}
+
+/** The share of the workspace's width and height the part holding `key` (or the map) takes, from 0 to 1. */
+export function extentOf(layout: LayoutNode | undefined, key: string | "map"): { readonly width: number; readonly height: number } | undefined {
+  const find = (node: LayoutNode, width: number, height: number): { width: number; height: number } | undefined => {
+    if ("map" in node) return key === "map" ? { width, height } : undefined;
+    if ("tabs" in node) return node.tabs.includes(key) ? { width, height } : undefined;
+    const total = weightOf(node.parts);
+    for (const part of node.parts) {
+      const share = (part.share ?? 1) / total;
+      const found = find(part, node.split === "row" ? width * share : width, node.split === "column" ? height * share : height);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return layout ? find(layout, 1, 1) : key === "map" ? { width: 1, height: 1 } : undefined;
+}
+
+/** The least and most share of its split a model may give a part. */
+export const MIN_SHARE = 10;
+export const MAX_SHARE = 90;
+/** What a side takes when the model gives no share: from the map, a panel's share beside it or below it; from a panel, half. */
+const SIDE_SHARE = { map: { across: 40, along: 35 }, panel: 50 };
+
+/**
+ * Where a model asks a panel to go, checked against the panels open (`open`, by key) and with its share filled in;
+ * throws what to fix, naming what is open. `key` is the panel being placed, which cannot go beside itself.
+ */
+export function checkPanelAt(value: unknown, open: readonly string[], key: string | undefined, at: string): PanelAt {
+  const named = () => `the map${open.length ? ` or an open panel: ${open.map((each) => `"${each}"`).join(", ")}` : " (no panel is open)"}`;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new AppDefinitionError(`${at} is not {side, of, share?} or {tabWith}.`);
+  }
+  const { side, of, share, tabWith, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) throw new AppDefinitionError(`${at} has ${Object.keys(rest).map((name) => `"${name}"`).join(", ")}: give {side, of, share?} or {tabWith}.`);
+  if (tabWith !== undefined) {
+    if (side !== undefined || of !== undefined || share !== undefined) throw new AppDefinitionError(`${at}: give either tabWith or side and of, not both.`);
+    if (typeof tabWith !== "string" || !open.includes(tabWith) || tabWith === key) {
+      throw new AppDefinitionError(`${at}.tabWith ${JSON.stringify(tabWith)} is not an open panel${open.filter((each) => each !== key).length ? `: ${open.filter((each) => each !== key).map((each) => `"${each}"`).join(", ")}` : "; none is open"}.`);
+    }
+    return { tabWith };
+  }
+  if (side !== "left" && side !== "right" && side !== "top" && side !== "bottom") throw new AppDefinitionError(`${at}.side must be left, right, top or bottom.`);
+  if (of !== "map" && (typeof of !== "string" || !open.includes(of) || of === key)) {
+    throw new AppDefinitionError(`${at}.of ${JSON.stringify(of)} is ${of === key && key !== undefined ? "the panel being placed" : "not open"}: give ${named()}.`);
+  }
+  if (share !== undefined && !(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) {
+    throw new AppDefinitionError(`${at}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
+  }
+  const fallback = of === "map" ? (side === "left" || side === "right" ? SIDE_SHARE.map.across : SIDE_SHARE.map.along) : SIDE_SHARE.panel;
+  return { side, of: of as string, share: (share as number | undefined) ?? fallback };
 }
 
 /** Where each key sits, as text that changes when it moves, is resized or changes place in its tab group. */

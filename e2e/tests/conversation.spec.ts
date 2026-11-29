@@ -371,13 +371,13 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a surface the model places moves to a workspace panel and the chat keeps its words; dragged by hand, the next turn is told where it sits now; closed, it is back in the chat, the next turn is told so, and pinning sets it out again", async ({ page }) => {
+test("a surface the model places moves to a workspace panel where it asked, and the chat keeps its words; dragged by hand, the next turn is told where it sits now; closed, it is back in the chat, the next turn is told so, and pinning sets it out again", async ({ page }) => {
   const chartStep = (title: string): Step => ({
     call: "send_ui",
     args: {
       ui: `root = VegaChart({title: "${title}", mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})`,
       say: "Cases per type, charted.",
-      place: { key: "cases-by-type", title: "Cases per type" },
+      place: { key: "cases-by-type", title: "Cases per type", at: { side: "left", of: "map", share: 30 } },
     },
   });
   const stubs = await openMap(page, {
@@ -400,6 +400,10 @@ test("a surface the model places moves to a workspace panel and the chat keeps i
   await expect(answer.locator(".chat-placed")).toHaveText("In the workspace: Cases per type");
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The workspace beside the map has no panels.");
+  // Where the model asked: left of the map, with the share it gave.
+  const [left, beside] = [(await panel.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
+  expect(left.x + left.width).toBeLessThanOrEqual(beside.x + 1);
+  expect(left.width / (left.width + beside.width)).toBeCloseTo(0.3, 1);
 
   // Dragged by its tab to the map's lower edge: the next turn is told the arrangement as it is, and that the user moved it.
   const map = page.locator(".map-app-map");

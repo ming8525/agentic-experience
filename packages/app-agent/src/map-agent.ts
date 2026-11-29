@@ -5,7 +5,10 @@
  *
  * Where an accepted surface is shown is the Host's: the model may ask for a
  * workspace panel (`place`), and gets one only while the page has a workspace
- * and the surface binds a result — words and choices stay in the chat. The
+ * and the surface binds a result — words and choices stay in the chat. It may
+ * say where the panel goes (`place.at`) and move open ones (`arrangePanels`),
+ * each checked against the arrangement as the Host keeps it (`TurnLayout`);
+ * the next turn is told the arrangement that follows. The
  * app's widgets are offered by key: one the model opens is made again from its
  * source as the app opens it (`source.ts`), with no ui written, and goes under
  * its own key.
@@ -24,8 +27,10 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
+import { checkPanelAt, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource } from "./map-prompt.js";
+import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
 import { deriveSource, openSource } from "./source.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
@@ -62,12 +67,30 @@ export interface Placement {
   readonly title: string;
   /** Ask its results again when their layer's filter changes, or the view. */
   readonly refreshOn?: readonly RefreshOn[];
+  /** Where it goes; where the Host puts a panel when absent. */
+  readonly at?: PanelAt;
 }
+
+/** Where a panel goes, as `place.at` and `arrangePanels` take it. */
+const AT_PARAMETER = {
+  type: "object",
+  description: "Where the panel goes: {side, of, share?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
+    + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}); {tabWith} adds it as a tab beside an open panel.`,
+  properties: {
+    side: { type: "string", enum: ["left", "right", "top", "bottom"] },
+    of: { type: "string", description: "\"map\", or the key of an open panel." },
+    share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+    tabWith: { type: "string", description: "The key of an open panel." },
+  },
+  additionalProperties: false,
+};
 
 const PLACE_PARAMETER = {
   type: "object",
-  description: "Show the surface in a workspace panel beside the map instead of the chat. A key already in the workspace is replaced.",
+  description: "Show the surface in a workspace panel instead of the chat: key and title, and at to choose where. A key already in the"
+    + " workspace is replaced where it is, or moved with at. With widget, give only at.",
   properties: {
+    at: AT_PARAMETER,
     key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
     title: { type: "string", description: `The panel's title, in the user's language; at most ${MAX_PANEL_TITLE} characters.` },
     refreshOn: {
@@ -79,7 +102,30 @@ const PLACE_PARAMETER = {
         + " The chat's answer keeps what it showed.",
     },
   },
-  required: ["key", "title"],
+  additionalProperties: false,
+};
+
+/** `arrangePanels`: open panels moved or resized, as the model asks. */
+const ARRANGE_PARAMETERS = {
+  type: "object",
+  properties: {
+    moves: {
+      type: "array",
+      minItems: 1,
+      description: "In order: {panel, at} moves an open panel; {panel, share} gives its part that share of its split.",
+      items: {
+        type: "object",
+        properties: {
+          panel: { type: "string", description: "The key of an open panel." },
+          at: AT_PARAMETER,
+          share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+        },
+        required: ["panel"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["moves"],
   additionalProperties: false,
 };
 
@@ -88,7 +134,7 @@ const openParameter = (widgets: readonly Widget[]) => ({
   type: "string",
   enum: widgets.map((widget) => widget.key),
   description: "One of the app's widgets, by key, to show as its author made it instead of writing ui: it is made again from the"
-    + " map's data and goes where the app puts its widgets, so place is not needed.",
+    + " map's data and goes under its own key; place {at} chooses where.",
 });
 
 /**
@@ -169,13 +215,40 @@ function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined
   return widget;
 }
 
+/** Where a call asks the panel on `key` to go, checked against the arrangement now; throws what to fix. */
+function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { readonly at?: PanelAt } {
+  const at = ((args as { place?: unknown } | null)?.place as { at?: unknown } | null | undefined)?.at;
+  if (at === undefined || at === null || !layout) return {};
+  return { at: checkPanelAt(at, layoutKeys(layout.current()), key, "place.at") };
+}
+
 /** The placement a call asks for; throws what to fix when it is malformed. */
-function placementOf(args: unknown): Placement | undefined {
+function placementOf(args: unknown, layout: TurnLayout | undefined): Placement | undefined {
   const place = (args as { place?: unknown } | null)?.place;
   if (place === undefined || place === null) return undefined;
   const { key, title, refreshOn } = place as { key?: unknown; title?: unknown; refreshOn?: unknown };
   const on = checkRefreshOn(refreshOn, "place.refreshOn");
-  return { key: checkPanelKey(key, "place"), title: checkPanelTitle(title, "place"), ...(on ? { refreshOn: on } : {}) };
+  const checked = checkPanelKey(key, "place");
+  return { key: checked, title: checkPanelTitle(title, "place"), ...(on ? { refreshOn: on } : {}), ...atOf(args, checked, layout) };
+}
+
+/** `arrangePanels`: moves the open panels at once, and says the arrangement that follows, or what to fix. */
+function arrangeTool(layout: TurnLayout): ContractTool {
+  return new ContractTool({
+    name: "arrangePanels",
+    description: "Move or resize open workspace panels: a side of the map or of another panel, a tab beside one, or a share of its split."
+      + " All moves are made or none; the reply is the arrangement that follows.",
+    schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
+    func: async (args: unknown) => {
+      const moves = (args as { moves?: unknown } | null)?.moves;
+      try {
+        if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{panel, at} or {panel, share}, …]");
+        return `Arranged: ${describeLayout(layout.arrange(moves))}.`;
+      } catch (error) {
+        return `Nothing was moved: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    },
+  });
 }
 
 export interface MapAgent {
@@ -215,7 +288,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
 
       /** An answer: the surface the call writes, and the panel it asks for. */
       function answered(args: unknown) {
-        const place = placementOf(args);
+        const place = placementOf(args, turn.layout);
         const messages = sendUi.parse(args, turn.surfaceId);
         // A panel asked again on a change shows nothing that the change would not change.
         const unrefreshable = refreshProblem(place?.refreshOn, messages, session.results);
@@ -225,11 +298,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       }
 
       /** One of the app's widgets, by key: made again from its source as the app opens it, under its own key, wherever the model asked for it. */
-      async function reopened(widget: Widget) {
+      async function reopened(widget: Widget, args: unknown) {
+        const at = atOf(args, widget.key, turn.layout);
         const made = await openSource(widget, { session, sendUi, surfaceId: turn.surfaceId }).catch((error: unknown) => {
           throw new Error(`the widget "${widget.key}" could not be made: ${error instanceof Error ? error.message : String(error)}`);
         });
-        const place = { key: widget.key, title: widget.title, ...(widget.follows ? { refreshOn: widget.follows } : {}) };
+        const place = { key: widget.key, title: widget.title, ...(widget.follows ? { refreshOn: widget.follows } : {}), ...at };
         return { messages: made.messages, ui: made.ui, opened: widget.key, ...placed(place, made.messages) };
       }
 
@@ -256,9 +330,10 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           const change = typeof args === "string" ? undefined : changeOf(args, panels);
           if (change) return await changed(change, ask);
           const opened = typeof args === "string" ? undefined : openedOf(args, widgets);
-          return opened ? await reopened(opened) : answered(args);
+          return opened ? await reopened(opened, args) : answered(args);
         },
         acceptedReply: (made) => made.changed ? `Panel "${made.changed.key}" changed and shown.` : "Surface accepted and shown.",
+        ...(turn.layout ? { tools: [arrangeTool(turn.layout)] } : {}),
       }, systemPrompt, signal);
 
       const { made } = played;

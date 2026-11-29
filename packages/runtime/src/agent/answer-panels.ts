@@ -23,6 +23,7 @@ import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
+import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSource } from "@agentic-workspace/app-agent/map-prompt.js";
 import { capturePanel } from "@agentic-workspace/app-agent/source.js";
 import type { RefreshOn, Workspace, WorkspacePanel } from "../ui/workspace.js";
@@ -51,9 +52,10 @@ export interface AnswerPanels<S extends TurnSurface> {
   panelOf(surfaceId: string): WorkspacePanel<S> | undefined;
   /**
    * Sets an answer out under its key; the panel, or undefined when there is nowhere to. `dataOf`: the answer it is only
-   * new data for, whose Express it keeps; while the key's panel shows that one, the panel is updated in place.
+   * new data for, whose Express it keeps; while the key's panel shows that one, the panel is updated in place. `at`:
+   * where it goes, as the model asked.
    */
-  place(surfaceId: string, dataOf?: string): WorkspacePanel<S> | undefined;
+  place(surfaceId: string, dataOf?: string, at?: PanelAt): WorkspacePanel<S> | undefined;
   /** The open panels a turn may change, each with what it shows now and the answer that is. */
   sources(): (PanelSource & { readonly from: string })[];
   /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
@@ -180,11 +182,10 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
       if (component.component === filterApi.name) component["unfiltered"] = { "@path": resultPath(answer.shows[index]!, "unfiltered") };
     }
     view.ingest(messages);
-    // A table is wide: it reads best under the map.
-    const below = componentsOf(answer.messages).some((component) => component.component === tableApi.name);
+    const edge = edgeOf(answer.messages);
     return {
       key: answer.key, title: answer.title, view, from: surfaceId, surface, drawn: surfaceId, shows: answer.shows,
-      ...(below ? { edge: "bottom" as const } : {}), ...following(answer),
+      ...(edge ? { edge } : {}), ...following(answer),
     };
   }
 
@@ -224,10 +225,10 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
 
   return {
     panelOf,
-    place(surfaceId, dataOf) {
+    place(surfaceId, dataOf, at) {
       const panel = (dataOf !== undefined ? inPlace(surfaceId, dataOf) : undefined) ?? panelOf(surfaceId);
       if (!workspace || !panel) return undefined;
-      workspace.place(panel);
+      workspace.place(panel, at);
       settle(panel);
       return panel;
     },
@@ -240,6 +241,11 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
     settle,
     dispose: () => unfollow.forEach((stop) => stop()),
   };
+}
+
+/** Which edge of the map a panel drawing `messages` first goes to: a table is wide, and reads best under the map. */
+function edgeOf(messages: readonly AgentToRendererMessage[]): WorkspacePanel<unknown>["edge"] {
+  return componentsOf(messages).some((component) => component.component === tableApi.name) ? "bottom" : undefined;
 }
 
 /** A message to the renderer, about the surface `surfaceId` instead. */

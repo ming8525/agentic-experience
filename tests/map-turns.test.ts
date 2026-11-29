@@ -24,6 +24,7 @@ import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
+import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { withWidget } from "@agentic-workspace/definition/layout.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
@@ -381,9 +382,9 @@ test("an answer that keeps an earlier question's condition, by a query or a filt
   ]);
 });
 
-test("a surface the model places goes to a workspace panel under its key while the page has room and it binds a result; and each turn is told the panels and the ones the user closed", async () => {
-  const placed = (key: string, title: string, step = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。")) =>
-    ({ ...step, args: { ...(step as { args: object }).args, place: { key, title } } }) as ScriptStep;
+test("a surface the model places goes to a workspace panel under its key while the page has room and it binds a result, where it asks once that is checked; each turn is told the panels, their arrangement and the ones the user closed, and the model moves open ones", async () => {
+  const placed = (key: string, title: string, step = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。"), at?: object) =>
+    ({ ...step, args: { ...(step as { args: object }).args, place: { key, title, ...(at ? { at } : {}) } } }) as ScriptStep;
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   let wide = true;
   const { runner, model, surfaces } = setup([
@@ -391,6 +392,11 @@ test("a surface the model places goes to a workspace panel under its key while t
     placed("note", "说明", { calls: "send_ui", args: { ui: 'root = Text("没有更多了。")' } }),
     placed("robberies", "抢劫案（新）"),
     placed("robberies", "抢劫案"),
+    placed("types", "类型", undefined, { side: "left", of: "nope" }),
+    placed("types", "类型", undefined, { side: "left", of: "map", share: 30 }),
+    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { side: "bottom", of: "gone" } }] } },
+    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { side: "bottom", of: "map" } }] } },
+    { says: "列表在地图下方。" },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
 
   await runner.ask("2015 年的抢劫案");
@@ -437,6 +443,17 @@ test("a surface the model places goes to a workspace panel under its key while t
   runner.pin("turn-1");
   assert.equal(workspace.getState().focus!.seq, focus + 1);
   assert.equal(workspace.getState().panels.length, 1);
+
+  // Where the model asks: a part that is not open is refused naming what is; the reply is the arrangement it makes.
+  await runner.ask("把类型放在地图左边");
+  assert.match(model.seen[6]!, /Arranged around the map: row\(map 60%, "robberies" 40%\)\./);
+  assert.match(model.seen[7]!, /place\.at\.of "nope" is not open: give the map or an open panel: "robberies"\./);
+  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 18%, map 42%, "robberies" 40%)');
+  // Moved by the model with arrangePanels, all or none, its reply the arrangement that follows.
+  await runner.ask("把列表移到地图下面");
+  assert.match(model.seen[9]!, /Nothing was moved: moves\[0\]\.at\.of "gone" is not open: give the map or an open panel: "types", "robberies"\./);
+  assert.match(model.seen[10]!, /Arranged: row\("types" 30%, column\(map 65%, "robberies" 35%\) 70%\)\./);
+  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65%, "robberies" 35%) 70%)');
 });
 
 test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed", async () => {
