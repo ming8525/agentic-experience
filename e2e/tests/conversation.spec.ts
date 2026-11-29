@@ -857,6 +857,10 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   // Design: the app as it will be saved, with no conversation.
   await expect(panelOf("types")).toContainText("BATTERY");
   await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
+  // No column beside the workspace: it has the pane's whole width, as near the app's own as the page allows.
+  await expect(pane.locator(".map-app-chat")).toBeHidden();
+  const paneWidth = (await pane.locator(".map-app-body").boundingBox())!.width;
+  expect((await pane.locator(".workspace").first().boundingBox())!.width).toBeGreaterThan(paneWidth - 2);
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
   const sameView = await pane.locator(".esri-view-surface").elementHandle();
@@ -868,8 +872,10 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await expect(save).toBeEnabled();
   // Closed: it no longer opens with the app, and is on demand, not deleted; made with no model, it still opens.
   await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
-  const onDemand = design.getByRole("region", { name: "Widgets on demand" });
-  await expect(onDemand).toContainText("Closing a widget here keeps it in the app, on demand");
+  // Said in the app's summary beside the conversation: Design's workspace has the whole width.
+  const onDemand = page.locator(".builder-conversation").getByRole("group", { name: "Widgets on demand" });
+  await expect(onDemand).toContainText("On demand: “Cases per type”");
+  await expect(onDemand).toContainText("Closed in Design, a widget stays in the app, on demand");
   await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Cases per type");
   await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Opens");
   await expect(panelOf("types")).toHaveCount(0);
@@ -916,9 +922,9 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
 
   // Put back in Design by hand, with no model: it opens with the app again, a change Save keeps.
   await page.getByRole("button", { name: "Design", exact: true }).click();
-  await design.getByRole("region", { name: "Widgets on demand" }).getByRole("button", { name: "Open with the app" }).click();
+  await onDemand.getByRole("button", { name: "Put back" }).click();
   await expect(panelOf("types")).toContainText("BATTERY");
-  await expect(design.getByRole("region", { name: "Widgets on demand" }).locator("li")).toHaveCount(0);
+  await expect(onDemand).toHaveCount(0);
   await expect(save).toBeEnabled();
   await save.click();
   expect(layoutKeysOf((await stored()).layout).sort()).toEqual(["again", "types"]);

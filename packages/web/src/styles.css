@@ -461,6 +461,17 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-summary-intent { margin-top: 4px !important; max-height: 7.5em; overflow-y: auto; line-height: 1.5; white-space: pre-wrap; }
 .builder-summary-catalogs, .builder-summary-starters { margin-top: 4px !important; color: var(--muted); font-size: 12px; }
 .builder-summary-elsewhere { margin-top: 4px !important; color: var(--accent); font-size: 12px; }
+/* How Design set the widgets out: each list folds, and scrolls past a few rows, so the conversation keeps its room. */
+.builder-summary-making { margin-top: 4px !important; color: var(--muted); }
+.builder-summary-notes, .builder-summary-on-demand { margin-top: 4px; }
+.builder-summary-notes > summary, .builder-summary-on-demand > summary { cursor: pointer; color: var(--muted); }
+.builder-summary-notes > summary { color: var(--danger); }
+.builder-summary-notes ul, .builder-summary-on-demand ul { display: grid; gap: 4px; max-height: 9em; overflow-y: auto; margin: 4px 0 0; padding: 0; list-style: none; }
+.builder-summary-hint { margin-top: 4px !important; color: var(--muted); }
+.builder-summary-on-demand li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; }
+.builder-summary-on-demand li button { grid-row: 1 / span 2; grid-column: 2; padding: 2px 8px; font-size: 12px; }
+.builder-summary-check { grid-column: 1; color: var(--muted); }
+.builder-summary-check[data-opens="false"] { color: var(--danger); }
 .map-app-body.is-chat-collapsed { grid-template-columns: minmax(0, 1fr); }
 /* `hidden` alone loses to `.map-app-chat { display: flex }`. */
 .map-app-chat[hidden] { display: none; }
@@ -471,20 +482,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .builder-modes button { padding: 4px 12px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
 .builder-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .builder-modes button:disabled { cursor: default; opacity: .6; }
-.design-notes { display: grid; gap: 4px; margin: 0; padding: 16px 16px 0; font-size: 12px; }
-.design-notes p { margin: 0; }
 /* The Design view: its notes and the widgets on demand, beside the workspace where the chat would be, never over the map; a
    widget's buttons answer nothing here, and look it. */
-.map-app-body.is-design:not(.is-chat-collapsed) { grid-template-columns: minmax(0, 1fr) 300px; }
-.design-side { overflow-y: auto; }
-.design-on-demand { padding: 16px; font-size: 12px; }
-.design-on-demand h2 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
-.design-on-demand .design-hint { margin: 0; color: var(--muted); }
-.design-on-demand ul { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
-.design-on-demand li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
-.design-on-demand li button { grid-row: span 2; grid-column: 2; }
-.design-on-demand-check { color: var(--muted); }
-.design-on-demand-check[data-opens="false"] { color: var(--danger); }
 .is-design .workspace-panel :is(button, .a2ui-table[data-clickable] tbody tr) { pointer-events: none; cursor: default; opacity: 0.55; }
 
 /*
