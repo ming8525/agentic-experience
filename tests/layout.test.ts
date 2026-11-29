@@ -28,6 +28,7 @@ test("a layout is set out with the widgets that opened, read back as the app's w
     ] },
   ] });
   assert.deepEqual(Object.keys(laid.panels), ["map", "types", "recent"]);
+  assert.ok(Object.values(laid.panels).every((panel) => panel.minimumWidth! > 0 && panel.minimumHeight! > 0), "a split never crushes a panel or the map");
   assert.equal(dockviewLayout(layout, new Map(), { width: 1000, height: 600 }), null, "nothing opened, nothing to set out");
 
   // The author widened the map; a panel set out beside the widgets that is not a widget is not the app's,

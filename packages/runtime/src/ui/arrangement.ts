@@ -15,6 +15,10 @@ import { normalLayout } from "@agentic-workspace/definition/layout.js";
 /** The map's panel: always there, alone in its group, with no tab to drag or close. */
 export const MAP_PANEL = "map";
 
+/** The least a panel, or the map, is drawn at: a split or the user's hand stops there, and the layout reads back what it kept. */
+export const MIN_PANEL = { minimumWidth: 220, minimumHeight: 140 };
+export const MIN_MAP = { minimumWidth: 280, minimumHeight: 200 };
+
 type GridNode = SerializedDockview["grid"]["root"];
 type Orientation = SerializedDockview["grid"]["orientation"];
 const ROW = "HORIZONTAL" as unknown as Orientation;
@@ -46,8 +50,8 @@ export function dockviewLayout(
       width: size.width, height: size.height, orientation: row ? ROW : COLUMN,
     },
     panels: Object.fromEntries([
-      [MAP_PANEL, { id: MAP_PANEL, contentComponent: "map", title: "Map", renderer: "always" }],
-      ...[...open].map(([key, title]) => [key, { id: key, contentComponent: "answer", title, params: { key }, renderer: "always" }]),
+      [MAP_PANEL, { id: MAP_PANEL, contentComponent: "map", title: "Map", renderer: "always", ...MIN_MAP }],
+      ...[...open].map(([key, title]) => [key, { id: key, contentComponent: "answer", title, params: { key }, renderer: "always", ...MIN_PANEL }]),
     ]),
   };
 }
