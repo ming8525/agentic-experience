@@ -80,7 +80,10 @@ An answer in the chat never changes; a panel has a key, the key shows what was p
 workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
 keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
 the Host's. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
-(`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
+(`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A layout is kept in shares and drawn in pixels: where it cannot be drawn with every part at its least
+size, as in a narrow window or with many panels, it is drawn fitted, neighbouring panels made one tab group along the way it overflows (`fittedLayout`), again
+whenever the workspace is resized; what still cannot fit draws its least sizes smaller (`leastWithin`), so no part is pushed out of the workspace. What is
+drawn is what the next turn is told. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
@@ -146,9 +149,9 @@ held to `checkLayout`, and replies with the layout. Each builder turn is told th
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Preview (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the author, and the map is not
 mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
-conversation and their buttons answering nothing, drawn muted; a widget that fails is named beside the workspace, clear of the map. What the author's hand arranges in Design (a drag, a resize, a
+conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said in the app's summary above the builder's conversation (`MapApp`'s `design.onStatus`), each list folding: widgets being made, and each that fails, clear of the map. What the author's hand arranges in Design (a drag, a resize, a
 close) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a click inside a panel or the map is not. Closing a widget
-there makes it on demand, never deletes it (that is `removeWidget`): Design lists the on-demand widgets beside the workspace, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
+there makes it on demand, never deletes it (that is `removeWidget`): the summary lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Preview runs the app as a user would: a new
 conversation from the draft each time it is entered, on the map as it opened. Leaving it, by switching to Design or by a builder write (shown in Design, never

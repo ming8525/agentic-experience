@@ -139,7 +139,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
-  await expect(pane.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
+  await expect(builder.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
   const settledMs = Date.now() - started;
 
   const panels = await pane.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
@@ -152,8 +152,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       stat: node.querySelectorAll(".a2ui-stat").length,
     },
   })));
-  const onDemand = await pane.locator(".design-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
-  const failed = await pane.locator(".design-notes p").allInnerTexts();
+  const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
+  const failed = await builder.locator(".builder-summary-notes li").allTextContents();
   // Folded steps have no inner text: read their text content.
   const steps = await builder.locator(".chat-steps ol > li").allTextContents();
   const tools = steps.map((step) => step.split(":")[0]!.trim());

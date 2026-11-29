@@ -7,7 +7,10 @@
  * the definition, beside the app itself — `MapApp`, the component an app's own
  * page renders — in one of two modes. Design shows the app as it will be
  * saved: its widgets land there as the builder makes them, and what the
- * author arranges there is the app's layout. Preview runs the app as its users
+ * author arranges there is the app's layout. Its workspace takes the whole
+ * width beside the conversation, as near the app's own as the page allows; how
+ * its widgets are set out — being made, not opened, on demand — is said in the
+ * app's summary above the conversation, where one on demand is put back. Preview runs the app as its users
  * will, a new conversation each time it is entered, and nothing done there is
  * written to the draft; a builder write while previewing goes back to Design.
  *
@@ -35,9 +38,11 @@ import {
   portalMismatch,
   type MapAppDefinition,
 } from "@agentic-workspace/definition/app-definition.js";
+import { widgetPutBack } from "@agentic-workspace/definition/layout.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { MapApp, OtherPortalPage } from "@agentic-workspace/runtime/AppPage.js";
+import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
+import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
@@ -84,6 +89,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [selected, setSelected] = useState<{ example: AnswerExample; mapId: string; parts: DraftParts } | null>(null);
   /** Which mode the app is shown in, and the preview's runs so far: each time it is entered is a new one. */
   const [mode, setMode] = useState<{ readonly previewing: boolean; readonly run: number }>({ previewing: false, run: 0 });
+  /** How the Design view has set the widgets out, while it is shown. */
+  const [designStatus, setDesignStatus] = useState<DesignStatus | null>(null);
   const composer = useRef<HTMLInputElement>(null);
 
   // The builder's tools read and write the definition between renders.
@@ -187,6 +194,13 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }
 
   const fit = useMemo(() => openedMap ? mapFit(openedMap.layers) : null, [openedMap]);
+  const design = preview && !mode.previewing ? designStatus : null;
+
+  /** A widget on demand opens with the app again, where a new panel goes: written at once, like the author's hand in Design. */
+  function putBack(key: string) {
+    const { widgets: all, layout: now } = current.current.parts;
+    update({ widgets: all, layout: widgetPutBack({ widgets: all, layout: now }, key, { wide: (widget) => drawsTable(widget.ui) }) });
+  }
 
   const saveState = !binding
     ? "No map yet"
@@ -241,6 +255,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
             {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
             {widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
+            {design && <DesignSummary status={design} onPutBack={putBack} />}
           </div>}
           <ChatView
             source={conversation}
@@ -266,7 +281,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         </section>
         <section className="builder-preview" aria-label={preview ? mode.previewing ? "Preview" : "Design" : binding ? "Selected map" : "Default map"}>
           {preview && <div className="builder-modes" role="group" aria-label="Show the app">
-            <button type="button" aria-pressed={!mode.previewing} disabled={busy} title="The app as it will be saved: arrange its widgets."
+            <button type="button" aria-pressed={!mode.previewing} disabled={busy} title="The app as it will be saved: arrange its widgets. Closing one keeps it in the app, on demand. Buttons do nothing here; try them in Preview."
               onClick={() => setMode((now) => ({ ...now, previewing: false }))}>Design</button>
             <button type="button" aria-pressed={mode.previewing} disabled={busy} title="Try the app as its users will, in a new conversation each time. Nothing done here is saved."
               onClick={() => setMode((now) => ({ previewing: true, run: now.run + 1 }))}>Preview</button>
@@ -286,7 +301,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
               },
             }}
             // What the author arranges in Design is the app's layout: written at once, with no model and no card.
-            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }) } })}
+            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }), onStatus: setDesignStatus } })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");
@@ -297,4 +312,37 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       </div>
     </main>
   );
+}
+
+/**
+ * How the Design view set the widgets out, in the app's summary: being made, the layout's that did not open, and those
+ * on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
+ * keeps its room; neither is shown when it has nothing to say.
+ */
+function DesignSummary({ status, onPutBack }: { readonly status: DesignStatus; readonly onPutBack: (key: string) => void }) {
+  const { busy, failed, onDemand, error } = status;
+  const notOpened = failed.length + (error ? 1 : 0);
+  return (<>
+    {busy && <p className="builder-summary-making" role="status">Making the widgets…</p>}
+    {notOpened > 0 && <details className="builder-summary-notes" open>
+      <summary>{error ? "The widgets cannot be set out" : `${failed.length === 1 ? "1 widget" : `${failed.length} widgets`} did not open`}</summary>
+      <ul>
+        {error && <li>{error}</li>}
+        {failed.map(({ key, title, reason }) => <li key={key} data-widget={key}>“{title}”: {reason}</li>)}
+      </ul>
+    </details>}
+    {onDemand.length > 0 && <details className="builder-summary-on-demand" aria-label="Widgets on demand" open>
+      <summary>On demand: {onDemand.map(({ title }) => `“${title}”`).join(" · ")}</summary>
+      <p className="builder-summary-hint">Closed in Design, a widget stays in the app, on demand: the app's assistant opens it when it answers a question. To delete one, ask the builder.</p>
+      <ul>
+        {onDemand.map(({ key, title, opens, reason }) => <li key={key} data-widget={key}>
+          <span className="builder-summary-widget">{title}</span>
+          <span className="builder-summary-check" data-opens={opens === undefined ? undefined : String(opens)}>
+            {opens === undefined ? "Checking…" : opens ? "Opens" : `Does not open: ${reason}`}
+          </span>
+          <button type="button" className="secondary-button" onClick={() => onPutBack(key)} title="Open it with the app again, where a new panel goes">Put back</button>
+        </li>)}
+      </ul>
+    </details>}
+  </>);
 }

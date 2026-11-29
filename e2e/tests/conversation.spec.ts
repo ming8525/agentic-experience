@@ -857,6 +857,10 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   // Design: the app as it will be saved, with no conversation.
   await expect(panelOf("types")).toContainText("BATTERY");
   await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
+  // No column beside the workspace: it has the pane's whole width, as near the app's own as the page allows.
+  await expect(pane.locator(".map-app-chat")).toBeHidden();
+  const paneWidth = (await pane.locator(".map-app-body").boundingBox())!.width;
+  expect((await pane.locator(".workspace").first().boundingBox())!.width).toBeGreaterThan(paneWidth - 2);
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
   const sameView = await pane.locator(".esri-view-surface").elementHandle();
@@ -868,8 +872,10 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await expect(save).toBeEnabled();
   // Closed: it no longer opens with the app, and is on demand, not deleted; made with no model, it still opens.
   await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
-  const onDemand = design.getByRole("region", { name: "Widgets on demand" });
-  await expect(onDemand).toContainText("Closing a widget here keeps it in the app, on demand");
+  // Said in the app's summary beside the conversation: Design's workspace has the whole width.
+  const onDemand = page.locator(".builder-conversation").getByRole("group", { name: "Widgets on demand" });
+  await expect(onDemand).toContainText("On demand: “Cases per type”");
+  await expect(onDemand).toContainText("Closed in Design, a widget stays in the app, on demand");
   await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Cases per type");
   await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Opens");
   await expect(panelOf("types")).toHaveCount(0);
@@ -916,9 +922,9 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
 
   // Put back in Design by hand, with no model: it opens with the app again, a change Save keeps.
   await page.getByRole("button", { name: "Design", exact: true }).click();
-  await design.getByRole("region", { name: "Widgets on demand" }).getByRole("button", { name: "Open with the app" }).click();
+  await onDemand.getByRole("button", { name: "Put back" }).click();
   await expect(panelOf("types")).toContainText("BATTERY");
-  await expect(design.getByRole("region", { name: "Widgets on demand" }).locator("li")).toHaveCount(0);
+  await expect(onDemand).toHaveCount(0);
   await expect(save).toBeEnabled();
   await save.click();
   expect(layoutKeysOf((await stored()).layout).sort()).toEqual(["again", "types"]);
@@ -930,6 +936,41 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
   await expect(page.getByRole("combobox", { name: "Open a widget" })).toHaveCount(0);
   expect(stubs.modelRequests, "only the preview's question asked the model").toHaveLength(1);
+});
+
+test("a layout that cannot be drawn with every part at its least size in the workspace it has is drawn fitted: neighbouring panels share a tab group and nothing is pushed out of the workspace", async ({ page }) => {
+  const key = "agentic-workspace/app/crowded";
+  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const widgets = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", queries: query(each), ui }));
+  await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widgets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "crowded", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Crowded", intent: "Help residents follow cases.", map, widgets,
+        // Two side by side below the map and one to its right: 660 px at their least.
+        layout: { split: "row", parts: [
+          { split: "column", share: 65, parts: [{ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["below-1"], share: 50 }, { tabs: ["below-2"], share: 50 }] }] },
+          { tabs: ["right"], share: 35 },
+        ] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  // The app's chat takes 440 px of 1040: the workspace has about 600.
+  await page.setViewportSize({ width: 1040, height: 800 });
+  await page.goto("/?app=crowded");
+  const panelOf = (each: string) => page.locator(`.workspace-panel[data-panel="${each}"]`);
+  await expect(panelOf("right")).toContainText("BATTERY");
+  await expect(panelOf("below-1")).toContainText("BATTERY");
+  const workspace = (await page.locator(".workspace").boundingBox())!;
+  expect(workspace.width).toBeLessThan(620);
+  for (const group of await page.locator(".dv-groupview").all()) {
+    const box = (await group.boundingBox())!;
+    expect(box.x + box.width, "no group is pushed out of the workspace").toBeLessThanOrEqual(workspace.x + workspace.width + 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(workspace.y + workspace.height + 1);
+  }
+  // The two below share one group, one shown at a time.
+  await expect(page.locator(".dv-tab").filter({ hasText: "below-1" }).locator("xpath=..")).toContainText("below-2");
 });
 
 /** The keys a stored layout opens. */

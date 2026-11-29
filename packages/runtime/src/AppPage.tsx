@@ -23,8 +23,6 @@ import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { widgetPutBack } from "@agentic-workspace/definition/layout.js";
-import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -34,7 +32,8 @@ import { followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
-import { createDesignView, type DesignView, type OnDemandChecks } from "./agent/design-view.js";
+import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandWidget } from "./agent/design-view.js";
+import type { WidgetFailure } from "./agent/conversation-widgets.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import type { Workspace } from "./ui/workspace.js";
@@ -159,38 +158,18 @@ function useDesign(stage: Stage<SurfaceRuntime, PageRun>) {
   return { view, busy, failed, onDemand };
 }
 
-/** What the Design view says beside the workspace, clear of the map's controls: widgets being made, and each of the layout's that did not open. */
-function DesignNotes({ stage }: { readonly stage: Stage<SurfaceRuntime, PageRun> }) {
-  const { busy, failed } = useDesign(stage);
-  if (stage.state === "failed") return <p className="design-notes dialogue-error" role="alert">The widgets cannot be set out: {stage.error}</p>;
-  return (busy || failed.length > 0) && <div className="design-notes" role="status">
-    {busy && <p>Making the widgets…</p>}
-    {failed.map(({ key, title, reason }) => <p key={key}>The widget “{title}” did not open: {reason}</p>)}
-  </div>;
+/** How the Design view's widgets are set out, for the builder to show beside its conversation. */
+export interface DesignStatus {
+  /** Widgets are being made now. */
+  readonly busy: boolean;
+  /** The layout's widgets that did not open, and why. */
+  readonly failed: readonly WidgetFailure[];
+  /** The widgets outside the layout, each with whether it still opens. */
+  readonly onDemand: readonly OnDemandWidget[];
+  /** Why the widgets cannot be set out at all. */
+  readonly error?: string;
 }
 
-/**
- * The widgets on demand, each with whether it still opens and a way back into the layout: beside the workspace, where
- * the app's chat would be, so it covers nothing of the map.
- */
-function DesignOnDemand({ stage, onPutBack }: { readonly stage: Stage<SurfaceRuntime, PageRun>; readonly onPutBack: (key: string) => void }) {
-  const { view, onDemand } = useDesign(stage);
-  return (<>
-    {view && <section className="design-on-demand" aria-label="Widgets on demand">
-      <h2>On demand</h2>
-      <p className="design-hint">Closing a widget here keeps it in the app, on demand: the app's assistant opens it when it answers a question. To delete a widget, ask the builder. Buttons do nothing here; try them in Preview.</p>
-      {onDemand.length > 0 && <ul>
-        {onDemand.map(({ key, title, opens, reason }) => <li key={key} data-widget={key}>
-          <span className="design-on-demand-title">{title}</span>
-          <span className="design-on-demand-check" data-opens={opens === undefined ? undefined : String(opens)}>
-            {opens === undefined ? "Checking…" : opens ? "Opens" : `Does not open: ${reason}`}
-          </span>
-          <button type="button" className="secondary-button" onClick={() => onPutBack(key)} title="Open it with the app again, beside the map">Open with the app</button>
-        </li>)}
-      </ul>}
-    </section>}
-  </>);
-}
 const NONE: readonly never[] = [];
 
 /** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
@@ -282,9 +261,14 @@ export interface MapAppProps {
   readonly chat?: "open" | "collapsible";
   /**
    * The builder's Design view, instead of the conversation: the app's widgets set out as it opens them, for the
-   * author to arrange; what their hand arranges is the app's layout, told each time it changes.
+   * author to arrange; what their hand arranges is the app's layout, told each time it changes. The workspace takes
+   * the whole width, as near the app's own as the page allows, since a layout is kept in shares; how its widgets are
+   * set out is told to the builder (`onStatus`), which shows it beside its conversation.
    */
-  readonly design?: { readonly onArranged: (layout: LayoutNode | undefined) => void };
+  readonly design?: {
+    readonly onArranged: (layout: LayoutNode | undefined) => void;
+    readonly onStatus?: (status: DesignStatus) => void;
+  };
   /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
   readonly run?: number;
 }
@@ -323,9 +307,14 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const [shown, setShown] = useState(true);
   const talks = !!definition && !design;
   useEffect(() => { if (!talks) setShown(true); }, [talks]);
-  // In Design the column beside the workspace says how the widgets are set out and lists those on demand, if the app has widgets.
-  const listsOnDemand = !!design && (!!definition?.widgets?.length || stage.state === "failed");
-  const collapsed = talks ? chat === "collapsible" && !shown : !listsOnDemand;
+  const collapsed = talks ? chat === "collapsible" && !shown : true;
+  const designed = useDesign(stage);
+  const reportStatus = useRef(design?.onStatus);
+  reportStatus.current = design?.onStatus;
+  const designError = stage.state === "failed" ? stage.error : undefined;
+  useEffect(() => {
+    reportStatus.current?.({ busy: designed.busy, failed: designed.failed, onDemand: designed.onDemand, ...(designError ? { error: designError } : {}) });
+  }, [designed.busy, designed.failed, designed.onDemand, designError]);
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
@@ -348,15 +337,10 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
         )}
       </div>} />
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
-      <aside className={listsOnDemand ? "map-app-chat design-side" : "map-app-chat"} hidden={collapsed}>
-        {opened
-          ? definition && (design
-            ? listsOnDemand && <>
-              <DesignNotes stage={stage} />
-              <DesignOnDemand stage={stage} onPutBack={(key) => design.onArranged(widgetPutBack({ widgets: definition.widgets ?? [], layout: definition.layout }, key, { wide: (widget) => drawsTable(widget.ui) }))} />
-            </>
-            : <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />)
-          : talks && <p className="chat-note">The conversation starts once the map has loaded.</p>}
+      <aside className="map-app-chat" hidden={collapsed}>
+        {talks && (opened
+          ? <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />
+          : <p className="chat-note">The conversation starts once the map has loaded.</p>)}
       </aside>
     </div>
   );

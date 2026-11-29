@@ -234,6 +234,83 @@ export function extentOf(layout: LayoutNode | undefined, key: string | "map"): {
 export const LEAST_PANEL = { width: 220, height: 140 };
 export const LEAST_MAP = { width: 280, height: 200 };
 
+/** The least a part is drawn at, in pixels: a split adds its parts' least along it and takes the largest across. */
+export function leastExtent(node: LayoutNode): { readonly width: number; readonly height: number } {
+  if ("map" in node) return LEAST_MAP;
+  if ("tabs" in node) return LEAST_PANEL;
+  const parts = node.parts.map(leastExtent);
+  const sum = (of: "width" | "height") => parts.reduce((total, part) => total + part[of], 0);
+  const most = (of: "width" | "height") => Math.max(...parts.map((part) => part[of]));
+  return node.split === "row" ? { width: sum("width"), height: most("height") } : { width: most("width"), height: sum("height") };
+}
+
+/**
+ * `layout` as it can be drawn in `size` pixels with every part at least its least size (`leastExtent`): while it
+ * would not fit, the two neighbouring parts without the map that share least in the split along the way it overflows
+ * that is most crowded become one tab group. What still cannot fit — a workspace narrower than the map and one panel —
+ * is left as it is; the least sizes give way to it (`leastWithin`). In the form an app keeps.
+ */
+export function fittedLayout(layout: LayoutNode | undefined, size: { readonly width: number; readonly height: number }): LayoutNode | undefined {
+  let fitted = layout && normalLayout(layout);
+  while (fitted) {
+    const least = leastExtent(fitted);
+    const split = least.width > size.width ? "row" : least.height > size.height ? "column" : undefined;
+    if (!split) break;
+    const folded = foldedOnce(fitted, split);
+    if (!folded) break;
+    fitted = normalLayout(folded);
+  }
+  return fitted;
+}
+
+/**
+ * With the one pair of map-free neighbours, in a split running `split`, made one tab group that most shrinks the
+ * layout's least extent that way (of those as good, the pair sharing least, so larger parts stay apart); none when no
+ * fold shrinks it.
+ */
+function foldedOnce(layout: LayoutNode, split: "row" | "column"): LayoutNode | undefined {
+  const along = split === "row" ? "width" : "height";
+  const free = (node: LayoutNode) => layoutKeys(node).length > 0 && !hasMap(node);
+  const folds: { layout: LayoutNode; least: number; share: number }[] = [];
+  // Each pair, by the path of its split and its place in it.
+  const visit = (node: LayoutNode, path: readonly number[]) => {
+    if (!("split" in node)) return;
+    node.parts.forEach((part, at) => visit(part, [...path, at]));
+    if (node.split !== split) return;
+    node.parts.forEach((part, at) => {
+      const next = node.parts[at + 1];
+      if (!next || !free(part) || !free(next)) return;
+      const share = (part.share ?? 1) + (next.share ?? 1);
+      const tabs: LayoutNode = { tabs: [...layoutKeys(part), ...layoutKeys(next)], share };
+      const folded = replacedAt(layout, path, { ...node, parts: [...node.parts.slice(0, at), tabs, ...node.parts.slice(at + 2)] });
+      folds.push({ layout: folded, least: leastExtent(folded)[along], share });
+    });
+  };
+  visit(layout, []);
+  const [best] = folds.sort((one, other) => one.least - other.least || one.share - other.share);
+  return best && best.least < leastExtent(layout)[along] ? best.layout : undefined;
+}
+
+/** `layout` with the part at `path` (indexes of parts, from the root) replaced by `part`. */
+function replacedAt(layout: LayoutNode, path: readonly number[], part: LayoutNode): LayoutNode {
+  if (path.length === 0 || !("split" in layout)) return part;
+  const [at, ...rest] = path;
+  return { ...layout, parts: layout.parts.map((each, index) => (index === at ? replacedAt(each, rest, part) : each)) };
+}
+
+const hasMap = (node: LayoutNode): boolean => "map" in node || ("split" in node && node.parts.some(hasMap));
+
+/**
+ * The least sizes `layout` is drawn with in `size`: `LEAST_PANEL` and `LEAST_MAP`, or, where even the fitted layout
+ * needs more than the workspace has, those scaled down until it does not, so no part is pushed out of it.
+ */
+export function leastWithin(layout: LayoutNode | undefined, size: { readonly width: number; readonly height: number }) {
+  const least = layout ? leastExtent(layout) : LEAST_MAP;
+  const scale = { width: Math.min(1, size.width / least.width), height: Math.min(1, size.height / least.height) };
+  const scaled = (of: { readonly width: number; readonly height: number }) => ({ width: Math.floor(of.width * scale.width), height: Math.floor(of.height * scale.height) });
+  return { panel: scaled(LEAST_PANEL), map: scaled(LEAST_MAP) };
+}
+
 /** The least and most share of its split a model may give a part. */
 export const MIN_SHARE = 10;
 export const MAX_SHARE = 90;

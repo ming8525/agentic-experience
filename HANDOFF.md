@@ -45,8 +45,8 @@ conversation can still make anything else. Decided:
   one change with an Undo, like any part; Design opens each as it lands. All written, the builder's turn ends on the change's card and the
   app's assistant's sentences; one not made leaves the builder to say why.
 - **The author lays them out in Design by hand**; the arrangement is the layout. A new widget goes
-  beside the map; one closed there is on demand, opened when a turn opens it by key, and Design lists
-  it, shows whether it still opens and puts it back by hand. Preview runs the app afresh
+  beside the map; one closed there is on demand, opened when a turn opens it by key, and the app's summary
+  in the builder lists it, shows whether it still opens and puts it back by hand. Preview runs the app afresh
   each time it is entered and writes nothing to the draft.
 - **Widgets name layers by id**: a map change drops them (said on the card).
 - No versioning while in development: an app saved with the earlier `start` loses those panels.

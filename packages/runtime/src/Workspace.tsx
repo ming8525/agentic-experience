@@ -6,7 +6,9 @@
  * drawn here through dockview (`ui/arrangement.ts`); dockview's own state is
  * never the truth. What the user's hand does — drags, resizes, closes — is read
  * back into the layout, and so is what dockview could not keep as asked (a
- * panel's least size); in the builder's Design view, what the author's hand
+ * panel's least size, or panels made one tab group where the workspace is too
+ * small to set them side by side: `fittedLayout`, again whenever it is resized);
+ * in the builder's Design view, what the author's hand
  * arranged is also the app's layout (`arranged`).
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
@@ -22,7 +24,7 @@ import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps }
 import "dockview-react/dist/styles/dockview.css";
 
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { sameLayout } from "@agentic-workspace/definition/layout.js";
+import { fittedLayout, sameLayout } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import type { Workspace } from "./ui/workspace.js";
 
@@ -107,7 +109,10 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
     for (const panel of [...api.panels]) {
       if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
     }
-    if (fresh.length > 0 || !sameLayout(shownLayout(api), state.layout)) {
+    const shown = shownLayout(api);
+    // Too small for what it shows, as when the workspace was made smaller: set out again, fitted.
+    const crowded = !sameLayout(fittedLayout(shown, { width: api.width, height: api.height }), shown);
+    if (fresh.length > 0 || crowded || !sameLayout(shown, state.layout)) {
       const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
       const laid = dockviewLayout(state.layout, open, { width: api.width, height: api.height });
       if (laid) {
@@ -171,7 +176,16 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     synced.current = { seq: 0, arranging: false };
     const room = workspace as Workspace<unknown>;
     sync(api, room, synced.current);
-    return room.subscribe(() => sync(api, room, synced.current));
+    const unsubscribe = room.subscribe(() => sync(api, room, synced.current));
+    // Resized, it may no longer hold what it shows side by side; once a frame, after dockview has laid itself out.
+    const box = element.current?.firstElementChild;
+    let frame = 0;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => sync(api, room, synced.current));
+    });
+    if (box) resized.observe(box);
+    return () => { unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
   }, [api, workspace]);
 
   // Read after the user's own hand — a drag, a resize, a close — never after the Host placed or arranged something.
