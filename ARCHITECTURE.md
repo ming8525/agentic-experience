@@ -100,7 +100,10 @@ Each turn is told the widgets (key, title, purpose) and that opening one that an
 longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is that
 panel's latest, as on any key. Widgets name layers by id, so an
 app moved to another map is written without them.
-An answer reaches a panel in one of two ways: the model gives `place {key, title}` in `send_ui`, or the user pins it. The Host decides: only while the page is wide enough and the surface binds a result;
+An answer reaches a panel in one of two ways: the model gives `place {key, title, at?}` in `send_ui`, or the user pins it. `at` is a side of the map or of an
+open panel with the share it takes, or a tab beside one (`PanelAt`, checked by `checkPanelAt` against the layout as the turn runs; a part closed meanwhile
+places it as if no `at` was given). An opened widget takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves or resizes open panels
+during the turn, all or none, and replies with the arrangement that follows (`Workspace.arrange`). The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
 once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
 the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and, once, which panels the user's hand moved or resized since the last turn.
@@ -127,7 +130,9 @@ The Filter control (Experience Builder's Filter widget, but with options from th
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `refreshOn: ["filter"]`, or one click would refresh it down to a single option.
-Where a new panel goes is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map (shrunk to its content when that is short), others to the right; panels on the same edge become tabs.
+Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
+(shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
+side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.
 
 Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
 (`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,

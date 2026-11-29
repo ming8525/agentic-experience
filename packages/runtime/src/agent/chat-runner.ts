@@ -35,6 +35,7 @@ import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
+import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
 import { createConversationWidgets, type AppWidgets } from "./conversation-widgets.js";
 
 export type { TurnSurface };
@@ -157,11 +158,19 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       ]));
       const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
       if (told !== undefined) workspace!.told();
+      // Looked at and moved as the turn runs; a turn the conversation ended moves nothing more.
+      const layout: TurnLayout | undefined = workspace && told !== undefined ? {
+        current: () => workspace.getState().layout,
+        arrange: (moves) => {
+          if (life.signal.aborted) throw new Error("the conversation ended");
+          return workspace.arrange(moves);
+        },
+      } : undefined;
       const changeable = told !== undefined ? panels.sources() : [];
       const have = widgets.list();
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
-        userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}),
+        userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
         ...(have.length > 0 ? { widgets: { have, notes: widgets.notes() } } : {}),
         ...(changeable.length > 0 ? { panels: changeable } : {}),
@@ -201,7 +210,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
       });
       // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.
       const dataOf = outcome.changed?.keptUi ? changeable.find((each) => each.key === outcome.changed!.key)?.from : undefined;
-      if (placed) panels.place(surfaceId, dataOf);
+      if (placed) panels.place(surfaceId, dataOf, placed.at);
     } catch (error) {
       if (life.signal.aborted) return;
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";

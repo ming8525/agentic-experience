@@ -68,6 +68,8 @@ export interface SurfaceRun<T> {
   acceptedReply(made: Made<T>): string;
   /** The answer a reply is about, which every query and surface stays within. */
   readonly scope?: ReplyScope | undefined;
+  /** This agent's own tools, beside `send_ui` and the session's. */
+  readonly tools?: readonly ContractTool[];
 }
 
 /** How a run went. */
@@ -153,7 +155,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
       });
 
       const agent = createTurnAgent({
-        model, systemPrompt, tools: [send, ...tools], usage,
+        model, systemPrompt, tools: [send, ...tools, ...run.tools ?? []], usage,
         done: () => made !== null,
         onActivity: (activity) => options.onActivity?.(activity),
       });

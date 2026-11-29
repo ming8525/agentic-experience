@@ -14,7 +14,7 @@
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import { SEND_UI_TOOL } from "@agentic-workspace/a2ui/express.js";
 import type { AnswerQuote, DialogueMessage } from "@agentic-workspace/chat/transcript.js";
-import type { Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
 import { describeWidgets, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
 import { sourceAsHeld, type HeldSource } from "./source.js";
 
@@ -45,7 +45,10 @@ const PANEL_RULES: readonly string[] = [
   + " the workspace beside the map: give place {key, title}. The key names what the panel is for; placing on a key the"
   + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
   + " something else. Words, a question back or a set of choices stay in the chat, without place.",
-  "Never say where on the screen a panel or the chat is: the user arranges them. A panel the user closed stays closed"
+  "Where a panel goes is yours to choose when it matters: place.at puts it on a side of the map or of an open panel, with"
+  + " the share of that part it takes, or as a tab beside one; without at, the app puts it. arrangePanels moves or resizes"
+  + " open panels. The turn tells you how the workspace is arranged; say where a panel is only as that or a tool's reply"
+  + " has it. Leave panels the user moved where they put them unless they ask. A panel the user closed stays closed"
   + " unless they ask for it again.",
   "A panel about what the map draws — a breakdown or rows of a layer the user may filter — keeps up with the map with"
   + ' place.refreshOn ["filter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
@@ -101,10 +104,20 @@ export interface MapTurnContext {
   readonly surfaceId: string;
   /** The workspace's panels (`describeWorkspace`); absent while the page has no room for one. */
   readonly workspace?: string;
+  /** The workspace's arrangement as the Host keeps it, while there is a workspace: looked at and moved during the turn. */
+  readonly layout?: TurnLayout;
   /** The app's widgets, which `send_ui` opens by key, each with what this conversation noted of it (`notes`, by key). */
   readonly widgets?: { readonly have: readonly Widget[]; readonly notes?: Readonly<Record<string, string>> };
   /** The workspace's panels a change can start from, each with its source as the session holds it; told only with `workspace`. */
   readonly panels?: readonly PanelSource[];
+}
+
+/** The workspace's arrangement, during a turn. */
+export interface TurnLayout {
+  /** As it stands now. */
+  current(): LayoutNode | undefined;
+  /** Moves open panels as `moves` say, all or none; throws what to fix. The arrangement after. */
+  arrange(moves: readonly unknown[]): LayoutNode | undefined;
 }
 
 /** A workspace panel with what it shows now, by the handles the turn sees for its results. */
