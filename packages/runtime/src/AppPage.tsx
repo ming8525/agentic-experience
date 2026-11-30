@@ -13,7 +13,7 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
@@ -256,12 +256,10 @@ export interface MapAppProps {
   /** The builder must not keep saying Loading, or use a map that failed. */
   readonly onLoadState?: (phase: MapState["phase"]) => void;
   /**
-   * "open" (an app's own page): the chat is always beside the map.
-   * "collapsible" (the builder's preview): the chat starts open, showing the
-   * app as its users first see it, and can be put away to see more of the map;
-   * it keeps its conversation while hidden.
+   * Whether the app's chat is open as each run starts: open on an app's own page (the default), and in the builder
+   * as Live is entered. The user opens and closes it either way; closed, it keeps its conversation.
    */
-  readonly chat?: "open" | "collapsible";
+  readonly chatOpen?: boolean;
   /**
    * The builder's Design view, instead of the conversation: the app's widgets set out as it opens them, for the
    * author to arrange; what their hand arranges is the app's layout, told each time it changes. The workspace takes
@@ -280,7 +278,7 @@ export interface MapAppProps {
 const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action) => <>{body}{action}</>);
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ source, connection, onOpened, onLoadState, review, chat = "open", design, run = 0 }: MapAppProps) {
+export function MapApp({ source, connection, onOpened, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
   const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
   const opened = state.phase === "ready" ? state.opened : null;
@@ -307,10 +305,12 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
     reportLoadState.current?.(state.phase);
     if (opened) reportOpened.current?.(opened);
   }, [opened, state.phase]);
-  const [shown, setShown] = useState(true);
+  const [shown, setShown] = useState(chatOpen);
   const talks = !!definition && !design;
-  useEffect(() => { if (!talks) setShown(true); }, [talks]);
-  const collapsed = talks ? chat === "collapsible" && !shown : true;
+  // Each run opens as it is told to.
+  useEffect(() => setShown(chatOpen), [talks, run, chatOpen]);
+  const collapsed = !talks || !shown;
+  const chatId = useId();
   const designed = useDesign(stage);
   const reportStatus = useRef(design?.onStatus);
   reportStatus.current = design?.onStatus;
@@ -342,14 +342,22 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
             The map did not load: {state.error} <button type="button" className="secondary-button" onClick={retry}>Retry</button>
           </p>
         )}
-        {talks && chat === "collapsible" && opened && (
-          <button type="button" className="map-app-try" aria-expanded={shown} onClick={() => setShown(!shown)}>
-            {shown ? "Hide the app's chat" : "Show the app's chat"}
-          </button>
-        )}
       </div>} />
+      {/* Closed, a tab on the app's right edge opens it again, clear of the map's own controls. */}
+      {talks && !shown && (
+        <button type="button" className="map-app-chat-open a2ui-light" aria-expanded={false} aria-controls={chatId} aria-label="Open the app's chat" title="Open the app's chat" onClick={() => setShown(true)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg>
+          <span>Chat</span>
+        </button>
+      )}
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
-      <aside className="map-app-chat" hidden={collapsed}>
+      <aside id={chatId} className="map-app-chat" aria-label="The app's chat" hidden={collapsed}>
+        {talks && <div className="map-app-chat-head a2ui-light">
+          <span>Chat</span>
+          <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the app's chat" title="Close the app's chat" onClick={() => setShown(false)}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>}
         {talks && (opened
           ? <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>)}

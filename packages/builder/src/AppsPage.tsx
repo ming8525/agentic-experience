@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 
 export function AppsPage({ store, connection }: { readonly store: AppStore; readonly connection: ModelConnection }) {
@@ -20,7 +21,7 @@ export function AppsPage({ store, connection }: { readonly store: AppStore; read
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark />Agentic App Builder</a>
         <span className="stage-label">Apps</span>
         <ConnectionBadge connection={connection} />
       </header>

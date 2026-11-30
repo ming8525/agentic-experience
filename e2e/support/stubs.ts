@@ -10,6 +10,9 @@
  * - The maps: the portal's items and data (two web maps), each layer's
  *   `?f=json` and `/query` are answered from `fixtures/map.ts`; every query
  *   is kept. The layers' server is the portal's own, as `rest/info` says.
+ * - The author's web maps, for the map modal: who is signed in, both maps
+ *   newest first, and the first's thumbnail, given only with the token as
+ *   `X-Esri-Authorization` (`THUMBNAIL_URL`).
  * - The portal's geocoder: `findAddressCandidates` answers one landmark;
  *   every request is kept, and nothing else of the geocoder is answered.
  * - The ArcGIS SDK's assets (workers, wasm, the map components' strings),
@@ -119,6 +122,11 @@ function sdkAssets(): Promise<{ dir: string; prefix: string }[]> {
     installedAssets("../../packages/map", "map-components", "dist/cdn/assets"),
   ]);
 }
+
+/** The first map's thumbnail, as the portal serves it. */
+export const THUMBNAIL_URL = `${PORTAL}/sharing/rest/content/items/${ITEM_ID}/info/thumbnail/map.png`;
+/** A 1×1 PNG. */
+const THUMBNAIL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 /** The REST root of the layers' server. */
 const LAYER_SERVER = LAYER_URL.slice(0, LAYER_URL.indexOf("/services/"));
@@ -230,6 +238,18 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
     }
 
     if (address === `${portal}/portals/self`) return json(route, PORTAL_SELF);
+    if (address === `${portal}/community/self`) return json(route, { username: ITEM.owner });
+    if (address === `${portal}/search`) {
+      return json(route, { results: [
+        { ...ITEM, modified: Date.UTC(2026, 10, 20), thumbnail: "thumbnail/map.png" },
+        { ...OTHER_ITEM, modified: Date.UTC(2026, 9, 2), access: "private" },
+      ] });
+    }
+    if (address === THUMBNAIL_URL) {
+      return request.headers()["x-esri-authorization"] === `Bearer ${STUB_TOKEN}`
+        ? route.fulfill({ status: 200, headers: { ...CORS, "content-type": "image/png" }, body: THUMBNAIL })
+        : json(route, { error: { code: 403, message: "You do not have permissions to access this resource or perform this operation." } });
+    }
     if (options.privateMap && address.startsWith(`${portal}/content/items/`) && request.headers()["authorization"] !== `Bearer ${STUB_TOKEN}`) {
       return json(route, { error: { code: 499, message: "A Portal credential is required." } });
     }

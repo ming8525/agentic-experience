@@ -3,8 +3,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
   // `/` in development; a deployment beside other apps builds with its sub-path, e.g. `APP_BASE=/agenticapp/`.
   base: process.env.APP_BASE ?? "/",
-  // A deployment's own client ID, which then cannot be changed on the sign-in page; without one, users enter theirs.
-  define: { "import.meta.env.APP_CLIENT_ID": JSON.stringify(process.env.APP_CLIENT_ID ?? "") },
+  // The client ID, which cannot be changed on the sign-in page: the code's (`DEFAULT_CLIENT_ID`), unless a deployment
+  // builds with its own; `APP_CLIENT_ID=` (empty) builds one where users enter theirs.
+  define: process.env.APP_CLIENT_ID === undefined ? {} : { "import.meta.env.APP_CLIENT_ID": JSON.stringify(process.env.APP_CLIENT_ID) },
   build: {
     license: true,
     rolldownOptions: { input: { app: "index.html", oauthCallback: "oauth-callback.html" } },

@@ -13,5 +13,13 @@ export type ModelId = typeof MODEL_PROFILES[number]["model"];
 export const DEFAULT_MODEL: ModelId = "gpt-6-sol";
 export const DEFAULT_PORTAL = "https://devext.arcgis.com";
 export const CALLBACK_PATH = withBase("/oauth-callback.html");
-/** The client ID this build was made with (`APP_CLIENT_ID`, `apps/app/vite.config.ts`), or none: users enter theirs. */
-export const BUILT_IN_CLIENT_ID: string = import.meta.env?.APP_CLIENT_ID ?? "";
+/**
+ * The Portal app this project signs in through on `DEFAULT_PORTAL`: an App ID, public by design (PKCE has no secret),
+ * whose redirect URIs hold the development and preview callbacks.
+ */
+export const DEFAULT_CLIENT_ID = "HpuiPucqx1hl0T0P";
+/**
+ * The client ID this build signs in with: `DEFAULT_CLIENT_ID`, unless built with `APP_CLIENT_ID`
+ * (`apps/app/vite.config.ts`), a deployment's own; set empty, there is none and users enter theirs.
+ */
+export const BUILT_IN_CLIENT_ID: string = import.meta.env?.APP_CLIENT_ID ?? DEFAULT_CLIENT_ID;

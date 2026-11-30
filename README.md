@@ -15,19 +15,20 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 ## What it does
 
 - **Sign in** (`/login`) once; the sign-in holds across the builder and apps.
-- **The builder** (`/build[?app=id]`): pick one of your web maps on the signed-in portal (or
-  paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
+- **The builder** (`/build[?app=id]`): pick one of your web maps on the signed-in portal from the
+  header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the widgets it would open
   with; picking one lets the builder write a draft or ask one question first. A draft is written
   whole (`writeApp`): the title, purpose, catalogs, starters and the widgets it opens with, and
   **Design** shows it at once, each widget appearing as it is made.
-  **Preview** runs the app as its users will, a new conversation each time it is entered; nothing
-  done there is saved, and a builder write goes back to Design. After that, the conversation changes the title, purpose,
+  **Live**, a toggle in the header, runs the app as its users will, a new conversation each time it
+  is turned on, with the app's chat in place of the builder's; nothing done there is saved, and a
+  referenced answer or a builder write goes back to Design. After that, the conversation changes the title, purpose,
   guidance (how to answer, what a word means in this app), catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
   app's widgets: asked for in words, each is made by the app's own assistant (`draftWidget`), shown
   in Design, and opened with the app, made again from the map with no model call.
-  Every change has an Undo, and nothing is kept until **Save**. Any preview
+  Every change has an Undo, and nothing is kept until **Save**. Any Live
   answer can be referenced back to the builder as feedback. Apps are saved in this browser's
   `localStorage` as `{ id, version: 1, savedAt, definition: { title, map: { portal, itemId },
   intent, guidance?, catalogs?, starters?, widgets?, layout? } }` — how each widget is made (its
@@ -129,7 +130,9 @@ per-case means. `EVAL_REPEATS` and `EVAL_CASES` narrow it.
 Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
 profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
-The sign-in page takes the client ID (an App ID on the Portal; none is built in, and the last one signed in with is remembered in the browser), whose app must have the exact callback
+The client ID (an App ID on the Portal) is built in: `DEFAULT_CLIENT_ID` in `connection-config.ts`, or a deployment's own
+with `APP_CLIENT_ID` at build time; built with `APP_CLIENT_ID=` (empty), the sign-in page takes one and remembers it in the
+browser. Its app must have the exact callback
 registered — `http://127.0.0.1:5175/oauth-callback.html` (dev), `:4175` (preview), and
 `https://dev0027588.esri.com/agenticapp/oauth-callback.html` (deployed) — and support PKCE S256 with browser token exchange and CORS. A
 reload stays signed in (the conversation on the page is lost); closing the tab forgets it. On
