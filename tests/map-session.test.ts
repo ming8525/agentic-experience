@@ -14,6 +14,7 @@ import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultD
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
+import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { CRIMES, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
 function setup() {
@@ -96,9 +97,31 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.deepEqual(called, ["queryFeatures", "queryFeatures"], "a refusal is still a call the runner hears about");
 
   map.failNext = new Error("Unable to complete operation: invalid where clause");
-  const failed = await call("queryFeatures", { layer: "crimes", description: "x", where: "Arrest = FALSE" });
+  const rejected: Refusal[] = [];
+  const unwatch = watchRefusals((each) => rejected.push(each));
+  const failed = await call("queryFeatures", { layer: "crimes", description: "x", where: "Arrest = FALSE" }).finally(unwatch);
   assert.match(failed, /queryFeatures was refused: the query failed: Unable to complete operation: invalid where clause\. Check the where clause/);
   assert.equal(produced.length, 0);
+  // Reported in development with what the service was sent, as nothing else keeps it.
+  assert.deepEqual(rejected.map(({ tool, reason }) => ({ tool, reason })), [{ tool: "queryFeatures", reason: "the service rejected it: Unable to complete operation: invalid where clause" }]);
+  assert.deepEqual(JSON.parse(rejected[0]!.rejected!), { call: "query", layerId: "crimes", ...map.queries().at(-1) });
+  assert.equal(JSON.parse(rejected[0]!.rejected!).where, "Arrest = FALSE");
+  assert.match(failed, /The where clause it was sent: Arrest = FALSE$/);
+
+  // What a service refuses with only "'where' parameter is invalid" is refused first, saying where it belongs; quoted, it is a value.
+  const asked = map.queries().length;
+  const refusedWhere = (where: string) => call("queryFeatures", { layer: "crimes", description: "x", where });
+  assert.match(await refusedWhere("Year > 2010 -- across the whole map"), /"where" holds a comment, which a service refuses.*It was: Year > 2010 -- across the whole map/);
+  assert.match(await refusedWhere("Year > 2010 /* whole map */"), /"where" holds a comment/);
+  assert.match(await refusedWhere("Year > 2010;"), /"where" ends with ";"/);
+  assert.match(await refusedWhere("Year = (SELECT MAX(Year) FROM crimes)"), /"where" holds a subquery, which a service refuses: a total over the layer is a query of its own/);
+  assert.match(await refusedWhere("1=1 GROUP BY District"), /"where" holds GROUP BY, which belongs in groupBy/);
+  assert.match(await refusedWhere("1=1 order  by Year DESC"), /"where" holds ORDER BY, which belongs in orderBy/);
+  assert.match(await refusedWhere("1=1 HAVING COUNT(*) > 2"), /"where" holds HAVING, which a service refuses/);
+  assert.match(await refusedWhere("1=1 LIMIT 5"), /"where" holds LIMIT, which belongs in limit/);
+  assert.match(await refusedWhere("Primary_Ty = '{type}'") , /no feature|Result r\d/, "inside quotes, braces are a value");
+  assert.match(await call("setLayerFilter", { layer: "crimes", where: "Arrest = 'TRUE' -- arrests" }), /setLayerFilter was refused: "where" holds a comment/);
+  assert.deepEqual(map.queries().slice(asked).map((query) => query.where), ["Primary_Ty = '{type}'", "1=1"], "only the quoted value was sent, and its field's values looked up");
 });
 
 test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too", async () => {

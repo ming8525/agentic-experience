@@ -18,6 +18,7 @@
  * request for the model, and is the caller's business.
  */
 
+import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import {
   MAP_CORNER_TOOLS,
@@ -224,6 +225,39 @@ function requiredString(args: Record<string, unknown>, key: string): string {
   const value = optionalString(args, key);
   if (value === undefined) throw new Refusal(`"${key}" is required`);
   return value;
+}
+
+/**
+ * What a where clause holds that a service refuses with no more than "'where'
+ * parameter is invalid", and where it belongs instead; nothing when it is one
+ * condition. Each was refused so live; quoted strings are not read.
+ */
+export function whereProblem(where: string): string | undefined {
+  let bare = "";
+  for (let at = 0; at < where.length;) {
+    if (where[at] === "'") {
+      at = stringEnd(where, at);
+      bare += "''";
+    } else bare += where[at++];
+  }
+  if (/--|\/\*/.test(bare)) return "holds a comment, which a service refuses: leave it out, and say what the query is for in its description";
+  if (bare.includes(";")) return 'ends with ";": a where clause is one condition, with no statement around it';
+  if (/[{}]/.test(bare)) return "holds a placeholder in braces, which nothing fills: write the condition itself";
+  const word = /\b(SELECT|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT)\b/i.exec(bare)?.[1]?.toUpperCase().replace(/\s+/, " ");
+  if (word === "SELECT") return "holds a subquery, which a service refuses: a total over the layer is a query of its own (statistics with no groupBy)";
+  if (word === "GROUP BY") return "holds GROUP BY, which belongs in groupBy, with statistics";
+  if (word === "ORDER BY") return "holds ORDER BY, which belongs in orderBy";
+  if (word === "HAVING") return "holds HAVING, which a service refuses: a where clause keeps features before they are grouped; rank groups with orderBy and limit";
+  if (word === "LIMIT") return "holds LIMIT, which belongs in limit";
+  return undefined;
+}
+
+/** A where clause given as `key`, refused with what to do when it holds what a service will not take (`whereProblem`). */
+function optionalWhere(args: Record<string, unknown>, key = "where"): string | undefined {
+  const where = optionalString(args, key);
+  const problem = where === undefined ? undefined : whereProblem(where);
+  if (problem) throw new Refusal(`"${key}" ${problem}. It was: ${where}`);
+  return where;
 }
 
 function optionalStrings(args: Record<string, unknown>, key: string): string[] | undefined {
@@ -553,7 +587,14 @@ type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "openTool" | "highlig
  * The map as a session moves it: once the session is let go (`stopped`), what it would still do is dropped, and what it
  * started is counted until it settles.
  */
+/** What the service was sent, by the error it failed with: a rejected query is reported with it (`refusals.ts`). */
+const sentBy = new WeakMap<object, Record<string, unknown>>();
+
 function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promise<unknown>>): MapPort {
+  const sending = <T>(sent: Record<string, unknown>, ask: () => Promise<T>): Promise<T> => ask().catch((error: unknown) => {
+    if (error && typeof error === "object") sentBy.set(error, sent);
+    throw error;
+  });
   const track = (move: () => Promise<void>): Promise<void> => {
     if (stopped()) return Promise.resolve();
     const running = move().finally(() => moving.delete(running));
@@ -568,7 +609,12 @@ function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promis
     goTo: (layerId, target) => track(() => port.goTo(layerId, target)),
     showPlace: (place) => track(() => port.showPlace(place)),
   };
-  return new Proxy(port, { get: (target, key) => (key in moves ? moves[key as keyof MapMoves] : Reflect.get(target, key)) });
+  const asks: Pick<MapPort, "query" | "count"> = {
+    query: (layerId, query) => sending({ call: "query", layerId, ...query }, () => port.query(layerId, query)),
+    count: (layerId, where, spatial) => sending({ call: "count", layerId, where, ...(spatial ? { spatial } : {}) }, () => port.count(layerId, where, spatial)),
+  };
+  const own: Record<string, unknown> = { ...moves, ...asks };
+  return new Proxy(port, { get: (target, key) => (typeof key === "string" && key in own ? own[key] : Reflect.get(target, key)) });
 }
 
 export function createMapSession(given: MapPort, options: MapSessionOptions = {}): MapSession {
@@ -778,7 +824,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           + ` use spatial { layer: "${row.layer.id}", where } with that row's condition instead`);
       }
       const sourceLayer = row?.layer ?? layerNamed(requiredString(spec, "layer"));
-      const where = row?.condition.where ?? (optionalString(spec, "where")?.trim() || "1=1");
+      const where = row?.condition.where ?? (optionalWhere(spec)?.trim() || "1=1");
       let matched: number;
       try {
         matched = await port.count(sourceLayer.id, where);
@@ -844,7 +890,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const spec = record(value);
     const areaLayer = layerNamed(requiredString(spec, "layer"));
     const labelField = fieldNamed(areaLayer, requiredString(spec, "labelField")).name;
-    const where = optionalString(spec, "where")?.trim() || "1=1";
+    const where = optionalWhere(spec)?.trim() || "1=1";
     let matched: number;
     try {
       matched = await port.count(areaLayer.id, where);
@@ -991,7 +1037,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   async function query(args: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again): Promise<Outcome> {
     const layer = layerNamed(requiredString(args, "layer"));
     const description = requiredString(args, "description");
-    const asked = optionalString(args, "where");
+    const asked = optionalWhere(args);
     const statistics = statisticsOf(layer, args["statistics"]);
     const groups = groupsOf(layer, args["groupBy"]);
     const groupBy = groups?.names;
@@ -1125,7 +1171,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
     } catch (error) {
       if (error instanceof Refusal) throw error;
-      throw new Refusal(`the query failed: ${error instanceof Error ? error.message : String(error)}. Check the where clause and the field names against the schema, and call again.`);
+      const message = error instanceof Error ? error.message : String(error);
+      const sent = error && typeof error === "object" ? sentBy.get(error) : undefined;
+      if (sent) reportRefusal({ tool: "queryFeatures", reason: `the service rejected it: ${message}`, rejected: JSON.stringify(sent) });
+      const asked = typeof sent?.["where"] === "string" && sent["where"] !== "1=1" ? ` The where clause it was sent: ${sent["where"]}` : "";
+      throw new Refusal(`the query failed: ${message}. Check the where clause and the field names against the schema, and call again.${asked}`);
     }
 
     // Asked by the model, or asked again as the app keeps it (`again`, `still`): only the first is a question.
@@ -1346,7 +1396,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (!written) return undefined;
       const layer = layerNamed(requiredString(args, "layer"));
       const place = await spatialOf(args["spatial"]);
-      const where = optionalString(args, "where")?.trim();
+      const where = optionalWhere(args)?.trim();
       if (!where && !place) throw new Refusal('a filter needs "where", "spatial", or both — or "ref" or "result" to filter to what they hold');
       return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text } : {}) };
     }

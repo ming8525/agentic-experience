@@ -186,6 +186,21 @@ over an expression is now sent cast to `FLOAT`; the second run showed 6.8 / 30.2
 preview the answer agent took 4 rounds, no refusal, for the district with the most robberies (7: 6,
 none with an arrest, as REST counts).
 
+`'where' parameter is invalid` (11-30): it failed cities-rich's per-state population sums in two runs
+(`a136e02`, `74a2a96`; in the second the widget was not made), and did not come back in eleven more
+(seven cities-rich runs, four asks for that widget alone), so its where clause is not known. On ChicagoCr's hosted
+layer that message, and only it, answers a where clause holding a comment, a `;`, a subquery,
+`GROUP BY`, `ORDER BY`, `HAVING`, `LIMIT`, a `{placeholder}` or an unfinished condition; the session
+now refuses each before asking, saying where it belongs, and a query the service still rejects is
+recorded with what it was sent. Run after (one, uncommitted on `9a8b134`): 3 widgets, none unmade,
+nothing rejected.
+
+Answer agent in Preview on ChicagoCr (11-30, the chicago-audience app; rounds, input per round):
+a count, 3 rounds, ~12.0k, 59 robberies; a share, 4 rounds, ~12.2k, 16 of 53 battery incidents with an
+arrest, 30.2%; a chart, 2 rounds, ~12.3k, incidents per year 28 / 31 / 27 / 20 / 19 / 9; a closed widget
+opened again, 1 round, ~12.2k; its panel to "only the top 3", 1 round, ~12.5k, retitled (the layer
+has three types, so its rows did not change). All as REST counts; no refusal, no reply over the bound.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
