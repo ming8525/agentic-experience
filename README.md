@@ -143,8 +143,10 @@ transport replays no reasoning.
 ## Deployment
 
 `deploy/deploy.sh` builds for `https://dev0027588.esri.com/agenticapp/` (`APP_BASE=/agenticapp/`) and publishes it
-over ssh (an internal VM: no GitHub Actions). The VM's nginx site `apps.conf` is Jenkins-managed and shared with other
-apps; it needs the block in `deploy/nginx-agenticapp.conf`, which the script checks for.
+over ssh (an internal VM: no GitHub Actions). The VM's nginx site `apps.conf` is shared with other
+apps and edited by hand (its header says Jenkins installs it; the VM's owner says it does not); it holds the block in
+`deploy/nginx-agenticapp.conf`, which the script checks for. Hashed assets outlive a release for 30 days, so a page
+opened before a deploy still loads its chunks.
 
 ## Verification
 
