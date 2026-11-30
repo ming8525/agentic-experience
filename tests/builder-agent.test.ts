@@ -234,8 +234,9 @@ test("a new app is written only from the plan the author built: its widgets the 
     { says: "请先点新方案的 Build this。" },
     { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }, { name: "地区", instructions: "各地区案件数" }] } },
     widgetMade("crimes", "Primary_Ty", "types"), widgetMade("crimes", "Arrest", "arrests"), { says: "没有地区字段。" },
-    { says: "地区做不了，开场问题待改。" },
     { calls: "setIntent", args: { intent: INTENT } },
+    { says: "地区做不了，开场问题待改。" },
+    { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
     { says: "已改。" },
   ], { port: everyMap() });
 
@@ -288,12 +289,16 @@ test("a new app is written only from the plan the author built: its widgets the 
   // A planned widget not made: the intent and starters written for it are held back until given again, and the author
   // is told which and why.
   await click("build", revised);
-  assert.deepEqual([state.widgets.map((widget) => widget.key), state.intent, state.starters], [["types", "arrests"], "", []]);
+  assert.deepEqual([state.widgets.map((widget) => widget.key), state.starters], [["types", "arrests"], []]);
   assert.match(model.seen.join("\n"), /Not made: “地区”, so the intent and starters you gave, written for the plan, are held back/);
+  // Given the intent again but not the starters, the turn ends saying Save waits; given both, it does not.
   const dropped = runner.getState().entries.at(-1);
-  assert.equal(dropped?.kind === "assistant" ? dropped.text : undefined, "地区做不了，开场问题待改。\n\n“地区” was not made: The app's assistant said: 没有地区字段。");
-  await runner.ask("意图里不提地区");
   assert.equal(state.intent, INTENT, "held back, the app takes its parts again");
+  assert.equal(dropped?.kind === "assistant" ? dropped.text : undefined,
+    "地区做不了，开场问题待改。\n\n“地区” was not made: The app's assistant said: 没有地区字段。\n\nSave waits until the app's intent and starters are given again.");
+  await runner.ask("开场问题不提地区");
+  const given = runner.getState().entries.at(-1);
+  assert.deepEqual([state.starters, given?.kind === "assistant" ? given.text : undefined], [["哪种案件最多？"], "已改。"]);
 });
 
 test("an app written again keeps the widgets it names by key, where the author arranged them, and makes the others; a key it does not have refuses the write, which changes nothing; a widget not made leaves the turn to the builder, the rest written", async () => {
