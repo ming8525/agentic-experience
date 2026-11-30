@@ -53,7 +53,7 @@ import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspa
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
-  APP_CATALOGS, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
+  APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
@@ -100,7 +100,9 @@ const AT_SCHEMA = {
   type: "object",
   description: "{side, of, share?, pane?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
     + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it as a tab beside one, in its pane`
-    + ` when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "widget")}`
+    + " when it is in one; {edge} puts it in the edge pane on that side of the app, full height, made if there is none, and"
+    + " shows it there, the pane opening collapsed to its rail with collapsed: true, expanded with false, else as it was (expanded"
+    + ` when new); {controller} puts it in the controller at that place on the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "widget")}`
     + " Widgets given the same new-pane at in one call share that one pane.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
@@ -108,6 +110,8 @@ const AT_SCHEMA = {
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true] },
     tabWith: { type: "string", description: "A widget, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
+    edge: { type: "string", enum: [...EDGE_SIDES] },
+    collapsed: { type: "boolean", description: "With edge: whether the pane opens collapsed to its icon rail." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
@@ -378,7 +382,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         // Its shape is checked now, as if by the map; where it goes, once the named one is written.
         if (field === "of") checkPanelAt({ ...given, of: "map" }, draft.get().layout, key, where);
         else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a pane, or left out.`);
-        else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?} or {controller}.`);
+        else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
         byName[index] = { index: target, field, at: given };
         return undefined;
       });

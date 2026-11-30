@@ -11,8 +11,8 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { checkStarters, MAX_OPEN_WIDGETS, tooManyOpen, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, checkPanes, describeLayout, sharedPaneAt, widgetAdded, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkStarters, MAX_OPEN_WIDGETS, tooManyOpen, type LayoutNode, type LayoutTabs, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkPanelAt, checkPanes, controllersOf, describeLayout, edgeOf, sharedPaneAt, widgetAdded, withPanel } from "@agentic-workspace/definition/layout.js";
 
 export const PROPOSE_PLAN_TOOL = "proposePlan";
 export const BUILD_PLAN_ACTION = "buildPlan";
@@ -27,7 +27,7 @@ export interface PlanWidget {
   readonly shows: string;
   /** Where it sits, as `writeApp` takes it, naming the plan's other widgets by name. */
   readonly at?: Readonly<Record<string, unknown>>;
-  /** Where it sits, as the card says it. */
+  /** Where it sits once the plan is laid out, as the card says it: a plain panel, in a pane with whom, or in a controller. */
   readonly where: string;
 }
 
@@ -45,13 +45,31 @@ export interface Plan {
 
 const quoted = (name: string) => `“${name}”`;
 
-/** Where an `at` puts a widget, in the Host's words. */
-function whereOf(at: Readonly<Record<string, unknown>> | undefined): string {
-  if (!at) return "Where a new panel goes";
-  if (typeof at["controller"] === "string") return `In a controller, ${at["controller"].replace("-", " ")}`;
-  if (typeof at["tabWith"] === "string") return `With ${quoted(at["tabWith"])}${at["pane"] ? ", as a pane" : ""}`;
-  const side = ({ left: "Left of", right: "Right of", top: "Above", bottom: "Below" } as Record<string, string>)[String(at["side"])] ?? String(at["side"]);
-  return `${side} ${at["of"] === "map" ? "the map" : quoted(String(at["of"]))}${at["pane"] ? ", in a new pane" : ""}`;
+/**
+ * Where a widget sits in the plan's whole layout, in the Host's words: in an edge pane, with whom and whether it opens
+ * expanded; in a controller and its place; in a pane with whom; tabbed with whom; or a plain panel and where its `at` put it. Read from the layout, as a later widget may make
+ * an earlier one's group a pane.
+ */
+function whereOf(layout: LayoutNode | undefined, name: string, at: Readonly<Record<string, unknown>> | undefined): string {
+  const others = (keys: readonly string[]) => keys.filter((key) => key !== name).map(quoted).join(", ");
+  const edge = edgeOf(layout, name);
+  if (edge) {
+    const with_ = others(edge.keys);
+    return `In the ${edge.side} pane${with_ ? `, with ${with_}` : ""}; it opens ${edge.collapsed ? "collapsed" : "expanded"}`;
+  }
+  const controller = controllersOf(layout).find((each) => each.keys.includes(name));
+  if (controller) {
+    const with_ = others(controller.keys);
+    return `In a controller, ${controller.corner.replace("-", " ")}${with_ ? `, with ${with_}` : ""}`;
+  }
+  const group = (node: LayoutNode | undefined): LayoutTabs | undefined => !node || "map" in node ? undefined
+    : "tabs" in node ? (node.tabs.includes(name) ? node : undefined) : node.parts.map(group).find(Boolean);
+  const tabs = group(layout);
+  if (tabs?.pane) return `In a pane with ${others(tabs.tabs)}`;
+  if (tabs && tabs.tabs.length > 1) return `Tabbed with ${others(tabs.tabs)}`;
+  if (!at || typeof at["side"] !== "string") return "Plain panel";
+  const side = ({ left: "left of", right: "right of", top: "above", bottom: "below" } as Record<string, string>)[at["side"]] ?? at["side"];
+  return `Plain panel, ${side} ${at["of"] === "map" ? "the map" : quoted(String(at["of"]))}`;
 }
 
 /** A stand-in widget for laying a plan out: only its key counts. */
@@ -72,7 +90,7 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
   const names: string[] = [];
   let laid: { readonly widgets: readonly Widget[]; readonly layout: LayoutNode | undefined } = { widgets: [], layout: undefined };
   const panes = new Map<string, string>();
-  const planned = widgets.map((entry, index): PlanWidget => {
+  const planned = widgets.map((entry, index): Omit<PlanWidget, "where"> => {
     const where = `widgets[${index}]`;
     const { name, shows, at, ...others } = (entry ?? {}) as Record<string, unknown>;
     if (Object.keys(others).length > 0) throw new Error(`${where} has ${Object.keys(others).map((each) => `"${each}"`).join(", ")}: give name, shows and at.`);
@@ -82,7 +100,7 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
     if (typeof shows !== "string" || !shows.trim() || shows.length > MAX_PLAN_SHOWS) throw new Error(`${where}.shows must say in a few words what it shows, at most ${MAX_PLAN_SHOWS} characters.`);
     let asked: Record<string, unknown> | undefined;
     if (at !== undefined && at !== null) {
-      if (typeof at !== "object" || Array.isArray(at)) throw new Error(`${where}.at is not {side, of, share?, pane?}, {tabWith, pane?} or {controller}.`);
+      if (typeof at !== "object" || Array.isArray(at)) throw new Error(`${where}.at is not {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
       asked = { ...(at as Record<string, unknown>) };
       for (const field of ["of", "tabWith"] as const) {
         const named = asked[field];
@@ -100,10 +118,13 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
       laid = { widgets: added.widgets, layout: added.layout };
     }
     names.push(own);
-    return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}), where: whereOf(asked) };
+    return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}) };
   });
   checkPanes(laid.layout, "The plan's layout");
-  return { id, mapId, intent: intent.trim(), starters: questions, widgets: planned, layout: describeLayout(laid.layout, quoted) };
+  return {
+    id, mapId, intent: intent.trim(), starters: questions, layout: describeLayout(laid.layout, quoted),
+    widgets: planned.map((widget) => ({ ...widget, where: whereOf(laid.layout, widget.name, widget.at) })),
+  };
 }
 
 /** The plan as the next turns read it: what the author was shown. */

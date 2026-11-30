@@ -44,9 +44,10 @@ export interface MapAppDefinition {
  * A workspace's arrangement, ours rather than a layout library's: the map once,
  * widgets by key in tab groups (the first tab shown) or panes, and splits
  * between them, each part with its share of the split in percent; and, taking
- * no room, controllers on the map's corners. The root is a split, or the map
- * alone with a controller: the map is always there and a layout without a
- * widget is no layout.
+ * no room, controllers on the map's corners. Outside them all, edge panes, one
+ * on each side of the app at most, full height. The root is a split, or the
+ * map alone with a controller or an edge pane: the map is always there and a
+ * layout without a widget is no layout.
  *
  * Containers only arrange: what a widget is stays its queries and Express.
  */
@@ -55,6 +56,8 @@ export interface LayoutMap {
   readonly map: true;
   /** Rows of icon buttons on the map's corners, each corner once: a click opens that panel over the map. */
   readonly controllers?: readonly LayoutController[];
+  /** The app's edge panes, each side once; held on the map as its controllers are, since the map is always there. */
+  readonly edges?: readonly LayoutEdgePane[];
   readonly share?: number;
 }
 /**
@@ -64,8 +67,17 @@ export interface LayoutMap {
 export interface LayoutTabs { readonly tabs: readonly string[]; readonly pane?: { readonly shown: string }; readonly share?: number }
 /** Which of its panels is open over the map is the user's, and not kept: each opens with the app, folded to its icon. */
 export interface LayoutController { readonly corner: MapCorner; readonly keys: readonly string[] }
-export const MAP_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+export const MAP_CORNERS = ["top-left", "top-right", "bottom-center", "bottom-left", "bottom-right"] as const;
 export type MapCorner = (typeof MAP_CORNERS)[number];
+/**
+ * A pane on an edge of the app, full height, outside the map and the panels around it: on the left, the app's far left;
+ * on the right, between them and the app's chat. Its icon rail shows one of its panels at a time, and folds the pane
+ * to the rail's width and back. It may hold one panel. `shown` and `collapsed` are how it opens; what the user's hand
+ * does to them after is theirs, never kept.
+ */
+export interface LayoutEdgePane { readonly side: EdgeSide; readonly keys: readonly string[]; readonly shown: string; readonly collapsed?: true }
+export const EDGE_SIDES = ["left", "right"] as const;
+export type EdgeSide = (typeof EDGE_SIDES)[number];
 /** Parts side by side (`row`) or one above another (`column`); a part is never split the same way as its parent. */
 export interface LayoutSplit { readonly split: "row" | "column"; readonly parts: readonly LayoutNode[]; readonly share?: number }
 
@@ -320,8 +332,9 @@ export function checkRefreshOn(value: unknown, at: string): RefreshOn[] | undefi
 /**
  * A layout as it will be saved: the map once, each key one of the app's
  * widgets and in it once, every split of two parts or more whose shares are
- * whole percents adding up to 100; a pane showing one of its own keys, and
- * controllers of at least one key, each on a corner of its own.
+ * whole percents adding up to 100; a pane showing one of its own keys,
+ * controllers of at least one key, each on a corner of its own, and edge panes
+ * of at least one key, one a side, each showing one of its own.
  */
 export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutNode {
   let maps = 0;
@@ -350,6 +363,22 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
       return { corner: corner as MapCorner, keys: keysAt(controller["keys"], `${where}.keys`) };
     });
   };
+  const edgesAt = (value: unknown, at: string): LayoutEdgePane[] => {
+    if (!Array.isArray(value) || value.length === 0) throw new AppDefinitionError(`${at} must be a list of {side, keys, shown, collapsed?}, one a side.`);
+    const sides = new Set<string>();
+    return value.map((pane, index) => {
+      const where = `${at}[${index}]`;
+      if (!isRecord(pane) || Object.keys(pane).some((name) => !["side", "keys", "shown", "collapsed"].includes(name))) throw new AppDefinitionError(`${where} is not {side, keys, shown, collapsed?}.`);
+      const { side, shown, collapsed } = pane;
+      if (typeof side !== "string" || !(EDGE_SIDES as readonly string[]).includes(side)) throw new AppDefinitionError(`${where}.side must be one of ${EDGE_SIDES.join(", ")}.`);
+      if (sides.has(side)) throw new AppDefinitionError(`${at} has a pane on the ${side} more than once: one edge pane a side.`);
+      sides.add(side);
+      const keys = keysAt(pane["keys"], `${where}.keys`);
+      if (typeof shown !== "string" || !keys.includes(shown)) throw new AppDefinitionError(`${where}.shown must be one of its keys: ${keys.map((key) => `"${key}"`).join(", ")}.`);
+      if (collapsed !== undefined && collapsed !== true) throw new AppDefinitionError(`${where}.collapsed must be true, or left out for a pane that opens expanded.`);
+      return { side: side as EdgeSide, keys, shown, ...(collapsed ? { collapsed: true as const } : {}) };
+    });
+  };
   const check = (node: unknown, at: string, share: boolean): LayoutNode => {
     if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group, a pane or a split.`);
     const { share: given, ...rest } = node;
@@ -357,10 +386,13 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
       throw new AppDefinitionError(share ? `${at}.share must be a whole percent of its split, from 1 to 99.` : `${at} is not in a split, so it has no share.`);
     }
     const shared = share ? { share: given as number } : {};
-    const { controllers, ...mapRest } = rest;
+    const { controllers, edges, ...mapRest } = rest;
     if (mapRest["map"] === true && Object.keys(mapRest).length === 1) {
       maps++;
-      return { map: true, ...(controllers === undefined ? {} : { controllers: controllersAt(controllers, `${at}.controllers`) }), ...shared };
+      return {
+        map: true, ...(controllers === undefined ? {} : { controllers: controllersAt(controllers, `${at}.controllers`) }),
+        ...(edges === undefined ? {} : { edges: edgesAt(edges, `${at}.edges`) }), ...shared,
+      };
     }
     const { pane, ...tabsRest } = rest;
     if (Array.isArray(tabsRest["tabs"]) && Object.keys(tabsRest).length === 1) {
@@ -389,8 +421,8 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   if (seen.size > MAX_OPEN_WIDGETS) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
   const lone = paneOfOne(layout);
   if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
-  if (!("split" in layout) && !("map" in layout && layout.controllers)) {
-    throw new AppDefinitionError("layout must set out at least one widget: split from the map, or in a controller on it.");
+  if (!("split" in layout) && !("map" in layout && (layout.controllers || layout.edges))) {
+    throw new AppDefinitionError("layout must set out at least one widget: split from the map, in a controller on it, or in an edge pane.");
   }
   return layout;
 }

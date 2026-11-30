@@ -89,18 +89,23 @@ hand's, and what it leaves, folds included, is the layout. A panel is a size con
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 
-Two containers only arrange, so a widget stays queries and Express. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
+Three containers only arrange, so a widget stays queries and Express. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
 headerless, and each of its panels draws the pane's icon rail beside itself, so it always shows one; it folds like a tab group, a pane still, and its rail
 adds to its least width (`PANE_RAIL`). A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
 map's own panel draws its icons on that corner and the one panel open over the map. Its widgets open with the app, folded; which one is open, like which
 panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
-workspace (`withControllers`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
+workspace (`withOffGrid`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
 has no size. Every `at` (`place.at`, `arrangePanels`, `draftWidget`, `arrangeWidgets`) also takes `pane: true` with a side, to
 start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
 pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
 out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; which container suits what is a
 preference both agents are told (`CONTAINER_USES`). A pane holds two panels or more, which is enforced: a write or move leaving one
-alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
+alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. An edge pane
+(`edges: [{side, keys, shown, collapsed?}]` on the map node, like the controllers) is outside the grid, full height: the page draws the left one before
+dockview's element and the right one after it, so it sits between the grid and the chat, at the screen's edge when there is no chat. It may hold one panel, one
+a side; its rail shows one panel at a time and collapses it to the rail's width. `{edge, collapsed?}` places into it, or, for a panel already there, shows it
+and opens the pane as asked (`movedPanel`); how it opens is saved. The user's hand on the rail goes to the workspace (`Workspace.edge`), never to the app's
+layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the

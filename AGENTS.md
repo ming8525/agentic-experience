@@ -95,9 +95,13 @@ Checked by `tests/map-turns.test.ts` unless named.
   checked against what is open, all or none; a refusal names the open panels, the panes and the controllers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
   conversation. The builder arranges the app's widgets through `draftWidget`'s `at` and `arrangeWidgets`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
-- Panes and controllers only arrange. A pane holds two panels or more: a lone one is refused, and one a close leaves
-  alone is a plain panel. Which panel a pane shows after opening, and which controller panel is open, is the
-  user's and never saved; a controller takes no room, so nothing goes beside it and it has no size (`tests/layout.test.ts`;
+- Panes, edge panes and controllers only arrange. A pane in the grid holds two panels or more: a lone one is refused,
+  and one a close leaves alone is a plain panel. An edge pane may hold one; there is at most one a side, full height,
+  the left at the app's far left and the right between the grid and the chat, never right of it. How an edge pane
+  opens, expanded or collapsed, is set by `at`, `arrangeWidgets` and `writeApp` and saved; the user's hand on its rail
+  is never saved, and the next turn is told it. Which panel a pane shows after opening, and which controller panel is
+  open, is the user's and never saved; a controller, on a corner of the map or its bottom center, takes no room, so
+  nothing goes beside it and it has no size, as nothing does beside an edge pane's panels (`tests/layout.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A widget's icon is a name from the Host's set (`WIDGET_ICONS`), refused otherwise with the set; the Host draws it,
   picks one when none is given, and draws no two of one pane or controller alike (`distinctIcons`; `tests/layout.test.ts`,

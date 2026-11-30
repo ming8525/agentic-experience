@@ -1103,6 +1103,88 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
+test("edge panes run the app's full height, the left at its far left and the right between the map and the chat; a rail click collapses, expands or switches a pane; a bottom-center controller opens above its icons, clear of the map's own controls and the panes", async ({ page }, testInfo) => {
+  const key = "agentic-workspace/app/edges";
+  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const widgets = [["types", "Cases by type"], ["fewest", "Fewest types"], ["top", "Top types"], ["where", "Where types are"]]
+    .map(([each, title]) => ({ key: each, title, purpose: "Which types are most common.", queries: query(title!), ui: list }));
+  await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widgets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "edges", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Edges", intent: "Help residents follow cases.", map, widgets,
+        layout: { map: true, controllers: [{ corner: "bottom-center", keys: ["where"] }], edges: [
+          { side: "left", keys: ["types", "fewest"], shown: "types" }, { side: "right", keys: ["top"], shown: "top" },
+        ] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?app=edges");
+
+  const left = page.getByRole("complementary", { name: "Left pane" });
+  const right = page.getByRole("complementary", { name: "Right pane" });
+  await expect(left.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(right.locator('.workspace-panel[data-panel="top"]'), "a pane of one").toContainText("BATTERY");
+  const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
+  const [body, chat, map] = [await box(page.locator(".map-app-body")), await box(page.locator(".map-app-chat")), await box(page.locator(".workspace-map"))];
+  // The left pane at the app's far left, full height; the right one between the map and the chat, never past it.
+  const [leftBox, rightBox] = [await box(left), await box(right)];
+  expect(leftBox.x).toBe(body.x);
+  expect(leftBox.height).toBeCloseTo(body.height, 0);
+  expect(map.x).toBeGreaterThanOrEqual(leftBox.x + leftBox.width - 1);
+  expect(rightBox.x).toBeGreaterThanOrEqual(map.x + map.width - 1);
+  expect(rightBox.x + rightBox.width).toBeLessThanOrEqual(chat.x + 1);
+  expect(rightBox.height).toBeCloseTo(body.height, 0);
+  await page.screenshot({ path: testInfo.outputPath("edges-1440x900.png") });
+
+  // A click on the shown panel's icon collapses the pane to its rail, and the map takes the room; again, it expands.
+  const rail = left.getByRole("navigation", { name: "Left pane panels" });
+  await rail.getByRole("button", { name: "Collapse Cases by type" }).click();
+  await expect(left.locator(".workspace-panel")).toHaveCount(0);
+  expect((await box(left)).width).toBeLessThanOrEqual(44);
+  await expect.poll(async () => (await box(page.locator(".workspace-map"))).width).toBeGreaterThan(map.width + 100);
+  await rail.getByRole("button", { name: "Expand Cases by type" }).click();
+  await expect(left.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
+  // A click on another icon shows that one instead.
+  await rail.getByRole("button", { name: "Fewest types" }).click();
+  await expect(left.getByRole("region", { name: "Fewest types" })).toBeVisible();
+  await expect(left.locator('.workspace-panel[data-panel="fewest"]')).toContainText("ROBBERY");
+  await expect(left.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
+  // Collapsed from a switched panel, it expands on any icon, showing that one.
+  await left.getByRole("button", { name: "Collapse the left pane" }).click();
+  await rail.getByRole("button", { name: "Cases by type" }).click();
+  await expect(left.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
+
+  // The bottom-center controller: its icons centred at the map's foot, its panel opening above them.
+  const controller = page.getByRole("toolbar", { name: "Widgets, bottom center" });
+  const offCentre = async () => {
+    const [bar, map] = [await box(controller), await box(page.locator(".workspace-map"))];
+    return Math.abs(bar.x + bar.width / 2 - (map.x + map.width / 2));
+  };
+  await expect.poll(offCentre).toBeLessThanOrEqual(2);
+  const bar = await box(controller);
+  await controller.getByRole("button", { name: "Where types are" }).click();
+  const over = page.locator(".map-controller-panel");
+  await expect(over.locator('.workspace-panel[data-panel="where"]')).toContainText("BATTERY");
+  const opened = await box(over);
+  expect(opened.y + opened.height).toBeLessThanOrEqual(bar.y + 1);
+  // Clear of the map's own controls and of the edge panes.
+  const overlaps = (one: { x: number; y: number; width: number; height: number }, other: typeof one) =>
+    one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
+  const own = await page.locator(".esri-ui .esri-component, arcgis-expand").evaluateAll((nodes) => nodes
+    .map((node) => node.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
+    .map(({ x, y, width, height }) => ({ x, y, width, height })));
+  expect(own.length).toBeGreaterThan(0);
+  for (const control of own) {
+    expect(overlaps(bar, control), "the controller clear of the map's own controls").toBe(false);
+  }
+  for (const pane of [await box(left), await box(right)]) {
+    expect(overlaps(bar, pane) || overlaps(opened, pane), "the controller clear of the edge panes").toBe(false);
+  }
+});
+
 test("the builder arranges widgets into a new pane and a controller, saved as the app's layout; the app's assistant places answers into the controller and the pane", async ({ page }) => {
   const key = "agentic-workspace/app/placing";
   const byType = (description: string) => ({ layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] });
@@ -1167,7 +1249,7 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
   // What the model was told: the containers, and how to place into them.
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
   expect(told).toContain('controller bottom-right(\\"where\\", \\"recount\\")');
-  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("A controller — at {controller: a corner}");
+  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("go in a controller: at {controller:");
 });
 
 /** The keys a stored layout opens. */
@@ -1287,7 +1369,8 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const first = builder.locator('[data-surface="builder-2"]');
   await expect(first.getByText("Two views, one below the other.")).toHaveCount(0);
   await expect(builder.getByText("Two views, one below the other.")).toBeVisible();
-  await expect(first.getByText("Below “Types”")).toBeVisible();
+  await expect(first.getByText("Plain panel", { exact: true })).toBeVisible();
+  await expect(first.getByText("Plain panel, below “Types”")).toBeVisible();
   await expect(first.getByText('column(“Types” 50%, “Years” 50%)', { exact: false })).toBeVisible();
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();

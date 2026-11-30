@@ -24,6 +24,11 @@
  * its icon again folds it back. Which one is open is the user's, kept here
  * only; placed or shown again by a turn, a panel in a controller opens.
  *
+ * Outside the grid, an edge pane runs the app's full height: the left one at its far left, the right one between the
+ * grid and the app's chat. Its icon rail shows one of its panels; a click on the one shown collapses the pane to the
+ * rail and back, a click on another shows that one. Neither is dockview's: the grid gets what room they leave. Where
+ * they stand is the layout's, and the user's hand on a rail is told back to the workspace (`Workspace.edge`).
+ *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
  * map view or a chart keeps its state wherever it is dragged. A panel is a
  * size container its surface fits: rows wrap, and its one chart or table
@@ -34,8 +39,8 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
-import { distinctIcons, type LayoutNode, type LayoutTabs, type WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
-import { controllerKeys, controllersOf, fittedLayout, normalLayout, sameLayout, withControllers } from "@agentic-workspace/definition/layout.js";
+import { distinctIcons, type EdgeSide, type LayoutNode, type LayoutTabs, type WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
+import { controllersOf, edgesOf, fittedLayout, normalLayout, offGridKeys, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
 import { CONTAINER_ICON_PATHS, WIDGET_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import type { Workspace, WorkspacePanel } from "./ui/workspace.js";
@@ -157,6 +162,41 @@ function Controllers() {
   </div>;
 }
 
+/**
+ * The edge pane on `side`, if the layout has one: its rail on the app's edge, and, expanded, the panel it shows beside
+ * it, at a width of its own.
+ */
+function EdgePane({ side }: { readonly side: EdgeSide }) {
+  const { workspace } = useContext(SlotsContext)!;
+  const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
+  const pane = edgesOf(state.layout).find((each) => each.side === side);
+  const members = pane ? pane.keys.flatMap((key) => state.panels.find((each) => each.key === key) ?? []) : [];
+  const shown = members.find((member) => member.key === pane?.shown) ?? members[0];
+  if (!pane || !shown) return null;
+  const icons = distinctIcons(members.map((member) => member.icon));
+  const name = `${side === "left" ? "Left" : "Right"} pane`;
+  const collapsed = pane.collapsed === true;
+  return <aside className="edge-pane" data-side={side} data-collapsed={collapsed || undefined} aria-label={name}>
+    <nav className="edge-pane-rail" aria-label={`${name} panels`}>
+      {members.map((member, index) => <IconButton
+        key={member.key} label={member.key === shown.key ? `${collapsed ? "Expand" : "Collapse"} ${member.title}` : member.title}
+        aria-current={member.key === shown.key ? "true" : undefined} aria-expanded={member.key === shown.key ? !collapsed : undefined}
+        onClick={() => workspace.edge(side, member.key === shown.key ? { collapsed: !collapsed } : { shown: member.key })}
+      ><PanelIcon icon={icons[index]!} /></IconButton>)}
+    </nav>
+    {collapsed ? null : <section className="workspace-pane-body" aria-label={shown.title}>
+      <header className="workspace-pane-head">
+        <span>{shown.title}</span>
+        <span className="edge-pane-buttons">
+          <IconButton label={`Collapse the ${side} pane`} onClick={() => workspace.edge(side, { collapsed: true })}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
+          <IconButton label={`Close ${shown.title}`} onClick={() => workspace.close(shown.key)}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
+        </span>
+      </header>
+      <PanelBody panel={shown} />
+    </section>}
+  </aside>;
+}
+
 const COMPONENTS = { map: MapPanel, answer: AnswerPanel };
 
 /**
@@ -199,8 +239,8 @@ function holdMap(api: DockviewApi): void {
  */
 interface Synced { seq: number; arranging: boolean; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
 
-/** The arrangement dockview shows, every panel kept, with the controllers the workspace has on its map. */
-const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>) => withControllers(layoutOf(api.toJSON(), () => true), workspace.getState().layout);
+/** The arrangement dockview shows, every panel kept, with the controllers and edge panes the workspace has. */
+const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>) => withOffGrid(layoutOf(api.toJSON(), () => true), workspace.getState().layout);
 
 /** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
 function target(api: DockviewApi, workspace: Workspace<unknown>) {
@@ -216,8 +256,8 @@ function target(api: DockviewApi, workspace: Workspace<unknown>) {
  */
 function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): void {
   const state = workspace.getState();
-  // A controller's panels are drawn over the map, never by dockview.
-  const held = controllerKeys(state.layout);
+  // A controller's panels are drawn over the map, and an edge pane's beside the grid, never by dockview.
+  const held = offGridKeys(state.layout);
   const fresh = state.panels.filter((panel) => !held.includes(panel.key) && !api.getPanel(panel.key));
   let laidOut = false;
   // The layout as the room it has now draws it: fitted, unfolding again as the workspace grows.
@@ -328,13 +368,14 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       if (folded && dragged.length === 0 && sameLayout(shownLayout(api, room), fitted)) return;
       room.arranged(shownLayout(api, room), "hand", dragged);
       if (!watching) return;
-      const layout = withControllers(layoutOf(api.toJSON(), watching.isWidget), watching.layout);
+      const layout = withOffGrid(layoutOf(api.toJSON(), watching.isWidget), watching.layout);
       const size = { width: api.width, height: api.height };
       if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isWidget), size))) watching.onChange(layout);
     });
-    // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes.
+    // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes. An edge
+    // pane's rail tells the workspace itself.
     const touch = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest(".workspace-panel, .workspace-map"))) touched = true;
+      if (!(event.target instanceof Element && event.target.closest(".workspace-panel, .workspace-map, .edge-pane"))) touched = true;
     };
     const settle = () => { if (touched) { touched = false; read(); } };
     // A drag names the panel it moved: only that one is put where it is by the hand.
@@ -352,7 +393,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
 
   return (
     <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode }}>
-      <div ref={element} style={{ display: "contents" }}><DockviewReact
+      <div className="workspace-frame"><EdgePane side="left" /><div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}
         components={COMPONENTS}
@@ -366,7 +407,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
           });
           setApi(event.api);
         }}
-      /></div>
+      /></div><EdgePane side="right" /></div>
     </SlotsContext.Provider>
   );
 }

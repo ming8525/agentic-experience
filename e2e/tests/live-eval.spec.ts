@@ -8,8 +8,10 @@
  * Each case starts on a fresh /build, opens its map, and sends its request (or
  * takes the first idea). A turn that writes no app gets one fixed follow-up, so
  * every run ends written or says it did not. What is recorded is the process,
- * not quality: widgets set out and on demand and what each draws, the panes
- * and controllers they are in (`containers`), the ones
+ * not quality: widgets set out and on demand and what each draws, the edge
+ * panes (each side's and how it opens), grid panes and controllers (by
+ * place) they are in (`containers`), the map's width share as it opens and
+ * with its edge panes expanded and collapsed, the ones
  * that did not open, those the widget agent made none of (`notMade`, with
  * why), the builder's tool calls, time, the model usage the dev
  * build keeps (`window.modelUsage`, numbers only), what the checks refused,
@@ -212,8 +214,9 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   progress.step = "read the result";
   const settledMs = Date.now() - started;
 
-  const panels = await pane.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
-    key: node.getAttribute("data-panel"),
+  // What a drawn panel draws, by key.
+  const drawn = (scope: ReturnType<Page["locator"]>) => scope.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
+    key: node.getAttribute("data-panel")!,
     draws: {
       chart: node.querySelectorAll(".a2ui-vega-chart").length,
       table: node.querySelectorAll(".a2ui-table-scroll").length,
@@ -224,21 +227,85 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       stat: node.querySelectorAll(".a2ui-stat").length,
     },
   })));
-  // Containers: panes by their rails, the panels in them; controllers by their bars, the widgets folded in each, which
-  // draw no panel until opened.
+  type Drawn = Awaited<ReturnType<typeof drawn>>[number];
+  // The grid's panels: those dockview draws around the map, plain or in a grid pane.
+  const grid = await drawn(pane.locator(".workspace"));
+  const inGridPanes = await pane.locator(".workspace .workspace-pane .workspace-panel[data-panel]").count();
+  // Edge panes as they open: the side, how many widgets, collapsed or expanded. Each member is shown in turn to read what
+  // it draws, then the pane is left as it opened: in Design the hand changes nothing saved.
+  const edgePanes = pane.locator(".edge-pane");
+  const edges: { side: string; widgets: number; collapsed: boolean; panels: Drawn[] }[] = [];
+  for (const edge of await edgePanes.all()) {
+    const side = (await edge.getAttribute("data-side"))!;
+    const collapsed = (await edge.getAttribute("data-collapsed")) !== null;
+    const icons = edge.locator(".edge-pane-rail button");
+    const shownAt = await icons.evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute("aria-current") === "true"));
+    const panels: Drawn[] = [];
+    const expanded = async () => (await edge.getAttribute("data-collapsed")) === null;
+    for (let index = 0; index < await icons.count(); index += 1) {
+      // Another icon shows that one, expanding the pane; the one shown expands it when collapsed.
+      if (index !== shownAt || !await expanded()) await icons.nth(index).click();
+      await expect(edge.locator(".workspace-panel[data-panel]")).toHaveCount(1);
+      panels.push(...await drawn(edge));
+    }
+    // Back as it opened: showing what it showed, collapsed if it was.
+    if (await icons.nth(shownAt).getAttribute("aria-current") !== "true") await icons.nth(shownAt).click();
+    if (collapsed) await icons.nth(shownAt).click();
+    edges.push({ side, widgets: await icons.count(), collapsed, panels });
+  }
+  // Controllers by their place, each widget opened in turn to read what it draws, then folded.
+  const controllers: { position: string; widgets: number; panels: Drawn[] }[] = [];
+  for (const controller of await pane.locator(".map-controller").all()) {
+    const position = (await controller.getAttribute("data-corner"))!;
+    const icons = controller.locator(".map-controller-icons button");
+    const panels: Drawn[] = [];
+    for (let index = 0; index < await icons.count(); index += 1) {
+      await icons.nth(index).click();
+      await expect(controller.locator(".map-controller-panel .workspace-panel[data-panel]")).toHaveCount(1);
+      panels.push(...await drawn(controller));
+      await icons.nth(index).click();
+    }
+    controllers.push({ position, widgets: await icons.count(), panels });
+  }
+  const panels = [...grid, ...edges.flatMap((edge) => edge.panels), ...controllers.flatMap((controller) => controller.panels)];
   const containers = {
-    // Each panel of a pane draws its rail; only the one shown is visible, so a visible rail is a pane.
-    panes: await pane.locator(".workspace-pane-rail").filter({ visible: true }).count(),
-    inPanes: await pane.locator(".workspace-pane .workspace-panel[data-panel]").count(),
-    controllers: await pane.locator(".map-controller-icons").count(),
-    inControllers: await pane.locator(".map-controller-icons button").count(),
+    gridPanes: await pane.locator(".workspace .workspace-pane-rail").filter({ visible: true }).count(),
+    inGridPanes,
+    edges: edges.map(({ side, widgets, collapsed }) => ({ side, widgets, collapsed })),
+    inEdges: edges.reduce((sum, edge) => sum + edge.widgets, 0),
+    controllers: controllers.map(({ position, widgets }) => ({ position, widgets })),
+    inControllers: controllers.reduce((sum, controller) => sum + controller.widgets, 0),
   };
-  // Plain panels: drawn beside the map, in no pane; the map's share of the workspace's width.
-  const plain = panels.length - containers.inPanes;
+  // Plain panels: drawn in the grid beside the map, in no pane.
+  const plain = grid.length - inGridPanes;
+  // The main views — charts, tables, rankings and lists — and whether every one sits in a controller.
+  const main = (each: Drawn) => each.draws.chart + each.draws.table + each.draws.list > 0;
+  const mainKeys = panels.filter(main).map((each) => each.key);
+  const inControllers = controllers.flatMap((controller) => controller.panels.map((each) => each.key));
+  const mainAllInControllers = mainKeys.length > 0 && mainKeys.every((key) => inControllers.includes(key));
+  // The map's share of the workspace's width as it opens, and with every edge pane expanded, then collapsed.
   const box = async (selector: string) => (await pane.locator(selector).first().boundingBox()) ?? { width: 0, height: 0 };
-  const [workspace, mapBox] = [await box(".workspace"), await box(".workspace-map")];
-  const mapShare = workspace.width ? Math.round((100 * mapBox.width) / workspace.width) : 100;
-  const mapHeightShare = workspace.height ? Math.round((100 * mapBox.height) / workspace.height) : 100;
+  const shares = async () => {
+    const [frame, mapBox] = [await box(".workspace-frame"), await box(".workspace-map")];
+    return { width: frame.width ? Math.round((100 * mapBox.width) / frame.width) : 100, height: frame.height ? Math.round((100 * mapBox.height) / frame.height) : 100 };
+  };
+  const setEdges = async (collapsed: boolean) => {
+    for (const edge of await edgePanes.all()) {
+      if (((await edge.getAttribute("data-collapsed")) !== null) !== collapsed) await edge.locator('.edge-pane-rail button[aria-current="true"]').click();
+    }
+    await page.waitForTimeout(300);
+  };
+  const opened = await shares();
+  const mapShare = opened.width, mapHeightShare = opened.height;
+  let expandedShare = mapShare, collapsedShare = mapShare;
+  if (edges.length > 0) {
+    await setEdges(false); expandedShare = (await shares()).width;
+    await setEdges(true); collapsedShare = (await shares()).width;
+    for (const edge of edges) {
+      const element = pane.locator(`.edge-pane[data-side="${edge.side}"]`);
+      if (!edge.collapsed) await element.locator('.edge-pane-rail button[aria-current="true"]').click();
+    }
+  }
   const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
   const failed = await builder.locator(".builder-summary-notes li").allTextContents();
   // Folded steps have no inner text: read their text content.
@@ -264,7 +331,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       startersAndWidgets: await summary(".builder-summary-starters"),
     },
     widgets: {
-      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain }, mapShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
+      open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
+      mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
     },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
@@ -276,7 +344,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       // A planned widget not made holds the intent and starters back until the builder gives them again.
       heldBack: notMade.some((each) => each.tool === "writeApp"),
       // Written from the plan built, every widget it named made: writeApp refuses names that differ, so the count tells.
-      matched: plannedWidgets !== undefined && panels.length + containers.inControllers + onDemand.length === plannedWidgets && notMade.length === 0,
+      matched: plannedWidgets !== undefined && grid.length + containers.inEdges + containers.inControllers + onDemand.length === plannedWidgets && notMade.length === 0,
     },
     errors,
     ms: { turn: turnMs, settled: settledMs },
@@ -305,12 +373,17 @@ function summarise(runs: readonly unknown[]) {
     failed: mean(list, (run) => run.widgets.failed),
     notMade: mean(list, (run) => run.widgets.notMade),
     widgets: mean(list, (run) => run.widgets.open + run.widgets.onDemand),
-    panes: mean(list, (run) => run.widgets.containers.panes),
-    inPanes: mean(list, (run) => run.widgets.containers.inPanes),
-    controllers: mean(list, (run) => run.widgets.containers.controllers),
+    left: mean(list, (run) => (run.widgets.containers.edges.some((edge) => edge.side === "left") ? 1 : 0)),
+    right: mean(list, (run) => (run.widgets.containers.edges.some((edge) => edge.side === "right") ? 1 : 0)),
+    inEdges: mean(list, (run) => run.widgets.containers.inEdges),
+    gridPanes: mean(list, (run) => run.widgets.containers.gridPanes),
+    controllers: mean(list, (run) => run.widgets.containers.controllers.length),
     inControllers: mean(list, (run) => run.widgets.containers.inControllers),
     plain: mean(list, (run) => run.widgets.containers.plain),
+    mainInControllers: mean(list, (run) => (run.widgets.mainAllInControllers ? 1 : 0)),
     mapShare: mean(list, (run) => run.widgets.mapShare),
+    expandedShare: mean(list, (run) => run.widgets.expandedShare),
+    collapsedShare: mean(list, (run) => run.widgets.collapsedShare),
     mapHeightShare: mean(list, (run) => run.widgets.mapHeightShare),
     charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
     lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),

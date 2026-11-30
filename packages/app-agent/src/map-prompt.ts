@@ -47,8 +47,8 @@ const PANEL_RULES: readonly string[] = [
   + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
   + " something else. Words, a question back or a set of choices stay in the chat, without place.",
   "Where a panel goes is yours to choose when it matters: place.at puts it on a side of the map or of an open panel, with"
-  + " the share of that part it takes, in a new pane, as a tab beside one, or in a controller on a corner of the map; without at,"
-  + " the app puts it. arrangePanels moves open panels, into and out of panes and controllers,"
+  + " the share of that part it takes, in a new pane, as a tab beside one, in an edge pane of the app, or in a controller on the map;"
+  + " without at, the app puts it. arrangePanels moves open panels, into and out of panes, edge panes and controllers, collapses or expands an edge pane,"
   + " or gives one a width or height. The turn tells you how the workspace is arranged; say where a panel is only as that or a tool's reply"
   + " has it. Leave panels the user moved where they put them unless they ask. A panel the user closed stays closed"
   + " unless they ask for it again.",

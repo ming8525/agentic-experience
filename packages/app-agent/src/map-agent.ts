@@ -25,7 +25,7 @@
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import {
-  MAP_CORNERS, MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
+  EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
@@ -76,7 +76,9 @@ const AT_PARAMETER = {
   type: "object",
   description: "Where the panel goes: {side, of, share?, pane?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
     + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it`
-    + ` as a tab beside an open panel, in its pane when it is in one; {controller} puts it in the controller on a corner of the map. With pane: ${NEW_PANE}`
+    + " as a tab beside an open panel, in its pane when it is in one; {edge} puts it in the edge pane on that side of the app, full"
+    + " height, made if there is none, and shows it there, the pane collapsed to its rail with collapsed: true, expanded with false,"
+    + ` else as it is; {controller} puts it in the controller at that place on the map. With pane: ${NEW_PANE}`
     + " place puts one panel, so it starts a pane only with tabWith; arrangePanels moves several in one call.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
@@ -84,7 +86,9 @@ const AT_PARAMETER = {
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, which the others given the same at in this call join; with tabWith: make that panel's group a pane." },
     tabWith: { type: "string", description: "The key of an open panel, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
-    controller: { type: "string", enum: [...MAP_CORNERS], description: "A corner of the map: in the controller there, made if there is none." },
+    edge: { type: "string", enum: [...EDGE_SIDES], description: "A side of the app: in the edge pane there, made if there is none." },
+    collapsed: { type: "boolean", description: "With edge: collapse the pane to its icon rail (true) or expand it (false); an open panel given its own edge again stays there." },
+    controller: { type: "string", enum: [...MAP_CORNERS], description: "A place on the map: in the controller there, made if there is none." },
   },
   additionalProperties: false,
 };
@@ -249,7 +253,7 @@ function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
     description: "Move or resize open workspace panels: a side of the map or of another panel, a new pane, a tab beside one or in its pane,"
-      + " a controller on a corner of the map, or a width or height."
+      + " an edge pane of the app (or collapse or expand one, giving a panel in it its own edge), a controller on the map, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
     func: async (args: unknown) => {
