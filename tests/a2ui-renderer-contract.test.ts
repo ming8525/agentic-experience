@@ -17,6 +17,7 @@ import test from "node:test";
 import { getValue, MessageProcessor, NodeResolver } from "@a2ui/web_core/v1_0";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { CommonSchemas, composeCatalog, inLocale, z } from "@agentic-workspace/a2ui/catalog.js";
+import { sized } from "@agentic-workspace/a2ui/chart.js";
 import { createSendUi, SurfaceRefusal } from "@agentic-workspace/a2ui/express.js";
 
 const V = "1.0" as const;
@@ -99,6 +100,18 @@ test("a binding is a JSON Pointer that cannot filter, and a built node follows l
   processor.processMessages([{ version: V, updateDataModel: { surfaceId, path: "/x", value: "X" } }]);
   assert.equal(getValue(resolver.rootNode)?.toJSON()["text"], "X", "a built node stopped tracking data writes");
   resolver.dispose();
+});
+
+test("a single view's axis over whole four-digit numbers reads them as years: labelled whole, ticks a year apart at least; a format the spec gives stays", () => {
+  const years = { mark: "line", data: { values: [2010, 2011, 2012, 2013, 2014, 2015].map((year, i) => ({ Year: year, count: 10 + i })) },
+    encoding: { x: { field: "Year", type: "quantitative" }, y: { field: "count", type: "quantitative" } } };
+  // Wide, Vega would tick every half year, and "d" label both ticks of a year alike.
+  const wide = sized(years, 1200, 240) as { width: number; encoding: Record<string, { axis?: unknown }> };
+  assert.equal(wide.width, 1200);
+  assert.deepEqual(wide.encoding["x"]!.axis, { format: "d", tickMinStep: 1 });
+  assert.equal(wide.encoding["y"]!.axis, undefined, "counts are not years");
+  const formatted = sized({ ...years, encoding: { ...years.encoding, x: { ...years.encoding.x, axis: { format: "%Y" } } } }, 1200, 240) as typeof wide;
+  assert.deepEqual(formatted.encoding["x"]!.axis, { format: "%Y" });
 });
 
 test("a DynamicValue property resolves bindings nested in an object; a plain object property leaves them literal", () => {

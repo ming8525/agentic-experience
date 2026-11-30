@@ -107,3 +107,32 @@ export const CHART: CatalogPart = {
     "Its title is the chart's heading: do not repeat it as a Heading or Text above the chart.",
   ].join(" "),
 };
+
+/** A spec of several views, which sizes itself. */
+export const composed = (spec: Record<string, unknown>) => ["facet", "repeat", "concat", "hconcat", "vconcat"].some((key) => key in spec);
+
+/**
+ * A single view's quantitative axes whose values are all whole numbers of four digits — years, most often — labelled
+ * whole ("2010"), as a table's cells are; Vega would group them ("2,010"). Ticks a year apart at least, so a wide chart
+ * never puts one at a fraction of a year, labelled as the year again. An axis format the spec gives stays.
+ */
+function wholeYears(spec: Record<string, unknown>): Record<string, unknown> {
+  const encoding = spec["encoding"] as Record<string, Record<string, unknown> | undefined> | undefined;
+  const values = (spec["data"] as { values?: unknown } | undefined)?.values;
+  if (!encoding || !Array.isArray(values) || values.length === 0) return spec;
+  const fourDigits = (field: unknown) => typeof field === "string"
+    && values.every((row) => { const value = (row as Record<string, unknown> | null)?.[field]; return Number.isInteger(value) && Math.abs(value as number) >= 1000 && Math.abs(value as number) < 10000; });
+  const axes = Object.fromEntries(Object.entries(encoding).map(([channel, encoded]) => {
+    if ((channel !== "x" && channel !== "y") || !encoded || encoded["type"] !== "quantitative" || !fourDigits(encoded["field"])) return [channel, encoded];
+    const axis = encoded["axis"];
+    if (axis === null || (axis && typeof axis === "object" && "format" in axis)) return [channel, encoded];
+    return [channel, { ...encoded, axis: { ...(axis as object | undefined), format: "d", tickMinStep: 1 } }];
+  }));
+  return { ...spec, encoding: axes };
+}
+
+/** A single view at `width` and `height`, padding included, its years whole; a composed one sizes itself. */
+export function sized(spec: Record<string, unknown>, width: number, height: number): Record<string, unknown> {
+  if (composed(spec)) return spec;
+  return { width, height, autosize: { type: "fit", contains: "padding" }, ...wholeYears(spec) };
+}
