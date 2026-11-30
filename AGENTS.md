@@ -54,6 +54,8 @@ Each names its check; `(no check yet)` marks one without.
   names this Portal as owner; others are asked anonymously (`e2e/tests/sign-in.spec.ts`). Those
   requests are POSTed, as hosted servers refuse the header's preflight on `f=pbf` URLs (no check
   yet).
+- A map card's thumbnail is fetched with the token as that header and drawn through an object URL;
+  no `<img>` is given a portal address (`tests/web-maps.test.ts`, `e2e/tests/conversation.spec.ts`).
 
 ### Stored apps
 
@@ -141,7 +143,7 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   that Save waits while either is held back.
 - The widget-authoring agent drafts widgets on a still session, given only the definition and the
   author's instructions (also `tests/map-session.test.ts`).
-- Choosing a map or opening an app makes no model request. Nothing done in Preview reaches the draft
+- Choosing a map or opening an app makes no model request. Nothing done in Live reaches the draft
   or a model, except an answer the author explicitly references.
 
 ## Map tool conventions
@@ -196,7 +198,8 @@ A reply must let the model repair a mistake and never let it believe something f
   (`table.ts`, `TableView.tsx`).
 - pnpm only: a second lockfile loads a second signals copy and the renderer stops reacting
   (`tests/lockfile.test.ts`).
-- Theme answers only through `--a2ui-*` variables; check them on `/dev/gallery`.
+- Theme answers only through `--a2ui-*` variables; check them on `/dev/gallery`. The Builder's chrome has its own
+  theme (`--builder-*`, `styles.css`), which never reaches an answer or the app it previews.
 
 ## Tests
 

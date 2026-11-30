@@ -5,6 +5,7 @@
   "type": "module",
   "description": "The browser half: sign-in, in-document navigation, the page chrome.",
   "exports": {
+    "./model/BrandMark.js": "./src/model/BrandMark.tsx",
     "./model/ModelConnection.js": "./src/model/ModelConnection.tsx",
     "./styles.css": "./src/styles.css",
     "./*.js": "./src/*.ts"

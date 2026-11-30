@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { searchMyWebMaps, webMapQuery } from "@agentic-workspace/web/portal/web-maps.js";
+import { fetchThumbnail, searchMyWebMaps, webMapQuery } from "@agentic-workspace/web/portal/web-maps.js";
 
 const TOKEN = "tok-123.secret";
 const CHICAGO = "6ff29945e7264bb8a07bf2f6668a0588";
@@ -32,13 +32,18 @@ test("asks who is signed in, then searches their web maps newest first, with the
   const { fetch, seen } = portal([
     { username: "merrick_devext" },
     { results: [
-      { id: CHICAGO, title: "ChicagoCr", owner: "merrick_devext", modified: 1_700_000_000_000, access: "public" },
+      { id: CHICAGO, title: "ChicagoCr", owner: "merrick_devext", modified: 1_700_000_000_000, access: "private", thumbnail: "thumbnail/map.png" },
       { id: "not-an-item-id", title: "dropped" },
     ] },
+    new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "Content-Type": "image/png" } }),
   ]);
   const maps = await searchMyWebMaps({ portal: "https://devext.arcgis.com/", token: TOKEN, fetch });
 
-  assert.deepEqual(maps, [{ id: CHICAGO, title: "ChicagoCr", owner: "merrick_devext", modified: 1_700_000_000_000, access: "public" }]);
+  assert.deepEqual(maps, [{ id: CHICAGO, title: "ChicagoCr", owner: "merrick_devext", modified: 1_700_000_000_000, access: "private", thumbnail: "thumbnail/map.png" }]);
+  // A private map's thumbnail: fetched with the header and drawn from the image, never from a URL an <img> would load.
+  const image = await fetchThumbnail({ portal: "https://devext.arcgis.com", token: TOKEN, map: maps[0]!, fetch });
+  assert.equal(image?.type, "image/png");
+  assert.equal(seen[2]!.url.href, `https://devext.arcgis.com/sharing/rest/content/items/${CHICAGO}/info/thumbnail/map.png`);
   assert.equal(seen[0]!.url.href, "https://devext.arcgis.com/sharing/rest/community/self?f=json");
   const search = seen[1]!.url;
   assert.equal(search.origin + search.pathname, "https://devext.arcgis.com/sharing/rest/search");
@@ -52,6 +57,15 @@ test("asks who is signed in, then searches their web maps newest first, with the
     assert.ok(!request.url.href.includes(TOKEN), "the token never goes in a URL");
     assert.ok(!request.url.searchParams.has("token"));
   }
+});
+
+test("a thumbnail is one file under the item's info, and only an image is drawn", async () => {
+  const { fetch, seen } = portal([{ error: { code: 403, message: "no" } }]);
+  for (const thumbnail of ["../../community/self", "thumbnail/x.png?token=a", "https://elsewhere.example/x.png", undefined]) {
+    assert.equal(await fetchThumbnail({ portal: "https://devext.arcgis.com", token: TOKEN, map: { id: CHICAGO, ...(thumbnail ? { thumbnail } : {}) }, fetch }), null);
+  }
+  assert.equal(seen.length, 0, "nothing is asked for a name that is not a thumbnail");
+  assert.equal(await fetchThumbnail({ portal: "https://devext.arcgis.com", token: TOKEN, map: { id: CHICAGO, thumbnail: "thumbnail/a.png" }, fetch }), null);
 });
 
 test("a keyword is one quoted phrase, so it cannot widen the query", async () => {

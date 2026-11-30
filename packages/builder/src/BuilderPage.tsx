@@ -10,9 +10,11 @@
  * author arranges there is the app's layout. Its workspace takes the whole
  * width beside the conversation, as near the app's own as the page allows; how
  * its widgets are set out — being made, not opened, on demand — is said in the
- * app's summary above the conversation, where one on demand is put back. Preview runs the app as its users
- * will, a new conversation each time it is entered, and nothing done there is
- * written to the draft; a builder write while previewing goes back to Design.
+ * app's summary above the conversation, where one on demand is put back. Live,
+ * a toggle in the header, runs the app as its users will, a new conversation
+ * each time it is turned on, with the app's chat open in place of the
+ * builder's; nothing done there is written to the draft. Referencing an answer
+ * there, or a builder write, goes back to Design and the builder's chat.
  *
  * Maps are bound on the portal the author signed in to; the saved definition
  * still records that portal, so the app JSON is unchanged. What the builder
@@ -44,6 +46,7 @@ import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
 import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
+import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { addressOf, followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
 import type { BuilderDraft } from "./agent/builder-agent.js";
@@ -54,9 +57,18 @@ import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
-/** What decides "saved": the definition as it would be written, compared as text. */
+/**
+ * What decides "saved": the definition as it would be written, compared as text. Keys are sorted, as the draft and
+ * `parseDefinition` may write one object's keys in another order (a map node's `share` and `controllers`); lists keep theirs.
+ */
 function savedForm(definition: Pick<MapAppDefinition, "map" | "intent" | "guidance" | "title" | "catalogs" | "starters" | "widgets" | "layout">): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? null });
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? null }, sortedKeys);
+}
+
+function sortedKeys(_key: string, value: unknown): unknown {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : value;
 }
 
 type BuilderSurface = AnswerSurface<ReactCatalogComponent>;
@@ -87,8 +99,17 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [problem, setProblem] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<{ example: AnswerExample; mapId: string; parts: DraftParts } | null>(null);
-  /** Which mode the app is shown in, and the preview's runs so far: each time it is entered is a new one. */
+  /** Which mode the app is shown in, and Live's runs so far: each time it is turned on is a new one. */
   const [mode, setMode] = useState<{ readonly previewing: boolean; readonly run: number }>({ previewing: false, run: 0 });
+  /** The map chip, which the map modal gives focus back to. */
+  const mapChip = useRef<HTMLButtonElement>(null);
+  /** An answer referenced in Live: the composer takes focus once Design and the builder's chat are back. */
+  const focusComposer = useRef(false);
+  useEffect(() => {
+    if (mode.previewing || !focusComposer.current) return;
+    focusComposer.current = false;
+    composer.current?.focus();
+  }, [mode.previewing]);
   /** How the Design view has set the widgets out, while it is shown. */
   const [designStatus, setDesignStatus] = useState<DesignStatus | null>(null);
   const composer = useRef<HTMLInputElement>(null);
@@ -205,48 +226,71 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const saveState = !binding
     ? "No map yet"
     : saved === null ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
+  const whyNotSave = binding && !openedMap ? "The map must load before the app can be saved."
+    : binding && !intent.trim() ? "Ask the builder for a draft before saving the app."
+      : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined;
+  const live = !!preview && mode.previewing;
+  const mapLabel = openedMap?.title ?? (mapFailed ? "Could not load" : binding ? "Loading…" : "Choose a map");
 
   return (
     <main className="builder">
-      <header className="map-app-head builder-head">
-        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</a>
-        <input
-          className="builder-title"
-          type="text"
-          disabled={busy}
-          aria-label="App title"
-          value={title}
-          maxLength={MAX_TITLE_CHARACTERS}
-          placeholder={openedMap?.title ?? "Untitled app"}
-          onChange={(event) => update({ title: event.target.value })}
-        />
-        <div className="builder-map">
-          <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={picking} disabled={busy} onClick={() => setPicking(!picking)}>
-            Map: {openedMap?.title ?? (mapFailed ? "Could not load" : binding ? "Loading…" : "Choose a map")} ▾
+      <header className="map-app-head builder-head a2ui-light">
+        <div className="builder-head-app">
+          <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark /><span className="wordmark-text">Agentic App Builder</span></a>
+          <input
+            className="builder-title"
+            type="text"
+            disabled={busy}
+            aria-label="App title"
+            value={title}
+            maxLength={MAX_TITLE_CHARACTERS}
+            placeholder={openedMap?.title ?? "Untitled app"}
+            onChange={(event) => update({ title: event.target.value })}
+          />
+          <button ref={mapChip} type="button" className="map-chip" aria-label={`Map: ${mapLabel}`} title={`Map: ${mapLabel}. Choose another`} aria-haspopup="dialog" aria-expanded={picking} disabled={busy} onClick={() => setPicking(true)}
+            data-state={openedMap ? "ready" : mapFailed ? "failed" : binding ? "loading" : "none"}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5l4-1.5 5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5zM5.5 2v10.5M10.5 3.5V14" /></svg>
+            <span>{mapLabel}</span>
           </button>
-          {picking && <MapPicker connection={connection} current={binding?.itemId ?? null} onChoose={chooseMap} onClose={() => setPicking(false)} />}
         </div>
-        <span className={dirty && saved !== null ? "builder-state is-dirty" : "builder-state"} role="status">{saveState}</span>
-        <button
-          type="button"
-          className="primary-button"
-          disabled={!canSave}
-          title={binding && !openedMap ? "The map must load before the app can be saved."
-            : binding && !intent.trim() ? "Ask the builder for a draft before saving the app."
-              : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined}
-          onClick={save}
-        >
-          Save
-        </button>
-        {appId && !dirty
-          ? <a className="text-button" href={addressOf(`/?app=${appId}`)} onClick={followLink}>Open app</a>
-          : <span className="text-button is-disabled" aria-disabled="true" title="Save first; the app opens as it was saved.">Open app</span>}
-        <ConnectionBadge connection={connection} />
+        <div className="builder-head-actions">
+          <button
+            type="button"
+            className="live-toggle"
+            aria-pressed={live}
+            disabled={!preview || busy}
+            title={!preview ? "Ask the builder for a draft before trying the app."
+              : live ? "Back to Design: the app as it will be saved: arrange its widgets. Closing one keeps it in the app, on demand. Buttons do nothing there; try them in Live."
+                : "Try the app as its users will, in a new conversation each time. Nothing done here is saved."}
+            onClick={() => setMode((now) => now.previewing ? { ...now, previewing: false } : { previewing: true, run: now.run + 1 })}
+          >
+            <span className="live-toggle-light" aria-hidden="true" />
+            Live
+          </button>
+          <button
+            type="button"
+            className="primary-button save-button"
+            disabled={!canSave}
+            aria-label={`Save (${saveState})`}
+            title={whyNotSave ? `${saveState}. ${whyNotSave}` : saveState}
+            data-state={!binding ? "none" : saved === null ? "new" : dirty ? "dirty" : "saved"}
+            onClick={save}
+          >
+            Save
+            <span className="save-dot" aria-hidden="true" />
+          </button>
+          <span className="visually-hidden" role="status">{saveState}</span>
+          {appId && !dirty
+            ? <a className="shell-icon-button" href={addressOf(`/?app=${appId}`)} onClick={followLink} aria-label="Open saved app" title="Open saved app"><OpenIcon /></a>
+            : <span className="shell-icon-button is-disabled" role="link" aria-disabled="true" aria-label="Open saved app" title="Save first; the app opens as it was saved."><OpenIcon /></span>}
+          <ConnectionBadge connection={connection} />
+        </div>
+        {picking && <MapPicker connection={connection} current={binding?.itemId ?? null} returnFocus={mapChip} onChoose={chooseMap} onClose={() => setPicking(false)} />}
       </header>
       {problem && <p className="dialogue-error builder-problem" role="alert">{problem}</p>}
       {fit && <p className="builder-map-fit" role="note">{fit}</p>}
-      <div className="builder-body">
-        <section className="builder-conversation" aria-label="Build the app">
+      <div className={live ? "builder-body is-live" : "builder-body"}>
+        <section className="builder-conversation" aria-label="Build the app" hidden={live}>
           {intent.trim() && <div className="builder-summary">
             <p className="builder-summary-title">{effectiveTitle || "Untitled app"}</p>
             <p className="builder-summary-intent">{intent.trim()}</p>
@@ -279,25 +323,22 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             earlier={earlier}
           />
         </section>
-        <section className="builder-preview" aria-label={preview ? mode.previewing ? "Preview" : "Design" : binding ? "Selected map" : "Default map"}>
-          {preview && <div className="builder-modes" role="group" aria-label="Show the app">
-            <button type="button" aria-pressed={!mode.previewing} disabled={busy} title="The app as it will be saved: arrange its widgets. Closing one keeps it in the app, on demand. Buttons do nothing here; try them in Preview."
-              onClick={() => setMode((now) => ({ ...now, previewing: false }))}>Design</button>
-            <button type="button" aria-pressed={mode.previewing} disabled={busy} title="Try the app as its users will, in a new conversation each time. Nothing done here is saved."
-              onClick={() => setMode((now) => ({ previewing: true, run: now.run + 1 }))}>Preview</button>
-          </div>}
+        <section className="builder-preview" aria-label={preview ? live ? "Live" : "Design" : binding ? "Selected map" : "Default map"}>
           {binding ? <MapApp
             key={binding.itemId}
             source={preview ?? binding}
             connection={connection}
-            chat="collapsible"
+            chatOpen={live}
             run={mode.run}
             review={{
               disabled: busy || !openedMap,
+              // Back to Design, with the answer referenced in the builder's composer.
               select: (answer) => {
                 if (!openedMap || busy) return;
                 setSelected({ example: answer, mapId: openedMap.itemId, parts });
-                composer.current?.focus();
+                focusComposer.current = true;
+                setMode((now) => now.previewing ? { ...now, previewing: false } : now);
+                if (!mode.previewing) composer.current?.focus();
               },
             }}
             // What the author arranges in Design is the app's layout: written at once, with no model and no card.
@@ -312,6 +353,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       </div>
     </main>
   );
+}
+
+/** "Open in a new tab": a box with an arrow leaving it. */
+function OpenIcon() {
+  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4" /></svg>;
 }
 
 /**

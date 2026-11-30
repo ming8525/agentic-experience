@@ -84,7 +84,7 @@ test("a failed private map or layer ends loading without signing out; retry work
   await expect(error).toContainText("cannot access this map");
   await page.getByRole("textbox", { name: "App title" }).fill("Changed before the map loaded");
   await expect(page.getByRole("button", { name: /^Map: Could not load/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   expect(await page.evaluate((key) => sessionStorage.getItem(key), CREDENTIAL_KEY)).not.toBeNull();
 
@@ -96,10 +96,10 @@ test("a failed private map or layer ends loading without signing out; retry work
 
   denyLayer = false;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^Map: / })).toHaveText(/^Map: (?!Loading|Could not load)/);
+  await expect(page.getByRole("button", { name: /^Map: / })).toHaveAccessibleName(/^Map: (?!Loading|Could not load)/);
   await expect(error).toHaveCount(0);
 
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Save \(/ })).toBeEnabled();
 
   // An unanswered item has a deadline too: the SDK Portal request otherwise uses timeout: 0.
   await page.goto("/build");
@@ -114,7 +114,7 @@ test("a failed private map or layer ends loading without signing out; retry work
   await error.getByRole("button", { name: "Retry", exact: true }).click();
   const ideas = page.getByRole("button", { name: "Explore app ideas" });
   await expect(ideas).toBeEnabled();
-  await expect(page.getByRole("region", { name: "Preview", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Live", exact: true })).toHaveCount(0);
 
   // Start another load with an unanswered item, then change away while it is pending.
   await page.reload();

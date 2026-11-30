@@ -93,25 +93,14 @@ function Shell() {
   if (gallery) return <Suspense><AnswerGallery /></Suspense>;
   if (onLogin || !connection.ready) {
     return (
-      <main className="map-app">
-        <header className="map-app-head">
-          <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</span>
-        </header>
+      <main className="login-main">
         <LoginPage
           connection={connection}
-          eyebrow="AI agent-powered"
-          headline="Describe an app, and it is built"
-          blurb={<>
-            <p>
-              Agentic App Builder turns what you say in natural language into an app's instructions and widgets on
-              your web map, giving you an Agentic App that runs at once and keeps evolving as you ask.
-            </p>
-            <ol className="login-steps">
-              <li><strong>Describe</strong><span>Say what the app is for and who uses it, in your own words.</span></li>
-              <li><strong>Generate</strong><span>Agents write its instructions and widgets on your web map.</span></li>
-              <li><strong>Run and evolve</strong><span>Open it at once, and keep refining it by asking.</span></li>
-            </ol>
-          </>}
+          headline="Agentic App Builder"
+          blurb={<p>
+            Describe an app in your own words, and agents write its instructions and widgets on your web map. It runs at
+            once, and keeps evolving as you ask.
+          </p>}
         />
       </main>
     );

@@ -4,8 +4,10 @@
  * Two portal REST calls: who the token belongs to, then their web maps, newest
  * first. The token travels the way the model transport sends it — in the
  * `X-Esri-Authorization` header — and never in a URL, where it would land in
- * history, logs and referrers. Thumbnails are left out for the same reason: a
- * private item's thumbnail is only reachable with the token in its URL.
+ * history, logs and referrers. A thumbnail is fetched the same way and drawn
+ * from the image it returned (`fetchThumbnail`), never from its portal address,
+ * as an `<img>` cannot send a header and a private item's would need the token
+ * in its URL.
  */
 
 import { normalizePortal } from "../auth/portal.js";
@@ -18,6 +20,8 @@ export interface WebMapSummary {
   readonly modified: number;
   /** "private", "shared", "org" or "public". The web map uses the sign-in; its layer services are loaded anonymously. */
   readonly access: string;
+  /** The item's thumbnail, as the portal names it under the item's `info/`: e.g. `thumbnail/map.png`. */
+  readonly thumbnail?: string;
 }
 
 export interface WebMapSearch {
@@ -47,13 +51,15 @@ function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-async function call(search: WebMapSearch, url: URL, what: string): Promise<Record<string, unknown>> {
+/** One portal request, the token in its header; a redirect is refused, so the header never follows one elsewhere. */
+async function request(search: Pick<WebMapSearch, "token" | "fetch" | "signal">, url: URL, what: string): Promise<Response> {
   const fetch = search.fetch ?? globalThis.fetch.bind(globalThis);
   let response: Response;
   try {
     response = await fetch(url.href, {
       headers: { "X-Esri-Authorization": `Bearer ${search.token}` },
       credentials: "omit",
+      redirect: "error",
       referrerPolicy: "no-referrer",
       ...(search.signal ? { signal: search.signal } : {}),
     });
@@ -62,6 +68,11 @@ async function call(search: WebMapSearch, url: URL, what: string): Promise<Recor
     throw new PortalSearchError(`The portal could not be reached for ${what}.`);
   }
   if (!response.ok) throw new PortalSearchError(`The portal answered ${what} with HTTP ${response.status}.`);
+  return response;
+}
+
+async function call(search: WebMapSearch, url: URL, what: string): Promise<Record<string, unknown>> {
+  const response = await request(search, url, what);
   let body: Record<string, unknown> | null;
   try {
     body = record(await response.json());
@@ -107,6 +118,27 @@ export async function searchMyWebMaps(search: WebMapSearch): Promise<WebMapSumma
       owner: typeof item["owner"] === "string" ? item["owner"] : username,
       modified: typeof item["modified"] === "number" ? item["modified"] : 0,
       access: typeof item["access"] === "string" ? item["access"] : "unknown",
+      ...(typeof item["thumbnail"] === "string" && THUMBNAIL.test(item["thumbnail"]) ? { thumbnail: item["thumbnail"] } : {}),
     }];
   });
+}
+
+/** A thumbnail's name under the item's `info/`: one file in `thumbnail/`, nothing that climbs out or adds a query. */
+const THUMBNAIL = /^thumbnail\/[\w.\- ]+$/;
+
+export interface ThumbnailRequest extends Pick<WebMapSearch, "portal" | "token" | "fetch" | "signal"> {
+  readonly map: Pick<WebMapSummary, "id" | "thumbnail">;
+}
+
+/** A web map's thumbnail as an image, fetched with the token in its header, for an object URL to draw; null if it has none. */
+export async function fetchThumbnail(thumbnail: ThumbnailRequest): Promise<Blob | null> {
+  const { map } = thumbnail;
+  if (!map.thumbnail || !THUMBNAIL.test(map.thumbnail) || !/^[0-9a-f]{32}$/i.test(map.id)) return null;
+  const portal = normalizePortal(thumbnail.portal);
+  if (!portal) throw new PortalSearchError(`"${thumbnail.portal}" is not a portal address.`);
+  const url = new URL(`${portal.rest}/content/items/${map.id}/info/${map.thumbnail.split("/").map(encodeURIComponent).join("/")}`);
+  const response = await request(thumbnail, url, "a thumbnail");
+  const image = await response.blob();
+  // Portal REST reports a refusal as JSON with HTTP 200; only an image is drawn.
+  return image.type.startsWith("image/") ? image : null;
 }
