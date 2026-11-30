@@ -58,7 +58,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
-  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
+  checkPanelAt, checkPanelSize, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
   withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -98,7 +98,8 @@ const AT_SCHEMA = {
   type: "object",
   description: "{side, of, share?, pane?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
     + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it as a tab beside one, in its pane`
-    + " when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none.",
+    + " when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none. Widgets asked in one call"
+    + " with the same {side, of, share?, pane: true} share that one pane.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string" },
@@ -319,6 +320,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     }
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
+    const paneStarted = new Map<string, string>();
+    const at0 = (at: PanelAt | undefined) => (at && "pane" in at && at.pane ? JSON.stringify(at) : undefined);
     try {
       places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, draft.get().layout, key, `widgets[${index}].at`)));
     } catch (error) {
@@ -335,7 +338,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       // Made side by side, two new ones may choose one key; a new one opens with the app where it was asked to go, or
       // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
       // A part the place names that went meanwhile places it as if none was named.
-      const at = places[index];
+      // Ones asked together with the same new pane share it: the first written starts it, the rest join it.
+      const shared = at0(places[index]);
+      const starter = shared ? paneStarted.get(shared) : undefined;
+      const at = starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : places[index];
       const usable = usableAt(draft.get().layout, at, outcome.widget.key);
       const written = revised
         ? (() => {
@@ -346,6 +352,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         : widgetAdded(draft.get(), outcome.widget, { ...PLACING, ...(usable ? { at: usable } : {}) });
       const { widget } = written;
       draft.update({ widgets: written.widgets, layout: written.layout });
+      if (shared && !paneStarted.has(shared)) paneStarted.set(shared, widget.key);
       const opens = layoutKeys(written.layout).includes(widget.key);
       return {
         ...outcome,
@@ -438,7 +445,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           ...PART_SCHEMAS,
           widgets: {
             type: "array", minItems: 1, maxItems: MAX_WIDGETS,
-            items: { ...WIDGET_ENTRY, properties: { ...WIDGET_ENTRY.properties, key: { type: "string", description: "One of the app's widgets: alone, to keep it; with instructions, to change it." } } },
+            items: { ...WIDGET_ENTRY, properties: {
+              ...WIDGET_ENTRY.properties,
+              key: { type: "string", description: "One of the app's widgets: alone, to keep it; with instructions, to change it." },
+              at: { ...AT_SCHEMA, description: `Where a new one opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+            } },
             description: "The widgets the app opens with: instructions for a new one, or the key of one the app has to keep.",
           },
           say: { type: "string", description: "One short sentence shown when the app is written, in the author's language." },
