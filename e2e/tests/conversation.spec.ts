@@ -1177,7 +1177,7 @@ function layoutKeysOf(layout: unknown): string[] {
 test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
   const ideas = "Explore app ideas";
   const directions = [
-    { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood.", shows: ["Incidents per type", "Incidents by year"] },
+    { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood.", shows: ["Incidents per type", "Incidents by year", "Incidents by hour", "Busiest blocks", "Arrest share"] },
     { title: "Reporter case lookup", description: "Let reporters find a report by number and locate it on the map.", shows: ["Latest reports"] },
   ];
   const stubs = await stub(page, { privateMap: true, model: [

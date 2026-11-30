@@ -54,7 +54,7 @@ import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
   APP_CATALOGS, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
@@ -318,6 +318,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (have.length + asked.length - keys.length > MAX_WIDGETS) {
       return `${tool} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
     }
+    // A new one opens with the app: refused before any is made, rather than made and then refused by the layout's check.
+    const opening = layoutKeys(draft.get().layout).length + asked.length - keys.length;
+    if (opening > MAX_OPEN_WIDGETS) {
+      const reason = tooManyOpen(opening);
+      reportRefusal({ conversation: "builder", agent: "builder", tool, reason });
+      return `${tool} was refused: ${reason}`;
+    }
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
     const paneStarted = new Map<string, string>();
@@ -404,6 +411,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const keys = entries.flatMap(({ key }) => key ?? []);
       if (new Set(keys).size < keys.length) throw new Error("widgets names one widget more than once.");
       if (entries.length > MAX_WIDGETS) throw new Error(`widgets has ${entries.length} entries; an app has at most ${MAX_WIDGETS}.`);
+      const opening = entries.filter(({ instructions, key }) => instructions && !key).length
+        + layoutKeys(now.layout).filter((key) => entries.some((entry) => entry.key === key)).length;
+      if (opening > MAX_OPEN_WIDGETS) throw new Error(tooManyOpen(opening));
       if (!map.port && entries.some(({ instructions }) => instructions)) throw new Error("the map is still opening, so no widget can be made yet. Try again once it has.");
       checkDrawnWith(parts.catalogs, own.filter((widget) => entries.some(({ instructions, key }) => !instructions && key === widget.key)),
         "Keep those catalogs, or give the widget instructions so it is made again, or leave it out.");

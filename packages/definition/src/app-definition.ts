@@ -145,6 +145,16 @@ export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
 export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_PANEL_TITLE = 60;
 export const MAX_WIDGETS = 12;
+/**
+ * The most widgets an app opens with, on demand ones apart. Each is made by its own run of the widget agent (about 1.3
+ * requests and 12k input tokens, side by side) and asks the map again whenever the app opens; at 1440×900 the map keeps
+ * half the workspace with two or three panels in sight beside it and a pane and a controller of a few each.
+ */
+export const MAX_OPEN_WIDGETS = 8;
+
+/** Why an app may not open with `count` widgets, naming the limit and the way out. */
+export const tooManyOpen = (count: number) => `the app would open with ${count} widgets; it opens with at most ${MAX_OPEN_WIDGETS}.`
+  + " Ask for fewer, or take some out of the opening layout to on demand, where the app's assistant still opens one when a user asks for it.";
 export const MAX_WIDGET_QUERIES = 8;
 export const MAX_WIDGET_PURPOSE = 240;
 export const MAX_WIDGET_UI = 16000;
@@ -376,6 +386,7 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   };
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
+  if (seen.size > MAX_OPEN_WIDGETS) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
   const lone = paneOfOne(layout);
   if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
   if (!("split" in layout) && !("map" in layout && layout.controllers)) {

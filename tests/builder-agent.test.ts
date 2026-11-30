@@ -15,7 +15,7 @@ import { UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspace/builder/
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { checkLayout, MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkLayout, MAX_INTENT_CHARACTERS, MAX_OPEN_WIDGETS, MAX_TITLE_CHARACTERS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { CRIMES, createFakeMap } from "./support/fake-map.js";
 
@@ -351,7 +351,7 @@ test("the opening can brainstorm only for the currently open map and only once",
   assert.deepEqual(model.boundTools, ["offerAppIdeas"], "brainstorming cannot propose or change the app");
 });
 
-test("an idea offer cannot supply its own button action", async () => {
+test("an idea offer cannot supply its own button action, and names the widgets its direction opens with, as many as it needs", async () => {
   const { state, access } = draft();
   const model = new ScriptedModel([{ calls: "offerAppIdeas", args: {
     question: "Which direction?", ideas: [{ title: "Look up a report", description: "Find a report by number.", action: UNDO_CHANGE_ACTION }],
@@ -359,6 +359,12 @@ test("an idea offer cannot supply its own button action", async () => {
   const agent = createBuilderAgent({ draft: access, model });
   await assert.rejects(agent.generate({ surfaceId: "builder-1", userText: "Explore app ideas", history: [], exploreIdeas: true }), /invalid app ideas/);
   assert.equal(state.intent, "", "nothing is written");
+  // A direction names as many widgets as it opens with, up to what an app opens with.
+  const shows = (count: number) => [{ title: "Patrol overview", description: "Help officers see where and when incidents happen.", shows: Array.from({ length: count }, (_, i) => `View ${i + 1}`) }];
+  const offer = (count: number) => createBuilderAgent({ draft: access, model: new ScriptedModel([{ calls: "offerAppIdeas", args: { question: "Which direction?", ideas: shows(count) } }]) })
+    .generate({ surfaceId: "builder-1", userText: "Explore app ideas", history: [], exploreIdeas: true });
+  assert.equal((await offer(5)).ideas![0]!.shows.length, 5);
+  await assert.rejects(offer(MAX_OPEN_WIDGETS + 1), /invalid app ideas/);
 });
 
 test("the author is told when the app's model sees the map only in part — which layers and how — and when it is too large to see at all; nothing when it sees it whole", async () => {
@@ -434,6 +440,9 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { calls: "draftWidget", args: { widgets: [{ instructions: "丁", at: { side: "left", of: "map", pane: true } }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [{ key: "types" }, { instructions: "甲", at: { side: "left", of: "map", pane: true } }, { instructions: "乙", at: { side: "left", of: "map", pane: true } }, { instructions: "丙", at: { controller: "bottom-left" } }] } },
     widgetMade("crimes", "Primary_Ty", "first"), widgetMade("crimes", "Primary_Ty", "second"), widgetMade("crimes", "Arrest", "third"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "戊" }] } },
+    { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [...Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ key: `w${i}` })), { instructions: "戊" }] } },
+    { says: "最多八个。" },
   ], { intent: INTENT, port });
 
   await runner.ask("加一个各类型案件数的组件");
@@ -474,6 +483,16 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   await runner.ask("重写，左边放一个面板组");
   assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at starts a pane no other widget in this call joins: a pane holds two widgets or more\. To start one, give the same \{side, of, share\?, pane: true\} at to two or more widgets in one call; or give one \{tabWith: an open widget, pane: true\}/);
   assert.equal(describeLayout(state.layout), 'row(pane("first", "second"; showing "first") 24%, map 36% with controller bottom-left("third"), "types" 40%)', "the pane left with one by the rewrite is a plain panel");
+
+  // An app opens with at most MAX_OPEN_WIDGETS: one more is refused before any is made, naming the limit.
+  state.widgets = Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ ...state.widgets[0]!, key: `w${i}`, title: `W${i}` }));
+  state.layout = { split: "row", parts: [{ map: true, share: 60 }, { tabs: state.widgets.map((widget) => widget.key), share: 40 }] };
+  const was = structuredClone(state.layout);
+  await runner.ask("再加一个");
+  const limit = `the app would open with ${MAX_OPEN_WIDGETS + 1} widgets; it opens with at most ${MAX_OPEN_WIDGETS}\\. Ask for fewer, or take some out of the opening layout to on demand`;
+  assert.match(model.seen.join("\n"), new RegExp(`draftWidget was refused: ${limit}`));
+  assert.match(model.seen.join("\n"), new RegExp(`writeApp was not accepted[^]*What is wrong: ${limit}`));
+  assert.deepEqual(state.layout, was, "nothing made, nothing moved");
 });
 
 test("widgets asked for together are made side by side, each by its own run of the app's assistant and written as soon as it is made, as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {
