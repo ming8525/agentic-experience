@@ -229,6 +229,17 @@ two runs per case, all 16 recorded): 2–4 widgets per app (mean 2.7, none faile
 2.7); no pane, no controller. One `writeApp` call and no placement refusal in every run. The map kept 54–70% of the
 workspace's width (mean 62) and 70–100% of its height (mean 93).
 
+Planned before written (11-30, `c3709bd`, not yet rated; the script builds the first plan, and in the second repeat
+asks one change first — a view added or dropped, by case; two analyst cases ask for six or seven views): all 20
+runs wrote an app, one `writeApp` call each; 19 matched their plan, the other (chicago-analyst-1) planned 7 and made
+6, one not made for want of a time of day in the dates. Plans per run 1.6 (one in the first repeat, two after a
+change, three once after an intent over 400 characters was refused). On the eight cases of `2c2628a`: 2.5 widgets
+per app (2.7), plain panels 2.3 (2.7), a pane in 2 of 16 runs (0), no controller (0); builder requests 4.9 per run
+(1.4), widget agent 3.2 requests and 28k input tokens (3.6, 32k). The analyst cases: 6–8 widgets, every run with
+panes (two or three), no controller, widget agent 10.5 requests and 95k input tokens. The map kept under half the
+workspace's width in two of them: chicago-analyst-1 (49% wide, 61% high: a stats panel above it, a year chart
+across the bottom) and cities-analyst-2 (45% wide, full height: a pane on each side).
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
