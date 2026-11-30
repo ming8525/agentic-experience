@@ -203,6 +203,8 @@ export interface BuilderTurnOutcome {
   readonly ideas?: readonly AppIdea[];
   /** A new app's plan, drawn as the turn's surface. */
   readonly plan?: Plan;
+  /** The turn read the open map's data. */
+  readonly read?: boolean;
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
@@ -215,6 +217,9 @@ export interface BuilderAgent {
 
 const NO_MAP = "No web map is open, so there is nothing to describe yet. Tell the author to choose a web map with the Map button in the header; do not call this tool again until they have.";
 const NO_DRAFT = `The app has no intent yet, so it is written whole first: call ${WRITE_APP_TOOL} with its parts and the widgets it opens with.`;
+/** The reads that look at the map's data, as a plan must first. */
+const DATA_READS: readonly string[] = [VALUES_TOOL];
+const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} on the fields the app's widgets would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
 const OTHER_MAP = `The app was written for another web map. The author may keep it for this one, with the card the map change drew; otherwise it is written whole again: call ${WRITE_APP_TOOL} with its parts and the widgets it opens with, keeping what still fits.`;
 
 interface Submission {
@@ -227,6 +232,10 @@ interface Submission {
   readonly attempts: Attempts;
   readonly called: string[];
   plan?: Plan;
+  /** The turn read the map's data, with a read that was not refused. */
+  read?: boolean;
+  /** A plan's widgets that were not made, and why: the Host tells the author. */
+  readonly dropped: { readonly name: string; readonly problem: string }[];
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -242,11 +251,14 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   }
 
   /** Why a tool that writes one part cannot yet, or undefined: there is an app, written for the map open. */
+  /** The app has been written: it has an intent, or widgets whose intent and starters were held back (`writeWhole`). */
+  const written = () => !!draft.get().intent || draft.get().widgets.length > 0;
+
   function notYet(name: string): string | undefined {
     const map = draft.map();
     if (!map) return `${name} was refused: ${NO_MAP}`;
-    const { intent, writtenFor } = draft.get();
-    if (!intent) return `${name} was refused: ${NO_DRAFT}`;
+    const { writtenFor } = draft.get();
+    if (!written()) return `${name} was refused: ${NO_DRAFT}`;
     if (writtenFor !== map.itemId) return `${name} was refused: ${OTHER_MAP}`;
     return undefined;
   }
@@ -316,7 +328,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
    * Asks the app's assistant for each widget asked — new, or one to change by key — all at once, and writes each to
    * the draft as it is made. Every one written ends the turn (`Submission.drafted`).
    */
-  async function draftWidgets(asked: readonly WidgetEntry[], submission: Submission, tool = DRAFT_WIDGET_TOOL): Promise<string> {
+  async function draftWidgets(asked: readonly WidgetEntry[], submission: Submission, tool = DRAFT_WIDGET_TOOL, dropped?: Submission["dropped"]): Promise<string> {
     const map = draft.map()!;
     const port = map.port;
     if (!port) return `${tool} was refused: the map is still opening. Try again once it has.`;
@@ -395,6 +407,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const outcome = await makeWidget({ ...map!, port: port! }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) {
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
+        dropped?.push({ name: asked[index]!.name ?? instructions, problem: outcome.problem });
         return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
       }
       // Made side by side, two new ones may choose one key; a new one opens with the app where it was asked to go, or
@@ -452,10 +465,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const map = draft.map();
     if (!map) return `${WRITE_APP_TOOL} was refused: ${NO_MAP}`;
     const now = draft.get();
-    const own = now.intent && now.writtenFor === map.itemId ? now.widgets : [];
+    const own = written() && now.writtenFor === map.itemId ? now.widgets : [];
     let entries = widgetEntries(args);
+    const planned = !written();
     // A new app is written only from the plan the author built: its widgets, by name, in its order, where it put them.
-    if (!now.intent && now.widgets.length === 0) {
+    if (planned) {
       try {
         if (!plan) throw new Error(`a new app is written only from a plan the author built: propose one with ${PROPOSE_PLAN_TOOL}, and write it once they click ${BUILD_PLAN_LABEL}.`);
         if (!plan.built) throw new Error(`the author has not built the latest plan (${plan.plan.id}): wait for them to click ${BUILD_PLAN_LABEL} on its card, or propose a changed plan with ${PROPOSE_PLAN_TOOL}.`);
@@ -499,8 +513,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const lines = [
       `Wrote the app "${parts.title}" for this map; the Design view shows it.`,
       ...(kept.size > asked.filter(({ key }) => key).length ? [`It keeps: ${widgetKeys()}.`] : []),
-      ...(asked.length > 0 ? [await draftWidgets(asked, submission, WRITE_APP_TOOL)] : []),
+      ...(asked.length > 0 ? [await draftWidgets(asked, submission, WRITE_APP_TOOL, planned ? submission.dropped : undefined)] : []),
     ];
+    // The intent and starters were written for the plan's widgets: one not made, they would promise what it showed. They
+    // are held back, so the app has no intent, and Save waits, until they are given again knowing it.
+    if (submission.dropped.length > 0) {
+      draft.update({ intent: "", starters: [] });
+      const names = submission.dropped.map(({ name }) => `“${name}”`).join(", ");
+      lines.push(`Not made: ${names}, so the intent and starters you gave, written for the plan, are held back: the app has no intent until`
+        + ` you give them again with setIntent and setStarters, promising nothing ${names} would have shown. The author is told which was not made and why.`);
+    }
     if (asked.length === 0) submission.ended = true;
     if (submission.ended) submission.said = sentenceOf(args) ?? "";
     return lines.join("\n\n");
@@ -555,8 +577,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         const map = draft.map();
         let text: string;
         if (!map) text = `${PROPOSE_PLAN_TOOL} was refused: ${NO_MAP}`;
-        else if (draft.get().intent || draft.get().widgets.length > 0) {
+        else if (written()) {
           text = `${PROPOSE_PLAN_TOOL} was refused: the app is written; change its parts with their tools, or write it whole again with ${WRITE_APP_TOOL}.`;
+        } else if (!turn.read && !submission.read) {
+          text = submission.attempts.refuse(PROPOSE_PLAN_TOOL, new Error(UNREAD));
         } else {
           try {
             const plan = checkPlan(args, turn.surfaceId.replace(/^builder-/, "p"), map.itemId);
@@ -740,8 +764,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Values are read, not guessed, and a catalog's fields described: the map package's own tools, over the turn's
     // still session of this map, which nothing else uses.
     const readTools = reads?.tools({
-      onCalled: (name, text) => {
+      onCalled: (name, text, ok) => {
         called.push(name);
+        if (ok && DATA_READS.includes(name)) submission.read = true;
         report(name, text);
       },
     }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") ?? [];
@@ -793,7 +818,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
-      const submission: Submission = { surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], ended: false };
+      const submission: Submission = { surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], ended: false };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({
         ...turn, map, ...parts, elsewhere: map !== null && parts.intent !== "" && writtenFor !== map.itemId,
@@ -806,10 +831,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         reads?.dispose();
       }
       // A surface, or the app written whole, came with its sentence; widgets drafted alone, with the app's assistant's.
-      const text = submission.said !== undefined ? submission.said
+      const said = submission.said !== undefined ? submission.said
         : submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ") : lastText(result.messages as BaseMessage[]).trim();
+      // A plan's widget not made is told to the author by the Host, whatever the builder says of it.
+      const text = [said, ...submission.dropped.map(({ name, problem }) => `“${name}” was not made: ${problem}`)].filter(Boolean).join("\n\n");
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
-      return { text, surface: submission.surface ?? [], called: submission.called, ...(submission.plan ? { plan: submission.plan } : {}) };
+      return {
+        text, surface: submission.surface ?? [], called: submission.called,
+        ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.read ? { read: true } : {}),
+      };
     },
   };
 }

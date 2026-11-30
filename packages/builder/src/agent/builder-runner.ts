@@ -90,6 +90,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   let plans: { readonly plan: Plan; readonly surfaceId: string }[] = [];
   let built: string | undefined;
   const latestPlan = () => plans.at(-1);
+  // The maps whose data this conversation read, which a plan is made from.
+  let read = new Set<string>();
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
   const mapChanges = createMapChanges();
@@ -144,7 +146,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     for (const { plan, surfaceId } of plans) {
       surfaces.get(surfaceId)?.ingest(planState(surfaceId, {
         // Built, it builds again only once the app it wrote is undone.
-        fresh: built !== plan.id || !draft.get().intent, latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle,
+        fresh: built !== plan.id || (!draft.get().intent && draft.get().widgets.length === 0), latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle,
       }));
     }
     for (const state of changes.states(draft.get())) {
@@ -164,6 +166,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     offer = undefined;
     plans = [];
     built = undefined;
+    read = new Set();
     transcript.clear();
   }
 
@@ -212,7 +215,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const sourceMap = draft.map()?.itemId;
       const latest = latestPlan();
       const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
-      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, ...context, ...(plan ? { plan } : {}) });
+      const outcome = await agent.agent.generate({
+        userText: text, history, surfaceId, ...context, ...(plan ? { plan } : {}), ...(sourceMap && read.has(sourceMap) ? { read: true } : {}),
+      });
+      if (outcome.read && sourceMap) read.add(sourceMap);
       let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
       if (outcome.surface.length > 0) {
         const view = options.createSurface();

@@ -1267,6 +1267,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const widgets = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
   const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
     { call: "offerAppIdeas", args: { ideas: [direction], question: "Which direction?" } },
+    { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } },
     planned(two, "Two views, one below the other."),
     planned(three, "Arrests added, in a corner of the map."),
     write, ...widgets, write, ...widgets,
@@ -1295,7 +1296,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const second = builder.locator('[data-surface="builder-3"]');
   await expect(second.getByText("In a controller, top right")).toBeVisible();
   await expect(first.getByRole("button", { name: "Build this" })).toBeDisabled();
-  expect(JSON.stringify(stubs.modelRequests[2]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
 
   // Built: the plan's widgets, where it put them, as one change.
   await second.getByRole("button", { name: "Build this" }).click();
@@ -1328,7 +1329,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
-      plan,
+      { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } }, plan,
       write(longPurpose, "Here is a draft."), typesMade(),
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
@@ -1376,8 +1377,8 @@ test("a draft is planned, then written whole when the author builds the plan, an
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
   await planned.getByRole("button", { name: "Build this" }).click();
   await expect(page.getByText("Here is a draft.")).toBeVisible();
-  expect(stubs.modelRequests, "the plan's, the builder's, and the app's assistant's making its widget").toHaveLength(3);
-  expect(JSON.stringify(stubs.modelRequests[1]!.body.input)).toContain("The author says: Build this");
+  expect(stubs.modelRequests, "the read's, the plan's, the builder's, and the app's assistant's making its widget").toHaveLength(4);
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("The author says: Build this");
 
   // Written, with nothing to apply: Design shows it with the widget, on the map already opened for browsing; Save is the confirmation.
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
@@ -1426,7 +1427,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
-  const told = JSON.stringify(stubs.modelRequests[7]!.body.input);
+  const told = JSON.stringify(stubs.modelRequests[8]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 
@@ -1438,7 +1439,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(preview).toHaveCount(0);
   await expect(browsing.locator(".esri-view-surface")).toBeVisible();
   await expect(save).toBeDisabled();
-  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(8);
+  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(9);
   await edit.fill("Write it again."); await edit.press("Enter");
   await expect(page.getByText("Written again.")).toBeVisible();
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
@@ -1462,7 +1463,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
   await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
   await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 4 questions");
-  const rewrite = JSON.stringify(stubs.modelRequests[10]!.body.input);
+  const rewrite = JSON.stringify(stubs.modelRequests[11]!.body.input);
   expect(rewrite).toContain("The author says: Write this app again for this map.");
   expect(rewrite, "the conversation before is not carried").not.toContain(request);
   await expect(save).toBeEnabled();

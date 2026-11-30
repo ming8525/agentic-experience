@@ -131,7 +131,9 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   how many it needs is the builder's preference, from the intent.
 - Each turn's writes are one change with a model-free Undo; Save is the one confirmation.
 - A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
-  Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing.
+  Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
+  refused until the conversation has read the map's data. A planned widget not made holds back the intent and starters
+  written for it, so the app has no intent until they are given again; the Host tells the author which and why.
 - The widget-authoring agent drafts widgets on a still session, given only the definition and the
   author's instructions (also `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Preview reaches the draft

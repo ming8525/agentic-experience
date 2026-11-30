@@ -57,8 +57,8 @@ const CASES: readonly EvalCase[] = [
 
 /** Sent once when a turn neither plans nor writes an app: the same for every case, so runs stay comparable. */
 const FOLLOW_UP = "Choose what you think fits best and plan the app.";
-/** In the second repeat, one change asked of the first plan before it is built: a view added, or one dropped, by case. */
-const CHANGES = ["Add one more view that these users would want.", "Drop the view you think matters least."];
+/** In the second repeat, one change asked of the first plan before it is built: a view dropped when it has three or more, else one added. */
+const CHANGES = { add: "Add one more view that these users would want.", drop: "Drop the view you think matters least." };
 const SIGN_IN_MS = 180_000;
 const TURN_MS = 300_000;
 
@@ -187,14 +187,15 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     const plan = planCards.last();
     const build = plan.getByRole("button", { name: "Build this" });
     if (await planCards.count() > 0 && await build.isEnabled()) {
+      // Its widgets are its fields but the intent, the layout and the starters.
+      const widgetsIn = async () => await plan.locator(".a2ui-field").count() - 3;
       if (repeat === 2 && changed === undefined) {
-        changed = CHANGES[chosen.indexOf(each) % CHANGES.length]!;
+        changed = (await widgetsIn()) >= 3 ? CHANGES.drop : CHANGES.add;
         progress.step = "the builder's turn on the change to the plan";
         await send(changed);
         continue;
       }
-      // Its widgets are its fields but the intent, the layout and the starters.
-      plannedWidgets = await plan.locator(".a2ui-field").count() - 3;
+      plannedWidgets = await widgetsIn();
       progress.step = "the builder's turn on Build this";
       await turn(() => build.click());
     } else if (!followedUp) {
@@ -269,6 +270,11 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
     plan: {
       plans: tools.filter((name) => name === "proposePlan").length, changed: changed ?? null, plannedWidgets: plannedWidgets ?? null,
+      // Plans asked before the conversation read the map's data: each refused, so none is shown.
+      beforeRead: tools.slice(0, tools.includes("getFieldValues") ? tools.indexOf("getFieldValues") : tools.length).filter((name) => name === "proposePlan").length,
+      unreadRefused: refused.filter((each) => each.tool === "proposePlan" && /has not read it yet/.test(each.reason)).length,
+      // A planned widget not made holds the intent and starters back until the builder gives them again.
+      heldBack: notMade.some((each) => each.tool === "writeApp"),
       // Written from the plan built, every widget it named made: writeApp refuses names that differ, so the count tells.
       matched: plannedWidgets !== undefined && panels.length + containers.inControllers + onDemand.length === plannedWidgets && notMade.length === 0,
     },
@@ -314,6 +320,8 @@ function summarise(runs: readonly unknown[]) {
     builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
     plans: mean(list, (run) => run.plan.plans),
     matched: mean(list, (run) => (run.plan.matched ? 1 : 0)),
+    beforeRead: mean(list, (run) => run.plan.beforeRead),
+    heldBack: mean(list, (run) => (run.plan.heldBack ? 1 : 0)),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
     widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
     widgetInputK: mean(list, (run) => (run.usage["widget"]?.input ?? 0) / 1000),
