@@ -1249,7 +1249,7 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
   // What the model was told: the containers, and how to place into them.
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
   expect(told).toContain('controller bottom-right(\\"where\\", \\"recount\\")');
-  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("go in a controller: at {controller:");
+  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("A controller ({controller: a corner, or");
 });
 
 /** The keys a stored layout opens. */

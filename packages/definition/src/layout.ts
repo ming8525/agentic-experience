@@ -620,16 +620,16 @@ export function describeLayout(layout: LayoutNode | undefined, name: (key: strin
   return grid(layout ? part(layout) : "map");
 }
 
-/** Which container suits what, as a preference told to whoever places panels; `at` names how. */
-export const CONTAINER_USES = "Choose where each panel goes by its role, not by how many there are."
-  + " The main views — charts, tables, rankings — go in the left edge pane first: at {edge: \"left\"}, full height at the"
-  + " app's far left, showing one of its panels at a time by an icon rail; it may hold one. A right edge pane, at {edge:"
-  + " \"right\"}, between the map and the chat, is only for a second group that would crowd the left one."
-  + " An edge pane opens expanded, or folded to its rail with collapsed: true; open it expanded when it holds the app's main views."
-  + " Small tools opened now and then — a filter, a reference, a look-up, one feature's detail — go in a controller: at"
-  + " {controller: \"top-left\", \"top-right\" or \"bottom-center\"}, a row of icons on the map, each opening its panel over"
-  + " the map, one at a time, taking no room."
-  + " A plain panel beside the map ({side, of}) is only for views that must be compared side by side.";
+/** What each place a panel can go is, told to whoever places panels; which fits is theirs to choose for each app. `at` names how. */
+export const CONTAINER_USES = "Where each panel goes is yours to choose for what the app is for and what each panel shows; no place comes first."
+  + " A plain panel ({side, of}) sits beside the map or another panel, in sight and taking its share of the room."
+  + " A pane in the grid ({side, of, pane: true} given to two or more in one call, {tabWith: an open panel, pane: true}, or {tabWith}"
+  + " of a pane's panel to join it) shares one area among two or more panels, one shown at a time by an icon rail."
+  + " An edge pane ({edge: \"left\"} or {edge: \"right\"}) runs the app's full height, the left at its far left and the right"
+  + " between the map and the chat, one a side; it may hold one panel or more, one shown at a time by an icon rail, and opens"
+  + " expanded, or folded to its rail with collapsed: true."
+  + " A controller ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
+  + " the map, one at a time, taking no room.";
 
 /** What an edge pane, a pane and a controller are, said beside a layout that has one; empty when it has none. */
 export function describeContainers(layout: LayoutNode | undefined): string {

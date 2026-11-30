@@ -98,8 +98,8 @@ workspace (`withOffGrid`). A key in a controller is the workspace's like any oth
 has no size. Every `at` (`place.at`, `arrangePanels`, `draftWidget`, `arrangeWidgets`) also takes `pane: true` with a side, to
 start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
 pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
-out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; which container suits what is a
-preference both agents are told (`CONTAINER_USES`). A pane holds two panels or more, which is enforced: a write or move leaving one
+out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; both agents are told what each
+place is (`CONTAINER_USES`), with no order among them: which fits is theirs to choose for each app. A pane holds two panels or more, which is enforced: a write or move leaving one
 alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. An edge pane
 (`edges: [{side, keys, shown, collapsed?}]` on the map node, like the controllers) is outside the grid, full height: the page draws the left one before
 dockview's element and the right one after it, so it sits between the grid and the chat, at the screen's edge when there is no chat. It may hold one panel, one
