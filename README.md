@@ -214,6 +214,14 @@ and 1.9k output tokens per app (was 3.4, 31k, 1.7k); 2 placement refusals (was 4
 naming a widget of the same call. The map kept 64–70% of the workspace's width in every run; in chicago-rich-1 three
 plain panels stacked below it left it about 40% of the height.
 
+Plain panels first (11-30, `7e9438c`: a pane only when related views would squeeze the map, a controller only for
+what is rarely needed; `tabWith` may name a widget asked earlier in the call; not yet rated): 14 of 16 runs recorded
+(two timed out waiting for the builder in the eval's own steps). Per app, against `de6f19a` and `756c10f`: widgets
+2.6 (2.8, 2.7); plain panels 2.1 (0.6, 2.1); a pane in 2 runs, one of them with two (15, 4); no controller (5, 2);
+every widget in a container in 1 run (11, 0). The map kept 53–70% of the width (64–70) and 56–100% of the height (not
+recorded before), so none was under half. Placement refusals: 14, one in every run (2, 4): the builder gave a name
+from the same call as `of`, which only `tabWith` takes, and wrote the app again without it.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
