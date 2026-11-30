@@ -29,7 +29,7 @@ import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { followLink } from "@agentic-workspace/web/navigation.js";
+import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
@@ -374,7 +374,7 @@ export function AppPage({ definition, connection, links }: AppPageProps) {
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href="/" onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</a>
         <span className="stage-label">{title}</span>
         {links}
         {connection.ready && <ConnectionBadge connection={connection} />}
@@ -391,7 +391,7 @@ export function NoAppPage({ heading, children }: { readonly heading: string; rea
       <section className="map-app-empty">
         <h1>{heading}</h1>
         {children}
-        <p><a href="/" onClick={followLink}>All apps</a></p>
+        <p><a href={addressOf("/")} onClick={followLink}>All apps</a></p>
       </section>
     </main>
   );

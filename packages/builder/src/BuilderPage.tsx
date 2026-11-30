@@ -44,7 +44,7 @@ import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
 import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { followLink, navigate } from "@agentic-workspace/web/navigation.js";
+import { addressOf, followLink, navigate } from "@agentic-workspace/web/navigation.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
 import type { BuilderDraft } from "./agent/builder-agent.js";
 import { mapFit } from "./agent/map-fit.js";
@@ -150,7 +150,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         <section className="map-app-empty">
           <h1>This app cannot be edited</h1>
           <p>{loaded && "error" in loaded ? loaded.error : `There is no saved app "${appId}" in this browser.`}</p>
-          <p><a href="/build" onClick={followLink}>Start a new app</a> · <a href="/" onClick={followLink}>All apps</a></p>
+          <p><a href={addressOf("/build")} onClick={followLink}>Start a new app</a> · <a href={addressOf("/")} onClick={followLink}>All apps</a></p>
         </section>
       </main>
     );
@@ -209,7 +209,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   return (
     <main className="builder">
       <header className="map-app-head builder-head">
-        <a className="wordmark" href="/" onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</a>
         <input
           className="builder-title"
           type="text"
@@ -239,7 +239,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
           Save
         </button>
         {appId && !dirty
-          ? <a className="text-button" href={`/?app=${appId}`} onClick={followLink}>Open app</a>
+          ? <a className="text-button" href={addressOf(`/?app=${appId}`)} onClick={followLink}>Open app</a>
           : <span className="text-button is-disabled" aria-disabled="true" title="Save first; the app opens as it was saved.">Open app</span>}
         <ConnectionBadge connection={connection} />
       </header>

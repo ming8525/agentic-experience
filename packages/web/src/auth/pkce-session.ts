@@ -1,4 +1,4 @@
-import { CALLBACK_PATH, DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID, type ModelId } from "../model/connection-config.js";
+import { BUILT_IN_CLIENT_ID, CALLBACK_PATH, DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, type ModelId } from "../model/connection-config.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { authorizationURL, normalizePortal, pkceChallenge, randomPKCEValue, type PortalURLs } from "./portal.js";
 import { parseOAuthMessage, type CallbackError } from "./oauth-message.js";
@@ -7,8 +7,11 @@ export const AUTH_LIMITS = Object.freeze({ timeoutMs: 120_000, pollMs: 250, resp
   refreshLifetimeSeconds: 90 * 86400, refreshLeadMs: 60_000 });
 /** The one place a credential outlives a reload: sessionStorage, so this tab only. */
 export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
+/** The client ID last signed in with, in localStorage: not a credential, so the user need not retype it. */
+export const CLIENT_ID_KEY = "agentic-workspace/client-id";
 const errors = Object.freeze({
   invalid_portal: "The Portal must be an HTTPS root address or a /sharing/rest address, with no credentials, query string or fragment.",
+  invalid_client_id: "The client ID is the App ID of an application registered on the Portal: letters, digits, '-' or '_'.",
   popup_blocked: "The sign-in window could not be opened. Allow popups for this site and try again.",
   popup_closed: "The sign-in window was closed, and no connection was established.",
   cancelled: "This sign-in was cancelled.",
@@ -23,9 +26,21 @@ const errors = Object.freeze({
 });
 export type AuthError = keyof typeof errors;
 export function authErrorMessage(code: AuthError | null): string | null { return code ? errors[code] : null; }
+/** A Portal App ID: what the sign-in identifies this deployment as, so each deployment registers its own callback. */
+export function normalizeClientId(value: string): string | null {
+  const input = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9_-]{1,64}$/.test(input) ? input : null;
+}
 export interface ConnectionSnapshot {
   readonly portalInput: string;
   readonly portal: string | null;
+  readonly clientIdInput: string;
+  readonly clientId: string | null;
+  /**
+   * Built into this deployment: the client ID, and so the Portal it is registered on.
+   * The sign-in page offers to change neither.
+   */
+  readonly fixedSignIn: boolean;
   readonly model: ModelId;
   readonly phase: "signed_out" | "authorizing" | "exchanging" | "connected" | "expired" | "error";
   readonly expiresAt: number | null;
@@ -48,6 +63,10 @@ export interface AuthEnvironment {
   clearTimer(timer: unknown): void;
   /** Read back as untrusted: anything that does not parse is removed. */
   readonly storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** Where the client ID is remembered across tabs; read back as untrusted. */
+  readonly remembered: Pick<Storage, "getItem" | "setItem">;
+  /** This deployment's client ID, if it was built with one. */
+  readonly builtInClientId?: string;
 }
 const noStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 function browserEnvironment(): AuthEnvironment {
@@ -70,6 +89,8 @@ function browserEnvironment(): AuthEnvironment {
     setTimer: (callback, delay) => setTimeout(callback, delay),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     storage: (() => { try { return window.sessionStorage; } catch { return noStorage; } })(),
+    remembered: (() => { try { return window.localStorage; } catch { return noStorage; } })(),
+    builtInClientId: BUILT_IN_CLIENT_ID,
   };
 }
 
@@ -119,6 +140,7 @@ async function readToken(response: Response, signal: AbortSignal): Promise<Token
 interface Attempt {
   generation: number;
   portal: PortalURLs;
+  clientId: string;
   popup: AuthPopup;
   abort: AbortController;
   state: string;
@@ -130,6 +152,8 @@ interface Attempt {
 }
 interface Credential {
   readonly portal: PortalURLs;
+  /** A refresh token is bound to the client that was issued it. */
+  readonly clientId: string;
   readonly value: string;
   readonly expiresAt: number;
   readonly refresh?: string;
@@ -139,14 +163,14 @@ interface Credential {
 }
 const refreshable = (c: Credential, now: number) => !!c.refresh && (c.refreshExpiresAt === undefined || now < c.refreshExpiresAt);
 const usable = (c: Credential, now: number) => Number.isFinite(now) && (now < c.expiresAt || refreshable(c, now));
-function credentialFrom(portal: PortalURLs, token: TokenGrant, started: number, previous?: Credential, retried = false): Credential {
+function credentialFrom(portal: PortalURLs, clientId: string, token: TokenGrant, started: number, previous?: Credential, retried = false): Credential {
   // A public client's refresh token may rotate: keep the newest one.
-  return { portal, value: token.value, expiresAt: started + token.lifetime, retried, refresh: token.refresh?.value ?? previous?.refresh,
+  return { portal, clientId, value: token.value, expiresAt: started + token.lifetime, retried, refresh: token.refresh?.value ?? previous?.refresh,
     refreshExpiresAt: token.refresh ? (token.refresh.lifetime === undefined ? undefined : started + token.refresh.lifetime) : previous?.refreshExpiresAt };
 }
-const storedKeys = ["portal", "model", "accessToken", "expiresAt", "refreshToken", "refreshExpiresAt"];
+const storedKeys = ["portal", "clientId", "model", "accessToken", "expiresAt", "refreshToken", "refreshExpiresAt"];
 /** Storage is untrusted: the exact shape, a canonical portal, bounded times, and something still usable, or nothing. */
-function parseStored(text: string | null, now: number): { credential: Credential; model: ModelId } | undefined {
+function parseStored(text: string | null, now: number, fixedClientId: string | null): { credential: Credential; model: ModelId } | undefined {
   if (text === null || text.length > AUTH_LIMITS.responseBytes || !Number.isFinite(now)) return undefined;
   try {
     const data: unknown = JSON.parse(text);
@@ -155,10 +179,11 @@ function parseStored(text: string | null, now: number): { credential: Credential
     const portal = typeof raw.portal === "string" ? normalizePortal(raw.portal) : null;
     const model = MODEL_PROFILES.find((profile) => profile.model === raw.model)?.model;
     const before = (value: unknown, seconds: number): value is number => typeof value === "number" && Number.isFinite(value) && value <= now + seconds * 1000;
-    if (!portal || portal.root !== raw.portal || !model || !validToken(raw.accessToken) || !before(raw.expiresAt, AUTH_LIMITS.lifetimeSeconds)
+    const clientId = typeof raw.clientId === "string" ? normalizeClientId(raw.clientId) : null;
+    if (!portal || portal.root !== raw.portal || !clientId || clientId !== raw.clientId || (fixedClientId !== null && (clientId !== fixedClientId || portal.root !== DEFAULT_PORTAL)) || !model || !validToken(raw.accessToken) || !before(raw.expiresAt, AUTH_LIMITS.lifetimeSeconds)
       || (raw.refreshToken !== undefined && !validToken(raw.refreshToken))
       || (raw.refreshExpiresAt !== undefined && (raw.refreshToken === undefined || !before(raw.refreshExpiresAt, AUTH_LIMITS.refreshLifetimeSeconds)))) return undefined;
-    const credential: Credential = { portal, value: raw.accessToken, expiresAt: raw.expiresAt,
+    const credential: Credential = { portal, clientId, value: raw.accessToken, expiresAt: raw.expiresAt,
       refresh: raw.refreshToken as string | undefined, refreshExpiresAt: raw.refreshExpiresAt as number | undefined };
     return usable(credential, now) ? { credential, model } : undefined;
   } catch { return undefined; }
@@ -179,7 +204,12 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   let credential: Credential | undefined;
   let credentialTimer: unknown;
   let refreshing: { from: Credential; abort: AbortController; promise: Promise<Credential | undefined> } | undefined;
-  let state: ConnectionSnapshot = Object.freeze({ portalInput: DEFAULT_PORTAL, portal: DEFAULT_PORTAL, model: DEFAULT_MODEL, phase: "signed_out", expiresAt: null, error: null });
+  // A deployment built with a client ID uses only that one; otherwise users enter theirs, remembered once signed in with.
+  const fixedClientId = normalizeClientId(env.builtInClientId ?? "");
+  let rememberedClientId: string | null = fixedClientId;
+  if (!fixedClientId) try { rememberedClientId = normalizeClientId(env.remembered.getItem(CLIENT_ID_KEY) ?? ""); } catch { /* Typed again. */ }
+  let state: ConnectionSnapshot = Object.freeze({ portalInput: DEFAULT_PORTAL, portal: DEFAULT_PORTAL,
+    clientIdInput: rememberedClientId ?? "", clientId: rememberedClientId, fixedSignIn: !!fixedClientId, model: DEFAULT_MODEL, phase: "signed_out", expiresAt: null, error: null });
 
   function emit(patch: Partial<ConnectionSnapshot>) {
     state = Object.freeze({ ...state, ...patch });
@@ -201,7 +231,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   function signOut() { clearCredential(); forget(); }
   function persist(c: Credential) {
     try {
-      env.storage.setItem(CREDENTIAL_KEY, JSON.stringify({ portal: c.portal.root, model: state.model, accessToken: c.value,
+      env.storage.setItem(CREDENTIAL_KEY, JSON.stringify({ portal: c.portal.root, clientId: c.clientId, model: state.model, accessToken: c.value,
         expiresAt: c.expiresAt, refreshToken: c.refresh, refreshExpiresAt: c.refreshExpiresAt }));
     } catch { forget(); /* Without room, a reload signs in again. */ }
   }
@@ -235,7 +265,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   function fallBack(c: Credential) {
     if (disposed || credential !== c) return;
     if (!Number.isFinite(env.now()) || env.now() >= c.expiresAt) { expire(c); return; }
-    const plain = { portal: c.portal, value: c.value, expiresAt: c.expiresAt };
+    const plain = { portal: c.portal, clientId: c.clientId, value: c.value, expiresAt: c.expiresAt };
     credential = plain; forget(); schedule(plain);
   }
   function schedule(c: Credential) {
@@ -264,10 +294,10 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       const limit = env.setTimer(() => abort.abort(), AUTH_LIMITS.timeoutMs);
       try {
         const started = env.now();
-        const body = new URLSearchParams({ f: "json", grant_type: "refresh_token", client_id: PORTAL_CLIENT_ID, refresh_token: c.refresh! });
+        const body = new URLSearchParams({ f: "json", grant_type: "refresh_token", client_id: c.clientId, refresh_token: c.refresh! });
         const response = await env.fetch(c.portal.token, tokenRequest(body, abort.signal));
         if (credential !== c || abort.signal.aborted) { void response.body?.cancel().catch(() => {}); return undefined; }
-        const next = credentialFrom(c.portal, await readToken(response, abort.signal), started, c, retried);
+        const next = credentialFrom(c.portal, c.clientId, await readToken(response, abort.signal), started, c, retried);
         if (disposed || credential !== c || !Number.isFinite(next.expiresAt) || !Number.isFinite(env.now()) || next.expiresAt <= env.now()) return undefined;
         adopt(next);
         emit({ phase: "connected", expiresAt: next.expiresAt, error: null });
@@ -288,14 +318,14 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   async function exchange(a: Attempt, code: string) {
     try {
       const started = env.now();
-      const body = new URLSearchParams({ f: "json", grant_type: "authorization_code", client_id: PORTAL_CLIENT_ID,
+      const body = new URLSearchParams({ f: "json", grant_type: "authorization_code", client_id: a.clientId,
         redirect_uri: redirectUri, code, code_verifier: a.verifier });
       a.verifier = "";
       const response = await env.fetch(a.portal.token, tokenRequest(body, a.abort.signal));
       if (!current(a)) { void response.body?.cancel().catch(() => {}); return; }
       const token = await readToken(response, a.abort.signal);
       if (!current(a)) return;
-      const c = credentialFrom(a.portal, token, started);
+      const c = credentialFrom(a.portal, a.clientId, token, started);
       if (!Number.isFinite(c.expiresAt) || !Number.isFinite(env.now()) || c.expiresAt <= env.now()) { fail(a, "invalid_token_response"); return; }
       generation++; stopAttempt();
       adopt(c);
@@ -309,19 +339,19 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       a.verifier = randomPKCEValue(env.crypto);
       const challenge = await pkceChallenge(a.verifier, env.crypto);
       if (!current(a)) return;
-      a.popup.navigate(authorizationURL(a.portal, PORTAL_CLIENT_ID, redirectUri, a.state, challenge));
+      a.popup.navigate(authorizationURL(a.portal, a.clientId, redirectUri, a.state, challenge));
     } catch { fail(a, "crypto_unavailable"); }
   }
 
   // A reload: take the stored credential back before anyone decides this page is signed out.
   let stored: string | null = null;
   try { stored = env.storage.getItem(CREDENTIAL_KEY); } catch { /* No storage, no restore. */ }
-  const restored = parseStored(stored, env.now());
+  const restored = parseStored(stored, env.now(), fixedClientId);
   if (!restored && stored !== null) forget();
   if (restored) {
     const c = restored.credential, live = env.now() < c.expiresAt;
     credential = c;
-    state = Object.freeze({ ...state, portalInput: c.portal.root, portal: c.portal.root, model: restored.model,
+    state = Object.freeze({ ...state, portalInput: c.portal.root, portal: c.portal.root, clientIdInput: c.clientId, clientId: c.clientId, model: restored.model,
       phase: live ? "connected" : "exchanging", expiresAt: live ? c.expiresAt : null });
     if (live) schedule(c);
     else void refresh(c).then((next) => { if (!next) expire(c); });
@@ -331,10 +361,17 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
     getSnapshot: () => state,
     subscribe(listener: () => void) { if (!disposed) listeners.add(listener); return () => { listeners.delete(listener); }; },
     changePortal(value: string) {
-      if (disposed || value === state.portalInput) return;
+      if (disposed || fixedClientId || value === state.portalInput) return;
       generation++; stopAttempt(); signOut();
       const portal = normalizePortal(value);
       publish({ portalInput: value, portal: portal?.root ?? null, phase: "signed_out", expiresAt: null, error: portal ? null : "invalid_portal" }, "The Portal changed, so this application's authorization has been cleared. ");
+    },
+    changeClientId(value: string) {
+      if (disposed || fixedClientId || value === state.clientIdInput) return;
+      generation++; stopAttempt(); signOut();
+      const clientId = normalizeClientId(value);
+      // An empty field is not yet an error: it is where everyone starts.
+      publish({ clientIdInput: value, clientId, phase: "signed_out", expiresAt: null, error: clientId || !value.trim() ? null : "invalid_client_id" }, "The client ID changed, so this application's authorization has been cleared. ");
     },
     changeModel(model: string) {
       if (disposed || model === state.model || !MODEL_PROFILES.some((profile) => profile.model === model)) return;
@@ -342,19 +379,20 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       if (credential && !usable(credential, env.now())) signOut();
       const c = credential;
       publish({ model: model as ModelId, phase: c ? (env.now() < c.expiresAt ? "connected" : state.phase) : "signed_out",
-        expiresAt: c && env.now() < c.expiresAt ? c.expiresAt : null, error: state.portal ? null : "invalid_portal" }, "The model changed; an unexpired authorization for the same Portal remains usable. ");
+        expiresAt: c && env.now() < c.expiresAt ? c.expiresAt : null, error: !state.portal ? "invalid_portal" : state.clientId || !state.clientIdInput.trim() ? null : "invalid_client_id" }, "The model changed; an unexpired authorization for the same Portal remains usable. ");
       // Only a credential still kept for a reload is rewritten with the new model.
       try { if (c && env.storage.getItem(CREDENTIAL_KEY) !== null) persist(c); } catch { /* Kept as it was. */ }
     },
     login() {
       if (disposed || attempt) return;
-      const portal = normalizePortal(state.portalInput);
-      if (!portal) return;
+      const portal = normalizePortal(state.portalInput), clientId = normalizeClientId(state.clientIdInput);
+      if (!portal || !clientId) return;
       generation++; signOut();
+      if (!fixedClientId) try { env.remembered.setItem(CLIENT_ID_KEY, clientId); } catch { /* Typed again next time. */ }
       let popup: AuthPopup | null = null;
       try { popup = env.openPopup(); } catch { /* Fixed blocked-window status below. */ }
       if (!popup) { publish({ phase: "error", expiresAt: null, error: "popup_blocked" }, "The sign-in window did not open. "); return; }
-      const a: Attempt = { generation, portal, popup, abort: new AbortController(), state: "", verifier: "", consumed: false };
+      const a: Attempt = { generation, portal, clientId, popup, abort: new AbortController(), state: "", verifier: "", consumed: false };
       attempt = a;
       a.unlisten = env.listen((event) => {
         if (!current(a) || a.consumed || event.origin !== env.origin || event.source !== a.popup.source || !a.state) return;

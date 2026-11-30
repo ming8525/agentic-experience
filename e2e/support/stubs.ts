@@ -33,6 +33,7 @@ import {
 export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
 export const STUB_TOKEN = "e2e-stub-token-not-a-credential";
 export const MODEL = "gpt-6-sol";
+export const CLIENT_ID = "e2eClientId";
 export const MODEL_URL = "https://aimodelsdev.arcgis.com/gpt-6-sol/openai/v1/responses";
 
 /** The page's origin, with credentials allowed: the SDK sends cookies to ArcGIS hosts. */
@@ -49,11 +50,11 @@ const PREFLIGHT = {
  * reload then finds whatever the app itself left in storage, not a new seed.
  */
 export async function seedCredential(page: Page, refreshToken?: string): Promise<void> {
-  await page.addInitScript(({ key, token, portal, model, refreshToken }) => {
+  await page.addInitScript(({ key, token, portal, clientId, model, refreshToken }) => {
     if (sessionStorage.getItem("e2e/seeded")) return;
     sessionStorage.setItem("e2e/seeded", "1");
-    sessionStorage.setItem(key, JSON.stringify({ portal, model, accessToken: token, expiresAt: Date.now() + 3_600_000, ...(refreshToken ? { refreshToken } : {}) }));
-  }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, model: MODEL, refreshToken });
+    sessionStorage.setItem(key, JSON.stringify({ portal, clientId, model, accessToken: token, expiresAt: Date.now() + 3_600_000, ...(refreshToken ? { refreshToken } : {}) }));
+  }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, clientId: CLIENT_ID, model: MODEL, refreshToken });
 }
 
 /** One model response: a tool call, or the final sentence. */

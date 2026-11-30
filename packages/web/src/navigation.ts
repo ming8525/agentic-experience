@@ -7,6 +7,10 @@
  */
 
 import { useSyncExternalStore, type MouseEvent } from "react";
+import { withBase, withoutBase } from "./base-path.js";
+
+/** A link's `href` for an app path, so a new tab opens it too. */
+export const addressOf = withBase;
 
 const CHANGE = "agentic-workspace/navigate";
 
@@ -19,15 +23,18 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-/** The current path and query, e.g. `/build?app=…`. */
+/** The current app path and query, e.g. `/build?app=…`, whatever base the app is served under. */
 export function useAddress(): URL {
   const href = useSyncExternalStore(subscribe, () => location.href);
-  return new URL(href);
+  const url = new URL(href);
+  url.pathname = withoutBase(url.pathname);
+  return url;
 }
 
+/** Go to an app path, e.g. `/build?app=…`. */
 export function navigate(href: string, options: { readonly replace?: boolean } = {}): void {
-  if (options.replace) history.replaceState(null, "", href);
-  else history.pushState(null, "", href);
+  if (options.replace) history.replaceState(null, "", withBase(href));
+  else history.pushState(null, "", withBase(href));
   window.dispatchEvent(new Event(CHANGE));
 }
 
@@ -38,5 +45,6 @@ export function navigate(href: string, options: { readonly replace?: boolean } =
 export function followLink(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  navigate(event.currentTarget.getAttribute("href")!);
+  const url = new URL(event.currentTarget.href);
+  navigate(withoutBase(url.pathname) + url.search);
 }

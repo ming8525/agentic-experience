@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTH_LIMITS, authErrorMessage, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
+import { AUTH_LIMITS, authErrorMessage, CLIENT_ID_KEY, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
 import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/web/auth/oauth-message.js";
 import { normalizePortal, pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
-import { DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES, PORTAL_CLIENT_ID } from "@agentic-workspace/web/model/connection-config.js";
+import { withBase, withoutBase } from "@agentic-workspace/web/base-path.js";
+import { DEFAULT_MODEL, DEFAULT_PORTAL, MODEL_PROFILES } from "@agentic-workspace/web/model/connection-config.js";
 
 const origin = "http://127.0.0.1:4174";
+const PORTAL_CLIENT_ID = "SyntheticClientId";
 const TOKEN = "SYNTHETIC-access-token-NOT-REAL";
 const REFRESH = "SYNTHETIC-refresh-token-NOT-REAL";
 const CODE = "SYNTHETIC-authorization-code";
@@ -28,6 +30,11 @@ function memoryStorage() {
   const items = new Map<string, string>();
   return { items, getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, String(value)); }, removeItem: (key: string) => { items.delete(key); } };
 }
+function rememberedClientId(clientId?: string) {
+  const remembered = memoryStorage();
+  if (clientId !== undefined) remembered.setItem(CLIENT_ID_KEY, clientId);
+  return remembered;
+}
 type Message = Parameters<Parameters<AuthEnvironment["listen"]>[0]>[0];
 function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onChange?: (notice: string) => void, startAt = 1000) {
   let now = startAt, serial = 0;
@@ -37,7 +44,7 @@ function harness(t: TestContext, overrides: Partial<AuthEnvironment> = {}, onCha
   const requests: { url: string; init: RequestInit; response: ReturnType<typeof deferred<Response>> }[] = [];
   const notices: string[] = [];
   const env: AuthEnvironment = {
-    origin, crypto: globalThis.crypto, now: () => now, storage: memoryStorage(),
+    origin, crypto: globalThis.crypto, now: () => now, storage: memoryStorage(), remembered: rememberedClientId(PORTAL_CLIENT_ID),
     setTimer(callback, delay) { const id = ++serial; timers.set(id, { when: now + delay, callback }); return id; },
     clearTimer(id) { timers.delete(id as number); },
     listen(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -122,6 +129,15 @@ test("the authorize URL is exact S256 PKCE, the token request is browser-direct,
   const publicJSON = JSON.stringify([h.auth, publicSnapshots, h.notices]);
   for (const secret of [TOKEN, REFRESH, CODE, body.get("code_verifier")!, url.searchParams.get("state")!]) assert.equal(publicJSON.includes(secret), false);
   assert.ok(publicSnapshots.every(Object.isFrozen));
+
+  // Served under a sub-path, the callback and every app path carry it; at the root, nothing changes.
+  assert.equal(withBase("/oauth-callback.html", "/agenticapp/"), "/agenticapp/oauth-callback.html");
+  assert.equal(withBase("/?app=x", "/agenticapp/"), "/agenticapp/?app=x");
+  assert.equal(withBase("/build", "/"), "/build");
+  for (const [address, path] of [["/agenticapp/build", "/build"], ["/agenticapp/", "/"], ["/agenticapp", "/"], ["/agenticappx", "/agenticappx"]]) {
+    assert.equal(withoutBase(address, "/agenticapp/"), path, address);
+  }
+  assert.equal(withoutBase("/build", "/"), "/build");
 });
 
 test("a callback is taken only from the exact origin, popup and state, once, carrying only a code or a closed error", async (t) => {
@@ -212,6 +228,46 @@ test("a credential without a refresh token expires by its timer and at send time
   // HTTPS only, and nothing a URL could smuggle; an Enterprise prefix is kept.
   for (const input of ["http://portal.example", "https://user:secret@portal.example", "https://portal.example?a=b", "https://portal.example/../other"]) assert.equal(normalizePortal(input), null, input);
   assert.equal(normalizePortal("https://Portal.example:8443/enterprise/portal/sharing/rest/")?.root, "https://portal.example:8443/enterprise/portal");
+
+  // No client ID is built in: a first visit starts with an empty field, which is not yet an error, and signs in to nothing.
+  const storage = memoryStorage(), remembered = rememberedClientId();
+  const own = harness(t, { storage, remembered });
+  assert.equal(own.auth.getSnapshot().clientIdInput, "");
+  assert.equal(own.auth.getSnapshot().error, null);
+  own.auth.login();
+  assert.equal(own.popups.length, 0);
+  // An invalid one opens nothing; a typed one signs in, refreshes, survives a reload and is remembered for the next tab.
+  own.auth.changeClientId("not an id");
+  own.auth.login();
+  assert.equal(own.auth.getSnapshot().error, "invalid_client_id");
+  assert.equal(own.popups.length, 0);
+  own.auth.changeClientId(" OwnDeployment_1 ");
+  assert.equal(own.auth.getSnapshot().clientId, "OwnDeployment_1");
+  const popup = await own.connect(TOKEN, 120);
+  assert.equal(new URL(popup.url).searchParams.get("client_id"), "OwnDeployment_1");
+  assert.equal(new URLSearchParams(own.requests[0].init.body as URLSearchParams).get("client_id"), "OwnDeployment_1");
+  assert.equal(remembered.getItem(CLIENT_ID_KEY), "OwnDeployment_1");
+  assert.equal(harness(t, { remembered }).auth.getSnapshot().clientIdInput, "OwnDeployment_1");
+  assert.equal(harness(t, { remembered: rememberedClientId("not an id") }).auth.getSnapshot().clientIdInput, "", "a stored value is untrusted");
+  const reloaded = harness(t, { storage });
+  assert.equal(reloaded.auth.getSnapshot().clientId, "OwnDeployment_1");
+  reloaded.advance(120_000);
+  assert.equal(new URLSearchParams(reloaded.requests[0].init.body as URLSearchParams).get("client_id"), "OwnDeployment_1");
+  own.auth.changeClientId(PORTAL_CLIENT_ID);
+  assert.equal(storage.items.size, 0, "changing the client ID forgets the credential");
+
+  // A deployment built with a client ID uses only that one, on its Portal: neither is offered for change, the ID
+  // is not remembered, and a credential kept from another client ID is dropped on reload.
+  const built = harness(t, { storage, remembered: rememberedClientId("OwnDeployment_1"), builtInClientId: "BuiltInClient" });
+  assert.deepEqual([built.auth.getSnapshot().clientId, built.auth.getSnapshot().fixedSignIn], ["BuiltInClient", true]);
+  built.auth.changeClientId("Other");
+  built.auth.changePortal("https://other.example");
+  assert.deepEqual([built.auth.getSnapshot().clientId, built.auth.getSnapshot().portal], ["BuiltInClient", DEFAULT_PORTAL]);
+  const builtPopup = await built.connect();
+  assert.equal(new URL(builtPopup.url).searchParams.get("client_id"), "BuiltInClient");
+  assert.equal(built.env.remembered.getItem(CLIENT_ID_KEY), "OwnDeployment_1");
+  assert.equal(harness(t, { storage, builtInClientId: "BuiltInClient" }).auth.getSnapshot().phase, "connected");
+  assert.equal(harness(t, { storage, builtInClientId: "AnotherBuild" }).auth.getSnapshot().phase, "signed_out");
 });
 
 test("a reload restores the stored credential; it is refreshed before expiry and once on a refusal, shared, and anything wrong is dropped", async (t) => {
@@ -219,7 +275,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   const first = harness(t, { storage });
   await first.connect();
   assert.deepEqual([...storage.items.keys()], [CREDENTIAL_KEY]);
-  assert.deepEqual(Object.keys(JSON.parse(storage.items.get(CREDENTIAL_KEY)!)).sort(), ["accessToken", "expiresAt", "model", "portal", "refreshToken"]);
+  assert.deepEqual(Object.keys(JSON.parse(storage.items.get(CREDENTIAL_KEY)!)).sort(), ["accessToken", "clientId", "expiresAt", "model", "portal", "refreshToken"]);
 
   // The reload: connected before any request, so nothing sends the page to the sign-in.
   const h = harness(t, { storage }, undefined, 2000);
@@ -257,7 +313,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
 
   // Expired at reload, with a refresh token: restoring, then a failed refresh signs out and forgets it.
   const now = 1000;
-  const record = { portal: DEFAULT_PORTAL, model: MODEL_PROFILES[0].model, accessToken: TOKEN, expiresAt: now - 1, refreshToken: REFRESH };
+  const record = { portal: DEFAULT_PORTAL, clientId: PORTAL_CLIENT_ID, model: MODEL_PROFILES[0].model, accessToken: TOKEN, expiresAt: now - 1, refreshToken: REFRESH };
   storage.setItem(CREDENTIAL_KEY, JSON.stringify(record));
   const late = harness(t, { storage });
   assert.equal(late.auth.getSnapshot().phase, "exchanging");
@@ -268,7 +324,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   // Storage is untrusted: another shape, a non-canonical portal, an unknown model, a spent credential.
   for (const bad of ["{", "[]", JSON.stringify({ ...record, expiresAt: now + 60_000, extra: 1 }),
     JSON.stringify({ ...record, portal: `${DEFAULT_PORTAL}/sharing/rest` }), JSON.stringify({ ...record, portal: "http://portal.example" }),
-    JSON.stringify({ ...record, model: "other" }), JSON.stringify({ ...record, refreshToken: undefined }),
+    JSON.stringify({ ...record, model: "other" }), JSON.stringify({ ...record, clientId: undefined }), JSON.stringify({ ...record, clientId: "a b" }), JSON.stringify({ ...record, refreshToken: undefined }),
     JSON.stringify({ ...record, refreshExpiresAt: now - 1 }), JSON.stringify({ ...record, accessToken: "x\n" })]) {
     storage.setItem(CREDENTIAL_KEY, bad);
     const r = harness(t, { storage });
