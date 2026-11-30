@@ -91,8 +91,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 - Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
   it. Each turn is told it, and which panels the user's hand put where they are, until the model moves them
   (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
-- The model moves panels only through `place.at` and `arrangePanels`, checked against what is open, all or none; a
-  refusal names the open panels (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
+- The model moves panels only through `place.at` and `arrangePanels`, into and out of panes and controllers too,
+  checked against what is open, all or none; a refusal names the open panels, the panes and the controllers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
   conversation. The builder arranges the app's widgets through `draftWidget`'s `at` and `arrangeWidgets`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
 - Panes and controllers only arrange. Which panel a pane shows after opening, and which controller panel is open, is the

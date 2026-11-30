@@ -53,12 +53,12 @@ import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspa
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
-  APP_CATALOGS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
+  APP_CATALOGS, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
-  checkPanelAt, checkPanelSize, controllerKeys, describeLayout, gridKeys, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
+  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
   withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -96,13 +96,16 @@ const WIDGET_ENTRY = {
 /** Where a widget goes around the map, as `draftWidget` and `arrangeWidgets` take it. */
 const AT_SCHEMA = {
   type: "object",
-  description: "{side, of, share?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
-    + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}); {tabWith} adds it as a tab beside one.`,
+  description: "{side, of, share?, pane?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
+    + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it as a tab beside one, in its pane`
+    + " when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string" },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
+    pane: { type: "boolean", enum: [true] },
     tabWith: { type: "string" },
+    controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
 } as const;
@@ -317,7 +320,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
     try {
-      places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, layoutKeys(draft.get().layout), key, `widgets[${index}].at`, controllerKeys(draft.get().layout))));
+      places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, draft.get().layout, key, `widgets[${index}].at`)));
     } catch (error) {
       return `${tool} was refused: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -333,8 +336,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
       // A part the place names that went meanwhile places it as if none was named.
       const at = places[index];
-      const named = at && ("tabWith" in at ? at.tabWith : at.of);
-      const usable = named && (named === "map" || gridKeys(draft.get().layout).includes(named)) ? at : undefined;
+      const usable = usableAt(draft.get().layout, at, outcome.widget.key);
       const written = revised
         ? (() => {
           const replaced = widgetReplaced(draft.get(), outcome.widget);
@@ -620,7 +622,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         if (!open.includes(key)) throw new Error(`${where}: "${key}" is on demand, so it has no size; put it back with at first.`);
         layout = resizedPanel(layout, key, size);
       } else {
-        const place = checkPanelAt(at, open, key, `${where}.at`, controllerKeys(layout));
+        const place = checkPanelAt(at, layout, key, `${where}.at`);
         layout = open.includes(key) ? movedPanel(layout, key, place) : widgetPutBack({ widgets, layout }, key, { ...PLACING, at: place });
       }
     });

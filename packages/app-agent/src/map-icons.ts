@@ -7,7 +7,7 @@
 
 import {
   arrowDown24, arrowUp24, calendar24, checkCircle24, chevronUp24, clock24, dashboard24, envelope24, exclamationMarkTriangle24, file24, filter24,
-  flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, legend24, lightbulb24, list24, map24,
+  flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, listNumber24, map24,
   measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
   user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
@@ -85,13 +85,11 @@ export const WIDGET_ICON_PATHS = {
   trend: graphTimeSeries24,
   share: pieChart24,
   table: table24,
-  list: list24,
+  list: listNumber24,
   stat: number24,
   gauge: gauge24,
   dashboard: dashboard24,
-  legend: legend24,
   map: map24,
-  layer: layer24,
   filter: filter24,
   place: pin24,
   date: calendar24,

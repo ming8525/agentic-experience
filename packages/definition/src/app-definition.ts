@@ -93,9 +93,12 @@ export interface Widget {
   readonly icon?: WidgetIcon;
 }
 
-/** The icons a widget may be drawn as, the Host's own set, by what each stands for; the Host draws them. */
+/**
+ * The icons a widget may be drawn as, the Host's own set, by what each stands for; the Host draws them. None looks like
+ * the map's own Legend and Layers buttons, which share a corner with a controller.
+ */
 export const WIDGET_ICONS = [
-  "chart", "trend", "share", "table", "list", "stat", "gauge", "dashboard", "legend", "map", "layer", "filter", "place",
+  "chart", "trend", "share", "table", "list", "stat", "gauge", "dashboard", "map", "filter", "place",
   "date", "people", "category", "info", "warning", "star", "search",
 ] as const;
 export type WidgetIcon = (typeof WIDGET_ICONS)[number];

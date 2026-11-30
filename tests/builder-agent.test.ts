@@ -15,7 +15,7 @@ import { UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspace/builder/
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkLayout, MAX_INTENT_CHARACTERS, MAX_TITLE_CHARACTERS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { CRIMES, createFakeMap } from "./support/fake-map.js";
 
@@ -424,13 +424,20 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { says: "已调整。" },
     { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { tabWith: "types" } }] } },
     { says: "放回来了。" },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { controller: "bottom-left" } }] } },
+    { says: "放进控制器了。" },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { controller: "bottom-left" } }, { widget: "arrests", at: { controller: "middle" } }] } },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "right", of: "map", pane: true } }, { widget: "arrests", at: { tabWith: "types" } }] } },
+    { says: "放进面板组了。" },
+    { calls: "draftWidget", args: { widgets: [{ instructions: "逮捕情况，放角落", at: { controller: "top-right" } }] } },
+    widgetMade("crimes", "Arrest", "where", "三。"),
   ], { intent: INTENT, port });
 
   await runner.ask("加一个各类型案件数的组件");
   assert.equal(describeLayout(state.layout), 'row(map 60%, "types" 40%)');
   // Where it asks, checked against what opens with the app before anything is made.
   await runner.ask("在地图左边加一个是否逮捕的组件");
-  assert.match(model.seen[3]!, /draftWidget was refused: widgets\[0\]\.at\.of "nope" is not open: give the map or an open panel: "types"\./);
+  assert.match(model.seen[3]!, /draftWidget was refused: widgets\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; or a controller on a corner: top-left, top-right, bottom-left, bottom-right\./);
   assert.equal(describeLayout(state.layout), 'row("arrests" 15%, map 45%, "types" 40%)');
 
   // Told the layout; a move naming no widget moves nothing; the rest are made together, as one change with an Undo.
@@ -448,6 +455,17 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   await click("undo");
   assert.equal(describeLayout(state.layout), 'column(map 65%, "types" 35%)');
   assert.equal(model.seen.length, asked);
+
+  // Into a controller on a corner, made there; then out of it into a new pane, all or none, a corner that is none
+  // refused naming the corners; a new widget made into a controller.
+  await runner.ask("把逮捕的放到左下角");
+  assert.equal(describeLayout(state.layout), 'column(map 65% with controller bottom-left("arrests"), "types" 35%)');
+  await runner.ask("两个放在一个面板组里，在地图右边");
+  assert.match(model.seen.at(-2)!, /arrangeWidgets was refused, and nothing was moved: moves\[1\]\.at\.controller must be a corner of the map: top-left, top-right, bottom-left, bottom-right\./);
+  assert.equal(describeLayout(state.layout), 'row(map 60%, pane("types", "arrests"; showing "types") 40%)');
+  await runner.ask("再加一个逮捕情况，放右上角");
+  assert.equal(describeLayout(state.layout), 'row(map 60% with controller top-right("where"), pane("types", "arrests"; showing "types") 40%)');
+  assert.deepEqual(checkLayout(state.layout, state.widgets), state.layout, "held to what Save checks");
 });
 
 test("widgets asked for together are made side by side, each by its own run of the app's assistant and written as soon as it is made, as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {

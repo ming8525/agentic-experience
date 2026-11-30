@@ -25,9 +25,9 @@
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
 import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
 import {
-  MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
+  MAP_CORNERS, MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, controllerKeys, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
@@ -74,13 +74,16 @@ export interface Placement {
 /** Where a panel goes, as `place.at` and `arrangePanels` take it. */
 const AT_PARAMETER = {
   type: "object",
-  description: "Where the panel goes: {side, of, share?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
-    + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}); {tabWith} adds it as a tab beside an open panel.`,
+  description: "Where the panel goes: {side, of, share?, pane?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
+    + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it`
+    + " as a tab beside an open panel, in its pane when it is in one; {controller} puts it in the controller on a corner of the map.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string", description: "\"map\", or the key of an open panel." },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
-    tabWith: { type: "string", description: "The key of an open panel." },
+    pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, holding this one." },
+    tabWith: { type: "string", description: "The key of an open panel: a tab beside it, in its pane when it is in one." },
+    controller: { type: "string", enum: [...MAP_CORNERS], description: "A corner of the map: in the controller there, made if there is none." },
   },
   additionalProperties: false,
 };
@@ -221,7 +224,7 @@ function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined
 function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { readonly at?: PanelAt } {
   const at = ((args as { place?: unknown } | null)?.place as { at?: unknown } | null | undefined)?.at;
   if (at === undefined || at === null || !layout) return {};
-  return { at: checkPanelAt(at, layoutKeys(layout.current()), key, "place.at", controllerKeys(layout.current())) };
+  return { at: checkPanelAt(at, layout.current(), key, "place.at") };
 }
 
 /** The placement a call asks for; throws what to fix when it is malformed. */
@@ -238,7 +241,8 @@ function placementOf(args: unknown, layout: TurnLayout | undefined): Placement |
 function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
-    description: "Move or resize open workspace panels: a side of the map or of another panel, a tab beside one, or a width or height."
+    description: "Move or resize open workspace panels: a side of the map or of another panel, a new pane, a tab beside one or in its pane,"
+      + " a controller on a corner of the map, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
     func: async (args: unknown) => {

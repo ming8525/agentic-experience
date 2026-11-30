@@ -30,7 +30,7 @@
  * takes the height left (`data-fill-height`, `a2ui/fill.ts`).
  */
 
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
@@ -63,10 +63,20 @@ function Glyph16({ path }: { readonly path: string }) {
   return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d={path} /></svg>;
 }
 
-/** What a panel draws: the Host's note on it, and its surface. */
-function PanelBody({ panel }: { readonly panel: WorkspacePanel<unknown> }) {
+/** An icon button named by `label`, which shows on hover or focus as a tip of the Host's own. */
+function IconButton({ label, children, ...rest }: { readonly label: string; readonly children: ReactNode } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children">) {
+  return <button type="button" className="workspace-icon" aria-label={label} {...rest}>
+    {children}<span className="workspace-tip" role="tooltip">{label}</span>
+  </button>;
+}
+
+/**
+ * What a panel draws: the Host's note on it, and its surface. A panel with room of its own lets its one chart or table
+ * fill it; one over the map (`fill` false) is as tall as what it holds.
+ */
+function PanelBody({ panel, fill = true }: { readonly panel: WorkspacePanel<unknown>; readonly fill?: boolean }) {
   const { renderPanel } = useContext(SlotsContext)!;
-  return <div className="workspace-panel" data-panel={panel.key} data-fill-height>
+  return <div className="workspace-panel" data-panel={panel.key} {...(fill ? { "data-fill-height": "" } : {})}>
     {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
     {renderPanel(panel.view)}
   </div>;
@@ -90,16 +100,15 @@ function AnswerPanel({ params, api, containerApi }: IDockviewPanelProps<{ readon
   const members = pane.tabs.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
   return <div className="workspace-pane">
     <nav className="workspace-pane-rail" aria-label="Pane panels">
-      {members.map((member) => <button
-        key={member.key} type="button" className="workspace-icon" title={member.title} aria-label={member.title}
-        aria-current={member.key === panel.key ? "true" : undefined}
+      {members.map((member) => <IconButton
+        key={member.key} label={member.title} aria-current={member.key === panel.key ? "true" : undefined}
         onClick={() => containerApi.getPanel(member.key)?.api.setActive()}
-      ><PanelIcon panel={member} /></button>)}
+      ><PanelIcon panel={member} /></IconButton>)}
     </nav>
     <section className="workspace-pane-body" aria-label={panel.title}>
       <header className="workspace-pane-head">
         <span>{panel.title}</span>
-        <button type="button" className="workspace-icon" aria-label={`Close ${panel.title}`} title="Close" onClick={() => api.close()}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></button>
+        <IconButton label={`Close ${panel.title}`} onClick={() => api.close()}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
       </header>
       <PanelBody panel={panel} />
     </section>
@@ -127,19 +136,18 @@ function Controllers() {
       const shown = panels.find((panel) => panel.key === open);
       return <div key={corner} className="map-controller" data-corner={corner}>
         <div className="map-controller-icons" role="toolbar" aria-label={`Widgets, ${corner.replace("-", " ")}`}>
-          {panels.map((panel) => <button
-            key={panel.key} type="button" className="workspace-icon" title={panel.title} aria-label={panel.title}
-            aria-expanded={panel.key === open} data-controller-key={panel.key}
+          {panels.map((panel) => <IconButton
+            key={panel.key} label={panel.title} aria-expanded={panel.key === open}
             onClick={() => setOpen(panel.key === open ? undefined : panel.key)}
-          ><PanelIcon panel={panel} /></button>)}
+          ><PanelIcon panel={panel} /></IconButton>)}
         </div>
         {shown
           ? <section className="map-controller-panel" aria-label={shown.title}>
             <header className="workspace-pane-head">
               <span>{shown.title}</span>
-              <button type="button" className="workspace-icon" aria-label={`Fold ${shown.title}`} title="Fold" onClick={() => setOpen(undefined)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></button>
+              <IconButton label={`Fold ${shown.title}`} onClick={() => setOpen(undefined)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
             </header>
-            <PanelBody panel={shown} />
+            <PanelBody panel={shown} fill={false} />
           </section>
           : null}
       </div>;

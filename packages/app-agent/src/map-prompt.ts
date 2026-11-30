@@ -15,6 +15,7 @@ import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import { SEND_UI_TOOL } from "@agentic-workspace/a2ui/express.js";
 import type { AnswerQuote, DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
+import { CONTAINER_USES } from "@agentic-workspace/definition/layout.js";
 import { describeWidgets, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
 import { sourceAsHeld, type HeldSource } from "./source.js";
 
@@ -46,10 +47,12 @@ const PANEL_RULES: readonly string[] = [
   + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
   + " something else. Words, a question back or a set of choices stay in the chat, without place.",
   "Where a panel goes is yours to choose when it matters: place.at puts it on a side of the map or of an open panel, with"
-  + " the share of that part it takes, or as a tab beside one; without at, the app puts it. arrangePanels moves open panels"
+  + " the share of that part it takes, in a new pane, as a tab beside one, or in a controller on a corner of the map; without at,"
+  + " the app puts it. arrangePanels moves open panels, into and out of panes and controllers,"
   + " or gives one a width or height. The turn tells you how the workspace is arranged; say where a panel is only as that or a tool's reply"
   + " has it. Leave panels the user moved where they put them unless they ask. A panel the user closed stays closed"
   + " unless they ask for it again.",
+  CONTAINER_USES,
   "A panel about what the map draws — a breakdown or rows of a layer the user may filter — keeps up with the map with"
   + ' place.refreshOn ["filter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
   + " follows changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"

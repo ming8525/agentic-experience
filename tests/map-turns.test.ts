@@ -396,6 +396,11 @@ test("a surface the model places goes to a workspace panel under its key while t
     { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { side: "bottom", of: "gone" } }] } },
     { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { side: "bottom", of: "map" } }] } },
     { says: "列表在地图下方。" },
+    placed("year", "年份", undefined, { controller: "top-left" }),
+    placed("more", "更多", undefined, { side: "right", of: "map", pane: true }),
+    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { tabWith: "more" } }, { panel: "types", at: { tabWith: "year" } }] } },
+    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { tabWith: "more" } }, { panel: "year", at: { side: "bottom", of: "map" } }] } },
+    { says: "整理好了。" },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
 
   await runner.ask("2015 年的抢劫案");
@@ -446,13 +451,23 @@ test("a surface the model places goes to a workspace panel under its key while t
   // Where the model asks: a part that is not open is refused naming what is; the reply is the arrangement it makes.
   await runner.ask("把类型放在地图左边");
   assert.match(model.seen[6]!, /Arranged around the map: row\(map 60%, "robberies" 40%\)\./);
-  assert.match(model.seen[7]!, /place\.at\.of "nope" is not open: give the map or an open panel: "robberies"\./);
+  assert.match(model.seen[7]!, /place\.at\.of "nope" is not open: give the map, an open panel: "robberies"; or a controller on a corner: top-left, top-right, bottom-left, bottom-right\./);
   assert.equal(describeLayout(workspace.getState().layout), 'row("types" 18%, map 42%, "robberies" 40%)');
   // Moved by the model with arrangePanels, all or none, its reply the arrangement that follows.
   await runner.ask("把列表移到地图下面");
-  assert.match(model.seen[9]!, /Nothing was moved: moves\[0\]\.at\.of "gone" is not open: give the map or an open panel: "types", "robberies"\./);
+  assert.match(model.seen[9]!, /Nothing was moved: moves\[0\]\.at\.of "gone" is not open: give the map, an open panel: "types"; or a controller on a corner: top-left, top-right, bottom-left, bottom-right\./);
   assert.match(model.seen[10]!, /Arranged: row\("types" 30%, column\(map 65%, "robberies" 35%\) 70%\)\. These are the shares asked; a panel is drawn at least 220×140 px.*panels with no room side by side are drawn as tabs of one group until there is; the next turn tells the arrangement as drawn\./);
   assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65%, "robberies" 35%) 70%)');
+
+  // Into a controller on a corner, and a new pane; told them; moved into a pane and out of the controller, all or none,
+  // a key in a controller named with its corner.
+  await runner.ask("把年份放到左上角");
+  await runner.ask("再放一个，放在面板组里");
+  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(row(map 60% with controller top-left("year"), pane("more"; showing "more") 40%) 65%, "robberies" 35%) 70%)');
+  await runner.ask("整理一下");
+  assert.match(model.seen.at(-3)!, /pane\(\.\.\.\) is one area showing one of its panels at a time.* A controller is a row of icons on a corner of the map/);
+  assert.match(model.seen.at(-2)!, /Nothing was moved: moves\[1\]\.at\.tabWith "year" is in the controller on top-left, which takes no room: to join it give \{controller: "top-left"\}; else give the map, an open panel: "more", "robberies" \(in a pane: \("more", "robberies"\)\); or a controller on a corner: top-left \(holding "year"\), top-right, bottom-left, bottom-right\./);
+  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65%, "year" 35%) 42%, pane("more", "robberies"; showing "more") 28%)');
 });
 
 test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed", async () => {

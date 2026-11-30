@@ -20,7 +20,7 @@
 
 import type { LayoutNode, RefreshOn, WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, controllerKeys, describeContainers, describeLayout, gridKeys, layoutKeys, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
+  checkPanelAt, checkPanelSize, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
   withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
@@ -113,8 +113,7 @@ function placedNew(layout: LayoutNode | undefined, key: string, edge: WorkspaceP
 function placedAt(state: WorkspaceState<unknown>, key: string, edge: WorkspacePanel<unknown>["edge"], at: PanelAt | undefined): LayoutNode | undefined {
   const open = layoutKeys(state.layout).includes(key);
   // A part `at` names that closed meanwhile places it as any new panel.
-  const named = at && ("tabWith" in at ? at.tabWith : at.of);
-  const usable = at && (named === "map" || gridKeys(state.layout).includes(named!)) && named !== key ? at : undefined;
+  const usable = usableAt(state.layout, at, key);
   if (open) return usable ? movedPanel(state.layout, key, usable) : state.layout;
   const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as WorkspacePanel<unknown>];
   return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, state.focus?.key);
@@ -183,7 +182,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         if (Object.keys(rest).length > 0 || [at, width, height].filter((each) => each !== undefined).length !== 1) {
           throw new Error(`${where}: give {panel, at} to move it, or {panel, width} or {panel, height} to resize it.`);
         }
-        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`, controllerKeys(next)));
+        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, next, panel, `${where}.at`));
       });
       // What the model moved is no longer where the user's hand put it.
       const asked = moves.map((move) => (move as { panel: string }).panel);
