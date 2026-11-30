@@ -1002,7 +1002,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
     widget("top", "Top types", 'root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
   ];
   const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
-  await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2010 }, { Primary_Ty: "BATTERY", count: 12345 }], model: [] });
   await seedCredential(page);
   await page.addInitScript(({ key, map, widgets }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -1081,6 +1081,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(cell).toHaveAttribute("title", long);
   await page.screenshot({ path: testInfo.outputPath("controller-table-1440x900.png") });
   await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
+  // Numbers are grouped from five digits: a year-like 2010 whole, 12,345 grouped.
+  expect(await over.locator("td .a2ui-cell").allTextContents()).toEqual(expect.arrayContaining(["2010", "12,345"]));
   await over.getByRole("button", { name: "Fold Top types" }).click();
   await expect(over).toHaveCount(0);
   await expect(controller.getByRole("button")).toHaveCount(2);

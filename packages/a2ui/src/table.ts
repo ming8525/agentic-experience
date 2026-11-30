@@ -117,7 +117,9 @@ export function selectedRows(value: unknown): ReadonlySet<number> {
 export function cellText(value: unknown, column: Pick<TableColumn, "decimals">, locale?: string): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") {
-    return new Intl.NumberFormat(locale, column.decimals === undefined ? {} : { minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals }).format(value);
+    // Grouped from five digits: a year or a four-digit code reads whole ("2010"), an amount grouped ("12,345").
+    const digits = column.decimals === undefined ? {} : { minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals };
+    return new Intl.NumberFormat(locale, { ...digits, useGrouping: "min2" } as unknown as Intl.NumberFormatOptions).format(value);
   }
   return String(value);
 }
