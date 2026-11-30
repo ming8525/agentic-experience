@@ -20,7 +20,7 @@
 
 import type { LayoutNode, RefreshOn, WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
+  checkPanelAt, checkPanelSize, checkPanes, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
   withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
@@ -184,6 +184,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         }
         next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, next, panel, `${where}.at`));
       });
+      checkPanes(next, "The arrangement");
       // What the model moved is no longer where the user's hand put it.
       const asked = moves.map((move) => (move as { panel: string }).panel);
       const moved = state.moved.filter((key) => !asked.includes(key));

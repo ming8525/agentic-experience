@@ -347,10 +347,18 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   };
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
+  const lone = paneOfOne(layout);
+  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: a pane holds two panels or more. Put another with it ({tabWith: "${lone}"}), or leave pane out.`);
   if (!("split" in layout) && !("map" in layout && layout.controllers)) {
     throw new AppDefinitionError("layout must set out at least one widget: split from the map, or in a controller on it.");
   }
   return layout;
+}
+
+/** The key alone in a pane, if a pane holds only one. */
+function paneOfOne(node: LayoutNode): string | undefined {
+  if ("tabs" in node) return node.pane && node.tabs.length < 2 ? node.tabs[0] : undefined;
+  return "split" in node ? node.parts.map(paneOfOne).find(Boolean) : undefined;
 }
 
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */

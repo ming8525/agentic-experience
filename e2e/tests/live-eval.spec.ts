@@ -170,10 +170,11 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       stat: node.querySelectorAll(".a2ui-stat").length,
     },
   })));
-  // Containers: panes by their groups, the panels in them; controllers by their bars, the widgets folded in each, which
+  // Containers: panes by their rails, the panels in them; controllers by their bars, the widgets folded in each, which
   // draw no panel until opened.
   const containers = {
-    panes: await pane.locator(".dv-groupview:has(.workspace-pane)").count(),
+    // Each panel of a pane draws its rail; only the one shown is visible, so a visible rail is a pane.
+    panes: await pane.locator(".workspace-pane-rail").filter({ visible: true }).count(),
     inPanes: await pane.locator(".workspace-pane .workspace-panel[data-panel]").count(),
     controllers: await pane.locator(".map-controller-icons").count(),
     inControllers: await pane.locator(".map-controller-icons button").count(),

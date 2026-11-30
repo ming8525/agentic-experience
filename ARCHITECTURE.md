@@ -96,9 +96,11 @@ map's own panel draws its icons on that corner and the one panel open over the m
 panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
 workspace (`withControllers`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
 has no size. Every `at` (`place.at`, `arrangePanels`, `draftWidget`, `arrangeWidgets`) also takes `pane: true` with a side, to
-start a pane there, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
+start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
+pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
 out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; which container suits what is a
-preference both agents are told (`CONTAINER_USES`). A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
+preference both agents are told (`CONTAINER_USES`). A pane holds two panels or more, which is enforced: a write or move leaving one
+alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the

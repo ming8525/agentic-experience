@@ -398,8 +398,9 @@ test("a surface the model places goes to a workspace panel under its key while t
     { says: "列表在地图下方。" },
     placed("year", "年份", undefined, { controller: "top-left" }),
     placed("more", "更多", undefined, { side: "right", of: "map", pane: true }),
-    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { tabWith: "more" } }, { panel: "types", at: { tabWith: "year" } }] } },
-    { calls: "arrangePanels", args: { moves: [{ panel: "robberies", at: { tabWith: "more" } }, { panel: "year", at: { side: "bottom", of: "map" } }] } },
+    placed("more", "更多", undefined, { tabWith: "robberies", pane: true }),
+    { calls: "arrangePanels", args: { moves: [{ panel: "types", at: { tabWith: "more" } }, { panel: "robberies", at: { tabWith: "year" } }] } },
+    { calls: "arrangePanels", args: { moves: [{ panel: "types", at: { tabWith: "more" } }, { panel: "year", at: { side: "bottom", of: "map" } }] } },
     { says: "整理好了。" },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
 
@@ -463,11 +464,13 @@ test("a surface the model places goes to a workspace panel under its key while t
   // a key in a controller named with its corner.
   await runner.ask("把年份放到左上角");
   await runner.ask("再放一个，放在面板组里");
-  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(row(map 60% with controller top-left("year"), pane("more"; showing "more") 40%) 65%, "robberies" 35%) 70%)');
+  // A pane holds two or more: one alone in a new pane is refused, saying how to make one with an open panel.
+  assert.match(model.seen.at(-1)!, /place\.at: a pane holds two panels or more, and this one would be alone in it\. Give \{tabWith: <an open panel>, pane: true\}/);
+  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65% with controller top-left("year"), pane("robberies", "more"; showing "robberies") 35%) 70%)');
   await runner.ask("整理一下");
   assert.match(model.seen.at(-3)!, /pane\(\.\.\.\) is one area showing one of its panels at a time.* A controller is a row of icons on a corner of the map/);
-  assert.match(model.seen.at(-2)!, /Nothing was moved: moves\[1\]\.at\.tabWith "year" is in the controller on top-left, which takes no room: to join it give \{controller: "top-left"\}; else give the map, an open panel: "more", "robberies" \(in a pane: \("more", "robberies"\)\); or a controller on a corner: top-left \(holding "year"\), top-right, bottom-left, bottom-right\./);
-  assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65%, "year" 35%) 42%, pane("more", "robberies"; showing "more") 28%)');
+  assert.match(model.seen.at(-2)!, /Nothing was moved: moves\[1\]\.at\.tabWith "year" is in the controller on top-left, which takes no room: to join it give \{controller: "top-left"\}; else give the map, an open panel: "more", "types" \(in a pane: \("more", "types"\)\); or a controller on a corner: top-left \(holding "year"\), top-right, bottom-left, bottom-right\./);
+  assert.equal(describeLayout(workspace.getState().layout), 'column(map 42%, "year" 23%, pane("robberies", "more", "types"; showing "robberies") 35%)');
 });
 
 test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed", async () => {

@@ -257,8 +257,17 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   assert.equal(describeLayout(movedPanel(held, "a", { controller: "bottom-left" })), 'map with controller top-right("b", "c") and controller bottom-left("a")');
   assert.equal(describeLayout(movedPanel(held, "b", { tabWith: "a" })), 'row(map 60% with controller top-right("c"), tabs("a", "b") 40%)');
   assert.deepEqual(checkPanelAt({ side: "left", of: "map", pane: true }, beside, "x", "at"), { side: "left", of: "map", share: 40, pane: true });
+  // A pane holds two or more: made from an open panel's group with the new one, refused alone, and a plain panel once a
+  // close leaves it one.
+  assert.equal(describeLayout(withPanel(beside, "b", { tabWith: "a", pane: true })), 'row(map 60%, pane("a", "b"; showing "a") 40%)');
+  assert.equal(refused({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] }), 'layout has "a" alone in a pane: a pane holds two panels or more. Put another with it ({tabWith: "a"}), or leave pane out.');
+  const two = createWorkspace<{ dispose(): void }>();
+  two.open(["a", "b"].map(panel), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b"], pane: { shown: "a" }, share: 40 }] });
+  assert.throws(() => two.arrange([{ panel: "b", at: { side: "bottom", of: "a", pane: true } }]), /The arrangement has "b" alone in a pane: a pane holds two panels or more/);
+  two.close("b");
+  assert.equal(describeLayout(two.getState().layout), 'row(map 60%, "a" 40%)');
   const refusal = (value: unknown) => { try { checkPanelAt(value, held, "x", "at"); return ""; } catch (error) { return (error as Error).message; } };
-  assert.equal(refusal({ controller: "top-right", tabWith: "a" }), "at: give one of {side, of, share?, pane?}, {tabWith} or {controller}.");
+  assert.equal(refusal({ controller: "top-right", tabWith: "a" }), "at: give one of {side, of, share?, pane?}, {tabWith, pane?} or {controller}.");
   assert.equal(refusal({ side: "left", of: "map", pane: "yes" }), "at.pane must be true, to start a pane there, or left out.");
   assert.equal(refusal({ side: "left", of: "b" }), 'at.of "b" is in the controller on top-right, which takes no room: to join it give {controller: "top-right"}; else give the map, an open panel: "a"; or a controller on a corner: top-left, top-right (holding "b", "c"), bottom-left, bottom-right.');
 });

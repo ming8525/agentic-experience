@@ -224,7 +224,12 @@ function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined
 function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { readonly at?: PanelAt } {
   const at = ((args as { place?: unknown } | null)?.place as { at?: unknown } | null | undefined)?.at;
   if (at === undefined || at === null || !layout) return {};
-  return { at: checkPanelAt(at, layout.current(), key, "place.at") };
+  const checked = checkPanelAt(at, layout.current(), key, "place.at");
+  if ("side" in checked && checked.pane) {
+    throw new Error("place.at: a pane holds two panels or more, and this one would be alone in it. Give {tabWith: <an open panel>, pane: true}"
+      + " to make that panel's group a pane with this one, or leave pane out.");
+  }
+  return { at: checked };
 }
 
 /** The placement a call asks for; throws what to fix when it is malformed. */

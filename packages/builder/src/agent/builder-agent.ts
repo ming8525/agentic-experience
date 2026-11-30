@@ -321,9 +321,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
     const paneStarted = new Map<string, string>();
-    const at0 = (at: PanelAt | undefined) => (at && "pane" in at && at.pane ? JSON.stringify(at) : undefined);
+    const at0 = (at: PanelAt | undefined) => (at && "side" in at && at.pane ? JSON.stringify(at) : undefined);
     try {
       places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, draft.get().layout, key, `widgets[${index}].at`)));
+      // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at.
+      const alone = places.findIndex((at) => at0(at) !== undefined && places.filter((other) => at0(other) === at0(at)).length < 2);
+      if (alone >= 0) {
+        throw new Error(`widgets[${alone}].at starts a pane no other widget asked here joins: a pane holds two widgets or more. Give another`
+          + " widget the same at, or {tabWith: <an open widget>, pane: true} to make that one's group a pane with it, or leave pane out.");
+      }
     } catch (error) {
       return `${tool} was refused: ${error instanceof Error ? error.message : String(error)}`;
     }

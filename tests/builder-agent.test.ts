@@ -431,6 +431,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { says: "放进面板组了。" },
     { calls: "draftWidget", args: { widgets: [{ instructions: "逮捕情况，放角落", at: { controller: "top-right" } }] } },
     widgetMade("crimes", "Arrest", "where", "三。"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "丁", at: { side: "left", of: "map", pane: true } }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [{ key: "types" }, { instructions: "甲", at: { side: "left", of: "map", pane: true } }, { instructions: "乙", at: { side: "left", of: "map", pane: true } }, { instructions: "丙", at: { controller: "bottom-left" } }] } },
     widgetMade("crimes", "Primary_Ty", "first"), widgetMade("crimes", "Primary_Ty", "second"), widgetMade("crimes", "Arrest", "third"),
   ], { intent: INTENT, port });
@@ -471,7 +472,8 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
 
   // Written whole: new widgets asked together with one new pane share it, and one goes to a controller.
   await runner.ask("重写，左边放一个面板组");
-  assert.equal(describeLayout(state.layout), 'row(pane("first", "second"; showing "first") 24%, map 36% with controller bottom-left("third"), pane("types"; showing "types") 40%)');
+  assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at starts a pane no other widget asked here joins: a pane holds two widgets or more\./);
+  assert.equal(describeLayout(state.layout), 'row(pane("first", "second"; showing "first") 24%, map 36% with controller bottom-left("third"), "types" 40%)', "the pane left with one by the rewrite is a plain panel");
 });
 
 test("widgets asked for together are made side by side, each by its own run of the app's assistant and written as soon as it is made, as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {
