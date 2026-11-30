@@ -1401,6 +1401,14 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(page.getByRole("toolbar", { name: "Widgets, top right" }).getByRole("button")).toHaveCount(1);
   await expect(second.getByRole("button", { name: "Build this" })).toBeDisabled();
   await expect(save).toBeEnabled();
+  // A panel's overlay out of place, as for a moment while the panels are laid out, never makes the page scroll.
+  expect(await page.evaluate(() => {
+    const overlay = document.querySelector<HTMLElement>(".dv-render-overlay")!, was = overlay.style.cssText;
+    Object.assign(overlay.style, { top: "2000px", left: "2000px" });
+    const page = [document.scrollingElement!.scrollWidth - innerWidth, document.scrollingElement!.scrollHeight - innerHeight];
+    overlay.style.cssText = was;
+    return page;
+  }), "the page has nothing to scroll").toEqual([0, 0]);
 
   // Undone, the plan builds again; saved, the app is the plan's.
   await builder.locator('[data-surface="builder-change-1"]').getByRole("button", { name: "Undo" }).click();

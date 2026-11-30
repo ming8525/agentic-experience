@@ -423,7 +423,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .link-button:hover { color: var(--accent); }
 
 /* A map app: the map, and the conversation about it. */
-.map-app { display: flex; flex-direction: column; height: 100vh; }
+/* The app's and the builder's shells are the window: nothing in them makes the page scroll, not even a panel's
+   content, which dockview draws in an overlay placed by hand, out of place for a moment as the panels are laid out. */
+.map-app { display: flex; flex-direction: column; height: 100vh; overflow: clip; }
 .map-app-head { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .map-app-head .connection-badge { margin-left: auto; }
 .map-app-body { display: grid; grid-template-columns: minmax(0, 1fr) 440px; flex: 1; min-height: 0; }
@@ -462,7 +464,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* A pane: an icon rail beside the one panel it shows (`Workspace.tsx`). */
 .workspace-pane { display: flex; height: 100%; }
 /* The workspace's frame: the edge panes, full height, on either side of the grid dockview draws (`Workspace.tsx`). */
-.workspace-frame { display: flex; min-width: 0; min-height: 0; }
+.workspace-frame { display: flex; min-width: 0; min-height: 0; overflow: clip; }
 .workspace-frame > .workspace { flex: 1 1 0; min-width: 320px; }
 /* An edge pane gives way, down to its least, before the grid around the map does. */
 .edge-pane { display: flex; flex: 0 1 360px; min-width: 240px; min-height: 0; background: var(--paper); }
@@ -560,7 +562,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .apps-list li { display: grid; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .apps-list .subtle { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps-actions { display: flex; gap: 12px; font-size: 12px; }
-.builder { display: flex; flex-direction: column; height: 100vh; }
+.builder { display: flex; flex-direction: column; height: 100vh; overflow: clip; }
 .builder-title { flex: 0 1 280px; min-width: 120px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); }
 .builder-title:hover, .builder-title:focus { border-color: var(--line); background: var(--paper); outline: none; }
 .builder-problem { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); }
