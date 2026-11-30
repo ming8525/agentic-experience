@@ -102,7 +102,7 @@ out is any other `at`. `checkPanelAt` names the open panels, the panes and the c
 place is (`CONTAINER_USES`), with no order among them: which fits is theirs to choose for each app. A pane holds two panels or more, which is enforced: a write or move leaving one
 alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. An edge pane
 (`edges: [{side, keys, shown, collapsed?}]` on the map node, like the controllers) is outside the grid, full height: the page draws the left one before
-dockview's element and the right one after it, so it sits between the grid and the chat, at the screen's edge when there is no chat. It may hold one panel, one
+dockview's element and the right one after it, so it sits between the map with its panels and the chat, at the screen's edge when there is no chat. It may hold one panel, one
 a side; its rail shows one panel at a time and collapses it to the rail's width. `{edge, collapsed?}` places into it, or, for a panel already there, shows it
 and opens the pane as asked (`movedPanel`); how it opens is saved. The user's hand on the rail goes to the workspace (`Workspace.edge`), never to the app's
 layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.

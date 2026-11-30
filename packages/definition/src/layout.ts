@@ -626,10 +626,11 @@ export const CONTAINER_USES = "Where each panel goes is yours to choose for what
   + " A pane in the grid ({side, of, pane: true} given to two or more in one call, {tabWith: an open panel, pane: true}, or {tabWith}"
   + " of a pane's panel to join it) shares one area among two or more panels, one shown at a time by an icon rail."
   + " An edge pane ({edge: \"left\"} or {edge: \"right\"}) runs the app's full height, the left at its far left and the right"
-  + " between the map and the chat, one a side; it may hold one panel or more, one shown at a time by an icon rail, and opens"
+  + " between the map with its panels and the chat, one a side; it may hold one panel or more, one shown at a time by an icon rail, and opens"
   + " expanded, or folded to its rail with collapsed: true."
   + " A controller ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
-  + " the map, one at a time, taking no room.";
+  + " the map, one at a time, taking no room."
+  + " Whichever you choose, keep the map about half the workspace as the app opens.";
 
 /** What an edge pane, a pane and a controller are, said beside a layout that has one; empty when it has none. */
 export function describeContainers(layout: LayoutNode | undefined): string {

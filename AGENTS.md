@@ -97,7 +97,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
 - Panes, edge panes and controllers only arrange. A pane in the grid holds two panels or more: a lone one is refused,
   and one a close leaves alone is a plain panel. An edge pane may hold one; there is at most one a side, full height,
-  the left at the app's far left and the right between the grid and the chat, never right of it. How an edge pane
+  the left at the app's far left and the right between the map with its panels and the chat, never right of it. How an edge pane
   opens, expanded or collapsed, is set by `at`, `arrangeWidgets` and `writeApp` and saved; the user's hand on its rail
   is never saved, and the next turn is told it. Which panel a pane shows after opening, and which controller panel is
   open, is the user's and never saved; a controller, on a corner of the map or its bottom center, takes no room, so
