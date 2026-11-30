@@ -2,8 +2,8 @@
  * One turn of the builder's conversation: the model reads the map and the
  * definition so far, and writes the definition with its tools.
  *
- * The harness is the app's (deepagents, the filesystem middleware narrowed to
- * `read_file`, the ArcGIS transport), not a hand-written loop. Two tools would
+ * The harness is the app's (LangChain's agent loop, the ArcGIS transport), not
+ * a hand-written loop. Two tools would
  * fit in twenty lines of loop, but the transport's quirks — no reasoning
  * replayed between rounds, the tool-call shapes it accepts — are handled and
  * tested once, there, and the builder is meant to grow into the same kind of

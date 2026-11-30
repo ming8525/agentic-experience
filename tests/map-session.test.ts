@@ -510,8 +510,6 @@ test("a session let go follows no more clicks, and what a tool still running wou
 
 test("a layer not given whole is described before a query or filter uses it, this turn: by name, by a search of what its fields mean, or whole when that fits one reply", async () => {
   const { DESCRIBE_LIMIT } = await import("@agentic-workspace/map/schema-index.js");
-  const { TOOL_RESULT_TOKEN_LIMIT } = await import("@agentic-workspace/core/model/turn-agent.js");
-  assert.ok(DESCRIBE_LIMIT < TOOL_RESULT_TOKEN_LIMIT * 4, "a description is never moved to a file");
   assert.ok(!createMapSession(createFakeMap()).tools().some((tool) => tool.name === "describeLayer"), "a schema given whole needs no describing");
 
   const map = createFakeMap([CRIMES, CODED]);
@@ -588,6 +586,49 @@ test("a field is matched by its name, in any case, whatever characters the name 
   assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape) ASC"]);
 });
 
+test("every reply from a wide layer of long text stays short: fewer rows and values, said, none cut but a sample's cell", async () => {
+  const { LONG_REPLY_CHARACTERS } = await import("@agentic-workspace/core/model/model-usage.js");
+  const { SAMPLE_CELL_CHARACTERS } = await import("@agentic-workspace/map/session.js");
+  const long = (seed: string, length: number) => `${seed} `.repeat(Math.ceil(length / (seed.length + 1))).slice(0, length);
+  const fields = Array.from({ length: 60 }, (_, index) => ({ name: `note_${index}`, type: "string" as const, alias: `Note ${index}`, description: long(`what note ${index} records`, 300) }));
+  const notes: LayerInfo = { id: "notes", title: "Notes", geometryType: "point", objectIdField: "objectid", fields: [{ name: "objectid", type: "oid" }, ...fields] };
+  const map = createFakeMap([notes]);
+  const row = (objectid: number): Record<string, string | number> => ({ objectid, ...Object.fromEntries(fields.map((field) => [field.name, long(`${field.name} of ${objectid}`, 1_500)])) });
+  const session = createMapSession(map, { describeFirst: ["notes"] });
+  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+  const replies: string[] = [];
+  const reply = async (name: string, args: Record<string, unknown>) => {
+    const text = await call(name, args);
+    replies.push(text);
+    return text;
+  };
+
+  assert.match(await reply("describeLayer", { layer: "notes" }), /too many to describe at once/);
+  assert.match(await reply("describeLayer", { layer: "notes", search: "note records" }), /Layer "notes", \d+ of its 61 fields/);
+  map.counts["1=1"] = 12;
+  map.rows = [Array.from({ length: 12 }, (_, index) => row(index + 1))];
+  // A feature's whole row: too long for even one, so none is shown, and that is said.
+  assert.match(await reply("queryFeatures", { layer: "notes", description: "Every note" }), /Its rows are too long to show here; bind their paths to show them\./);
+  // Two columns: each cell cut at its limit, and fewer rows than ten.
+  map.rows = [Array.from({ length: 12 }, (_, index) => { const { objectid, note_1, note_2 } = row(index + 1); return { objectid, note_1, note_2 }; })];
+  const two = await reply("queryFeatures", { layer: "notes", description: "Two notes", outFields: ["note_1", "note_2"] });
+  assert.match(two, /First \d row\(s\), not 10, as its rows are long:/);
+  assert.match(two, new RegExp(`A value longer than ${SAMPLE_CELL_CHARACTERS} characters is cut here at "…"; its path holds it whole\\.`));
+  // A field's values, never one cut: fewer named, and how many left out.
+  map.rows = [Array.from({ length: 100 }, (_, index) => ({ note_1: long(`value ${index}`, 400), count: 100 - index }))];
+  const values = await reply("getFieldValues", { layer: "notes", field: "note_1" });
+  assert.match(values, /has 100 or more distinct value\(s\) across the whole layer, most common first; the values are long, so (\d+) are named here and \d+ left out:/);
+  assert.ok(values.includes(JSON.stringify(long("value 0", 400))), "a value is named whole");
+  // A where clause matching nothing names the values held, as many as fit.
+  map.rows = [[], Array.from({ length: 100 }, (_, index) => ({ note_1: long(`value ${index}`, 400), count: 100 - index }))];
+  assert.match(await reply("queryFeatures", { layer: "notes", description: "x", where: "note_1 = 'nothing'" }), /Its most common values: .* \(\d+ more, too long to name here\)\./);
+  map.rows = [[row(1)]];
+  await reply("setLayerFilter", { layer: "notes", where: "note_2 = 'x'" });
+
+  for (const text of replies) assert.ok(text.length < LONG_REPLY_CHARACTERS, `${text.length} characters: ${text.slice(0, 120)}`);
+});
+
 test("a value no field holds is an expression for the service — a statistic, an order, or a column where the service returns one", async () => {
   // Found live: a share of two fields was refused in orderBy, and the model
   // guessed thresholds over six calls instead.
@@ -602,14 +643,21 @@ test("a value no field holds is an expression for the service — a statistic, a
   assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: sent, as: "share" }]);
   // The divisor is cast, as a hosted service types the column from the expression (`* 1.0` still came back whole): a name,
   // a call, a parenthesis or a CASE … END, nested divisions too; one already cast and a quoted "/" are left.
-  const divided = async (field: string) => {
-    await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "sum", field, as: "v" }] });
+  const divided = async (field: string, type = "sum") => {
+    await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type, field, as: "v" }] });
     return map.queries().at(-1)!.statistics![0]!.field;
   };
   assert.equal(await divided("CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / COUNT(*)"), "CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / CAST(COUNT(*) AS FLOAT)");
   assert.equal(await divided("pop2000 / (pop1990 + pop2000 / 2)"), "pop2000 / CAST((pop1990 + pop2000 / CAST(2 AS FLOAT)) AS FLOAT)");
   assert.equal(await divided("pop2000 / CASE WHEN pop1990 = 0 THEN NULL ELSE pop1990 END"), "pop2000 / CAST(CASE WHEN pop1990 = 0 THEN NULL ELSE pop1990 END AS FLOAT)");
   assert.equal(await divided("CAST(pop2000 AS FLOAT) / CAST(pop1990 AS FLOAT)"), "CAST(pop2000 AS FLOAT) / CAST(pop1990 AS FLOAT)");
+  // Found live: an average of a CASE of 100.0 and 0.0 came back 6 for 6.78, as the service types an average over an expression
+  // as the expression; over a field it is decimal, and so is the rest.
+  assert.equal(await divided("CASE WHEN state_name = 'Ohio' THEN 100.0 ELSE 0.0 END", "avg"), "CAST(CASE WHEN state_name = 'Ohio' THEN 100.0 ELSE 0.0 END AS FLOAT)");
+  assert.equal(await divided("CAST(pop2000 + 0 AS FLOAT)", "avg"), "CAST(pop2000 + 0 AS FLOAT)");
+  assert.equal(await divided("CAST(pop2000 AS FLOAT) + 1", "avg"), "CAST(CAST(pop2000 AS FLOAT) + 1 AS FLOAT)");
+  assert.equal(await divided("ss6.gdb.States.area", "avg"), "ss6.gdb.States.area");
+  assert.equal(await divided("pop2000 + 1", "max"), "pop2000 + 1");
   assert.deepEqual(map.queries()[1]!.orderBy, ["share DESC"]);
 
   assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),

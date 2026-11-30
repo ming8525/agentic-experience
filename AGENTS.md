@@ -137,6 +137,9 @@ A reply must let the model repair a mistake and never let it believe something f
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
+- A reply reaches the model whole, so it is bounded where it is written: fewer sample rows or values,
+  and the reply says so; only a sample row's cell is cut, marked with "…". Development warns of a
+  reply over 16k characters (`modelUsage.longReplies`).
 - A schema over budget drops its largest layers' field types, then field lists; never a kept field's
   meaning, never a cut. A layer not given whole is refused until that turn's `describeLayer` (by
   name or field-meaning search). A field means its alias, pop-up label and description, whether or
@@ -171,13 +174,10 @@ A reply must let the model repair a mistake and never let it believe something f
 - A2UI v1.0 (`tests/a2ui-renderer-contract.test.ts`): bind with `{ "@path": p }` (v0.9 `{ path }`
   silently fails); `${path}` only inside `formatString`; Express uses `action=Event(...)`; Button's
   second positional argument is `variant`; unknown functions and dangling children render blank.
-- `createDeepAgent({ tools: [] })` is not tool-free; build turns with `createTurnAgent`
-  (`core/src/model/turn-agent.ts`).
 - macOS paths are case-insensitive: a schema file and its React half need different names
   (`table.ts`, `TableView.tsx`).
 - pnpm only: a second lockfile loads a second signals copy and the renderer stops reacting
   (`tests/lockfile.test.ts`).
-- `@arcgis/core` in dev needs the defines in `packages/web/src/vite-preset.ts`.
 - Theme answers only through `--a2ui-*` variables; check them on `/dev/gallery`.
 
 ## Tests

@@ -177,6 +177,15 @@ overflowed. No widget in it divided on the service. Checked directly on ChicagoC
 arrest share `CASE WHEN Arrest = 'true' THEN 100 ELSE 0 END / 134` sums to 0 as written, and 21.64
 with the divisor cast to `FLOAT`, as the session now sends it; `* 1.0` and `/ 100.0` stay whole.
 
+On LangChain's `createAgent` (11-30, chicago-audience by hand twice, not rated): an app written in one
+builder round, 3 widgets from 5 widget requests, no refusal, ~50k input (the baseline: 5.5 requests, 1
+refusal, 61.0k). The first run's arrest shares came back whole (6.0 for 6.78): the widget averaged
+`CASE WHEN Arrest = 'TRUE' THEN 100.0 ELSE 0.0 END`, and the hosted layer types an average over an
+expression as the expression (over a field it is decimal; sum, stddev and var were right). An average
+over an expression is now sent cast to `FLOAT`; the second run showed 6.8 / 30.2 / 40.9. In its
+preview the answer agent took 4 rounds, no refusal, for the district with the most robberies (7: 6,
+none with an arrest, as REST counts).
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
@@ -326,13 +335,13 @@ one shown. No 429 in the run.
 
 ## Dependencies
 
-`deepagents/browser` is the agent harness; its browser entry needs the `process.platform`
-define and the bare-`path` alias in [`vite-preset.ts`](packages/web/src/vite-preset.ts), and
-`@arcgis/core` then needs `process.env.ESRI_INTERNAL` defined (otherwise a blank page in dev).
+The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
+Vite defines or aliases.
 
 Pages load when first shown and the agent harness with the first question: the sign-in loads
-~260 kB (~83 kB gzipped); the harness (~1.5 MB) is its own chunk, like the ArcGIS SDK and vega.
+~270 kB (~87 kB gzipped); the harness and transport (~2.3 MB, ~600 kB gzipped, two chunks) load
+apart, like the ArcGIS SDK and vega.
 
 `tests/lockfile.test.ts` fails on a second lockfile, or when `@preact/signals-core`,
-`@langchain/core` or `deepagents` resolves more than one way — two instances of any of them
+`@langchain/core` or `langchain` resolves more than one way — two instances of any of them
 cannot see each other's state.

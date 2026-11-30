@@ -59,7 +59,7 @@ that panel's latest, as on any key. A faster `draftWidget`: widgets asked togeth
 side by side, and the builder no longer replies after them (one model request fewer, and none between
 widgets); two live took 23 s and 8 requests. Design makes only what a write added or changed. A widget is one authoring request: `send_ui` carries its queries (live, one
 widget 7–8 s and 2 requests, was 9–11 s and 3). Authoring input is ~96% cached, so a shorter prompt
-saves little; its rules about tools it lacks are left out, and no turn is offered deepagents' `task`.
+saves little; its rules about tools it lacks are left out, and a turn is offered only its own tools.
 One source kernel (`app-agent/source.ts`) captures, opens, checks and derives sources; widget
 authoring is an agent of its own beside the answer agent, on the same harness and shared rules, its
 prompt unchanged in substance (no live drafting run since). A turn can change an open panel

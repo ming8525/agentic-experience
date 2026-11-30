@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { MAX_ATTEMPTS } from "@agentic-workspace/core/model/turn-agent.js";
+import { MAX_ATTEMPTS, TURN_STEP_LIMIT } from "@agentic-workspace/core/model/turn-agent.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { createMapAgent, TurnError } from "@agentic-workspace/app-agent/map-agent.js";
 import type { MapTurnContext } from "@agentic-workspace/app-agent/map-prompt.js";
@@ -59,13 +59,14 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   assert.doesNotMatch(refusal, /What to do:/);
   assert.match(refusal, /2 attempts left/);
 
-  // The map's tools and the send tool, plus the harness's read_file, for a
-  // tool result too long to inline; never task, which has no subagent. Forcing the send tool would end composition: a second query whose
+  // The map's tools and the send tool, and nothing the harness adds. Forcing the send tool would end composition: a second query whose
   // argument comes out of the first could never be made.
   assert.deepEqual([...model.boundTools].sort(), [
-    "clearLayerFilter", "getFieldValues", "openMapTool", "queryFeatures", "read_file", "send_ui", "setLayerFilter", "setLayerVisibility", "zoomTo",
+    "clearLayerFilter", "getFieldValues", "openMapTool", "queryFeatures", "send_ui", "setLayerFilter", "setLayerVisibility", "zoomTo",
   ]);
   assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), []);
+  // Our system prompt, every round, and nothing the harness adds to it.
+  assert.deepEqual(model.systems, [[agent.systemPrompt], [agent.systemPrompt]]);
 });
 
 test("a label-shaped Button is told which properties Button takes", async () => {
@@ -100,6 +101,18 @@ test("repair attempts are capped, the cap is stated, and the turn fails rather t
   assert.equal(model.calls, 4, "never asked for a fourth surface");
   assert.match(model.seen.at(-1)!, /attempt 3 of 3/);
   assert.match(model.seen.at(-1)!, /No attempts are left/);
+});
+
+test("a turn that keeps calling tools is stopped at the step limit, and fails saying so", async () => {
+  const query: ScriptStep = { calls: "getFieldValues", args: { layer: "crimes", field: "Nope" } };
+  const { agent, model } = agentRunning(Array.from({ length: 200 }, () => query));
+  await assert.rejects(agent.generate(TURN), (error: unknown) => {
+    assert.ok(error instanceof TurnError);
+    assert.match(error.message, new RegExp(`stopped after ${TURN_STEP_LIMIT} steps: the model kept calling tools \\(\\d+ calls\\)`));
+    assert.equal(error.detail, "last called: getFieldValues");
+    return true;
+  });
+  assert.ok(model.calls >= 25 && model.calls < 50, `${model.calls} rounds`);
 });
 
 test("an app's catalogs decide what the model is told and what compiles; the surface names the merged catalog", async () => {

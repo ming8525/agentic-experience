@@ -58,6 +58,38 @@ export function reportModelUsage(usage: ModelUsage): void {
   }
 }
 
+/**
+ * Characters past which a tool's reply is reported as long: replies are
+ * bounded where they are written (the map session's sample rows and values), so
+ * one past this is a bound missed, not a size to expect.
+ */
+export const LONG_REPLY_CHARACTERS = 16_000;
+
+/** A tool reply longer than `LONG_REPLY_CHARACTERS`: whose turn, which tool, how long. Never the reply. */
+export interface LongReply extends Partial<UsageLabel> {
+  readonly tool: string;
+  readonly characters: number;
+}
+
+const longReplyListeners = new Set<(reply: LongReply) => void>();
+
+/** Calls `listener` with each long tool reply until the returned function is called. */
+export function watchLongReplies(listener: (reply: LongReply) => void): () => void {
+  longReplyListeners.add(listener);
+  return () => { longReplyListeners.delete(listener); };
+}
+
+/** Whether anyone listens for long replies: a reply is measured only then. */
+export function longRepliesWatched(): boolean {
+  return longReplyListeners.size > 0;
+}
+
+export function reportLongReply(reply: LongReply): void {
+  for (const listener of longReplyListeners) {
+    try { listener(reply); } catch { /* A listener never fails a turn. */ }
+  }
+}
+
 /** A count the service reported, or nothing: never anything but a whole number. */
 export function tokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;

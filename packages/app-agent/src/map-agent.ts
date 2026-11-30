@@ -34,7 +34,7 @@ import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type Pa
 import { boundResults, surfaceTargets } from "./result-bindings.js";
 import { deriveSource, openSource } from "./source.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
-import { TurnError } from "./turn-error.js";
+import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
 export { TurnError };
 

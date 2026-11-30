@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
-import { createFilesystemMiddleware, StateBackend } from 'deepagents/browser';
+import { DynamicStructuredTool } from '@langchain/core/tools';
 import { ArcGISResponsesModel, ArcGISResponsesError, type ArcGISResponsesConfig, type ArcGISResponsesCallOptions } from '@agentic-workspace/core/model/arcgis-responses-model.js';
 import { RESPONSES_LIMITS, type JSONObject, type ResponsesErrorCode } from '@agentic-workspace/core/model/responses-protocol.js';
 import { watchModelUsage, type ModelUsage } from '@agentic-workspace/core/model/model-usage.js';
@@ -59,9 +59,10 @@ function createModel(overrides: Partial<ArcGISResponsesConfig> = {}) {
   return new ArcGISResponsesModel({ baseURL: BASE_URL, model: 'fixture-model-id', getArcGISToken: () => TOKEN, ...overrides });
 }
 function realFileTools() {
-  const tools = createFilesystemMiddleware({ backend: (runtime) => new StateBackend(runtime), tools: ['read_file', 'write_file'] }).tools;
-  assert.ok(tools);
-  return tools;
+  const file = (name: string, properties: Record<string, { type: 'string' }>) => new DynamicStructuredTool({
+    name, description: 'Synthetic tool', schema: { type: 'object', properties, required: Object.keys(properties) }, func: async () => '',
+  });
+  return [file('write_file', { file_path: { type: 'string' }, content: { type: 'string' } }), file('read_file', { file_path: { type: 'string' } })];
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;

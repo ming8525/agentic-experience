@@ -24,6 +24,8 @@ export type ScriptStep =
 export class ScriptedModel extends BaseChatModel {
   /** The flattened content of every message the model was given, per call. */
   readonly seen: string[] = [];
+  /** The system messages of every call, as their text: what the model was told it is. */
+  readonly systems: string[][] = [];
   /** The tool names bound on the most recent call. */
   boundTools: string[] = [];
   /** One entry per model call, so a force that is lifted later is visible. */
@@ -48,10 +50,11 @@ export class ScriptedModel extends BaseChatModel {
   }
 
   async _generate(messages: BaseMessage[]): Promise<ChatResult> {
-    // A system prompt may come in blocks (deepagents appends its own): read as their text.
+    // A system prompt may come in blocks: read as their text.
     const text = (content: BaseMessage["content"]) => (Array.isArray(content)
       ? content.map((block) => (typeof block === "string" ? block : "text" in block ? String(block.text) : "")).join("\n") : String(content));
     this.seen.push(messages.map((message) => text(message.content)).join("\n"));
+    this.systems.push(messages.filter((message) => message.getType() === "system").map((message) => text(message.content)));
     const step = this.script[this.calls];
     this.calls += 1;
     // Running off the end of the script ends the turn rather than looping: a
