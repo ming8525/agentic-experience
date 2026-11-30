@@ -83,7 +83,7 @@ const AT_PARAMETER = {
     of: { type: "string", description: "\"map\", or the key of an open panel." },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, which the others given the same at in this call join; with tabWith: make that panel's group a pane." },
-    tabWith: { type: "string", description: "The key of an open panel: a tab beside it, in its pane when it is in one." },
+    tabWith: { type: "string", description: "The key of an open panel, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     controller: { type: "string", enum: [...MAP_CORNERS], description: "A corner of the map: in the controller there, made if there is none." },
   },
   additionalProperties: false,

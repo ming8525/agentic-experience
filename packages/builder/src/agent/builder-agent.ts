@@ -105,7 +105,7 @@ const AT_SCHEMA = {
     of: { type: "string" },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true] },
-    tabWith: { type: "string" },
+    tabWith: { type: "string", description: "The key of a widget that opens with the app, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
