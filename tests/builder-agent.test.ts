@@ -443,6 +443,9 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { calls: "draftWidget", args: { widgets: [{ instructions: "己", at: { tabWith: "later" } }, { instructions: "庚", name: "later" }] } },
     { calls: "draftWidget", args: { widgets: [{ instructions: "己", name: "by hour" }, { instructions: "庚", at: { tabWith: "by hour", pane: true } }] } },
     widgetMade("crimes", "Primary_Ty", "hours"), widgetMade("crimes", "Arrest", "late"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "辛", name: "self", at: { side: "left", of: "self" } }] } },
+    { calls: "draftWidget", args: { widgets: [{ instructions: "辛", name: "top list" }, { instructions: "壬", at: { side: "bottom", of: "top list", share: 40 } }] } },
+    widgetMade("crimes", "Primary_Ty", "tops"), widgetMade("crimes", "Arrest", "below"),
     { calls: "draftWidget", args: { widgets: [{ instructions: "戊" }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [...Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ key: `w${i}` })), { instructions: "戊" }] } },
     { says: "最多八个。" },
@@ -491,6 +494,10 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   await runner.ask("加两个，放在一个面板组");
   assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at\.tabWith "later" is asked after this one: name one asked before it in this call\./);
   assert.match(describeLayout(state.layout), /pane\("hours", "late"; showing "hours"\)/);
+  // of names one likewise: on that side of it, once it is written; a widget naming itself is refused.
+  await runner.ask("再加两个，一个放在另一个下面");
+  assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at\.of "self" is this widget: name one asked before it in this call\./);
+  assert.match(describeLayout(state.layout), /"tops" 30%, "below" 20%\)/, "below it, taking 40% of its part");
 
   // An app opens with at most MAX_OPEN_WIDGETS: one more is refused before any is made, naming the limit.
   state.widgets = Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ ...state.widgets[0]!, key: `w${i}`, title: `W${i}` }));

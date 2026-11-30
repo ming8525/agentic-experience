@@ -112,19 +112,41 @@ function usageByAgent(entries: readonly Usage[]) {
   return by;
 }
 
+/**
+ * What a failed run leaves to go on: the whole error, the step it failed in, a screenshot then, and whether the map
+ * had loaded: the builder names it once it has (whether its view had drawn a canvas is kept beside).
+ */
+async function failure(page: Page, run: string, step: string, error: unknown) {
+  const shot = `${run}-failed.png`;
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, shot) }).catch(() => undefined);
+  const map = await page.evaluate(() => ({
+    button: document.querySelector(".builder-map > button")?.textContent?.trim() ?? null,
+    viewDrawn: document.querySelector(".builder-preview .workspace-map canvas") !== null,
+  })).catch(() => ({ button: null, viewDrawn: false }));
+  return {
+    failed: error instanceof Error ? error.message.split("\n")[0]! : String(error),
+    error: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error),
+    step, screenshot: shot, mapLoaded: map.button !== null && !/Choose a map|Loading…|Could not load/.test(map.button), map,
+  };
+}
+
 /** One case, from a fresh builder to its widgets set out. */
-async function runCase(page: Page, each: EvalCase, repeat: number) {
+async function runCase(page: Page, each: EvalCase, repeat: number, progress: { step: string }) {
+  progress.step = "open the builder";
   await page.goto("/build");
   const builder = page.locator(".builder-conversation");
   const mapButton = page.locator(".builder-map > button");
   await expect(mapButton).toBeEnabled({ timeout: SIGN_IN_MS });
   await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());
 
+  progress.step = "choose the map";
   await mapButton.click();
   const picker = page.getByRole("dialog");
   await picker.getByLabel("Web map item id").fill(each.map);
   await picker.getByRole("button", { name: "Open" }).click();
   const ideas = builder.getByRole("button", { name: "Explore app ideas" });
+  progress.step = "wait for the map to open (Explore app ideas enabled)";
   await expect(ideas).toBeEnabled({ timeout: 120_000 });
   const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
 
@@ -141,9 +163,11 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
     await box.press("Enter");
   });
 
+  progress.step = typeof each.ask === "string" ? "the builder's turn on the request" : "the ideas turn";
   if (typeof each.ask === "string") await send(each.ask);
   else {
     await turn(() => ideas.click());
+    progress.step = "the builder's turn on the first direction";
     // The first direction offered; with none (a map it finds no basis in), the follow-up below asks for the app.
     const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
     if (await first.count() > 0) await turn(() => first.click());
@@ -152,12 +176,15 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   let followedUp = false;
   if (!(await written())) {
     followedUp = true;
+    progress.step = "the builder's turn on the follow-up";
     await send(FOLLOW_UP);
   }
   const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
+  progress.step = "wait for the widgets to be made";
   await expect(builder.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
+  progress.step = "read the result";
   const settledMs = Date.now() - started;
 
   const panels = await pane.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
@@ -283,10 +310,11 @@ test("live eval: the builder's fixed requests, each run the same way", async ({ 
   const runs: unknown[] = [];
   for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
     for (const each of chosen) {
+      const progress = { step: "" };
       try {
-        runs.push(await runCase(page, each, repeat));
+        runs.push(await runCase(page, each, repeat, progress));
       } catch (error) {
-        runs.push({ case: each.id, repeat, failed: error instanceof Error ? error.message.split("\n")[0] : String(error) });
+        runs.push({ case: each.id, repeat, ...await failure(page, `${each.id}-${repeat}`, progress.step, error) });
       }
       mkdirSync(OUT, { recursive: true });
       writeFileSync(file, JSON.stringify({ commit, startedAt, repeats: REPEATS, runs }, null, 2));

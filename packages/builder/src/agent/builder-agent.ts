@@ -92,7 +92,7 @@ const WIDGET_ENTRY = {
   properties: {
     instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
     key: { type: "string" },
-    name: { type: "string", maxLength: MAX_ENTRY_NAME, description: "For a new widget: a short name, unique in this call, that a later entry's at gives as tabWith to sit with it, before its key is known." },
+    name: { type: "string", maxLength: MAX_ENTRY_NAME, description: "For a new widget: a short name, unique in this call, by which a later entry's at names it before its key is known." },
   },
   additionalProperties: false,
 } as const;
@@ -109,11 +109,15 @@ const AT_SCHEMA = {
     of: { type: "string" },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true] },
-    tabWith: { type: "string", description: "The key of a widget that opens with the app, or the name or key of one asked earlier in this same call, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
+    tabWith: { type: "string", description: "A widget, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
 } as const;
+
+/** How an entry's at names a widget, said once beside each tool's at. */
+const AT_NAMES = "A widget at names (of or tabWith) is one that opens with the app, by its key, or one asked earlier in this same call, by its"
+  + " name or key: placed once that one is written. Never this widget itself or one asked after it.";
 
 /** A widget is wide when it draws a table: a new one goes below the map. */
 const PLACING = { wide: (widget: Widget) => drawsTable(widget.ui) };
@@ -332,10 +336,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     }
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
-    // One asked beside a new one named earlier in the call: which, and whether their group becomes a pane.
-    const beside: ({ readonly index: number; readonly pane: boolean } | undefined)[] = [];
+    // One placed by a new one named earlier in the call (its tabWith or of): which, and the at asked, the name in it.
+    const byName: ({ readonly index: number; readonly field: "tabWith" | "of"; readonly at: Record<string, unknown> } | undefined)[] = [];
     const paneStarted = new Map<string, string>();
-    const at0 = (at: PanelAt | undefined) => (at && "side" in at && at.pane ? JSON.stringify(at) : undefined);
+    const at0 = (at: PanelAt | Record<string, unknown> | undefined) => (at && "side" in at && at["pane"] ? JSON.stringify(at) : undefined);
+    const newPane = (index: number) => at0(places[index] ?? byName[index]?.at);
     try {
       const named = new Map<string, number>();
       asked.forEach(({ name, key }, index) => {
@@ -346,17 +351,22 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       });
       places = asked.map(({ at, key }, index) => {
         if (at === undefined) return undefined;
-        const { tabWith, pane, ...rest } = (at && typeof at === "object" ? at : {}) as Record<string, unknown>;
-        const target = typeof tabWith === "string" ? named.get(tabWith) : undefined;
-        if (target === undefined || Object.keys(rest).length > 0) return checkPanelAt(at, draft.get().layout, key, `widgets[${index}].at`);
-        if (target >= index) throw new Error(`widgets[${index}].at.tabWith "${tabWith}" is ${target === index ? "this widget" : "asked after this one"}: name one asked before it in this call.`);
-        if (pane !== undefined && pane !== true) throw new Error(`widgets[${index}].at.pane must be true, to make the group a pane, or left out.`);
-        beside[index] = { index: target, pane: pane === true };
+        const where = `widgets[${index}].at`;
+        const given = (at && typeof at === "object" && !Array.isArray(at) ? at : {}) as Record<string, unknown>;
+        const field = (["tabWith", "of"] as const).find((each) => typeof given[each] === "string" && named.has(given[each] as string));
+        if (!field) return checkPanelAt(at, draft.get().layout, key, where);
+        const target = named.get(given[field] as string)!;
+        if (target >= index) throw new Error(`${where}.${field} "${given[field]}" is ${target === index ? "this widget" : "asked after this one"}: name one asked before it in this call.`);
+        // Its shape is checked now, as if by the map; where it goes, once the named one is written.
+        if (field === "of") checkPanelAt({ ...given, of: "map" }, draft.get().layout, key, where);
+        else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a pane, or left out.`);
+        else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?} or {controller}.`);
+        byName[index] = { index: target, field, at: given };
         return undefined;
       });
-      // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at, or beside it by name.
-      const alone = places.findIndex((at, index) => at0(at) !== undefined && places.filter((other) => at0(other) === at0(at)).length < 2
-        && !beside.some((each) => each?.index === index));
+      // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at, or placed by its name.
+      const alone = asked.findIndex((_, index) => newPane(index) !== undefined
+        && asked.filter((__, other) => newPane(other) === newPane(index)).length < 2 && !byName.some((each) => each?.index === index));
       if (alone >= 0) {
         throw new Error(`widgets[${alone}].at starts a pane no other widget in this call joins: ${NEW_PANE.replaceAll("panel", "widget")}`
           + " Or leave pane out.");
@@ -390,14 +400,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
       // A part the place names that went meanwhile places it as if none was named.
       // Ones asked together with the same new pane share it: the first written starts it, the rest join it.
-      // One asked beside a new one by name is written once that one is, beside it; as if no place was named when it was not made.
-      const by = beside[index];
+      // One placed by a new one's name is written once that one is, by its key; as if no place was named when it was not made.
+      const by = byName[index];
       const target = by ? await writtenKeys[by.index]!.promise : undefined;
-      const shared = at0(places[index]);
+      const resolved = (() => {
+        if (!by || !target) return places[index];
+        try { return checkPanelAt({ ...by.at, [by.field]: target }, draft.get().layout, revised, `widgets[${index}].at`); } catch { return undefined; }
+      })();
+      const shared = newPane(index);
       const starter = shared ? paneStarted.get(shared) : undefined;
-      const at: PanelAt | undefined = target && gridKeysOf(draft.get().layout).includes(target)
-        ? { tabWith: target, ...(by!.pane ? { pane: true as const } : {}) }
-        : starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : places[index];
+      const at = starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : resolved;
       const usable = usableAt(draft.get().layout, at, outcome.widget.key);
       const written = revised
         ? (() => {
@@ -508,7 +520,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             items: { ...WIDGET_ENTRY, properties: {
               ...WIDGET_ENTRY.properties,
               key: { type: "string", description: "One of the app's widgets: alone, to keep it; with instructions, to change it." },
-              at: { ...AT_SCHEMA, description: `Where a new one opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+              at: { ...AT_SCHEMA, description: `Where a new one opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description} ${AT_NAMES}` },
             } },
             description: "The widgets the app opens with: instructions for a new one, or the key of one the app has to keep.",
           },
@@ -615,7 +627,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
                 ...WIDGET_ENTRY,
                 properties: {
                   ...WIDGET_ENTRY.properties, key: { type: "string", description: "The widget to change; leave it out for a new one." },
-                  at: { ...AT_SCHEMA, description: `Where it opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+                  at: { ...AT_SCHEMA, description: `Where it opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description} ${AT_NAMES}` },
                 },
                 required: ["instructions"],
               },
