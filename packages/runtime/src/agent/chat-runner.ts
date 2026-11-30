@@ -32,7 +32,7 @@ import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js"
 import type { OpeningSurface } from "../ui/opening.js";
 import { describeWorkspace, type Workspace } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
-import { TurnError } from "@agentic-workspace/app-agent/turn-error.js";
+import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";

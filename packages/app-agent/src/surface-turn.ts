@@ -31,7 +31,7 @@ import type { MapSession } from "@agentic-workspace/map/session.js";
 import { answerSendUi } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { surfaceTargets } from "./result-bindings.js";
-import { TurnError } from "./turn-error.js";
+import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
 /** What either agent is made with. */
 export interface SurfaceAgentOptions {

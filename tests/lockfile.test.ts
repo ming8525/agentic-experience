@@ -9,7 +9,7 @@
  * A workspace finds a second way. pnpm resolves an optional peer from the
  * nearest tree that has it, so one package that also depends on the ui
  * packages (which bring zod 3) got its own `openai` → `@langchain/core` →
- * `deepagents` chain, beside everyone else's on zod 4. Two `@langchain/core`
+ * `langchain` chain, beside everyone else's on zod 4. Two `@langchain/core`
  * instances means a message built by one fails `instanceof` in the other. The
  * fix is a pinned `zod` in that package; this is what notices the next one.
  *
@@ -34,7 +34,7 @@ const LOCKFILES = [
 ];
 
 /** Libraries that break when two instances load: by identity, not by version. */
-const SINGLETONS = ["@preact/signals-core", "@langchain/core", "deepagents"];
+const SINGLETONS = ["@preact/signals-core", "@langchain/core", "langchain"];
 
 test("exactly one lockfile, and it is pnpm's", () => {
   const present = LOCKFILES.filter((name) => existsSync(`${ROOT}${name}`));

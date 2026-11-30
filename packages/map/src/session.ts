@@ -340,8 +340,48 @@ function sameClause(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function sampleText(rows: readonly Row[]): string {
-  return rows.slice(0, SAMPLE_ROWS).map((row) => `  ${JSON.stringify(row)}`).join("\n");
+/** Characters a sample row's cell shows; a longer value is cut there with "…", and its path holds it whole. */
+export const SAMPLE_CELL_CHARACTERS = 200;
+/** Characters a reply's sample rows take together: past it, fewer rows are shown, and the reply says so. */
+export const SAMPLE_CHARACTERS = 4_000;
+/** Characters a list of a field's values takes: past it, fewer values are named, never one cut, and the reply says how many. */
+export const VALUES_CHARACTERS = 6_000;
+
+/** A reply's sample of its rows, within `SAMPLE_CHARACTERS`: what it shows, and what it leaves out. */
+function sampleOf(rows: readonly Row[]): string[] {
+  const wanted = Math.min(rows.length, SAMPLE_ROWS);
+  const lines: string[] = [];
+  let used = 0;
+  let cut = false;
+  for (const row of rows.slice(0, wanted)) {
+    let cells = false;
+    const shown = Object.fromEntries(Object.entries(row).map(([column, value]) => {
+      if (typeof value !== "string" || value.length <= SAMPLE_CELL_CHARACTERS) return [column, value];
+      cells = true;
+      return [column, `${value.slice(0, SAMPLE_CELL_CHARACTERS)}…`];
+    }));
+    const line = `  ${JSON.stringify(shown)}`;
+    if (used + line.length > SAMPLE_CHARACTERS) break;
+    lines.push(line);
+    used += line.length + 1;
+    cut ||= cells;
+  }
+  const head = lines.length === wanted ? `First ${wanted} row(s):`
+    : lines.length === 0 ? "Its rows are too long to show here; bind their paths to show them."
+    : `First ${lines.length} row(s), not ${wanted}, as its rows are long:`;
+  return [head, ...lines, ...(cut ? [`A value longer than ${SAMPLE_CELL_CHARACTERS} characters is cut here at "…"; its path holds it whole.`] : [])];
+}
+
+/** How many of `texts`, in order, fit in `characters`, one per line; none is ever cut. */
+function fitting(texts: readonly string[], characters: number): number {
+  let used = 0;
+  let count = 0;
+  for (const text of texts) {
+    if (used + text.length > characters) break;
+    used += text.length + 1;
+    count += 1;
+  }
+  return count;
 }
 
 /** `FIELD [ASC|DESC]`, split. The name is whatever precedes the direction, so `st_area(shape) DESC` is a name. */
@@ -394,6 +434,18 @@ export function decimalDivision(expression: string): string {
     }
   }
   return out;
+}
+
+/**
+ * An average over an expression, made decimal: the expression sent as
+ * `CAST(<expression> AS FLOAT)`. A hosted service types an average over an
+ * expression as the expression's type, so a share as the average of a
+ * CASE of 100.0 and 0.0 comes back cut to a whole number; an average over a
+ * field, or a sum, comes back as it is. One already cast is left as it is.
+ */
+export function decimalAverage(expression: string): string {
+  const term = expression.trim();
+  return operandEnd(term, 0) === term.length && /^CAST\s*\(.*\bAS\s+FLOAT\s*\)$/is.test(term) ? term : `CAST(${term} AS FLOAT)`;
 }
 
 /** Just past the quoted string that opens at `at`, its doubled quotes inside it. */
@@ -820,7 +872,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const named = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]);
       if (!named && isExpression(field)) throw new Refusal(`statistics[${index}] is over an expression; name its column with "as"`);
       const as = named ? item["as"] as string : `${type}_${field}`;
-      return { type: type as StatisticType, field, as };
+      return { type: type as StatisticType, field: type === "avg" && isExpression(field) ? decimalAverage(field) : field, as };
     });
   }
 
@@ -1143,7 +1195,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       + (features ? "" : " A row's ref names its features: zoomTo and setLayerFilter take { ref }."),
       `Bind these paths to show the values — one row's at ${path}/rows/<n>/<column> — rather than typing them; the words about them are yours.`,
       ...(presented.length > 0
-        ? [`First ${Math.min(presented.length, SAMPLE_ROWS)} row(s):`, sampleText(presented)]
+        ? sampleOf(presented)
         : ["No rows.", ...unheld]),
     ].join("\n");
     return { text, focus: { id: result.id, text: description, layerId: layer.id } };
@@ -1195,9 +1247,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const near = missing.flatMap((value) => held.filter((each) => each.toLowerCase() === value.toLowerCase()));
       notes.push(`No feature of "${layer.title}" has ${field.name} ${quoteList(missing.map((value) => JSON.stringify(value)))}; values are exact and case-sensitive.`
         + (near.length ? ` The layer has ${quoteList(near.map((value) => JSON.stringify(value)))}.` : "")
-        + ` Its most common values: ${quoteList(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`);
+        + ` Its most common values: ${commonValues(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`);
     }
     return notes;
+  }
+
+  /** A field's most common values, as many as fit a third of `VALUES_CHARACTERS`, saying how many more there are. */
+  function commonValues(values: readonly string[]): string {
+    const shown = fitting(values, VALUES_CHARACTERS / 3);
+    return quoteList(values.slice(0, shown)) + (shown < values.length ? ` (${values.length - shown} more, too long to name here)` : "");
   }
 
   async function fieldValues(args: Record<string, unknown>): Promise<string> {
@@ -1208,9 +1266,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
       return `  ${JSON.stringify(value)} (${String(row["count"])})`;
     });
+    const shown = fitting(values, VALUES_CHARACTERS);
     return [
-      `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === MAX_DISTINCT_VALUES ? " or more" : ""} distinct value(s) across the whole layer, most common first:`,
-      ...values,
+      `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === MAX_DISTINCT_VALUES ? " or more" : ""} distinct value(s) across the whole layer, most common first`
+      + (shown < values.length ? `; the values are long, so ${shown} are named here and ${values.length - shown} left out:` : ":"),
+      ...values.slice(0, shown),
       "Use these exact values, quoted as shown, in a where clause.",
     ].join("\n");
   }

@@ -10,10 +10,12 @@
  *
  * Beside them, what the turns' checks refused (`core/model/refusals.ts`), on
  * `.refusals`: the Host's reasons, which may name the map's fields and values,
- * one console line each. `.clear()` empties both.
+ * one console line each. And on `.longReplies`, each tool reply longer than
+ * `LONG_REPLY_CHARACTERS` (its tool and length only), a console warning each:
+ * a bound the map session missed. `.clear()` empties all three.
  */
 
-import { watchModelUsage, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
+import { LONG_REPLY_CHARACTERS, watchLongReplies, watchModelUsage, type LongReply, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 
 /** Entries kept: enough for a long session, bounded so it never grows without end. */
@@ -22,9 +24,11 @@ const KEPT = 2_000;
 export function installModelUsageLog(): void {
   const entries: (ModelUsage & { readonly at: string })[] = [];
   const refusals: (Refusal & { readonly at: string })[] = [];
+  const longReplies: (LongReply & { readonly at: string })[] = [];
   const log = {
     entries,
     refusals,
+    longReplies,
     table: () => console.table(entries),
     summary: () => {
       const by = new Map<string, { requests: number; failed: number; input: number; cached: number; output: number }>();
@@ -40,7 +44,7 @@ export function installModelUsageLog(): void {
       }
       console.table(Object.fromEntries([...by].map(([key, row]) => [key, { ...row, cachedShare: row.input ? Math.round((100 * row.cached) / row.input) / 100 : 0 }])));
     },
-    clear: () => { entries.length = 0; refusals.length = 0; },
+    clear: () => { entries.length = 0; refusals.length = 0; longReplies.length = 0; },
   };
   (window as unknown as { modelUsage: typeof log }).modelUsage = log;
   watchModelUsage((usage) => {
@@ -55,5 +59,10 @@ export function installModelUsageLog(): void {
     refusals.push({ ...refusal, at: new Date().toISOString() });
     if (refusals.length > KEPT) refusals.shift();
     console.debug(`[refused] ${refusal.conversation ?? "?"}/${refusal.agent ?? "?"} ${refusal.tool}: ${refusal.reason}`);
+  });
+  watchLongReplies((reply) => {
+    longReplies.push({ ...reply, at: new Date().toISOString() });
+    if (longReplies.length > KEPT) longReplies.shift();
+    console.warn(`[long reply] ${reply.conversation ?? "?"}/${reply.agent ?? "?"} ${reply.tool}: ${reply.characters} characters (over ${LONG_REPLY_CHARACTERS})`);
   });
 }

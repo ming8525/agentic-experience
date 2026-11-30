@@ -31,9 +31,9 @@ export interface SchemaIndex {
 export const INLINE_SCHEMA_LIMIT = 16_000;
 
 /**
- * Characters one `describeLayer` reply may hold: under the turn harness's
- * eviction threshold (1500 tokens, ~6000 characters), past which a tool's
- * reply is moved to a file the model would have to page through.
+ * Characters one `describeLayer` reply may hold (~1400 tokens): a reply reaches
+ * the model whole, so a layer larger than this is described by a search of
+ * what its fields mean, not all at once.
  */
 export const DESCRIBE_LIMIT = 5_500;
 

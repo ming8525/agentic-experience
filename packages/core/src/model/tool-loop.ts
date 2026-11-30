@@ -5,11 +5,11 @@
  * reading the turn's prose.
  */
 
-import type { CreateDeepAgentParams } from "deepagents/browser";
-import type { BaseMessage } from "@langchain/core/messages";
+import type { AgentMiddleware } from "langchain";
+import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { DynamicStructuredTool, type ToolRunnableConfig } from "@langchain/core/tools";
 
-export type AgentMiddleware = NonNullable<CreateDeepAgentParams["middleware"]>[number];
+export type { AgentMiddleware };
 type ModelCall = Parameters<NonNullable<AgentMiddleware["wrapModelCall"]>>[0];
 
 /** Accepts any arguments; the handler is what decides whether they are good. */
@@ -59,14 +59,22 @@ export function endWhen(done: () => boolean): AgentMiddleware {
 }
 
 /**
- * Leaves tools the harness adds out of every model call: each is a definition
- * the model reads every round for nothing it can do.
+ * Reports, while someone listens, a tool reply longer than `limit`
+ * characters: its tool and length, never its text. A reply reaches the model
+ * whole, so one this long is a bound its writer missed.
  */
-export function withoutTools(names: readonly string[]): AgentMiddleware {
+export function measureReplies(limit: number, watched: () => boolean, report: (tool: string, characters: number) => void): AgentMiddleware {
   return {
-    name: "WithoutTools",
-    wrapModelCall: (request: ModelCall, handler) =>
-      handler({ ...request, tools: request.tools.filter((tool) => !names.includes(String((tool as { name?: unknown }).name))) }),
+    name: "MeasureReplies",
+    wrapToolCall: async (request, handler) => {
+      const result = await handler(request);
+      if (watched() && ToolMessage.isInstance(result)) {
+        const { content } = result;
+        const characters = typeof content === "string" ? content.length : JSON.stringify(content).length;
+        if (characters > limit) report(request.toolCall.name, characters);
+      }
+      return result;
+    },
   };
 }
 
