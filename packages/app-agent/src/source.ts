@@ -97,7 +97,13 @@ function statedFreely(number: string, before: string, held: ReadonlySet<string>)
   return /[-‐–—/'’]\s*$/.test(before) && [...held].some((each) => each.length > number.length && each.endsWith(number));
 }
 
-/** The words a surface writes itself: literal strings, not names, bindings or what its buttons and filters send. */
+/**
+ * Where a chart's spec holds an expression or a format, not words: `datum.n * 100 / datum.total` or ".1%" states no
+ * number anyone sees.
+ */
+const EXPRESSION_KEYS = new Set(["calculate", "filter", "expr", "labelExpr", "test", "signal", "format", "timeFormat"]);
+
+/** The words a surface writes itself: literal strings, not names, bindings, expressions or what its buttons and filters send. */
 function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
   const words: string[] = [];
   const walk = (node: unknown): void => {
@@ -107,7 +113,7 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
       node.forEach(walk);
     } else if (node && typeof node === "object" && !("@path" in node) && !("event" in node)) {
       for (const [key, value] of Object.entries(node)) {
-        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path") walk(value);
+        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key)) walk(value);
       }
     }
   };
@@ -248,7 +254,7 @@ export function widgetProblems(surface: AcceptedSurface, said: readonly string[]
  * be true only today, or would not open again.
  */
 export function captureWidget(
-  surface: AcceptedSurface, meta: Pick<Widget, "key" | "title" | "purpose" | "follows">, session: MapSession,
+  surface: AcceptedSurface, meta: Pick<Widget, "key" | "title" | "purpose" | "follows" | "icon">, session: MapSession,
 ): { readonly widget: Widget } | { readonly problems: readonly string[] } {
   const problems = widgetProblems(surface, [meta.title, meta.purpose], session);
   if (problems.length > 0) return { problems };

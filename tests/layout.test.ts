@@ -8,8 +8,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { checkLayout, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkLayout, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkPanelAt, controllerKeys, gridKeys, PANE_RAIL, withControllers, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
 
@@ -169,4 +169,80 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   // Closed, a panel leaves the layout and its room goes to its neighbours.
   room.close("a");
   assert.equal(describeLayout(room.getState().layout), 'row(map 49%, "b" 21%, "f" 30%)');
+});
+
+test("a pane shares one area among its panels, showing one; a controller on a map corner takes no room; both are checked as saved, named to a turn, set out with dockview drawing only what takes room, and hold a key the workspace can replace", () => {
+  const widgets = ["a", "b", "c", "d", "e"].map((key) => ({ key }) as Widget);
+  const layout: LayoutNode = { split: "row", parts: [
+    { map: true, share: 65, controllers: [{ corner: "top-left", keys: ["d", "e"] }] },
+    { tabs: ["a", "b", "c"], pane: { shown: "b" }, share: 35 },
+  ] };
+  assert.deepEqual(checkLayout(layout, widgets), layout);
+  // The map alone with a controller is a layout: every widget is out, and none takes room.
+  const onMap: LayoutNode = { map: true, controllers: [{ corner: "bottom-right", keys: ["a"] }] };
+  assert.deepEqual(checkLayout(onMap, widgets), onMap);
+  const refused = (value: unknown) => { try { checkLayout(value, widgets); return ""; } catch (error) { return (error as Error).message; } };
+  assert.equal(refused({ ...layout, parts: [layout.parts[0], { tabs: ["a", "b"], pane: { shown: "c" }, share: 35 }] }), 'layout.parts[1].pane must be {shown}, one of its tabs: "a", "b".');
+  assert.equal(refused({ map: true, controllers: [{ corner: "middle", keys: ["a"] }] }), "layout.controllers[0].corner must be one of top-left, top-right, bottom-left, bottom-right.");
+  assert.equal(refused({ map: true, controllers: [{ corner: "top-left", keys: ["a"] }, { corner: "top-left", keys: ["b"] }] }), "layout.controllers has the corner top-left more than once.");
+  assert.equal(refused({ map: true, controllers: [{ corner: "top-left", keys: [] }] }), "layout.controllers[0].keys must list at least one widget's key.");
+  assert.equal(refused({ ...layout, parts: [{ map: true, share: 65, controllers: [{ corner: "top-left", keys: ["a"] }] }, layout.parts[1]] }), 'layout names "a" more than once.');
+  assert.equal(refused({ map: true }), "layout must set out at least one widget: split from the map, or in a controller on it.");
+
+  // A widget's icon is the Host's set: one outside it is refused with the set; none is the Host's to pick.
+  const definition = (icon: unknown) => parseDefinition({
+    map: { portal: "https://example.com/portal", itemId: "0123456789abcdef0123456789abcdef" }, intent: "Cases.",
+    widgets: [{ key: "a", title: "A", purpose: "Cases by type.", queries: [{ id: "r1", args: { layer: "l" } }], ui: "root = Text(\"A\")", ...(icon === undefined ? {} : { icon }) }],
+    layout: { map: true, controllers: [{ corner: "top-right", keys: ["a"] }] },
+  });
+  assert.equal(definition("chart").widgets![0]!.icon, "chart");
+  assert.equal(definition(undefined).widgets![0]!.icon, undefined);
+  assert.throws(() => definition("rocket"), new RegExp(`widgets\\[0\\]\\.icon "rocket" is not one of the icons: ${WIDGET_ICONS.join(", ")}; or leave it out\\.`));
+
+  // Keys: all it opens, those taking room, those in controllers.
+  assert.deepEqual([layoutKeys(layout), gridKeys(layout), controllerKeys(layout)], [["d", "e", "a", "b", "c"], ["a", "b", "c"], ["d", "e"]]);
+  // Named to a turn, with what each is.
+  assert.equal(describeLayout(layout), 'row(map 65% with controller top-left("d", "e"), pane("a", "b", "c"; showing "b") 35%)');
+  const room = createWorkspace<{ dispose(): void }>();
+  const panel = (key: string) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>;
+  room.open(["a", "b", "c", "d", "e"].map(panel), layout);
+  assert.deepEqual(room.getState().layout, layout, "a controller's widgets open with the app");
+  assert.match(describeWorkspace(room.getState()), /pane\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail beside it\. A controller is a row of icons on a corner of the map, taking no room/);
+
+  // Dockview draws the parts that take room: a pane as a group with no tabs showing its shown key; no controller panel.
+  const laid = dockviewLayout(layout, new Map(["a", "b", "c"].map((key) => [key, key])), { width: 1000, height: 600 })!;
+  assert.deepEqual((laid.grid.root.data as { data: unknown }[])[1]!.data, { id: "group-2", views: ["a", "b", "c"], activeView: "b", hideHeader: true });
+  assert.deepEqual(Object.keys(laid.panels), ["map", "a", "b", "c"]);
+  assert.equal(dockviewLayout(onMap, new Map(), { width: 1000, height: 600 }), null, "the map alone: nothing for dockview to set out");
+  // Read back, a pane shows what the user shows now, which is no change to the layout; the controllers come from the workspace.
+  const switched = structuredClone(laid);
+  ((switched.grid.root.data as { data: { activeView: string } }[])[1]!.data).activeView = "c";
+  const read = layoutOf(switched, () => true);
+  assert.deepEqual(read, { split: "row", parts: [{ map: true, share: 65 }, { tabs: ["a", "b", "c"], pane: { shown: "c" }, share: 35 }] });
+  assert.deepEqual(withControllers(read, layout), { ...read!, parts: [layout.parts[0], read!.parts[1]] } as LayoutNode);
+  assert.ok(sameLayout(withControllers(read, layout), layout), "which panel a pane shows is the user's");
+  assert.equal(sameLayout(read, layout), false, "a controller gone is a change");
+  assert.deepEqual(withControllers(undefined, onMap), onMap);
+
+  // A pane needs room for its rail too, and folded with a neighbour the two are one pane still showing what it showed.
+  assert.equal(leastExtent(layout.parts[1]!).width, LEAST_PANEL.width + PANE_RAIL);
+  const crowded: LayoutNode = { split: "row", parts: [{ map: true, share: 50 }, { tabs: ["a", "b"], pane: { shown: "b" }, share: 25 }, { tabs: ["c"], share: 25 }] };
+  assert.equal(describeLayout(fittedLayout(crowded, { width: 600, height: 600 })), 'row(map 50%, pane("a", "b", "c"; showing "b") 50%)');
+  // Left without its shown key, a pane shows its first; a controller left with none goes, and the map alone with no
+  // controller is no layout.
+  assert.equal(describeLayout(normalLayout(layout, (key) => key !== "b")), 'row(map 65% with controller top-left("d", "e"), pane("a", "c"; showing "a") 35%)');
+  assert.equal(describeLayout(normalLayout(layout, (key) => key !== "d" && key !== "e")), 'row(map 65%, pane("a", "b", "c"; showing "b") 35%)');
+  assert.equal(normalLayout(onMap, () => false), undefined);
+
+  // A key in a controller is the workspace's like any other: replaced where it is, closed out of it; it takes no room,
+  // so nothing goes beside it, and it has no size.
+  room.place({ ...panel("d"), title: "changed" });
+  assert.deepEqual(room.getState().layout, layout);
+  assert.equal(room.getState().panels.find((each) => each.key === "d")!.title, "changed");
+  assert.throws(() => room.arrange([{ panel: "d", width: 30 }]), /"d" is in a controller on the map, which takes no room: it has no width or height to give\./);
+  assert.throws(() => checkPanelAt({ tabWith: "e" }, layoutKeys(layout), "x", "place.at", controllerKeys(layout)), /place\.at names "e", which is in a controller on the map and takes no room: give the map or an open panel: "a", "b", "c"\./);
+  room.place(panel("x"), { tabWith: "a" });
+  assert.equal(describeLayout(room.getState().layout), 'row(map 65% with controller top-left("d", "e"), pane("a", "b", "c", "x"; showing "b") 35%)');
+  room.close("e");
+  assert.deepEqual(controllerKeys(room.getState().layout), ["d"]);
 });

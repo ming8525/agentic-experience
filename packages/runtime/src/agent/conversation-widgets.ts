@@ -50,7 +50,7 @@ export async function makeWidgets(list: readonly Widget[], options: {
       const widgetMade = await openSource(widget, { session, sendUi, surfaceId });
       const results = widgetMade.shows.flatMap((id) => session.results.get(id) ?? []);
       answers.set(surfaceId, {
-        messages: withResults(widgetMade.messages, results), title: widget.title, key: widget.key, shows: widgetMade.shows, ui: widgetMade.ui, widget: widget.key,
+        messages: withResults(widgetMade.messages, results), title: widget.title, key: widget.key, shows: widgetMade.shows, ui: widgetMade.ui, widget: widget.key, ...(widget.icon ? { icon: widget.icon } : {}),
         ...(widget.follows ? { refreshOn: widget.follows } : {}),
       });
       made.push(surfaceId);

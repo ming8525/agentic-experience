@@ -6,11 +6,13 @@
  */
 
 import {
-  arrowDown24, arrowUp24, calendar24, checkCircle24, clock24, envelope24, exclamationMarkTriangle24, file24, filter24,
-  flag24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, map24,
-  measure24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
+  arrowDown24, arrowUp24, calendar24, checkCircle24, chevronUp24, clock24, dashboard24, envelope24, exclamationMarkTriangle24, file24, filter24,
+  flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, legend24, lightbulb24, list24, map24,
+  measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
   user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
+
+import type { WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 
 import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
 import type { IconSet } from "@agentic-workspace/a2ui/icon-button.js";
@@ -76,3 +78,30 @@ export const GLYPHS: GlyphSet = {
 
 export const GLYPH_INSTRUCTIONS = "Glyph is a small icon before a value — a date, a place, a state — as a hint, the way a form marks its"
   + " fields: a few in an answer, not one on every row, and never instead of words.";
+
+/** What each of a widget's icons (`WIDGET_ICONS`) draws, where it shows as one: a pane's rail, a controller. */
+export const WIDGET_ICON_PATHS = {
+  chart: graphBar24,
+  trend: graphTimeSeries24,
+  share: pieChart24,
+  table: table24,
+  list: list24,
+  stat: number24,
+  gauge: gauge24,
+  dashboard: dashboard24,
+  legend: legend24,
+  map: map24,
+  layer: layer24,
+  filter: filter24,
+  place: pin24,
+  date: calendar24,
+  people: users24,
+  category: tag24,
+  info: information24,
+  warning: exclamationMarkTriangle24,
+  star: star24,
+  search: search24,
+} as const satisfies Record<WidgetIcon, string>;
+
+/** The buttons of a pane's or a controller's panel: close it, fold it back to its icon. */
+export const CONTAINER_ICON_PATHS = { close: x24, fold: chevronUp24 } as const;

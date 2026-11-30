@@ -9,6 +9,9 @@
  * sizes never ask for more than the workspace has (`leastWithin`). Read back, a layout keeps only the map and the
  * app's widgets: anything else is not the app's, and its room goes to its
  * neighbours.
+ *
+ * Dockview draws only the parts that take room: a pane is a group with no tabs, whose panels draw its icon rail
+ * (`Workspace.tsx`), and the controllers on the map are drawn over it, never by dockview.
  */
 
 import type { SerializedDockview } from "dockview-react";
@@ -47,7 +50,9 @@ export function dockviewLayout(
       type: "leaf", size: extent,
       data: "map" in part
         ? { id: `group-${++groups}`, views: [MAP_PANEL], activeView: MAP_PANEL, hideHeader: true, locked: true }
-        : { id: `group-${++groups}`, views: [...part.tabs], activeView: part.tabs[0]! },
+        : part.pane
+          ? { id: `group-${++groups}`, views: [...part.tabs], activeView: part.pane.shown, hideHeader: true }
+          : { id: `group-${++groups}`, views: [...part.tabs], activeView: part.tabs[0]! },
     };
   const row = shown.split === "row";
   return {
@@ -64,15 +69,19 @@ export function dockviewLayout(
   };
 }
 
-/** The layout dockview shows, keeping the widgets `isWidget` names; none when no widget is out beside the map. */
+/**
+ * The parts of the layout dockview shows, keeping the widgets `isWidget` names; none when no widget is out beside the
+ * map. A group with no tabs is a pane, showing what it shows now; the controllers are not dockview's to say.
+ */
 export function layoutOf(serialized: SerializedDockview, isWidget: (key: string) => boolean): LayoutNode | undefined {
   const read = (node: GridNode, split: "row" | "column"): LayoutNode => {
     if (node.type === "branch") {
       const across = split === "row" ? "column" : "row";
       return { split, parts: (node.data as GridNode[]).map((child) => read(child, across)), share: node.size ?? 1 };
     }
-    const views = (node.data as { views: readonly string[] }).views;
-    return views.includes(MAP_PANEL) ? { map: true, share: node.size ?? 1 } : { tabs: views, share: node.size ?? 1 };
+    const { views, activeView, hideHeader } = node.data as { views: readonly string[]; activeView?: string; hideHeader?: boolean };
+    if (views.includes(MAP_PANEL)) return { map: true, share: node.size ?? 1 };
+    return { tabs: views, ...(hideHeader ? { pane: { shown: activeView && views.includes(activeView) ? activeView : views[0]! } } : {}), share: node.size ?? 1 };
   };
   return normalLayout(read(serialized.grid.root, serialized.grid.orientation === ROW ? "row" : "column"), isWidget);
 }

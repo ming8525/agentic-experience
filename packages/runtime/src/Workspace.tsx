@@ -15,6 +15,15 @@
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
  *
+ * Two containers arrange panels without tabs. A pane is a group whose panels
+ * share its area, one always shown: dockview draws it with no tabs, and each of
+ * its panels draws the pane's icon rail beside itself, its own icon marked, so
+ * a click on another shows that one. A controller is a row of icons on a corner
+ * of the map, drawn over the map by the map's own panel and never by dockview:
+ * a click opens that panel over the map, one at a time, and its fold button or
+ * its icon again folds it back. Which one is open is the user's, kept here
+ * only; placed or shown again by a turn, a panel in a controller opens.
+ *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
  * map view or a chart keeps its state wherever it is dragged. A panel is a
  * size container its surface fits: rows wrap, and its one chart or table
@@ -25,10 +34,11 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
-import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { fittedLayout, normalLayout, sameLayout } from "@agentic-workspace/definition/layout.js";
+import type { LayoutNode, LayoutTabs } from "@agentic-workspace/definition/app-definition.js";
+import { controllerKeys, controllersOf, fittedLayout, normalLayout, sameLayout, withControllers } from "@agentic-workspace/definition/layout.js";
+import { CONTAINER_ICON_PATHS, WIDGET_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
-import type { Workspace } from "./ui/workspace.js";
+import type { Workspace, WorkspacePanel } from "./ui/workspace.js";
 
 const MIN_BOTTOM_HEIGHT = 120;
 
@@ -41,19 +51,100 @@ interface Slots {
 const SlotsContext = createContext<Slots | null>(null);
 
 function MapPanel() {
-  return <div className="workspace-map" style={{ display: "contents" }}>{useContext(SlotsContext)!.map}</div>;
+  return <div className="workspace-map">{useContext(SlotsContext)!.map}<Controllers /></div>;
 }
 
-function AnswerPanel({ params }: IDockviewPanelProps<{ readonly key: string }>) {
-  const { workspace, renderPanel } = useContext(SlotsContext)!;
+/** A panel's icon, from the Host's set. */
+function PanelIcon({ panel }: { readonly panel: WorkspacePanel<unknown> }) {
+  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={WIDGET_ICON_PATHS[panel.icon ?? "stat"]} /></svg>;
+}
+
+function Glyph16({ path }: { readonly path: string }) {
+  return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d={path} /></svg>;
+}
+
+/** What a panel draws: the Host's note on it, and its surface. */
+function PanelBody({ panel }: { readonly panel: WorkspacePanel<unknown> }) {
+  const { renderPanel } = useContext(SlotsContext)!;
+  return <div className="workspace-panel" data-panel={panel.key} data-fill-height>
+    {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
+    {renderPanel(panel.view)}
+  </div>;
+}
+
+/** The pane holding `key` as dockview draws it now, if one does. */
+function paneOf(layout: LayoutNode | undefined, key: string): LayoutTabs | undefined {
+  if (!layout || "map" in layout) return undefined;
+  if ("tabs" in layout) return layout.pane && layout.tabs.includes(key) ? layout : undefined;
+  return layout.parts.map((part) => paneOf(part, key)).find(Boolean);
+}
+
+function AnswerPanel({ params, api, containerApi }: IDockviewPanelProps<{ readonly key: string }>) {
+  const { workspace } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const panel = state.panels.find((each) => each.key === params.key);
-  return panel
-    ? <div className="workspace-panel" data-panel={panel.key} data-fill-height>
-      {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
-      {renderPanel(panel.view)}
-    </div>
-    : null;
+  if (!panel) return null;
+  const pane = paneOf(state.drawn ?? state.layout, panel.key);
+  if (!pane) return <PanelBody panel={panel} />;
+  // Drawn only while it is the one shown, so the rail marks it; a click shows another.
+  const members = pane.tabs.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
+  return <div className="workspace-pane">
+    <nav className="workspace-pane-rail" aria-label="Pane panels">
+      {members.map((member) => <button
+        key={member.key} type="button" className="workspace-icon" title={member.title} aria-label={member.title}
+        aria-current={member.key === panel.key ? "true" : undefined}
+        onClick={() => containerApi.getPanel(member.key)?.api.setActive()}
+      ><PanelIcon panel={member} /></button>)}
+    </nav>
+    <section className="workspace-pane-body" aria-label={panel.title}>
+      <header className="workspace-pane-head">
+        <span>{panel.title}</span>
+        <button type="button" className="workspace-icon" aria-label={`Close ${panel.title}`} title="Close" onClick={() => api.close()}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></button>
+      </header>
+      <PanelBody panel={panel} />
+    </section>
+  </div>;
+}
+
+/** The controllers on the map: each a row of icons on its corner, one panel open over the map at a time. */
+function Controllers() {
+  const { workspace } = useContext(SlotsContext)!;
+  const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
+  const [open, setOpen] = useState<string>();
+  const controllers = controllersOf(state.layout);
+  const held = controllers.flatMap((controller) => controller.keys);
+  // Placed or shown again by a turn, it opens; what was focused before this map was drawn does not.
+  const seen = useRef(state.focus?.seq ?? 0);
+  useEffect(() => {
+    if (!state.focus || state.focus.seq === seen.current) return;
+    seen.current = state.focus.seq;
+    if (held.includes(state.focus.key)) setOpen(state.focus.key);
+  }, [state.focus, held]);
+  if (controllers.length === 0) return null;
+  return <div className="map-controllers">
+    {controllers.map(({ corner, keys }) => {
+      const panels = keys.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
+      const shown = panels.find((panel) => panel.key === open);
+      return <div key={corner} className="map-controller" data-corner={corner}>
+        <div className="map-controller-icons" role="toolbar" aria-label={`Widgets, ${corner.replace("-", " ")}`}>
+          {panels.map((panel) => <button
+            key={panel.key} type="button" className="workspace-icon" title={panel.title} aria-label={panel.title}
+            aria-expanded={panel.key === open} data-controller-key={panel.key}
+            onClick={() => setOpen(panel.key === open ? undefined : panel.key)}
+          ><PanelIcon panel={panel} /></button>)}
+        </div>
+        {shown
+          ? <section className="map-controller-panel" aria-label={shown.title}>
+            <header className="workspace-pane-head">
+              <span>{shown.title}</span>
+              <button type="button" className="workspace-icon" aria-label={`Fold ${shown.title}`} title="Fold" onClick={() => setOpen(undefined)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></button>
+            </header>
+            <PanelBody panel={shown} />
+          </section>
+          : null}
+      </div>;
+    })}
+  </div>;
 }
 
 const COMPONENTS = { map: MapPanel, answer: AnswerPanel };
@@ -98,8 +189,8 @@ function holdMap(api: DockviewApi): void {
  */
 interface Synced { seq: number; arranging: boolean; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
 
-/** The arrangement dockview shows, every panel kept. */
-const shownLayout = (api: DockviewApi) => layoutOf(api.toJSON(), () => true);
+/** The arrangement dockview shows, every panel kept, with the controllers the workspace has on its map. */
+const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>) => withControllers(layoutOf(api.toJSON(), () => true), workspace.getState().layout);
 
 /** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
 function target(api: DockviewApi, workspace: Workspace<unknown>) {
@@ -115,7 +206,9 @@ function target(api: DockviewApi, workspace: Workspace<unknown>) {
  */
 function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): void {
   const state = workspace.getState();
-  const fresh = state.panels.filter((panel) => !api.getPanel(panel.key));
+  // A controller's panels are drawn over the map, never by dockview.
+  const held = controllerKeys(state.layout);
+  const fresh = state.panels.filter((panel) => !held.includes(panel.key) && !api.getPanel(panel.key));
   let laidOut = false;
   // The layout as the room it has now draws it: fitted, unfolding again as the workspace grows.
   const { fitted, folded } = target(api, workspace);
@@ -123,12 +216,12 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
   synced.arranging = true;
   try {
     for (const panel of [...api.panels]) {
-      if (panel.id !== MAP_PANEL && !state.panels.some((each) => each.key === panel.id)) panel.api.close();
+      if (panel.id !== MAP_PANEL && (held.includes(panel.id) || !state.panels.some((each) => each.key === panel.id))) panel.api.close();
     }
-    const shown = shownLayout(api);
+    const shown = shownLayout(api, workspace);
     const kept = synced.fitted && sameLayout(synced.fitted.target, fitted) && sameLayout(synced.fitted.shown, shown);
     if (fresh.length > 0 || (!sameLayout(shown, fitted) && !kept)) {
-      const open = new Map(state.panels.map((panel) => [panel.key, panel.title]));
+      const open = new Map(state.panels.filter((panel) => !held.includes(panel.key)).map((panel) => [panel.key, panel.title]));
       const laid = dockviewLayout(state.layout, open, { width: api.width, height: api.height });
       if (laid) {
         // Each group keeps the tab it shows; the map is moved, never mounted again.
@@ -158,7 +251,7 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
   // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled. A fold
   // is only how it is drawn: the layout is kept, and the drawing told beside it.
   const report = () => {
-    const drawn = shownLayout(api);
+    const drawn = shownLayout(api, workspace);
     synced.fitted = { target: fitted, shown: drawn };
     if (folded) workspace.drew(drawn);
     else {
@@ -222,10 +315,10 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       const { workspace: room, arranged: watching } = current.current;
       // Only the fitted drawing again, as after a click on a tab of a folded group: the hand changed nothing.
       const { fitted, folded } = target(api, room);
-      if (folded && dragged.length === 0 && sameLayout(shownLayout(api), fitted)) return;
-      room.arranged(shownLayout(api), "hand", dragged);
+      if (folded && dragged.length === 0 && sameLayout(shownLayout(api, room), fitted)) return;
+      room.arranged(shownLayout(api, room), "hand", dragged);
       if (!watching) return;
-      const layout = layoutOf(api.toJSON(), watching.isWidget);
+      const layout = withControllers(layoutOf(api.toJSON(), watching.isWidget), watching.layout);
       const size = { width: api.width, height: api.height };
       if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isWidget), size))) watching.onChange(layout);
     });

@@ -86,7 +86,7 @@ test("a definition that would have to be guessed about is refused before it is s
   refused(beside({ map: true, share: 60 }, { tabs: ["types"], share: 30 }), /layout's shares add up to 90, not 100/);
   refused(beside({ map: true, share: 50 }, { map: true, share: 50 }), /the map once; it has it 2 times/);
   refused(beside({ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["types"], share: 50 }, { map: true, share: 50 }] }), /a row inside a row/);
-  refused({ ...CHICAGO, widgets: [widget], layout: ["types"] }, /layout is not a map, a tab group or a split/);
+  refused({ ...CHICAGO, widgets: [widget], layout: ["types"] }, /layout is not a map, a tab group, a pane or a split/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
 
   // A trailing slash, an upper-case id, surrounding space.

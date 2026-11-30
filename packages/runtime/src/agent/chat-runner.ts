@@ -188,6 +188,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
         answers.set(surfaceId, {
           messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId, shows: boundResults(outcome.surface),
           ...(refreshOn ? { refreshOn } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}), ...(opened ? { widget: opened.key } : {}),
+          ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
         });
       }
       const components = componentsOf(outcome.surface);

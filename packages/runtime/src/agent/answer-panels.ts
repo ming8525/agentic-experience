@@ -21,6 +21,8 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
+import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
+import type { WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
@@ -45,6 +47,8 @@ export interface Answer {
   readonly ui?: string;
   /** The app's widget it was opened from. */
   readonly widget?: string;
+  /** The icon its widget was given, if any. */
+  readonly icon?: WidgetIcon;
 }
 
 export interface AnswerPanels<S extends TurnSurface> {
@@ -185,7 +189,7 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
     const edge = edgeOf(answer.messages);
     return {
       key: answer.key, title: answer.title, view, from: surfaceId, surface, drawn: surfaceId, shows: answer.shows,
-      ...(edge ? { edge } : {}), ...following(answer),
+      icon: answer.icon ?? iconOf(answer.messages), ...(edge ? { edge } : {}), ...following(answer),
     };
   }
 
@@ -246,6 +250,12 @@ export function createAnswerPanels<S extends TurnSurface>(options: {
 /** Which edge of the map a panel drawing `messages` first goes to: a table is wide, and reads best under the map. */
 function edgeOf(messages: readonly AgentToRendererMessage[]): WorkspacePanel<unknown>["edge"] {
   return componentsOf(messages).some((component) => component.component === tableApi.name) ? "bottom" : undefined;
+}
+
+/** The icon a panel drawing `messages` shows as, given none: what it draws, a chart, a table or a list, else a stat. */
+function iconOf(messages: readonly AgentToRendererMessage[]): WidgetIcon {
+  const drawn = new Set(componentsOf(messages).map((component) => component.component));
+  return drawn.has(vegaChartApi.name) ? "chart" : drawn.has(tableApi.name) ? "table" : drawn.has("List") ? "list" : "stat";
 }
 
 /** A message to the renderer, about the surface `surfaceId` instead. */

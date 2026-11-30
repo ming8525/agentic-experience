@@ -722,13 +722,18 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
     widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
     widget("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
-    // Found live: none, one, and an asked year shortened ("2015–16") were refused as numbers seen; they are not.
-    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\nroot = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row))])', BY_TYPE),
+    // Found live: none, one, an asked year shortened ("2015–16"), and a chart's expressions and formats were refused as
+    // numbers seen; they are not.
+    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
+      + 'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
+      + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
+      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row)), chart])', BY_TYPE),
     // Another run: a value guessed in a where clause.
     widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
   ]);
-  const author = createWidgetAgent({ catalog, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
+  const charted = answerCatalog(["chart"]);
+  const author = createWidgetAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
   const outcome = await author.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
@@ -755,7 +760,7 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
-  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } }], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
+  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   // Opened together, to be set out as the layout says.
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);

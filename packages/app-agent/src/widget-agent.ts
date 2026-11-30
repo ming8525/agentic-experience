@@ -13,7 +13,7 @@
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import {
-  MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
+  MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, WIDGET_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { resultId } from "@agentic-workspace/map/results.js";
 import { captureWidget, openSource } from "./source.js";
@@ -35,6 +35,7 @@ const WIDGET_PARAMETER = {
       description: "filter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
         + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
     },
+    icon: { type: "string", enum: [...WIDGET_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
   },
   required: ["key", "title", "purpose"],
   additionalProperties: false,
@@ -68,12 +69,13 @@ function queriesOf(args: unknown): Widget["queries"] {
 }
 
 /** The widget a call names; throws what to fix when it is missing or malformed. */
-function namedOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows"> {
+function namedOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows" | "icon"> {
   const widget = (args as { widget?: unknown } | null)?.widget;
   if (!widget || typeof widget !== "object") throw new Error("widget is missing: give widget {key, title, purpose} with the surface");
-  const { key, title, purpose, follows } = widget as Record<string, unknown>;
+  const { key, title, purpose, follows, icon } = widget as Record<string, unknown>;
   const on = checkRefreshOn(follows, "widget.follows");
-  return { key: checkPanelKey(key, "widget"), title: checkPanelTitle(title, "widget"), purpose: checkPurpose(purpose, "widget"), ...(on ? { follows: on } : {}) };
+  const drawn = checkIcon(icon, "widget.icon");
+  return { key: checkPanelKey(key, "widget"), title: checkPanelTitle(title, "widget"), purpose: checkPurpose(purpose, "widget"), ...(on ? { follows: on } : {}), ...(drawn ? { icon: drawn } : {}) };
 }
 
 /** The Express a call gives, as a string or under `ui`. */
@@ -120,7 +122,9 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
           if (!request.revise && request.have.some((other) => other.key === key)) {
             throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
           }
-          const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}) }, session);
+          // A changed one keeps its icon unless it was given another.
+          const icon = meta.icon ?? request.revise?.icon;
+          const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) }, session);
           if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
           return { messages: made.messages, ui: made.ui, widget: taken.widget };
         },
