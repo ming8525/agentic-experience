@@ -7,7 +7,10 @@
  * widgets the app has.
  */
 
-import { AppDefinitionError, MAP_CORNERS, NEW_PANE, type LayoutController, type LayoutNode, type LayoutTabs, type MapCorner, type Widget } from "./app-definition.js";
+import {
+  AppDefinitionError, EDGE_SIDES, MAP_CORNERS, NEW_PANE, type EdgeSide, type LayoutController, type LayoutEdgePane, type LayoutMap, type LayoutNode, type LayoutTabs,
+  type MapCorner, type Widget,
+} from "./app-definition.js";
 
 /** An app's widgets and where the ones it opens with go. */
 export interface WidgetsAndLayout {
@@ -50,17 +53,57 @@ export function widgetsKept({ widgets, layout }: WidgetsAndLayout, keep: (key: s
   return { widgets: widgets.filter((widget) => keep(widget.key)), layout: normalLayout(layout, keep) };
 }
 
-/** The keys a layout opens, in its order: in its parts and in the controllers on its map. */
+/** The keys a layout opens, in its order: in its parts, in the controllers on its map and in its edge panes. */
 export function layoutKeys(layout: LayoutNode | undefined): string[] {
   if (!layout) return [];
-  if ("map" in layout) return (layout.controllers ?? []).flatMap((controller) => controller.keys);
+  if ("map" in layout) return [...(layout.controllers ?? []).flatMap((controller) => controller.keys), ...(layout.edges ?? []).flatMap((pane) => pane.keys)];
   return "tabs" in layout ? [...layout.tabs] : layout.parts.flatMap(layoutKeys);
 }
 
-/** The keys a layout sets out in its parts, taking room: what a panel can go beside or with. */
+/** The keys a layout sets out in its parts around the map: what a panel can go beside or with. */
 export function gridKeys(layout: LayoutNode | undefined): string[] {
-  const held = controllerKeys(layout);
+  const held = offGridKeys(layout);
   return layoutKeys(layout).filter((key) => !held.includes(key));
+}
+
+/** The keys in controllers and edge panes, which the parts around the map do not draw. */
+export function offGridKeys(layout: LayoutNode | undefined): string[] {
+  return [...controllerKeys(layout), ...edgesOf(layout).flatMap((pane) => pane.keys)];
+}
+
+/** The map's node in a layout. */
+function mapOf(layout: LayoutNode | undefined): LayoutMap | undefined {
+  if (!layout || "tabs" in layout) return undefined;
+  return "map" in layout ? layout : layout.parts.map(mapOf).find(Boolean);
+}
+
+/** The edge panes of a layout, left first. */
+export function edgesOf(layout: LayoutNode | undefined): readonly LayoutEdgePane[] {
+  const edges = mapOf(layout)?.edges ?? [];
+  return EDGE_SIDES.flatMap((side) => edges.filter((pane) => pane.side === side));
+}
+
+/** The edge pane holding `key`, if one does. */
+export function edgeOf(layout: LayoutNode | undefined, key: string): LayoutEdgePane | undefined {
+  return edgesOf(layout).find((pane) => pane.keys.includes(key));
+}
+
+/**
+ * With the edge pane on `side` showing `shown`, or opening collapsed or expanded, as `change` asks: a turn's at, or a
+ * user's hand on its rail. As it was when there is no pane there or it does not hold `shown`.
+ */
+export function withEdgeState(layout: LayoutNode | undefined, side: EdgeSide, change: { readonly shown?: string; readonly collapsed?: boolean }): LayoutNode | undefined {
+  const edit = (node: LayoutNode): LayoutNode => {
+    if ("split" in node) return { ...node, parts: node.parts.map(edit) };
+    if (!("map" in node) || !node.edges) return node;
+    return { ...node, edges: node.edges.map((pane) => {
+      if (pane.side !== side || (change.shown !== undefined && !pane.keys.includes(change.shown))) return pane;
+      const { collapsed: _, ...rest } = pane;
+      const collapsed = change.collapsed ?? pane.collapsed === true;
+      return { ...rest, shown: change.shown ?? pane.shown, ...(collapsed ? { collapsed: true as const } : {}) };
+    }) };
+  };
+  return layout && edit(layout);
 }
 
 /** The controllers on a layout's map. */
@@ -76,17 +119,23 @@ export function controllerKeys(layout: LayoutNode | undefined): string[] {
 }
 
 /**
- * `layout`, read off a screen that draws only its parts, with the controllers `from` has on its map, less any key
+ * `layout`, read off a screen that draws only its parts, with the controllers and edge panes `from` has, less any key
  * `layout` sets out itself; the map alone with them when `layout` is none.
  */
-export function withControllers(layout: LayoutNode | undefined, from: LayoutNode | undefined): LayoutNode | undefined {
+export function withOffGrid(layout: LayoutNode | undefined, from: LayoutNode | undefined): LayoutNode | undefined {
   const inParts = layoutKeys(layout);
   const controllers = controllersOf(from)
     .map((controller) => ({ ...controller, keys: controller.keys.filter((key) => !inParts.includes(key)) }))
     .filter((controller) => controller.keys.length > 0);
-  if (controllers.length === 0) return layout;
-  const put = (node: LayoutNode): LayoutNode => "map" in node ? { ...node, controllers } : "split" in node ? { ...node, parts: node.parts.map(put) } : node;
-  return layout ? put(layout) : { map: true, controllers };
+  const edges = edgesOf(from).map((pane) => ({ ...pane, keys: pane.keys.filter((key) => !inParts.includes(key)) })).filter((pane) => pane.keys.length > 0)
+    .map((pane) => (pane.keys.includes(pane.shown) ? pane : { ...pane, shown: pane.keys[0]! }));
+  if (controllers.length === 0 && edges.length === 0) return layout;
+  const held = { ...(controllers.length ? { controllers } : {}), ...(edges.length ? { edges } : {}) };
+  const put = (node: LayoutNode): LayoutNode => {
+    if ("map" in node) { const { controllers: _, edges: __, ...map } = node; return { ...map, ...held }; }
+    return "split" in node ? { ...node, parts: node.parts.map(put) } : node;
+  };
+  return layout ? put(layout) : { map: true, ...held };
 }
 
 /** The share of its part a first panel takes beside the map, or below it. */
@@ -115,7 +164,7 @@ export function withNewPanel(layout: LayoutNode | undefined, key: string, edge: 
 /** Without the keys `keep` refuses, in the form an app keeps; none when only the map is left, with no controller. */
 export function normalLayout(layout: LayoutNode | undefined, keep: (key: string) => boolean = () => true): LayoutNode | undefined {
   const rest = layout && pruned(layout, keep);
-  if (!rest || !("split" in rest || ("map" in rest && rest.controllers))) return undefined;
+  if (!rest || !("split" in rest || ("map" in rest && (rest.controllers || rest.edges)))) return undefined;
   const { share: _, ...root } = inPercents(rest);
   return root;
 }
@@ -126,9 +175,12 @@ export function normalLayout(layout: LayoutNode | undefined, keep: (key: string)
  */
 function pruned(node: LayoutNode, keep: (key: string) => boolean): LayoutNode | undefined {
   if ("map" in node) {
-    const { controllers: was, ...map } = node;
+    const { controllers: was, edges: wasEdges, ...map } = node;
     const controllers = (was ?? []).map((controller) => ({ ...controller, keys: controller.keys.filter(keep) })).filter((controller) => controller.keys.length > 0);
-    return controllers.length > 0 ? { ...map, controllers } : map;
+    // An edge pane may hold one panel; left with none, it goes. One whose shown key went shows its first.
+    const edges = (wasEdges ?? []).map((pane) => ({ ...pane, keys: pane.keys.filter(keep) })).filter((pane) => pane.keys.length > 0)
+      .map((pane) => (pane.keys.includes(pane.shown) ? pane : { ...pane, shown: pane.keys[0]! }));
+    return { ...map, ...(controllers.length > 0 ? { controllers } : {}), ...(edges.length > 0 ? { edges } : {}) };
   }
   if ("tabs" in node) {
     const tabs = node.tabs.filter(keep);
@@ -171,19 +223,21 @@ function inPercents(node: LayoutNode): LayoutNode {
   return { ...node, parts: node.parts.map((part, index) => ({ ...inPercents(part), share: shares[index]! })) };
 }
 
-/** Where a panel goes: off a side of the map or of the tab group holding a key, or as a tab beside a key. */
 /**
  * Where a panel goes: off a side of the map or of the group holding a key (a new pane there with `pane`), as a tab
- * beside a key (in its pane, when it is in one; its group made a pane with `pane`), or in the controller on a corner of the map, made there if there is none.
+ * beside a key (in its pane, when it is in one; its group made a pane with `pane`), in the edge pane on a side of the
+ * app (made there if there is none, showing it, collapsed or expanded as `collapsed` says, else as the pane was), or in
+ * the controller on a corner of the map, made there if there is none.
  */
 export type PanelAt =
   | { readonly side: "left" | "right" | "top" | "bottom"; readonly of: "map" | string; readonly share: number; readonly pane?: true }
   | { readonly tabWith: string; readonly pane?: true }
+  | { readonly edge: EdgeSide; readonly collapsed?: boolean }
   | { readonly controller: MapCorner };
 
 /** `at` as it stands in `layout` now, for `key`: undefined when the part it names went meanwhile, or is `key` itself. */
 export function usableAt(layout: LayoutNode | undefined, at: PanelAt | undefined, key: string): PanelAt | undefined {
-  if (!at || "controller" in at) return at;
+  if (!at || "controller" in at || "edge" in at) return at;
   const named = "tabWith" in at ? at.tabWith : at.of;
   return named !== key && (named === "map" || gridKeys(layout).includes(named)) ? at : undefined;
 }
@@ -196,7 +250,7 @@ export function usableAt(layout: LayoutNode | undefined, at: PanelAt | undefined
 export function withPanel(layout: LayoutNode | undefined, key: string, at: PanelAt): LayoutNode | undefined {
   if (layoutKeys(layout).includes(key)) return layout;
   const root: LayoutNode = layout ?? { split: "row", parts: [{ map: true }] };
-  const target = (node: LayoutNode) => "controller" in at ? "map" in node : "tabWith" in at
+  const target = (node: LayoutNode) => "controller" in at || "edge" in at ? "map" in node : "tabWith" in at
     ? "tabs" in node && node.tabs.includes(at.tabWith)
     : at.of === "map" ? "map" in node : "tabs" in node && node.tabs.includes(at.of);
   let placed = false;
@@ -205,6 +259,13 @@ export function withPanel(layout: LayoutNode | undefined, key: string, at: Panel
     if ("split" in node) return { ...node, parts: node.parts.map(place) };
     if (!target(node)) return node;
     placed = true;
+    if ("edge" in at) {
+      const edges = (node as { edges?: readonly LayoutEdgePane[] }).edges ?? [];
+      const was = edges.find((each) => each.side === at.edge);
+      const collapsed = at.collapsed ?? was?.collapsed === true;
+      const pane: LayoutEdgePane = { side: at.edge, keys: [...was?.keys ?? [], key], shown: key, ...(collapsed ? { collapsed: true as const } : {}) };
+      return { ...node, edges: was ? edges.map((each) => (each === was ? pane : each)) : [...edges, pane] } as LayoutNode;
+    }
     if ("controller" in at) {
       const controllers = (node as { controllers?: readonly LayoutController[] }).controllers ?? [];
       const held = controllers.some((each) => each.corner === at.controller);
@@ -231,8 +292,14 @@ export function withoutPanel(layout: LayoutNode | undefined, key: string): Layou
   return normalLayout(layout, (each) => each !== key);
 }
 
-/** With the panel `key` holds moved where `at` says; `at` names a part the layout holds, never `key` itself. */
+/**
+ * With the panel `key` holds moved where `at` says; `at` names a part the layout holds, never `key` itself. Asked into
+ * the edge pane it is in, it stays in its place there, shown, and the pane opens as `at` says.
+ */
 export function movedPanel(layout: LayoutNode | undefined, key: string, at: PanelAt): LayoutNode | undefined {
+  if ("edge" in at && edgeOf(layout, key)?.side === at.edge) {
+    return withEdgeState(layout, at.edge, { shown: key, ...(at.collapsed === undefined ? {} : { collapsed: at.collapsed }) });
+  }
   return withPanel(withoutPanel(layout, key), key, at);
 }
 
@@ -256,6 +323,8 @@ export function resizedPanel(layout: LayoutNode | undefined, key: string, size: 
     return undefined;
   };
   if (controllerKeys(layout).includes(key)) throw new AppDefinitionError(`"${key}" is in a controller on the map, which takes no room: it has no width or height to give.`);
+  const edge = edgeOf(layout, key);
+  if (edge) throw new AppDefinitionError(`"${key}" is in the ${edge.side} edge pane, which is full height at a width of the app's own: it has no width or height to give.`);
   const found = layout && path(layout);
   if (!found) return layout;
   let at = found.length - 1;
@@ -405,7 +474,12 @@ export function placesIn(layout: LayoutNode | undefined, key?: string): string {
     const held = controllers.find((each) => each.corner === corner)?.keys.filter((each) => each !== key) ?? [];
     return held.length ? `${corner} (holding ${quoted(held)})` : corner;
   });
-  return `the map, ${open.length ? `an open panel: ${quoted(open)}${panes.length ? ` (in a pane: ${panes.map((tabs) => `(${quoted(tabs)})`).join(", ")})` : ""}` : "no panel (none is open)"}; or a controller on a corner: ${corners.join(", ")}`;
+  const edges = EDGE_SIDES.map((side) => {
+    const held = edgesOf(layout).find((each) => each.side === side)?.keys.filter((each) => each !== key) ?? [];
+    return held.length ? `${side} (holding ${quoted(held)})` : side;
+  });
+  return `the map, ${open.length ? `an open panel: ${quoted(open)}${panes.length ? ` (in a pane: ${panes.map((tabs) => `(${quoted(tabs)})`).join(", ")})` : ""}` : "no panel (none is open)"};`
+    + ` an edge pane: ${edges.join(", ")}; or a controller: ${corners.join(", ")}`;
 }
 
 export { NEW_PANE };
@@ -446,7 +520,7 @@ export function panesOf(layout: LayoutNode | undefined): LayoutTabs[] {
  */
 export function checkPanelAt(value: unknown, layout: LayoutNode | undefined, key: string | undefined, at: string): PanelAt {
   const open = gridKeys(layout).filter((each) => each !== key);
-  const shapes = "{side, of, share?, pane?}, {tabWith, pane?} or {controller}";
+  const shapes = "{side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}";
   const named = () => placesIn(layout, key);
   const notOpen = (field: string, value: unknown) => {
     const corner = controllersOf(layout).find((each) => typeof value === "string" && each.keys.includes(value))?.corner;
@@ -455,13 +529,18 @@ export function checkPanelAt(value: unknown, layout: LayoutNode | undefined, key
       : `${at}.${field} ${JSON.stringify(value)} is ${value === key && key !== undefined ? "the panel being placed" : "not open"}: give ${named()}.`);
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AppDefinitionError(`${at} is not ${shapes}.`);
-  const { side, of, share, pane, tabWith, controller, ...rest } = value as Record<string, unknown>;
+  const { side, of, share, pane, tabWith, controller, edge, collapsed, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length > 0) throw new AppDefinitionError(`${at} has ${Object.keys(rest).map((name) => `"${name}"`).join(", ")}: give ${shapes}.`);
-  const given = [side ?? of ?? share ?? (tabWith === undefined ? pane : undefined), tabWith, controller].filter((each) => each !== undefined).length;
+  const given = [side ?? of ?? share ?? (tabWith === undefined ? pane : undefined), tabWith, controller, edge ?? collapsed].filter((each) => each !== undefined).length;
   if (given !== 1) throw new AppDefinitionError(`${at}: give one of ${shapes}.`);
+  if (edge !== undefined || collapsed !== undefined) {
+    if (typeof edge !== "string" || !(EDGE_SIDES as readonly string[]).includes(edge)) throw new AppDefinitionError(`${at}.edge must be a side of the app: ${EDGE_SIDES.join(", ")}.`);
+    if (collapsed !== undefined && typeof collapsed !== "boolean") throw new AppDefinitionError(`${at}.collapsed must be true or false, or left out to keep the pane as it is (expanded when new).`);
+    return { edge: edge as EdgeSide, ...(collapsed === undefined ? {} : { collapsed: collapsed as boolean }) };
+  }
   if (controller !== undefined) {
     if (typeof controller !== "string" || !(MAP_CORNERS as readonly string[]).includes(controller)) {
-      throw new AppDefinitionError(`${at}.controller must be a corner of the map: ${MAP_CORNERS.join(", ")}.`);
+      throw new AppDefinitionError(`${at}.controller must be a place on the map: ${MAP_CORNERS.join(", ")}.`);
     }
     return { controller: controller as MapCorner };
   }
@@ -509,8 +588,10 @@ export function resizedKeys(was: LayoutNode | undefined, now: LayoutNode | undef
 export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | undefined): boolean {
   if (!one || !other) return one === other;
   if (Math.abs((one.share ?? 0) - (other.share ?? 0)) > 1) return false;
-  const controllers = (node: LayoutNode) => "map" in node ? JSON.stringify(node.controllers ?? []) : "";
-  if ("map" in one || "map" in other) return "map" in one && "map" in other && controllers(one) === controllers(other);
+  // An edge pane's keys and whether it is collapsed, not which panel it shows: that is the user's to choose.
+  const held = (node: LayoutNode) => "map" in node
+    ? JSON.stringify([node.controllers ?? [], edgesOf(node).map(({ side, keys, collapsed }) => [side, keys, !!collapsed])]) : "";
+  if ("map" in one || "map" in other) return "map" in one && "map" in other && held(one) === held(other);
   if ("tabs" in one || "tabs" in other) return "tabs" in one && "tabs" in other && one.tabs.join() === other.tabs.join() && !one.pane === !other.pane;
   return one.split === other.split && one.parts.length === other.parts.length && one.parts.every((part, index) => sameLayout(part, other.parts[index]));
 }
@@ -521,6 +602,11 @@ export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | unde
  * shows; the map, the controllers on it by corner (`describeContainers` says what both are).
  */
 export function describeLayout(layout: LayoutNode | undefined, name: (key: string) => string = (key) => `"${key}"`): string {
+  const edge = ({ side, keys, shown, collapsed }: LayoutEdgePane) =>
+    `${side} edge pane(${keys.map(name).join(", ")}; showing ${name(shown)}; ${collapsed ? "collapsed" : "expanded"})`;
+  const edges = edgesOf(layout);
+  const [left, right] = EDGE_SIDES.map((side) => edges.find((pane) => pane.side === side));
+  const grid = (text: string) => [...left ? [edge(left)] : [], text, ...right ? [edge(right)] : []].join(" | ");
   const part = (node: LayoutNode): string => {
     const share = node.share === undefined ? "" : ` ${node.share}%`;
     if ("map" in node) {
@@ -531,23 +617,28 @@ export function describeLayout(layout: LayoutNode | undefined, name: (key: strin
     if ("tabs" in node) return `${node.tabs.length > 1 ? `tabs(${node.tabs.map(name).join(", ")})` : name(node.tabs[0]!)}${share}`;
     return `${node.split}(${node.parts.map(part).join(", ")})${share}`;
   };
-  return layout ? part(layout) : "map";
+  return grid(layout ? part(layout) : "map");
 }
 
-/** Which container suits what, as a preference told to whoever places panels; `at` names how. */
-export const CONTAINER_USES = "Keep panels in sight as plain panels beside the map while the map keeps about half the workspace;"
-  + " with three or fewer, an app usually needs neither a pane nor a controller."
-  + " A pane — two or more panels sharing the room of one, switched by icons: at {tabWith: an open panel, pane: true} makes its group a"
-  + " pane with this one, the same {side, of, pane: true} at given to two or more in one call starts a new one, and {tabWith: one of a"
-  + " pane's panels} joins it — only when more related views than fit beside the map would otherwise squeeze it."
-  + " A controller — at {controller: a corner}, opened over the map on demand, one at a time, taking no room — only for what is rarely needed.";
+/** What each place a panel can go is, told to whoever places panels; which fits is theirs to choose for each app. `at` names how. */
+export const CONTAINER_USES = "Where each panel goes is yours to choose for what the app is for and what each panel shows; no place comes first."
+  + " A plain panel ({side, of}) sits beside the map or another panel, in sight and taking its share of the room."
+  + " A pane in the grid ({side, of, pane: true} given to two or more in one call, {tabWith: an open panel, pane: true}, or {tabWith}"
+  + " of a pane's panel to join it) shares one area among two or more panels, one shown at a time by an icon rail."
+  + " An edge pane ({edge: \"left\"} or {edge: \"right\"}) runs the app's full height, the left at its far left and the right"
+  + " between the map with its panels and the chat, one a side; it may hold one panel or more, one shown at a time by an icon rail, and opens"
+  + " expanded, or folded to its rail with collapsed: true."
+  + " A controller ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
+  + " the map, one at a time, taking no room."
+  + " Whichever you choose, keep the map about half the workspace as the app opens.";
 
-/** What a pane and a controller are, said beside a layout that has one; empty when it has neither. */
+/** What an edge pane, a pane and a controller are, said beside a layout that has one; empty when it has none. */
 export function describeContainers(layout: LayoutNode | undefined): string {
-  const panes = layout !== undefined && JSON.stringify(layout).includes('"pane":');
+  const panes = panesOf(layout).length > 0;
   const controllers = controllersOf(layout).length > 0;
   return [
+    ...(edgesOf(layout).length > 0 ? ["A | sets the app's edge panes beside the map and its panels: an edge pane is full height on the app's left or right edge, showing one of its panels at a time by an icon rail; collapsed, it is only its rail, and the user expands it with a click."] : []),
     ...(panes ? ["pane(...) is one area showing one of its panels at a time, the user choosing which by an icon rail beside it."] : []),
-    ...(controllers ? ["A controller is a row of icons on a corner of the map, taking no room: each opens its panel over the map, one at a time, and the user folds it back to its icon."] : []),
+    ...(controllers ? ["A controller is a row of icons on a corner of the map or at its bottom center, taking no room: each opens its panel over the map, one at a time, and the user folds it back to its icon."] : []),
   ].join(" ");
 }

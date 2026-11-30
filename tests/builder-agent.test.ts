@@ -229,7 +229,7 @@ test("a new app is written only from the plan the author built: its widgets the 
     { calls: "proposePlan", args: { intent: "再来一个", starters: STARTERS, widgets: PLANNED, say: "?" } },
     { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
     { says: "已改。" },
-    { calls: "proposePlan", args: { intent: "辖区案件的类型、逮捕和地区", starters: STARTERS, widgets: [...PLANNED, { name: "地区", shows: "各地区案件数" }], say: "加了地区。" } },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型、逮捕和地区", starters: STARTERS, widgets: [...PLANNED, { name: "地区", shows: "各地区案件数", at: { edge: "left", collapsed: true } }], say: "加了地区。" } },
     { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }] } },
     { says: "请先点新方案的 Build this。" },
     { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }, { name: "地区", instructions: "各地区案件数" }] } },
@@ -249,7 +249,9 @@ test("a new app is written only from the plan the author built: its widgets the 
   assert.deepEqual(onePartWrites(state), { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
   const planCard = surfaces.length - 1;
   assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "类型" && each["value"] === "各类型案件数"));
-  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "With “类型”, as a pane"));
+  // Each widget's place is read from the whole layout: the first is in the pane the second makes with it.
+  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "In a pane with “逮捕”"));
+  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "In a pane with “类型”"));
   assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "Layout" && each["value"] === 'row(map 60%, pane(“类型”, “逮捕”; showing “类型”) 40%)'));
   assert.equal(node("build")?.["isValid"], true);
 
@@ -279,6 +281,9 @@ test("a new app is written only from the plan the author built: its widgets the 
   const revised = surfaces.length - 1;
   assert.equal(node("build", planCard)?.["isValid"], false, "a newer plan replaces it");
   assert.equal(node("build", revised)?.["isValid"], true);
+  // The card says each widget's place and how its edge pane opens.
+  assert.ok(surfaces[revised]!.nodes().some((each) => each["text"] === "In the left pane; it opens collapsed"));
+  assert.ok(surfaces[revised]!.nodes().some((each) => each["label"] === "Layout" && each["value"] === 'left edge pane(“地区”; showing “地区”; collapsed) | row(map 60%, pane(“类型”, “逮捕”; showing “类型”) 40%)'));
   await runner.ask("建吧");
   const notBuilt = [...model.seen.join("\n").matchAll(/the author has not built the latest plan \((p\d+)\)/g)].map((match) => match[1]);
   assert.ok(notBuilt.length >= 2 && notBuilt.at(-1) !== "p1", "the plan to build is the revised one");
@@ -532,6 +537,11 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { says: "放进面板组了。" },
     { calls: "draftWidget", args: { widgets: [{ instructions: "逮捕情况，放角落", at: { controller: "top-right" } }] } },
     widgetMade("crimes", "Arrest", "where", "三。"),
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { edge: "left" } }, { widget: "arrests", at: { edge: "left", collapsed: true } }] } },
+    { says: "放进左边栏了。" },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { edge: "left", collapsed: false } }] } },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "right", of: "map", pane: true } }, { widget: "arrests", at: { side: "right", of: "map", pane: true } }] } },
+    { says: "放回来了。" },
     { calls: "draftWidget", args: { widgets: [{ instructions: "丁", at: { side: "left", of: "map", pane: true } }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [{ key: "types" }, { instructions: "甲", at: { side: "left", of: "map", pane: true } }, { instructions: "乙", at: { side: "left", of: "map", pane: true } }, { instructions: "丙", at: { controller: "bottom-left" } }] } },
     widgetMade("crimes", "Primary_Ty", "first"), widgetMade("crimes", "Primary_Ty", "second"), widgetMade("crimes", "Arrest", "third"),
@@ -550,7 +560,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   assert.equal(describeLayout(state.layout), 'row(map 60%, "types" 40%)');
   // Where it asks, checked against what opens with the app before anything is made.
   await runner.ask("在地图左边加一个是否逮捕的组件");
-  assert.match(model.seen[3]!, /draftWidget was refused: widgets\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; or a controller on a corner: top-left, top-right, bottom-left, bottom-right\./);
+  assert.match(model.seen[3]!, /draftWidget was refused: widgets\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; an edge pane: left, right; or a controller: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
   assert.equal(describeLayout(state.layout), 'row("arrests" 15%, map 45%, "types" 40%)');
 
   // Told the layout; a move naming no widget moves nothing; the rest are made together, as one change with an Undo.
@@ -574,11 +584,18 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   await runner.ask("把逮捕的放到左下角");
   assert.equal(describeLayout(state.layout), 'column(map 65% with controller bottom-left("arrests"), "types" 35%)');
   await runner.ask("两个放在一个面板组里，在地图右边");
-  assert.match(model.seen.at(-2)!, /arrangeWidgets was refused, and nothing was moved: moves\[1\]\.at\.controller must be a corner of the map: top-left, top-right, bottom-left, bottom-right\./);
+  assert.match(model.seen.at(-2)!, /arrangeWidgets was refused, and nothing was moved: moves\[1\]\.at\.controller must be a place on the map: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
   assert.equal(describeLayout(state.layout), 'row(map 60%, pane("types", "arrests"; showing "types") 40%)');
   await runner.ask("再加一个逮捕情况，放右上角");
   assert.equal(describeLayout(state.layout), 'row(map 60% with controller top-right("where"), pane("types", "arrests"; showing "types") 40%)');
   assert.deepEqual(checkLayout(state.layout, state.widgets), state.layout, "held to what Save checks");
+  // Into the left edge pane, one panel or more, opening collapsed or expanded as asked: saved with the app.
+  await runner.ask("两个放到左边栏，收起来");
+  assert.equal(describeLayout(state.layout), 'left edge pane("types", "arrests"; showing "arrests"; collapsed) | map with controller top-right("where")');
+  assert.deepEqual(checkLayout(state.layout, state.widgets), state.layout, "an edge pane and how it opens are saved");
+  await runner.ask("展开，再放回右边");
+  assert.match(model.seen.join("\n"), /Arranged: left edge pane\("types", "arrests"; showing "arrests"; expanded\) \| map with controller top-right\("where"\)\./);
+  assert.equal(describeLayout(state.layout), 'row(map 60% with controller top-right("where"), pane("types", "arrests"; showing "types") 40%)');
 
   // Written whole: new widgets asked together with one new pane share it, and one goes to a controller.
   await runner.ask("重写，左边放一个面板组");
