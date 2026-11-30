@@ -148,8 +148,8 @@ export interface MapSessionHooks {
   onResult?(result: MapResult): void;
   /** A successful operation targeted a result or statistics row. */
   onTarget?(handle: string): void;
-  /** Any tool ran, in order. The text is what the model was told. */
-  onCalled?(name: string, text: string): void;
+  /** Any tool ran, in order. The text is what the model was told; `ok`, that it was not refused and did not fail. */
+  onCalled?(name: string, text: string, ok: boolean): void;
   /** A filter the model set keeps conditions of earlier questions; a query's are its result's `kept`. */
   onKept?(kept: readonly KeptCondition[]): void;
   /** While a change to a source asks a query of it, the query it replaces. */
@@ -1656,7 +1656,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         schema: schema as unknown as typeof ANY_ARGUMENTS,
         func: async (args: unknown) => {
           const input = record(args);
-          const { text } = await guarded(name, () => {
+          const { ok, text } = await guarded(name, () => {
             const named = USES_FIELDS[name]?.(input) ?? [];
             const undescribed = [...new Set(named.flatMap((id) => typeof id === "string" ? [id.trim()] : []))]
               .filter((id) => !described.has(id) && describeFirst.has(id));
@@ -1674,7 +1674,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
               return outcome;
             });
           }, hooks.onTarget);
-          hooks.onCalled?.(name, text);
+          hooks.onCalled?.(name, text, ok);
           return text;
         },
       });

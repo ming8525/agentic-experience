@@ -1255,15 +1255,81 @@ test("map ideas support both typed references and a choice the builder takes up,
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a draft is written whole and opens in Design at once, its widget made into it; its change folds with its Undo in sight; a write while previewing goes back to Design and the next preview starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
+test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
+  const direction = { title: "Patrol overview", description: "Help officers see what is reported and where.", shows: ["Cases per type", "Cases by year"] };
+  const two = [{ name: "Types", shows: "Cases per type" }, { name: "Years", shows: "Cases by year", at: { side: "bottom", of: "Types" } }];
+  const three = [...two, { name: "Arrests", shows: "Cases with an arrest", at: { controller: "top-right" } }];
+  const planned = (widgets: typeof three, say: string): Step => ({ call: "proposePlan", args: { intent: "Officers see what is reported and where.", starters: ["Which type of case is most common?"], widgets, say } });
+  const write: Step = { call: "writeApp", args: { title: "Patrol overview", intent: "Help officers see what is reported, when and where.", catalogs: [], starters: ["Which type of case is most common?"],
+    widgets: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
+  const made = (key: string, title: string): Step => ({ call: "send_ui", args: { queries: [{ layer: LAYER_ID, description: title, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] }],
+    ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key, title, purpose: title } } });
+  const widgets = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
+  const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
+    { call: "offerAppIdeas", args: { ideas: [direction], question: "Which direction?" } },
+    { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } },
+    planned(two, "Two views, one below the other."),
+    planned(three, "Arrests added, in a corner of the map."),
+    write, ...widgets, write, ...widgets,
+  ] });
+  await seedCredential(page);
+  await page.goto("/build");
+  const builder = page.getByRole("region", { name: "Build the app" });
+  await page.getByRole("button", { name: /^Map: / }).click();
+  await page.getByRole("dialog").getByLabel("Web map item id").fill(ITEM_ID);
+  await page.getByRole("dialog").getByRole("button", { name: "Open" }).click();
+  await builder.getByRole("button", { name: "Explore app ideas", exact: true }).click();
+  await builder.locator('[data-surface="builder-1"]').getByRole("button", { name: direction.title, exact: true }).click();
+
+  // The idea leads to a plan: what it is for, each widget and where it sits, the layout, the starters; nothing written.
+  const first = builder.locator('[data-surface="builder-2"]');
+  await expect(first.getByText("Two views, one below the other.")).toHaveCount(0);
+  await expect(builder.getByText("Two views, one below the other.")).toBeVisible();
+  await expect(first.getByText("Below “Types”")).toBeVisible();
+  await expect(first.getByText('column(“Types” 50%, “Years” 50%)', { exact: false })).toBeVisible();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+
+  // A typed change is answered with a new plan, which keeps what was not asked to change; the first no longer builds.
+  const input = builder.getByRole("textbox", { name: "Ask the builder" });
+  await input.fill("Also show arrests, out of the way."); await input.press("Enter");
+  const second = builder.locator('[data-surface="builder-3"]');
+  await expect(second.getByText("In a controller, top right")).toBeVisible();
+  await expect(first.getByRole("button", { name: "Build this" })).toBeDisabled();
+  expect(JSON.stringify(stubs.modelRequests[3]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
+
+  // Built: the plan's widgets, where it put them, as one change.
+  await second.getByRole("button", { name: "Build this" }).click();
+  await expect(builder.getByText("Built from the plan.")).toBeVisible();
+  const design = page.getByRole("region", { name: "Design", exact: true });
+  await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
+  await expect(page.getByRole("toolbar", { name: "Widgets, top right" }).getByRole("button")).toHaveCount(1);
+  await expect(second.getByRole("button", { name: "Build this" })).toBeDisabled();
+  await expect(save).toBeEnabled();
+
+  // Undone, the plan builds again; saved, the app is the plan's.
+  await builder.locator('[data-surface="builder-change-1"]').getByRole("button", { name: "Undo" }).click();
+  await expect(save).toBeDisabled();
+  await second.getByRole("button", { name: "Build this" }).click();
+  await expect(design.locator('.workspace-panel[data-panel="years"]')).toContainText("BATTERY");
+  await save.click();
+  const stored = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("agentic-workspace/app/")).map((key) => JSON.parse(localStorage.getItem(key)!).definition));
+  expect(stored).toHaveLength(1);
+  expect(stored[0].widgets.map((widget: { key: string }) => widget.key)).toEqual(["types", "years", "arrests"]);
+  expect(stored[0].layout.controllers ?? stored[0].layout.parts?.[0]?.controllers).toEqual([{ corner: "top-right", keys: ["arrests"] }]);
+});
+
+test("a draft is planned, then written whole when the author builds the plan, and opens in Design at once, its widget made into it; its change folds with its Undo in sight; a write while previewing goes back to Design and the next preview starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   // The app's widget-authoring agent, making the widget the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { queries: [{ ...byType, layer }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } });
-  const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ instructions: "How many cases there are of each type." }], say } });
+  const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
+  const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], widgets: [{ name: "Types", shows: "Cases per type" }], say: "Here is a plan." } };
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
+      { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } }, plan,
       write(longPurpose, "Here is a draft."), typesMade(),
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
@@ -1301,11 +1367,18 @@ test("a draft is written whole and opens in Design at once, its widget made into
   const edit = page.getByRole("textbox", { name: "Ask the builder" });
   const request = "Draft an app for officers to find cases by type and place.";
   await edit.fill(request); await edit.press("Enter");
-  await expect(page.getByText("Here is a draft.")).toBeVisible();
+  // Planned first: the Host's card says what will be built, and nothing is written until the author builds it.
+  await expect(page.getByText("Here is a plan.")).toBeVisible();
+  const planned = page.locator('[data-surface="builder-1"]');
+  await expect(planned.getByText("Cases per type")).toBeVisible();
+  await expect(save).toBeDisabled();
   // Started: the opening goes; the map is changed from the header.
   await expect(opening).toHaveCount(0);
-  expect(stubs.modelRequests, "the builder's, and the app's assistant's making its widget").toHaveLength(2);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
+  await planned.getByRole("button", { name: "Build this" }).click();
+  await expect(page.getByText("Here is a draft.")).toBeVisible();
+  expect(stubs.modelRequests, "the read's, the plan's, the builder's, and the app's assistant's making its widget").toHaveLength(4);
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("The author says: Build this");
 
   // Written, with nothing to apply: Design shows it with the widget, on the map already opened for browsing; Save is the confirmation.
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
@@ -1354,7 +1427,7 @@ test("a draft is written whole and opens in Design at once, its widget made into
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
-  const told = JSON.stringify(stubs.modelRequests[6]!.body.input);
+  const told = JSON.stringify(stubs.modelRequests[8]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 
@@ -1366,7 +1439,7 @@ test("a draft is written whole and opens in Design at once, its widget made into
   await expect(preview).toHaveCount(0);
   await expect(browsing.locator(".esri-view-surface")).toBeVisible();
   await expect(save).toBeDisabled();
-  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(7);
+  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(9);
   await edit.fill("Write it again."); await edit.press("Enter");
   await expect(page.getByText("Written again.")).toBeVisible();
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
@@ -1389,8 +1462,8 @@ test("a draft is written whole and opens in Design at once, its widget made into
   const building = page.locator(".builder-conversation");
   await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
   await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
-  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 3 questions");
-  const rewrite = JSON.stringify(stubs.modelRequests[9]!.body.input);
+  await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 4 questions");
+  const rewrite = JSON.stringify(stubs.modelRequests[11]!.body.input);
   expect(rewrite).toContain("The author says: Write this app again for this map.");
   expect(rewrite, "the conversation before is not carried").not.toContain(request);
   await expect(save).toBeEnabled();
