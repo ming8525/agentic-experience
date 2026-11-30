@@ -25,7 +25,7 @@ import { definitionFromAddress } from "@agentic-workspace/definition/app-definit
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
 import { DEFAULT_PORTAL } from "@agentic-workspace/web/model/connection-config.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
+import { addressOf, followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
 
 const store = createAppStore(localStorage);
@@ -52,7 +52,7 @@ function SavedApp({ id, connection }: { readonly id: string; readonly connection
       key={id}
       definition={read.app.definition}
       connection={connection}
-      links={<a className="text-button" href={`/build?app=${id}`} onClick={followLink}>Edit</a>}
+      links={<a className="text-button" href={addressOf(`/build?app=${id}`)} onClick={followLink}>Edit</a>}
     />
   );
 }
@@ -95,13 +95,23 @@ function Shell() {
     return (
       <main className="map-app">
         <header className="map-app-head">
-          <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic Workspace</span>
+          <span className="wordmark"><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</span>
         </header>
         <LoginPage
           connection={connection}
-          eyebrow="Sign in"
-          headline="Talk to your maps"
-          blurb={<p>Build an app on a web map, and get map work done by asking. The answers come from a model on your ArcGIS portal, so everything here starts by signing in.</p>}
+          eyebrow="AI agent-powered"
+          headline="Describe an app, and it is built"
+          blurb={<>
+            <p>
+              Agentic App Builder turns what you say in natural language into an app's instructions and widgets on
+              your web map, giving you an Agentic App that runs at once and keeps evolving as you ask.
+            </p>
+            <ol className="login-steps">
+              <li><strong>Describe</strong><span>Say what the app is for and who uses it, in your own words.</span></li>
+              <li><strong>Generate</strong><span>Agents write its instructions and widgets on your web map.</span></li>
+              <li><strong>Run and evolve</strong><span>Open it at once, and keep refining it by asking.</span></li>
+            </ol>
+          </>}
         />
       </main>
     );

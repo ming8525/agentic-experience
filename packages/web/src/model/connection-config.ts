@@ -1,3 +1,5 @@
+import { withBase } from "../base-path.js";
+
 /** Proposed HTTPS defaults, not evidence of live deployment or Responses compatibility. */
 /**
  * The models a conversation may switch between as it goes, named for the
@@ -10,6 +12,6 @@ export const MODEL_PROFILES = Object.freeze([
 export type ModelId = typeof MODEL_PROFILES[number]["model"];
 export const DEFAULT_MODEL: ModelId = "gpt-6-sol";
 export const DEFAULT_PORTAL = "https://devext.arcgis.com";
-// Public development client ID. Each deployment's exact callback needs registration.
-export const PORTAL_CLIENT_ID = "HpuiPucqx1hl0T0P";
-export const CALLBACK_PATH = "/oauth-callback.html";
+export const CALLBACK_PATH = withBase("/oauth-callback.html");
+/** The client ID this build was made with (`APP_CLIENT_ID`, `apps/app/vite.config.ts`), or none: users enter theirs. */
+export const BUILT_IN_CLIENT_ID: string = import.meta.env?.APP_CLIENT_ID ?? "";

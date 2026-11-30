@@ -129,8 +129,9 @@ per-case means. `EVAL_REPEATS` and `EVAL_CASES` narrow it.
 Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
 profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
-The Portal must have the exact callback registered — `http://127.0.0.1:5175/oauth-callback.html`
-(dev) and `:4175` (preview) — and support PKCE S256 with browser token exchange and CORS. A
+The sign-in page takes the client ID (an App ID on the Portal; none is built in, and the last one signed in with is remembered in the browser), whose app must have the exact callback
+registered — `http://127.0.0.1:5175/oauth-callback.html` (dev), `:4175` (preview), and
+`https://dev0027588.esri.com/agenticapp/oauth-callback.html` (deployed) — and support PKCE S256 with browser token exchange and CORS. A
 reload stays signed in (the conversation on the page is lost); closing the tab forgets it. On
 devext (checked 2026-11-09) the access token lasts 30 minutes and is refreshed; the refresh
 token is not rotated, so a session ends an hour after sign-in.
@@ -138,6 +139,12 @@ token is not rotated, so a session ends an hour after sign-in.
 Requests are `POST {baseURL}/responses` with `store:false`, no streaming, no `include`, and
 reasoning items stripped from replayed history; [`AGENTS.md`](AGENTS.md) explains why the
 transport replays no reasoning.
+
+## Deployment
+
+`deploy/deploy.sh` builds for `https://dev0027588.esri.com/agenticapp/` (`APP_BASE=/agenticapp/`) and publishes it
+over ssh (an internal VM: no GitHub Actions). The VM's nginx site `apps.conf` is Jenkins-managed and shared with other
+apps; it needs the block in `deploy/nginx-agenticapp.conf`, which the script checks for.
 
 ## Verification
 

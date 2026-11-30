@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { MODEL_PROFILES } from "./connection-config.js";
+import { CALLBACK_PATH, MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
 
 export function useModelConnection(onChange: (notice: string) => void) {
@@ -61,13 +61,14 @@ export function ModelPicker({ connection }: { readonly connection: ModelConnecti
   );
 }
 
-function statusOf(connection: ModelConnection): string {
+/** Said only while something is happening, or has happened: a first visit needs no "not connected". */
+function statusOf(connection: ModelConnection): string | null {
   switch (connection.phase) {
     case "connected": return "Authorized";
-    case "authorizing": return "Waiting for the popup to authorize";
-    case "exchanging": return "Exchanging the authorization";
-    case "expired": return "Credential expired · sign in again";
-    default: return "Not connected";
+    case "authorizing": return "Waiting for the sign-in window";
+    case "exchanging": return "Finishing the sign-in";
+    case "expired": return "Your sign-in expired · sign in again";
+    default: return null;
   }
 }
 export interface LoginPageProps {
@@ -78,9 +79,18 @@ export interface LoginPageProps {
   readonly blurb: ReactNode;
 }
 
+/**
+ * Signing in. A deployment built with its client ID (and so its Portal) shows
+ * only the button; a build without one asks for both, and says what signing in
+ * does, for whoever is setting it up.
+ */
 export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPageProps) {
   const busy = connection.phase === "authorizing" || connection.phase === "exchanging";
   const error = authErrorMessage(connection.error);
+  const status = statusOf(connection);
+  const fixed = connection.fixedSignIn;
+  const callback = new URL(CALLBACK_PATH, window.location.origin).href;
+  const portalHost = connection.portal ? new URL(connection.portal).host : null;
 
   return (
     <section className="login-page">
@@ -92,56 +102,79 @@ export function LoginPage({ connection, eyebrow, headline, blurb }: LoginPagePro
 
       <form
         className="login-form"
-        onSubmit={(event) => { event.preventDefault(); if (!busy && connection.portal) connection.login(); }}
+        onSubmit={(event) => { event.preventDefault(); if (!busy && connection.portal && connection.clientId) connection.login(); }}
       >
-        <div className="connection-fields">
-          <label htmlFor="portal-url">Portal URL
-            <input
-              id="portal-url"
-              type="text"
-              inputMode="url"
-              value={connection.portalInput}
-              maxLength={2048}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-invalid={!connection.portal}
-              aria-describedby="connection-hint"
-              onChange={(event) => connection.changePortal(event.target.value)}
-            />
-          </label>
+        <div className="login-form-head">
+          <h2>Sign in to start</h2>
+          <p>Use your ArcGIS account{portalHost ? <> on <strong>{portalHost}</strong></> : null}. Your maps and models stay those your account can use.</p>
         </div>
 
-        <div className="dialogue-actions connection-actions">
-          <button type="submit" className="primary-button" disabled={busy || !connection.portal}>
+        {!fixed && (
+          <div className="connection-fields">
+            <label htmlFor="portal-url">Portal URL
+              <input
+                id="portal-url"
+                type="text"
+                inputMode="url"
+                value={connection.portalInput}
+                maxLength={2048}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={!connection.portal}
+                aria-describedby="connection-hint"
+                onChange={(event) => connection.changePortal(event.target.value)}
+              />
+            </label>
+            <label htmlFor="client-id">Client ID
+              <input
+                id="client-id"
+                type="text"
+                value={connection.clientIdInput}
+                placeholder="App ID of your Portal app"
+                maxLength={64}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={!!connection.clientIdInput.trim() && !connection.clientId}
+                aria-describedby="connection-hint"
+                onChange={(event) => connection.changeClientId(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="connection-actions">
+          <button type="submit" className="primary-button login-button" disabled={busy || !connection.portal || !connection.clientId}>
             Sign in to ArcGIS
           </button>
           {busy && (
-            <button type="button" className="secondary-button" onClick={connection.cancel}>Cancel sign-in</button>
+            <button type="button" className="secondary-button" onClick={connection.cancel}>Cancel</button>
           )}
-          <span className="subtle" role="status" aria-live="polite">{statusOf(connection)}</span>
+          <span className="subtle" role="status" aria-live="polite">{status}</span>
         </div>
 
         {error && <p className="dialogue-error connection-error" role="alert">{error}</p>}
 
-        <details className="login-detail">
-          <summary>What signing in does, and does not do</summary>
-          <p className="connection-hint" id="connection-hint">
-            The authorization is kept in this tab's session storage, so a reload stays signed in, and
-            it is refreshed before it expires while the Portal's refresh token lasts. The builder and
-            every app share it; a new tab signs in for itself, and closing the tab forgets it. Changing the Portal clears the authorization;
-            the model is chosen beside each conversation and changing it keeps the authorization. Signing out ends this application's connection only; it does not sign you out of the
-            Portal web session.
-          </p>
-          <p className="connection-hint">
-            The built-in HTTPS addresses are the configuration we intend to use; the real deployment, the
-            model permissions and the Responses capability are all still unverified. Signing in requires
-            the target Portal to have this page's exact callback address registered, and to support PKCE
-            and CORS for the browser token exchange; an existing ArcGIS web sign-in does not mean this
-            application is authorized. A request is only issued when you click sign in or deliberately
-            send a message.
-          </p>
-        </details>
+        {!fixed && (
+          <details className="login-detail">
+            <summary>What signing in does, and does not do</summary>
+            <p className="connection-hint" id="connection-hint">
+              The authorization is kept in this tab's session storage, so a reload stays signed in, and
+              it is refreshed before it expires while the Portal's refresh token lasts. The builder and
+              every app share it; a new tab signs in for itself, and closing the tab forgets it. The client ID you sign in with
+              is remembered in this browser. Changing the Portal or the client ID clears the authorization;
+              the model is chosen beside each conversation and changing it keeps the authorization. Signing out ends this
+              application's connection only; it does not sign you out of the Portal web session.
+            </p>
+            <p className="connection-hint">
+              Signing in requires the client ID to be the App ID of an application on the target Portal with this
+              page's exact callback address ({callback}) registered, and to support PKCE and CORS for the browser token
+              exchange; an existing ArcGIS web sign-in does not mean this application is authorized. A request is only
+              issued when you click sign in or deliberately send a message.
+            </p>
+          </details>
+        )}
       </form>
     </section>
   );
