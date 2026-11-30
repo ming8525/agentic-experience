@@ -331,7 +331,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           + " widget the same at, or {tabWith: <an open widget>, pane: true} to make that one's group a pane with it, or leave pane out.");
       }
     } catch (error) {
-      return `${tool} was refused: ${error instanceof Error ? error.message : String(error)}`;
+      const reason = error instanceof Error ? error.message : String(error);
+      reportRefusal({ conversation: "builder", agent: "builder", tool, reason });
+      return `${tool} was refused: ${reason}`;
     }
     // Each is written as soon as it is made, so the Design view opens it while the others are still being made; the runner
     // reads the turn's writes as one change.
