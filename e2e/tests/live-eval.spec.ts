@@ -183,9 +183,10 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   };
   // Plain panels: drawn beside the map, in no pane; the map's share of the workspace's width.
   const plain = panels.length - containers.inPanes;
-  const box = async (selector: string) => (await pane.locator(selector).first().boundingBox())?.width ?? 0;
-  const workspaceWidth = await box(".workspace");
-  const mapShare = workspaceWidth ? Math.round((100 * await box(".workspace-map")) / workspaceWidth) : 100;
+  const box = async (selector: string) => (await pane.locator(selector).first().boundingBox()) ?? { width: 0, height: 0 };
+  const [workspace, mapBox] = [await box(".workspace"), await box(".workspace-map")];
+  const mapShare = workspace.width ? Math.round((100 * mapBox.width) / workspace.width) : 100;
+  const mapHeightShare = workspace.height ? Math.round((100 * mapBox.height) / workspace.height) : 100;
   const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
   const failed = await builder.locator(".builder-summary-notes li").allTextContents();
   // Folded steps have no inner text: read their text content.
@@ -211,7 +212,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       startersAndWidgets: await summary(".builder-summary-starters"),
     },
     widgets: {
-      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain }, mapShare, failed: failed.length, notMade: notMade.length,
+      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain }, mapShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
     },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
@@ -248,6 +249,7 @@ function summarise(runs: readonly unknown[]) {
     inControllers: mean(list, (run) => run.widgets.containers.inControllers),
     plain: mean(list, (run) => run.widgets.containers.plain),
     mapShare: mean(list, (run) => run.widgets.mapShare),
+    mapHeightShare: mean(list, (run) => run.widgets.mapHeightShare),
     charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
     lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),
     filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),

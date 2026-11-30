@@ -440,6 +440,9 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { calls: "draftWidget", args: { widgets: [{ instructions: "丁", at: { side: "left", of: "map", pane: true } }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [{ key: "types" }, { instructions: "甲", at: { side: "left", of: "map", pane: true } }, { instructions: "乙", at: { side: "left", of: "map", pane: true } }, { instructions: "丙", at: { controller: "bottom-left" } }] } },
     widgetMade("crimes", "Primary_Ty", "first"), widgetMade("crimes", "Primary_Ty", "second"), widgetMade("crimes", "Arrest", "third"),
+    { calls: "draftWidget", args: { widgets: [{ instructions: "己", at: { tabWith: "later" } }, { instructions: "庚", name: "later" }] } },
+    { calls: "draftWidget", args: { widgets: [{ instructions: "己", name: "by hour" }, { instructions: "庚", at: { tabWith: "by hour", pane: true } }] } },
+    widgetMade("crimes", "Primary_Ty", "hours"), widgetMade("crimes", "Arrest", "late"),
     { calls: "draftWidget", args: { widgets: [{ instructions: "戊" }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, widgets: [...Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ key: `w${i}` })), { instructions: "戊" }] } },
     { says: "最多八个。" },
@@ -483,6 +486,11 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   await runner.ask("重写，左边放一个面板组");
   assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at starts a pane no other widget in this call joins: a pane holds two widgets or more\. To start one, give the same \{side, of, share\?, pane: true\} at to two or more widgets in one call; or give one \{tabWith: an open widget, pane: true\}/);
   assert.equal(describeLayout(state.layout), 'row(pane("first", "second"; showing "first") 24%, map 36% with controller bottom-left("third"), "types" 40%)', "the pane left with one by the rewrite is a plain panel");
+
+  // Beside one asked earlier in the same call, by the name it was given before its key was known; one asked later is refused.
+  await runner.ask("加两个，放在一个面板组");
+  assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at\.tabWith "later" is asked after this one: name one asked before it in this call\./);
+  assert.match(describeLayout(state.layout), /pane\("hours", "late"; showing "hours"\)/);
 
   // An app opens with at most MAX_OPEN_WIDGETS: one more is refused before any is made, naming the limit.
   state.widgets = Array.from({ length: MAX_OPEN_WIDGETS }, (_, i) => ({ ...state.widgets[0]!, key: `w${i}`, title: `W${i}` }));
