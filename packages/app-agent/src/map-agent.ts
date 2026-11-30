@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, controllerKeys, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
@@ -221,7 +221,7 @@ function openedOf(args: unknown, widgets: readonly Widget[]): Widget | undefined
 function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { readonly at?: PanelAt } {
   const at = ((args as { place?: unknown } | null)?.place as { at?: unknown } | null | undefined)?.at;
   if (at === undefined || at === null || !layout) return {};
-  return { at: checkPanelAt(at, layoutKeys(layout.current()), key, "place.at") };
+  return { at: checkPanelAt(at, layoutKeys(layout.current()), key, "place.at", controllerKeys(layout.current())) };
 }
 
 /** The placement a call asks for; throws what to fix when it is malformed. */

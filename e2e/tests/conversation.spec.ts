@@ -989,6 +989,93 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
+test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size", async ({ page }, testInfo) => {
+  const key = "agentic-workspace/app/containers";
+  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const widget = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", queries: query(title), ui, ...(icon ? { icon } : {}) });
+  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
+  const widgets = [
+    widget("by-type", "Cases by type", list), widget("chart", "Chart of types", chart), widget("count", "Type count", 'root = Text("Types")', "stat"),
+    widget("legend-types", "Types on the map", list, "category"), widget("top", "Top types", list, "star"),
+  ];
+  await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  await seedCredential(page);
+  await page.addInitScript(({ key, map, widgets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      id: "containers", savedAt: new Date().toISOString(), version: 1,
+      definition: { title: "Containers", intent: "Help residents follow cases.", catalogs: ["chart"], map, widgets,
+        layout: { split: "row", parts: [
+          { map: true, share: 65, controllers: [{ corner: "top-right", keys: ["legend-types", "top"] }] },
+          { tabs: ["by-type", "chart", "count"], pane: { shown: "chart" }, share: 35 },
+        ] } },
+    }));
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?app=containers");
+
+  // The pane shows the panel it is saved showing, its icon marked; the others' icons are on its rail, the Host's pick
+  // where the widget has none.
+  const rail = page.getByRole("navigation", { name: "Pane panels" }).filter({ visible: true });
+  const shownPanes = page.locator(".workspace-pane-body").filter({ visible: true });
+  await expect(shownPanes).toHaveCount(1);
+  await expect(shownPanes).toHaveAccessibleName("Chart of types");
+  await expect(shownPanes.locator(".workspace-panel canvas, .workspace-panel svg").first()).toBeVisible();
+  const labels = (buttons: ReturnType<Page["locator"]>) => buttons.evaluateAll((each) => each.map((button) => button.getAttribute("aria-label")));
+  expect(await labels(rail.getByRole("button"))).toEqual(["Cases by type", "Chart of types", "Type count"]);
+  await expect(rail.getByRole("button", { name: "Chart of types" })).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(".dv-tab").filter({ hasText: "Cases by type" }), "a pane has no tabs").toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("pane-1440x900.png") });
+  // A click on another icon shows that one instead: always one, never none.
+  await rail.getByRole("button", { name: "Cases by type" }).click();
+  await expect(shownPanes).toHaveCount(1);
+  await expect(shownPanes).toHaveAccessibleName("Cases by type");
+  await expect(shownPanes.locator('.workspace-panel[data-panel="by-type"]')).toContainText("BATTERY");
+  await rail.getByRole("button", { name: "Type count" }).click();
+  await expect(shownPanes).toHaveAccessibleName("Type count");
+  await expect(rail.getByRole("button", { name: "Type count" })).toHaveAttribute("aria-current", "true");
+
+  // The controller's widgets opened with the app, folded to their icons, over the map: none takes room beside it.
+  const controller = page.getByRole("toolbar", { name: "Widgets, top right" });
+  await expect(controller.getByRole("button")).toHaveCount(2);
+  expect(await labels(controller.getByRole("button"))).toEqual(["Types on the map", "Top types"]);
+  const over = page.locator(".map-controller-panel");
+  await expect(over).toHaveCount(0);
+  const map = page.locator(".workspace-map");
+  const before = (await map.boundingBox())!;
+  await controller.getByRole("button", { name: "Types on the map" }).click();
+  await expect(over).toHaveCount(1);
+  await expect(over).toHaveAccessibleName("Types on the map");
+  await expect(over.locator('.workspace-panel[data-panel="legend-types"]')).toContainText("BATTERY");
+  const box = (await over.boundingBox())!;
+  expect(box.x >= before.x && box.x + box.width <= before.x + before.width + 1 && box.y + box.height <= before.y + before.height + 1, "it opens over the map").toBe(true);
+  expect(await map.boundingBox(), "the map keeps its size").toEqual(before);
+  await page.screenshot({ path: testInfo.outputPath("controller-1440x900.png") });
+  // One at a time: another icon opens that one instead; its fold button, or its icon again, folds it back.
+  await controller.getByRole("button", { name: "Top types" }).click();
+  await expect(over).toHaveCount(1);
+  await expect(over).toHaveAccessibleName("Top types");
+  await expect(controller.getByRole("button", { name: "Top types" })).toHaveAttribute("aria-expanded", "true");
+  await over.getByRole("button", { name: "Fold Top types" }).click();
+  await expect(over).toHaveCount(0);
+  await expect(controller.getByRole("button")).toHaveCount(2);
+  await controller.getByRole("button", { name: "Types on the map" }).click();
+  await controller.getByRole("button", { name: "Types on the map" }).click();
+  await expect(over).toHaveCount(0);
+  expect(await map.boundingBox()).toEqual(before);
+  // The pane still shows what the user chose.
+  await expect(shownPanes).toHaveAccessibleName("Type count");
+
+  // Design draws both as the app opens them; showing another panel of the pane, or opening a controller's, is no change.
+  await page.goto("/build?app=containers");
+  await expect(shownPanes).toHaveAccessibleName("Chart of types");
+  await rail.getByRole("button", { name: "Type count" }).click();
+  await expect(shownPanes).toHaveAccessibleName("Type count");
+  await controller.getByRole("button", { name: "Top types" }).click();
+  await expect(over.locator('.workspace-panel[data-panel="top"]')).toContainText("BATTERY");
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+});
+
 /** The keys a stored layout opens. */
 function layoutKeysOf(layout: unknown): string[] {
   const node = layout as { tabs?: string[]; parts?: unknown[] } | null;

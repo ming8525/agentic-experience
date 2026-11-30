@@ -364,6 +364,27 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
    (the one table there, within the height left: `a2ui/fill.ts`). */
 .workspace-panel a2ui-basic-row { flex-wrap: wrap; }
 .workspace-panel .a2ui-table-scroll { max-height: 100cqh; overflow: auto; }
+.workspace-map { position: relative; height: 100%; }
+.workspace-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.workspace-icon svg { fill: currentColor; }
+.workspace-icon:hover { background: var(--chat-bg); color: var(--ink); }
+.workspace-icon:is([aria-current="true"], [aria-expanded="true"]) { background: rgb(8 127 140 / 12%); color: var(--accent); }
+.workspace-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink); }
+.workspace-pane-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A pane: an icon rail beside the one panel it shows (`Workspace.tsx`). */
+.workspace-pane { display: flex; height: 100%; }
+.workspace-pane-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 44px; padding: 6px 0; border-right: 1px solid var(--line); background: var(--chat-bg); }
+.workspace-pane-body { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.workspace-pane-body > .workspace-panel, .map-controller-panel > .workspace-panel { flex: 1; min-height: 0; height: auto; }
+/* Controllers: icons on the map's corners, clear of the map's own buttons, a panel opening over the map. */
+.map-controllers { position: absolute; inset: 15px 15px 28px; pointer-events: none; }
+.map-controller { position: absolute; display: flex; flex-direction: column; gap: 8px; max-width: 100%; max-height: 100%; pointer-events: none; }
+.map-controller[data-corner^="top"] { top: 0; }
+.map-controller[data-corner^="bottom"] { bottom: 0; flex-direction: column-reverse; }
+.map-controller[data-corner$="left"] { left: 48px; align-items: flex-start; }
+.map-controller[data-corner$="right"] { right: 48px; align-items: flex-end; }
+.map-controller-icons { display: flex; gap: 2px; padding: 2px; background: var(--paper); border-radius: 8px; box-shadow: 0 1px 4px rgb(15 30 45 / 22%); pointer-events: auto; }
+.map-controller-panel { display: flex; flex-direction: column; flex: 0 1 440px; min-height: 160px; width: 360px; max-width: 100%; background: var(--paper); border-radius: 8px; box-shadow: 0 8px 24px rgb(15 30 45 / 18%); overflow: hidden; pointer-events: auto; }
 .map-app-view { position: absolute; inset: 0; }
 .map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
 .map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--chat-bg); }

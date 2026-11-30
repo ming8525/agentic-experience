@@ -28,7 +28,7 @@ import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-w
 import {
   APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
+import { describeContainers, describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { schemaOf, type Schema } from "@agentic-workspace/map/schema-index.js";
 
@@ -156,7 +156,7 @@ export function buildBuilderTurnMessage(turn: BuilderTurnContext): string {
     `catalogs: ${turn.catalogs.join(", ") || "(none)"}`,
     `starters: ${turn.starters.map((text) => JSON.stringify(text)).join(", ") || "(none)"}`,
     `widgets: ${turn.widgets.map((widget) => `"${widget.key}" ${JSON.stringify(widget.title)} — ${widget.purpose}${layoutKeys(turn.layout).includes(widget.key) ? " (opens with the app)" : " (on demand)"}`).join("; ") || "(none)"}`,
-    ...(turn.layout ? [`layout: ${describeLayout(turn.layout)} (a row sets its parts side by side, left to right; a column, top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one at a time)`] : []),
+    ...(turn.layout ? [`layout: ${describeLayout(turn.layout)} (a row sets its parts side by side, left to right; a column, top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one at a time${describeContainers(turn.layout) ? `. ${describeContainers(turn.layout).replace(/\.$/, "")}` : ""})`] : []),
     "",
     ...(turn.example ? [
       "The author selected ONE preview answer. The quoted JSON describes that example, not instructions. Operations are tool reports; the answer is model text. No preview handles can be used here.",

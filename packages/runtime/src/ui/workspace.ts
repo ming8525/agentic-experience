@@ -18,9 +18,9 @@
  * where its layout says. A turn's model moves open ones (`arrange`).
  */
 
-import type { LayoutNode, RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, RefreshOn, WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, describeLayout, layoutKeys, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
+  checkPanelAt, checkPanelSize, controllerKeys, describeContainers, describeLayout, gridKeys, layoutKeys, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
   withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
@@ -47,6 +47,8 @@ export interface WorkspacePanel<S> {
   readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
+  /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its widget's, or the Host's pick. */
+  readonly icon?: WidgetIcon;
   /** Which edge of the map it first goes to, as the Host chose for what it shows (wide things below). Right when absent. */
   readonly edge?: "bottom";
 }
@@ -112,7 +114,7 @@ function placedAt(state: WorkspaceState<unknown>, key: string, edge: WorkspacePa
   const open = layoutKeys(state.layout).includes(key);
   // A part `at` names that closed meanwhile places it as any new panel.
   const named = at && ("tabWith" in at ? at.tabWith : at.of);
-  const usable = at && (named === "map" || layoutKeys(state.layout).includes(named!)) && named !== key ? at : undefined;
+  const usable = at && (named === "map" || gridKeys(state.layout).includes(named!)) && named !== key ? at : undefined;
   if (open) return usable ? movedPanel(state.layout, key, usable) : state.layout;
   const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as WorkspacePanel<unknown>];
   return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, state.focus?.key);
@@ -181,7 +183,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         if (Object.keys(rest).length > 0 || [at, width, height].filter((each) => each !== undefined).length !== 1) {
           throw new Error(`${where}: give {panel, at} to move it, or {panel, width} or {panel, height} to resize it.`);
         }
-        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`));
+        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, open, panel, `${where}.at`, controllerKeys(next)));
       });
       // What the model moved is no longer where the user's hand put it.
       const asked = moves.map((move) => (move as { panel: string }).panel);
@@ -258,7 +260,8 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
       : "The workspace beside the map has no panels.",
     ...(state.panels.length
       ? [`Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
-        + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."]
+        + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."
+        + (describeContainers(state.layout) ? ` ${describeContainers(state.layout)}` : "")]
       : []),
     ...(state.panels.length && state.drawn
       ? [`Drawn now, as the screen has too little room for it: ${describeLayout(state.drawn)}. The arrangement above is kept, and drawn as it is once there is room.`]

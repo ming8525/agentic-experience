@@ -42,13 +42,30 @@ export interface MapAppDefinition {
 
 /**
  * A workspace's arrangement, ours rather than a layout library's: the map once,
- * widgets by key in tab groups (the first tab shown), and splits between them,
- * each part with its share of the split in percent. The root is a split, since
- * the map is always there and a layout without a widget is no layout.
+ * widgets by key in tab groups (the first tab shown) or panes, and splits
+ * between them, each part with its share of the split in percent; and, taking
+ * no room, controllers on the map's corners. The root is a split, or the map
+ * alone with a controller: the map is always there and a layout without a
+ * widget is no layout.
+ *
+ * Containers only arrange: what a widget is stays its queries and Express.
  */
 export type LayoutNode = LayoutMap | LayoutTabs | LayoutSplit;
-export interface LayoutMap { readonly map: true; readonly share?: number }
-export interface LayoutTabs { readonly tabs: readonly string[]; readonly share?: number }
+export interface LayoutMap {
+  readonly map: true;
+  /** Rows of icon buttons on the map's corners, each corner once: a click opens that panel over the map. */
+  readonly controllers?: readonly LayoutController[];
+  readonly share?: number;
+}
+/**
+ * Panels sharing one area. A pane draws an icon rail beside it instead of tabs, and always shows one: `shown` when
+ * the app opens. Which a user shows after that is theirs.
+ */
+export interface LayoutTabs { readonly tabs: readonly string[]; readonly pane?: { readonly shown: string }; readonly share?: number }
+/** Which of its panels is open over the map is the user's, and not kept: each opens with the app, folded to its icon. */
+export interface LayoutController { readonly corner: MapCorner; readonly keys: readonly string[] }
+export const MAP_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+export type MapCorner = (typeof MAP_CORNERS)[number];
 /** Parts side by side (`row`) or one above another (`column`); a part is never split the same way as its parent. */
 export interface LayoutSplit { readonly split: "row" | "column"; readonly parts: readonly LayoutNode[]; readonly share?: number }
 
@@ -72,7 +89,16 @@ export interface Widget {
   readonly ui: string;
   /** Asked again when its layers' filters change, or the view. */
   readonly follows?: readonly RefreshOn[];
+  /** Where it is drawn as an icon (a pane's rail, a controller): one of `WIDGET_ICONS`; absent, the Host picks one from what it draws. */
+  readonly icon?: WidgetIcon;
 }
+
+/** The icons a widget may be drawn as, the Host's own set, by what each stands for; the Host draws them. */
+export const WIDGET_ICONS = [
+  "chart", "trend", "share", "table", "list", "stat", "gauge", "dashboard", "legend", "map", "layer", "filter", "place",
+  "date", "people", "category", "info", "warning", "star", "search",
+] as const;
+export type WidgetIcon = (typeof WIDGET_ICONS)[number];
 
 export interface WidgetQuery {
   readonly id: string;
@@ -191,6 +217,7 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
   const title = checkPanelTitle(value["title"], at);
   const purpose = checkPurpose(value["purpose"], at);
   const follows = checkRefreshOn(value["follows"], `${at}.follows`);
+  const icon = checkIcon(value["icon"], `${at}.icon`);
   if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
     throw new AppDefinitionError(`${at}.queries must be a list of 1 to ${MAX_WIDGET_QUERIES} queries: a widget shows what it asks.`);
   }
@@ -205,7 +232,7 @@ export function checkWidget(value: unknown, at = "widget"): Widget {
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_WIDGET_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_WIDGET_UI} characters.`);
   const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedQueries.length);
   if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its queries do not make.`);
-  return { key, title, purpose, queries: checkedQueries, ui, ...(follows ? { follows } : {}) };
+  return { key, title, purpose, queries: checkedQueries, ui, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) };
 }
 
 // What names a panel and what it follows, checked alike for a widget saved, a widget drafted and a turn's placement;
@@ -230,6 +257,15 @@ export function checkPurpose(purpose: unknown, at: string): string {
   return purpose.trim();
 }
 
+/** An icon from the Host's set, or undefined when left out; `at` is the field itself. */
+export function checkIcon(value: unknown, at: string): WidgetIcon | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !(WIDGET_ICONS as readonly string[]).includes(value)) {
+    throw new AppDefinitionError(`${at} ${JSON.stringify(value)} is not one of the icons: ${WIDGET_ICONS.join(", ")}; or leave it out.`);
+  }
+  return value as WidgetIcon;
+}
+
 /** What a panel is asked again on, in `REFRESH_ON`'s order; undefined for nothing. `at` is the field itself. */
 export function checkRefreshOn(value: unknown, at: string): RefreshOn[] | undefined {
   if (value !== undefined && !(Array.isArray(value) && value.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
@@ -242,37 +278,62 @@ export function checkRefreshOn(value: unknown, at: string): RefreshOn[] | undefi
 /**
  * A layout as it will be saved: the map once, each key one of the app's
  * widgets and in it once, every split of two parts or more whose shares are
- * whole percents adding up to 100.
+ * whole percents adding up to 100; a pane showing one of its own keys, and
+ * controllers of at least one key, each on a corner of its own.
  */
 export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutNode {
   let maps = 0;
   const seen = new Set<string>();
+  const keysAt = (keys: unknown, at: string): string[] => {
+    if (!Array.isArray(keys) || keys.length === 0) throw new AppDefinitionError(`${at} must list at least one widget's key.`);
+    for (const key of keys) {
+      if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) {
+        throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's widgets.`);
+      }
+      if (seen.has(key)) throw new AppDefinitionError(`layout names "${key}" more than once.`);
+      seen.add(key);
+    }
+    return keys as string[];
+  };
+  const controllersAt = (value: unknown, at: string): LayoutController[] => {
+    if (!Array.isArray(value) || value.length === 0) throw new AppDefinitionError(`${at} must be a list of {corner, keys}, one a corner.`);
+    const corners = new Set<string>();
+    return value.map((controller, index) => {
+      const where = `${at}[${index}]`;
+      if (!isRecord(controller) || Object.keys(controller).some((name) => name !== "corner" && name !== "keys")) throw new AppDefinitionError(`${where} is not {corner, keys}.`);
+      const { corner } = controller;
+      if (typeof corner !== "string" || !(MAP_CORNERS as readonly string[]).includes(corner)) throw new AppDefinitionError(`${where}.corner must be one of ${MAP_CORNERS.join(", ")}.`);
+      if (corners.has(corner)) throw new AppDefinitionError(`${at} has the corner ${corner} more than once.`);
+      corners.add(corner);
+      return { corner: corner as MapCorner, keys: keysAt(controller["keys"], `${where}.keys`) };
+    });
+  };
   const check = (node: unknown, at: string, share: boolean): LayoutNode => {
-    if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group or a split.`);
+    if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group, a pane or a split.`);
     const { share: given, ...rest } = node;
     if (share !== (given !== undefined) || (share && !(Number.isInteger(given) && (given as number) > 0 && (given as number) < 100))) {
       throw new AppDefinitionError(share ? `${at}.share must be a whole percent of its split, from 1 to 99.` : `${at} is not in a split, so it has no share.`);
     }
     const shared = share ? { share: given as number } : {};
-    if (rest["map"] === true && Object.keys(rest).length === 1) {
+    const { controllers, ...mapRest } = rest;
+    if (mapRest["map"] === true && Object.keys(mapRest).length === 1) {
       maps++;
-      return { map: true, ...shared };
+      return { map: true, ...(controllers === undefined ? {} : { controllers: controllersAt(controllers, `${at}.controllers`) }), ...shared };
     }
-    if (Array.isArray(rest["tabs"]) && Object.keys(rest).length === 1) {
-      const tabs = rest["tabs"];
-      if (tabs.length === 0) throw new AppDefinitionError(`${at}.tabs is empty.`);
-      for (const key of tabs) {
-        if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) {
-          throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's widgets.`);
-        }
-        if (seen.has(key)) throw new AppDefinitionError(`layout names "${key}" more than once.`);
-        seen.add(key);
+    const { pane, ...tabsRest } = rest;
+    if (Array.isArray(tabsRest["tabs"]) && Object.keys(tabsRest).length === 1) {
+      if (tabsRest["tabs"].length === 0) throw new AppDefinitionError(`${at}.tabs is empty.`);
+      const tabs = keysAt(tabsRest["tabs"], `${at}.tabs`);
+      if (pane === undefined) return { tabs, ...shared };
+      const shown = isRecord(pane) && Object.keys(pane).length === 1 ? pane["shown"] : undefined;
+      if (typeof shown !== "string" || !tabs.includes(shown)) {
+        throw new AppDefinitionError(`${at}.pane must be {shown}, one of its tabs: ${tabs.map((key) => `"${key}"`).join(", ")}.`);
       }
-      return { tabs: tabs as string[], ...shared };
+      return { tabs, pane: { shown }, ...shared };
     }
     const { split, parts } = rest;
     if ((split !== "row" && split !== "column") || !Array.isArray(parts) || Object.keys(rest).length !== 2) {
-      throw new AppDefinitionError(`${at} is not a map, a tab group or a split.`);
+      throw new AppDefinitionError(`${at} is not a map, a tab group, a pane or a split.`);
     }
     if (parts.length < 2) throw new AppDefinitionError(`${at} splits fewer than two parts.`);
     const checked = parts.map((part, index) => check(part, `${at}.parts[${index}]`, true));
@@ -283,7 +344,9 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   };
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
-  if (!("split" in layout)) throw new AppDefinitionError("layout must split the map from at least one widget.");
+  if (!("split" in layout) && !("map" in layout && layout.controllers)) {
+    throw new AppDefinitionError("layout must set out at least one widget: split from the map, or in a controller on it.");
+  }
   return layout;
 }
 
