@@ -11,6 +11,11 @@
  * the runner answers without the model (`builder-changes.ts`); there is no step
  * between a write and the draft, and Save is the author's one confirmation.
  *
+ * A new app's plan is drawn as a card with a Build this button the runner
+ * answers (`builder-plan.ts`): the click marks the latest plan built and starts
+ * the turn that writes it. Each turn is told the latest plan, and whether it
+ * was built; only the latest one builds.
+ *
  * Widgets hold the layers of the map they were made on, by id: when the app
  * moves to another map, kept or rewritten, its widgets go, and its card says so.
  *
@@ -31,6 +36,7 @@ import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import { changeCard, changeState, createChanges, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
+import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, planState, planText, type Plan } from "./builder-plan.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
@@ -80,6 +86,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   const surfaces = new Map<string, S>();
   // Only the opening can offer ideas. A row is the author choosing that direction, on its map only.
   let offer: { surfaceId: string; mapId: string; ideas: readonly AppIdea[] } | undefined;
+  // Plans drawn, by card; the latest is the one a turn is told of, and the only one that builds.
+  let plans: { readonly plan: Plan; readonly surfaceId: string }[] = [];
+  let built: string | undefined;
+  const latestPlan = () => plans.at(-1);
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
   const mapChanges = createMapChanges();
@@ -131,6 +141,12 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     if (offer) surfaces.get(offer.surfaceId)?.ingest([{ version: "1.0", updateDataModel: {
       surfaceId: offer.surfaceId, path: "/available", value: idle && draft.map()?.itemId === offer.mapId,
     } }]);
+    for (const { plan, surfaceId } of plans) {
+      surfaces.get(surfaceId)?.ingest(planState(surfaceId, {
+        // Built, it builds again only once the app it wrote is undone.
+        fresh: built !== plan.id || !draft.get().intent, latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle,
+      }));
+    }
     for (const state of changes.states(draft.get())) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
@@ -146,6 +162,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     openingEntry = undefined;
     opening = undefined;
     offer = undefined;
+    plans = [];
+    built = undefined;
     transcript.clear();
   }
 
@@ -192,7 +210,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         agent = { model: connection.model, agent: await options.createAgent(connection, turnHooks(transcript)) };
       }
       const sourceMap = draft.map()?.itemId;
-      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, ...context });
+      const latest = latestPlan();
+      const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
+      const outcome = await agent.agent.generate({ userText: text, history, surfaceId, ...context, ...(plan ? { plan } : {}) });
       let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
       if (outcome.surface.length > 0) {
         const view = options.createSurface();
@@ -202,6 +222,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           offer = { surfaceId, mapId: sourceMap, ideas: outcome.ideas };
           const dialogueText = offer.ideas.map((idea, i) => `${i + 1}. ${idea.title}: ${idea.description} ${ideaShows(idea)}`).join("\n");
           surface = { id: surfaceId, view, dialogueText, foldable: false };
+        } else if (outcome.plan) {
+          plans = [...plans, { plan: outcome.plan, surfaceId }];
+          surface = { id: surfaceId, view, dialogueText: planText(outcome.plan, false), foldable: false };
         } else surface = { id: surfaceId, view };
       }
       // A turn's writes are one change; its card goes with the turn's words when the turn drew nothing else.
@@ -238,6 +261,18 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const pageAction = options.opening?.actions?.[name];
       if (pageAction) {
         pageAction();
+        return;
+      }
+      if (name === BUILD_PLAN_ACTION) {
+        // Only the latest plan builds, on the map it was made for, and only the author's click builds it.
+        const latest = latestPlan();
+        if (transcript.getState().busy || !latest || context["id"] !== latest.plan.id || surfaceId !== latest.surfaceId) return;
+        if (draft.map()?.itemId !== latest.plan.mapId) {
+          append({ kind: "error", text: "That plan's map is not open." });
+          return;
+        }
+        built = latest.plan.id;
+        await runTurn(BUILD_PLAN_LABEL);
         return;
       }
       if (name === UNDO_CHANGE_ACTION) {

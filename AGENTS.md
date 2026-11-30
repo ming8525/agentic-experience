@@ -70,7 +70,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   binds a result the conversation lacks is refused (also `tests/map-agent.test.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, or `Table.selected`, is refused (`a2ui/src/filter.ts`, `a2ui/src/table.ts`).
-- Host-drawn surfaces (opening, idea choices, map and change cards) are fixed Express with data put
+- Host-drawn surfaces (opening, idea choices, plan, map and change cards) are fixed Express with data put
   in, never spliced (idea choices: `tests/builder-agent.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
@@ -130,6 +130,8 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 - An app opens with at most `MAX_OPEN_WIDGETS` widgets (`checkLayout`), refused naming the limit before any is made;
   how many it needs is the builder's preference, from the intent.
 - Each turn's writes are one change with a model-free Undo; Save is the one confirmation.
+- A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
+  Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing.
 - The widget-authoring agent drafts widgets on a still session, given only the definition and the
   author's instructions (also `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Preview reaches the draft

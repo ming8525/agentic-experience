@@ -65,6 +65,7 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
 import { builderCatalog, builderQuestions } from "./builder-opening.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
+import { BUILD_PLAN_LABEL, checkAgainstPlan, checkPlan, MAX_PLAN_INTENT, MAX_PLAN_SHOWS, MAX_WIDGET_NAME, planCard, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
 import {
   ARRANGE_WIDGETS_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, REMOVE_WIDGET_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
@@ -84,15 +85,12 @@ type Part = keyof typeof PART_SCHEMAS;
 
 
 /** A widget as the builder asks for it: what it shows, in words, or the one to keep (or change) by key. */
-/** The most characters of a new widget's name in a call. */
-const MAX_ENTRY_NAME = 40;
-
 const WIDGET_ENTRY = {
   type: "object",
   properties: {
     instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
     key: { type: "string" },
-    name: { type: "string", maxLength: MAX_ENTRY_NAME, description: "For a new widget: a short name, unique in this call, by which a later entry's at names it before its key is known." },
+    name: { type: "string", maxLength: MAX_WIDGET_NAME, description: "For a new widget: a short name, unique in this call, by which a later entry's at names it before its key is known." },
   },
   additionalProperties: false,
 } as const;
@@ -155,7 +153,7 @@ function widgetEntries(args: unknown): WidgetEntry[] {
     const { instructions, key, name, at } = (entry ?? {}) as Record<string, unknown>;
     return {
       instructions: typeof instructions === "string" ? instructions.trim() : "", ...(typeof key === "string" && key.trim() ? { key: key.trim() } : {}),
-      ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, MAX_ENTRY_NAME) } : {}),
+      ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, MAX_WIDGET_NAME) } : {}),
       ...(at !== undefined && at !== null ? { at } : {}),
     };
   }) : [];
@@ -203,6 +201,8 @@ export interface BuilderTurnOutcome {
   readonly surface: readonly AgentToRendererMessage[];
   readonly called: readonly string[];
   readonly ideas?: readonly AppIdea[];
+  /** A new app's plan, drawn as the turn's surface. */
+  readonly plan?: Plan;
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
@@ -226,6 +226,7 @@ interface Submission {
   ended: boolean;
   readonly attempts: Attempts;
   readonly called: string[];
+  plan?: Plan;
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -447,12 +448,29 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
    * at once, so the Design view opens it; then each new or changed widget as it is made. Says what was written, and why
    * one was not made; refused, writes nothing.
    */
-  async function writeWhole(args: unknown, sourceMap: string | undefined, submission: Submission): Promise<string> {
+  async function writeWhole(args: unknown, sourceMap: string | undefined, submission: Submission, plan: BuilderTurn["plan"]): Promise<string> {
     const map = draft.map();
     if (!map) return `${WRITE_APP_TOOL} was refused: ${NO_MAP}`;
     const now = draft.get();
     const own = now.intent && now.writtenFor === map.itemId ? now.widgets : [];
-    const entries = widgetEntries(args);
+    let entries = widgetEntries(args);
+    // A new app is written only from the plan the author built: its widgets, by name, in its order, where it put them.
+    if (!now.intent && now.widgets.length === 0) {
+      try {
+        if (!plan) throw new Error(`a new app is written only from a plan the author built: propose one with ${PROPOSE_PLAN_TOOL}, and write it once they click ${BUILD_PLAN_LABEL}.`);
+        if (!plan.built) throw new Error(`the author has not built the latest plan (${plan.plan.id}): wait for them to click ${BUILD_PLAN_LABEL} on its card, or propose a changed plan with ${PROPOSE_PLAN_TOOL}.`);
+        if (plan.plan.mapId !== map.itemId) throw new Error(`the plan built (${plan.plan.id}) was made for another web map; propose one for this map with ${PROPOSE_PLAN_TOOL}.`);
+        if (entries.some(({ key }) => key !== undefined)) throw new Error("a new app has no widgets to keep by key: give each of the plan's widgets its name and instructions.");
+        checkAgainstPlan(plan.plan, entries.map(({ name }) => name));
+      } catch (error) {
+        return submission.attempts.refuse(WRITE_APP_TOOL, error);
+      }
+      const order = plan.plan.widgets.map((widget) => widget.name);
+      entries = [...entries].sort((one, other) => order.indexOf(one.name!) - order.indexOf(other.name!)).map((entry) => {
+        const planned = plan.plan.widgets.find((widget) => widget.name === entry.name)!;
+        return entry.at === undefined && planned.at ? { ...entry, at: planned.at } : entry;
+      });
+    }
     let parts: ReturnType<typeof checkParts>;
     try {
       if (sourceMap !== map.itemId) throw new Error("The open map changed while considering this request.");
@@ -505,6 +523,55 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return "Surface accepted and shown.";
       },
     });
+    const proposePlan = new ContractTool({
+      name: PROPOSE_PLAN_TOOL,
+      description: `Shows the author a new app's plan as a card with a ${BUILD_PLAN_LABEL} button, before anything is written: a short intent, the starters, and the widgets it opens with. Writes nothing; ends your turn. Only for an app not yet written.`,
+      schema: {
+        type: "object",
+        properties: {
+          intent: { type: "string", maxLength: MAX_PLAN_INTENT, description: "What the app is for and for whom, in a sentence or two, in the author's language." },
+          starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
+          widgets: {
+            type: "array", minItems: 1, maxItems: MAX_OPEN_WIDGETS,
+            description: "The widgets the app opens with, in order.",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string", maxLength: MAX_WIDGET_NAME, description: "A short name, unique in the plan, in the author's language: writeApp gives each widget its plan name." },
+                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists." },
+                at: { ...AT_SCHEMA, description: `Where it sits; leave it out for where a new panel goes. ${AT_SCHEMA.description} A widget at names is one before it in the plan, by name.` },
+              },
+              required: ["name", "shows"],
+              additionalProperties: false,
+            },
+          },
+          say: { type: "string", description: "A sentence to the author: what you chose that they may want to change, in their language." },
+        },
+        required: ["intent", "widgets", "say"],
+        additionalProperties: false,
+      } as unknown as typeof ANY_ARGUMENTS,
+      func: async (args: unknown) => {
+        called.push(PROPOSE_PLAN_TOOL);
+        const map = draft.map();
+        let text: string;
+        if (!map) text = `${PROPOSE_PLAN_TOOL} was refused: ${NO_MAP}`;
+        else if (draft.get().intent || draft.get().widgets.length > 0) {
+          text = `${PROPOSE_PLAN_TOOL} was refused: the app is written; change its parts with their tools, or write it whole again with ${WRITE_APP_TOOL}.`;
+        } else {
+          try {
+            const plan = checkPlan(args, turn.surfaceId.replace(/^builder-/, "p"), map.itemId);
+            submission.plan = plan;
+            submission.surface = planCard(catalog, plan, turn.surfaceId);
+            submission.said = sentenceOf(args) ?? "";
+            text = `The plan is shown to the author with a ${BUILD_PLAN_LABEL} button. Nothing is written; your turn is over.`;
+          } catch (error) {
+            text = submission.attempts.refuse(PROPOSE_PLAN_TOOL, error);
+          }
+        }
+        report(PROPOSE_PLAN_TOOL, text);
+        return text;
+      },
+    });
     const sourceMap = draft.map()?.itemId;
     const writeApp = new ContractTool({
       name: WRITE_APP_TOOL,
@@ -531,7 +598,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       } as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
         called.push(WRITE_APP_TOOL);
-        const text = await writeWhole(args, sourceMap, submission);
+        const text = await writeWhole(args, sourceMap, submission, turn.plan);
         report(WRITE_APP_TOOL, text);
         return text;
       },
@@ -581,6 +648,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     });
     const tools = [
       send,
+      proposePlan,
       writeApp,
       arrangeWidgets,
       tool("setIntent", `Writes the app's intent: what the app is for, addressed to the app's assistant. At most ${MAX_INTENT_CHARACTERS} characters.`, "intent", (value) => {
@@ -741,7 +809,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const text = submission.said !== undefined ? submission.said
         : submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ") : lastText(result.messages as BaseMessage[]).trim();
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
-      return { text, surface: submission.surface ?? [], called: submission.called };
+      return { text, surface: submission.surface ?? [], called: submission.called, ...(submission.plan ? { plan: submission.plan } : {}) };
     },
   };
 }

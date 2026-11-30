@@ -50,10 +50,15 @@ const CASES: readonly EvalCase[] = [
   { id: "cities-audience", map: CITIES, ask: "帮我起草一个给同事查阅和比较城市的应用。" },
   { id: "cities-rich", map: CITIES, ask: "Build an app for planners comparing cities by population: the largest cities, how population is spread across states, and a table of the cities in view." },
   { id: "cities-idea", map: CITIES, ask: { idea: true } },
+  // Asking for many views, so containers are used live.
+  { id: "chicago-analyst", map: CHICAGO, ask: "Build an analyst workbench for this map with six or seven views: headline counts, the trend over the years, the breakdown by crime type, arrests by type, the busiest districts, the busiest hours of the day, and the newest records in view." },
+  { id: "cities-analyst", map: CITIES, ask: "Build an app for a demographic analyst with six or seven views of these cities: the largest cities, population growth from 2000 to 2007, cities by state, median age, household size, housing vacancy, and the cities in view." },
 ];
 
-/** Sent once when a turn writes no app: the same for every case, so runs stay comparable. */
-const FOLLOW_UP = "Choose what you think fits best and write the app.";
+/** Sent once when a turn neither plans nor writes an app: the same for every case, so runs stay comparable. */
+const FOLLOW_UP = "Choose what you think fits best and plan the app.";
+/** In the second repeat, one change asked of the first plan before it is built: a view added, or one dropped, by case. */
+const CHANGES = ["Add one more view that these users would want.", "Drop the view you think matters least."];
 const SIGN_IN_MS = 180_000;
 const TURN_MS = 300_000;
 
@@ -173,11 +178,30 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     if (await first.count() > 0) await turn(() => first.click());
   }
   const written = () => builder.locator(".builder-summary-intent").count().then((count) => count > 0);
+  // The latest plan card, by its Build this button: the first is built, or in the second repeat changed once, then built.
+  const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
-  if (!(await written())) {
-    followedUp = true;
-    progress.step = "the builder's turn on the follow-up";
-    await send(FOLLOW_UP);
+  let changed: string | undefined;
+  let plannedWidgets: number | undefined;
+  for (let round = 0; round < 4 && !(await written()); round += 1) {
+    const plan = planCards.last();
+    const build = plan.getByRole("button", { name: "Build this" });
+    if (await planCards.count() > 0 && await build.isEnabled()) {
+      if (repeat === 2 && changed === undefined) {
+        changed = CHANGES[chosen.indexOf(each) % CHANGES.length]!;
+        progress.step = "the builder's turn on the change to the plan";
+        await send(changed);
+        continue;
+      }
+      // Its widgets are its fields but the intent, the layout and the starters.
+      plannedWidgets = await plan.locator(".a2ui-field").count() - 3;
+      progress.step = "the builder's turn on Build this";
+      await turn(() => build.click());
+    } else if (!followedUp) {
+      followedUp = true;
+      progress.step = "the builder's turn on the follow-up";
+      await send(FOLLOW_UP);
+    } else break;
   }
   const turnMs = Date.now() - started;
 
@@ -242,7 +266,12 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       open: panels.length + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain }, mapShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
     },
-    tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
+    tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
+    plan: {
+      plans: tools.filter((name) => name === "proposePlan").length, changed: changed ?? null, plannedWidgets: plannedWidgets ?? null,
+      // Written from the plan built, every widget it named made: writeApp refuses names that differ, so the count tells.
+      matched: plannedWidgets !== undefined && panels.length + containers.inControllers + onDemand.length === plannedWidgets && notMade.length === 0,
+    },
     errors,
     ms: { turn: turnMs, settled: settledMs },
     usage: usageByAgent(entries),
@@ -283,6 +312,8 @@ function summarise(runs: readonly unknown[]) {
     stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),
     writeApp: mean(list, (run) => run.tools.writeApp),
     builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
+    plans: mean(list, (run) => run.plan.plans),
+    matched: mean(list, (run) => (run.plan.matched ? 1 : 0)),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
     widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
     widgetInputK: mean(list, (run) => (run.usage["widget"]?.input ?? 0) / 1000),
@@ -298,7 +329,7 @@ function summarise(runs: readonly unknown[]) {
 }
 
 test("live eval: the builder's fixed requests, each run the same way", async ({ page }) => {
-  test.setTimeout(SIGN_IN_MS + chosen.length * REPEATS * 2 * TURN_MS);
+  test.setTimeout(SIGN_IN_MS + chosen.length * REPEATS * 4 * TURN_MS);
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/build");
   await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();

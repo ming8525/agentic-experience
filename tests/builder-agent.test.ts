@@ -106,7 +106,8 @@ test("an app is first written whole: the builder asks with choices, then writes 
     { calls: "send_ui", args: { ui: 'root = Button(Text("缩放"), action=Event("zoomTo", {}))' } },
     { calls: "send_ui", args: { ui: "root = Text($/who)" } },
     { calls: "send_ui", args: { ui: 'root = Column([police, public])\npolice = ChoiceRow("给社区民警用", "首问围绕辖区案件", true, Event("ask", {text: "给社区民警用"}))\npublic = ChoiceRow("给居民用", "首问围绕住处附近", true, Event("ask", {text: "给居民用"}))', say: "谁会用这个 app？" } },
-    { calls: "writeApp", args: { title: "芝加哥案件", intent: `  ${INTENT}\n`, catalogs: ["chart"], starters: STARTERS, widgets: [{ instructions: "各状态消防栓数" }], say: "已写好，可在预览里试。" } },
+    { calls: "proposePlan", args: { intent: "给社区民警看辖区消防栓的状态", starters: STARTERS, widgets: [{ name: "状态", shows: "各状态消防栓数" }], say: "先这样，可以吗？" } },
+    { calls: "writeApp", args: { title: "芝加哥案件", intent: `  ${INTENT}\n`, catalogs: ["chart"], starters: STARTERS, widgets: [{ name: "状态", instructions: "各状态消防栓数" }], say: "已写好，可在预览里试。" } },
     widgetMade("hydrants", "Status", "status"),
     { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
     { says: "已改开场问题。" },
@@ -132,32 +133,36 @@ test("an app is first written whole: the builder asks with choices, then writes 
   openMap("hydrants");
   await click("police");
   assert.match(model.seen[4]!, /The author says: 给社区民警用/);
-  assert.match(model.seen[4]!, /Status/, "the schema is what the app is written from");
-  assert.match(model.seen[5]!, new RegExp(`What this app is for: ${INTENT}`), "its widget is made for the app as written");
-  assert.equal(model.calls, 6, "every widget made ends the turn: the builder is not asked again");
+  assert.match(model.seen[4]!, /Status/, "the schema is what the app is planned from");
+  // Planned first, then written when the author builds the plan.
+  assert.deepEqual(onePartWrites(state), { title: "", intent: "", guidance: "", catalogs: [], starters: [] }, "a plan writes nothing");
+  await click("build");
+  assert.match(model.seen[5]!, /The author says: Build this/);
+  assert.match(model.seen[6]!, new RegExp(`What this app is for: ${INTENT}`), "its widget is made for the app as written");
+  assert.equal(model.calls, 7, "every widget made ends the turn: the builder is not asked again");
   assert.deepEqual(onePartWrites(state), { title: "芝加哥案件", intent: INTENT, guidance: "", catalogs: ["chart"], starters: STARTERS }, "written as checked: trimmed");
   assert.equal(state.writtenFor, "hydrants");
   assert.deepEqual([state.widgets.map((widget) => widget.key), state.layout], [["status"], { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["status"], share: 40 }] }]);
   const written = runner.getState().entries.at(-1);
   assert.equal(written?.kind === "assistant" && written.text, "已写好，可在预览里试。");
   assert.equal(written?.kind === "assistant" && written.surface?.id, "builder-change-1", "the write is one change, drawn with its sentence");
-  assert.ok(surfaces[1]!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各Status” (opens with the app)"));
+  assert.ok(surfaces[2]!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各Status” (opens with the app)"));
   assert.equal(node("undo")?.["isValid"], true);
 
   await runner.ask("只留一个开场问题");
-  assert.match(model.seen[6]!, /intent: 帮助社区民警[^]*widgets: "status" "各Status" — 哪种最多 \(opens with the app\)/);
+  assert.match(model.seen[7]!, /intent: 帮助社区民警[^]*widgets: "status" "各Status" — 哪种最多 \(opens with the app\)/);
   assert.deepEqual(state.starters, ["哪种案件最多？"]);
   const last = runner.getState().entries.at(-1);
   assert.equal(last?.kind === "assistant" && last.text, "已改开场问题。");
   assert.equal(last?.kind === "assistant" && last.surface?.id, "builder-change-2", "a turn's change goes with its words");
-  assert.ok(surfaces[2]!.nodes().some((each) => each["text"] === "Was: “最近有哪些抢劫案？” · “哪种案件最多？”"), "a change says what each part was");
-  assert.equal(node("undo", 1)?.["isValid"], false, "a change is undone only while the app is as it left it");
+  assert.ok(surfaces[3]!.nodes().some((each) => each["text"] === "Was: “最近有哪些抢劫案？” · “哪种案件最多？”"), "a change says what each part was");
+  assert.equal(node("undo", 2)?.["isValid"], false, "a change is undone only while the app is as it left it");
 
   await click("undo");
-  assert.equal(model.calls, 8, "Undo asks no model");
+  assert.equal(model.calls, 9, "Undo asks no model");
   assert.deepEqual(state.starters, STARTERS);
   assert.equal(node("undo")?.["isValid"], false, "a change is undone once");
-  assert.equal(node("undo", 1)?.["isValid"], true, "and the one before it can be undone");
+  assert.equal(node("undo", 2)?.["isValid"], true, "and the one before it can be undone");
 
   openMap("crimes");
   assert.deepEqual(texts().slice(1, 3), ["This map differs from the one the app was written for:", "“Hydrants” (closest here: “ChicagoCr”): no Status."],
@@ -165,13 +170,13 @@ test("an app is first written whole: the builder asks with choices, then writes 
   assert.equal(node("keep")?.["isValid"], true);
   assert.equal(state.writtenFor, "hydrants", "nothing is kept until the author says");
   await runner.ask("标题改短一点");
-  assert.match(model.seen[8]!, /written for another web map; until the author keeps it for this one, write it again with writeApp/);
-  assert.match(model.seen[9]!, /setTitle was refused: The app was written for another web map\. The author may keep it for this one.*otherwise it is written whole again: call writeApp/);
+  assert.match(model.seen[9]!, /written for another web map; until the author keeps it for this one, write it again with writeApp/);
+  assert.match(model.seen[10]!, /setTitle was refused: The app was written for another web map\. The author may keep it for this one.*otherwise it is written whole again: call writeApp/);
   assert.equal(state.title, "芝加哥案件");
 
   const mapCard = surfaces.findIndex((surface) => surface.nodes().some((each) => each["text"] === "The map changed"));
   await click("keep", mapCard);
-  assert.equal(model.calls, 10, "Keep asks no model");
+  assert.equal(model.calls, 11, "Keep asks no model");
   assert.deepEqual([state.writtenFor, state.widgets], ["crimes", []], "kept without the widget made on the map before");
   assert.equal(node("keep", mapCard)?.["isValid"], false, "kept once");
   assert.ok(texts(mapCard).includes("Kept"));
@@ -192,10 +197,10 @@ test("an app is first written whole: the builder asks with choices, then writes 
   const before = runner.getState().entries;
   await click("rewrite", keptCard);
   assert.deepEqual(runner.earlier(), [before], "a rewrite starts a new conversation; the one before is kept to read");
-  assert.equal(model.calls, 12);
-  assert.match(model.seen[10]!, new RegExp(`The author says: ${REWRITE_REQUEST}`));
-  assert.doesNotMatch(model.seen[10]!, /Earlier in this conversation/, "and is not carried: its words are about other maps");
-  assert.match(model.seen[10]!, /written for another web map/, "it is the other map's until it is written again");
+  assert.equal(model.calls, 13);
+  assert.match(model.seen[11]!, new RegExp(`The author says: ${REWRITE_REQUEST}`));
+  assert.doesNotMatch(model.seen[11]!, /Earlier in this conversation/, "and is not carried: its words are about other maps");
+  assert.match(model.seen[11]!, /written for another web map/, "it is the other map's until it is written again");
   assert.deepEqual(runner.getState().entries.map((entry) => entry.kind === "step" ? entry.name : entry.kind), ["user", "queryFeatures", "writeApp", "assistant"],
     "the widget's query, asked by the app's assistant, is a step the author sees");
   assert.deepEqual([state.title, state.writtenFor, state.widgets.map((widget) => widget.key)], ["2024 案件", "crimes2024", ["types"]]);
@@ -203,7 +208,72 @@ test("an app is first written whole: the builder asks with choices, then writes 
   // Written whole, undone whole: the app is the other map's again.
   await click("undo");
   assert.deepEqual([state.title, state.writtenFor, state.widgets], ["芝加哥案件", "crimes", []]);
-  assert.equal(model.calls, 12);
+  assert.equal(model.calls, 13);
+});
+
+test("a new app is written only from the plan the author built: its widgets the plan's by name, in its order and where it put them; a revised plan replaces the built one, and edits to a written app need none", async () => {
+  const PARTS = { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS };
+  const PLANNED = [{ name: "类型", shows: "各类型案件数" }, { name: "逮捕", shows: "是否逮捕", at: { tabWith: "类型", pane: true } }];
+  const { runner, model, state, click, node, surfaces } = builderRunning([
+    { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }] } },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, widgets: [{ name: "类型", shows: "x", at: { tabWith: "逮捕" } }, { name: "逮捕", shows: "y" }], say: "?" } },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, widgets: PLANNED, say: "两个视图放一个面板组，可以吗？" } },
+    { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }] } },
+    { says: "请点 Build this。" },
+    { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "地区", instructions: "各地区案件数" }] } },
+    { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "逮捕", instructions: "是否逮捕" }, { name: "类型", instructions: "各类型案件数" }], say: "建好了。" } },
+    widgetMade("crimes", "Primary_Ty", "types"), widgetMade("crimes", "Arrest", "arrests"),
+    { calls: "proposePlan", args: { intent: "再来一个", starters: STARTERS, widgets: PLANNED, say: "?" } },
+    { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
+    { says: "已改。" },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型、逮捕和地区", starters: STARTERS, widgets: [...PLANNED, { name: "地区", shows: "各地区案件数" }], say: "加了地区。" } },
+    { calls: "writeApp", args: { ...PARTS, widgets: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }] } },
+    { says: "请先点新方案的 Build this。" },
+  ], { port: everyMap() });
+
+  // No plan, no new app; a plan is checked as the app it names would be, and writes nothing.
+  await runner.ask("做一个辖区案件的 app");
+  assert.match(model.seen.join("\n"), /writeApp was not accepted[^]*a new app is written only from a plan the author built: propose one with proposePlan, and write it once they click Build this\./);
+  assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*widgets\[0\]\.at\.tabWith "逮捕" is not a widget before it in the plan: name one of none \(it is the first\)\./);
+  assert.deepEqual(onePartWrites(state), { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
+  const planCard = surfaces.length - 1;
+  assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "类型" && each["value"] === "各类型案件数"));
+  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "With “类型”, as a pane"));
+  assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "Layout" && each["value"] === 'row(map 60%, pane(“类型”, “逮捕”; showing “类型”) 40%)'));
+  assert.equal(node("build")?.["isValid"], true);
+
+  // Typed, it is not built: only the author's click builds it.
+  await runner.ask("就这样建吧");
+  assert.match(model.seen.at(-1)!, /writeApp was not accepted[^]*the author has not built the latest plan \(p1\): wait for them to click Build this/);
+  assert.equal(state.intent, "");
+
+  // Built, the write must name the plan's widgets; the difference is said. Given in another order, it is written in the
+  // plan's, each where the plan put it.
+  await click("build", planCard);
+  assert.match(model.seen.join("\n"), /the widgets must be the plan's \(p1\), each given its name: missing from this call: “逮捕”; not in the plan: “地区”; to change what the app opens with, propose a new plan with proposePlan/);
+  assert.deepEqual(state.widgets.map((widget) => widget.key), ["types", "arrests"]);
+  assert.equal(describeLayout(state.layout), 'row(map 60%, pane("types", "arrests"; showing "types") 40%)');
+  assert.equal(node("build", planCard)?.["isValid"], false, "built once");
+
+  // A written app takes edits with no plan, and no plan is proposed for it.
+  await runner.ask("开场问题只留一个");
+  assert.match(model.seen.join("\n"), /proposePlan was refused: the app is written; change its parts with their tools/);
+  assert.deepEqual(state.starters, ["哪种案件最多？"]);
+
+  // Undone whole, the app is new again: a revised plan replaces the one built, which no longer builds.
+  await click("undo");
+  await click("undo", surfaces.length - 2);
+  assert.equal(state.intent, "");
+  await runner.ask("加一个各地区的视图");
+  const revised = surfaces.length - 1;
+  assert.equal(node("build", planCard)?.["isValid"], false, "a newer plan replaces it");
+  assert.equal(node("build", revised)?.["isValid"], true);
+  await runner.ask("建吧");
+  const notBuilt = [...model.seen.join("\n").matchAll(/the author has not built the latest plan \((p\d+)\)/g)].map((match) => match[1]);
+  assert.ok(notBuilt.length >= 2 && notBuilt.at(-1) !== "p1", "the plan to build is the revised one");
+  const calls = model.calls;
+  await click("build", planCard);
+  assert.equal(model.calls, calls, "an earlier plan's button does nothing");
 });
 
 test("an app written again keeps the widgets it names by key, where the author arranged them, and makes the others; a key it does not have refuses the write, which changes nothing; a widget not made leaves the turn to the builder, the rest written", async () => {
