@@ -201,12 +201,11 @@ arrest, 30.2%; a chart, 2 rounds, ~12.3k, incidents per year 28 / 31 / 27 / 20 /
 opened again, 1 round, ~12.2k; its panel to "only the top 3", 1 round, ~12.5k, retitled (the layer
 has three types, so its rows did not change). All as REST counts; no refusal, no reply over the bound.
 
-Panes and controllers (11-30, full set, two runs per case, not yet rated; per run: widgets, panes, widgets in
-panes, controllers): with `writeApp` placing nothing, none of 16 runs used one (`999fd2c`). Once it could
-(`24c1c4b`), panes of one widget each were common (chicago-rich: four, each beside the map). With a pane held to two
-widgets or more (`bbc67fb`): 2–4 widgets per app (mean 2.9, none failed or unmade); 10 of 16 runs used one pane
-of 2–3 widgets, 1 a controller (a headline count, top right), 5 neither. 12 of 16 runs called `writeApp` two or
-three times (builder requests 2.1 per run, 1.3 before); the placement refusals that cost were not yet recorded.
+Panes and controllers (11-30, full set, two runs per case, not yet rated; `756c10f`): 2–4 widgets per app (mean
+2.7, none failed or unmade); 4 of 16 runs used one pane of 2 widgets, 2 a controller of one widget, 10 neither.
+12 runs called `writeApp` once, 4 twice; each second call followed a placement refusal, none was a rewrite: a
+lone new pane (1), `tabWith: "map"` (2), and `of` naming a layer (1). An earlier run (`bbc67fb`), before the schema said how a
+pane is made, used a pane in 10 of 16 runs and called `writeApp` more than once in 12.
 
 ### ChicagoCr — 134 crimes, one hosted point layer
 
