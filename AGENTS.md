@@ -127,6 +127,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - Write tools share the save-time checks, so the draft never holds what Save would refuse.
+- An app opens with at most `MAX_OPEN_WIDGETS` widgets (`checkLayout`), refused naming the limit before any is made;
+  how many it needs is the builder's preference, from the intent.
 - Each turn's writes are one change with a model-free Undo; Save is the one confirmation.
 - The widget-authoring agent drafts widgets on a still session, given only the definition and the
   author's instructions (also `tests/map-session.test.ts`).

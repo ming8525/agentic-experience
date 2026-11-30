@@ -26,7 +26,7 @@
 
 import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import {
-  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
+  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { CONTAINER_USES, describeContainers, describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
@@ -56,7 +56,7 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "- the catalogs the app's answers may draw with. Every app's answers have text, lists, cards and the map's buttons; a catalog adds:",
     ...APP_CATALOGS.map((name) => `  - ${name}: ${APP_CATALOG_USES[name]}`),
     `- the starters (at most ${MAX_STARTERS}): when the app opens, its users see what the map holds and these as buttons, and a click asks one. They are how a user who does not know what to ask begins.`,
-    `- the widgets (at most ${MAX_WIDGETS}): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; where each sits around the map is the app's layout, saved with it, which ${ARRANGE_WIDGETS_TOOL} and the author's hand in the Design view arrange, and one taken out of it is on demand: still the app's, opened when the app's assistant finds it answers what a user asks. The app's assistant can still answer anything else in the chat.`,
+    `- the widgets (at most ${MAX_WIDGETS}, of which at most ${MAX_OPEN_WIDGETS} open with the app): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; where each sits around the map is the app's layout, saved with it, which ${ARRANGE_WIDGETS_TOOL} and the author's hand in the Design view arrange, and one taken out of it is on demand: still the app's, opened when the app's assistant finds it answers what a user asks. The app's assistant can still answer anything else in the chat.`,
     "",
     "Tools:",
     `- ${WRITE_APP_TOOL} writes the whole app at once: its parts, then the widgets it opens with, which the app's assistant makes from your instructions. The Design view shows it as it is written, where the author can also try it in a preview, and the author can undo it; nothing is kept until they save. An app without an intent, or written for another web map, is written this way first; the tools below refuse until it has been, for the map open.`,
@@ -69,7 +69,7 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "- Follow the author's lead. If they bring an idea, or choose one of the directions offered earlier, start there. If they are undecided, offer possible uses of this map.",
     `- A question before a draft is worth asking only when its answer changes a part of the app — who uses it and what they come to find out, how it answers, what it opens with — and you cannot reasonably choose it yourself. Ask at most one. The author knows the app's users; do not ask them to analyse the data or to answer as those users would. Propose only what an app is: a chat beside the map and the widgets it shows there, with no forms, screens or steps of its own.`,
     `- When a direction is clear enough to write the parts, call ${WRITE_APP_TOOL} rather than asking more, and say in its sentence what you chose that the author may want to change. The preview then opens the app with its widgets and answers real questions: that, not an imagined visit, shows whether the app fits.`,
-    "- An app opens with two or three widgets that serve what the intent says users come to find out, each showing something different (a breakdown, a ranking, a trend, what is in view), and none repeating a starter's question.",
+    "- An app opens with as many widgets as its intent needs: each answers something different that its users come for (a breakdown, a ranking, a trend, what is in view), and none repeats a starter's question. A focused intent may need two; a broad one, more. Where they sit follows the preference for plain panels, panes and controllers above.",
     `- Where the answers to a question are a few likely ones, draw them with ${sendTool}: a ChoiceRow for each, its action Event("${ASK_ACTION}", {text: "<its title>"}), and the question as its sentence.`,
     "- You have not queried the map: never state a value, pattern or finding in its data, and do not send the author to the app chat before the app is written.",
     `- A lasting preference about how to answer, or what a word means in this app, belongs in guidance. Write a meaning in the author's words, naming the values it covers as ${VALUES_TOOL} returned them. setGuidance changes guidance without changing the app's purpose; preview-only requests do not change the app.`,

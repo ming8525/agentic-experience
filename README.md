@@ -207,6 +207,19 @@ Panes and controllers (11-30, full set, two runs per case, not yet rated; `756c1
 lone new pane (1), `tabWith: "map"` (2), and `of` naming a layer (1). An earlier run (`bbc67fb`), before the schema said how a
 pane is made, used a pane in 10 of 16 runs and called `writeApp` more than once in 12.
 
+Sized to the intent (11-30, `de6f19a`, no fixed count, at most 8 opening; full set, two runs per case, not yet
+rated), against `756c10f`: widgets per app 2–4 still (mean 2.8, was 2.7; none failed or unmade); a pane in 15 of 16
+runs (was 4), a controller in 5 (was 2), plain panels 0.6 per app (was 2.1); widget agent 3.6 requests, 32k input
+and 1.9k output tokens per app (was 3.4, 31k, 1.7k); 2 placement refusals (was 4): `tabWith: "map"` and `tabWith`
+naming a widget of the same call. The map kept 64–70% of the workspace's width in every run; in chicago-rich-1 three
+plain panels stacked below it left it about 40% of the height.
+
+Baseline for rating (11-30, `2c2628a`: plain panels first, a pane only when related views would squeeze the map, a
+controller only for what is rarely needed; `of` and `tabWith` may name a widget asked earlier in the call; full set,
+two runs per case, all 16 recorded): 2–4 widgets per app (mean 2.7, none failed or unmade), all as plain panels (mean
+2.7); no pane, no controller. One `writeApp` call and no placement refusal in every run. The map kept 54–70% of the
+workspace's width (mean 62) and 70–100% of its height (mean 93).
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the

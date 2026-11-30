@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { checkLayout, distinctIcons, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkLayout, distinctIcons, MAX_OPEN_WIDGETS, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { checkPanelAt, controllerKeys, gridKeys, movedPanel, PANE_RAIL, withControllers, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
@@ -266,6 +266,11 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   assert.equal(refused({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] }), 'layout has "a" alone in a pane: a pane holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to'
     + ' two or more panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel\'s group a pane with it. Or put an'
     + ' open one with it ({tabWith: "a"}), or leave pane out.');
+  // An app opens with at most MAX_OPEN_WIDGETS, the limit named; more may be on demand.
+  const many = Array.from({ length: MAX_OPEN_WIDGETS + 1 }, (_, i) => ({ key: `w${i}`, title: `W${i}`, purpose: "p", queries: [{ id: "r1", args: { layer: "l" } }], ui: "root = Text(\"A\")" }));
+  const opening = (count: number): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs: many.slice(0, count).map((widget) => widget.key), share: 40 }] });
+  assert.deepEqual(checkLayout(opening(MAX_OPEN_WIDGETS), many), opening(MAX_OPEN_WIDGETS));
+  assert.throws(() => checkLayout(opening(MAX_OPEN_WIDGETS + 1), many), new RegExp(`layout: the app would open with ${MAX_OPEN_WIDGETS + 1} widgets; it opens with at most ${MAX_OPEN_WIDGETS}\\.`));
   const two = createWorkspace<{ dispose(): void }>();
   two.open(["a", "b"].map(panel), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b"], pane: { shown: "a" }, share: 40 }] });
   assert.throws(() => two.arrange([{ panel: "b", at: { side: "bottom", of: "a", pane: true } }]), /The arrangement has "b" alone in a pane: a pane holds two panels or more/);

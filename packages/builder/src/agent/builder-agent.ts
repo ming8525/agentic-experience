@@ -54,7 +54,7 @@ import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
   APP_CATALOGS, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
@@ -84,11 +84,15 @@ type Part = keyof typeof PART_SCHEMAS;
 
 
 /** A widget as the builder asks for it: what it shows, in words, or the one to keep (or change) by key. */
+/** The most characters of a new widget's name in a call. */
+const MAX_ENTRY_NAME = 40;
+
 const WIDGET_ENTRY = {
   type: "object",
   properties: {
     instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the widget shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
     key: { type: "string" },
+    name: { type: "string", maxLength: MAX_ENTRY_NAME, description: "For a new widget: a short name, unique in this call, by which a later entry's at names it before its key is known." },
   },
   additionalProperties: false,
 } as const;
@@ -105,11 +109,15 @@ const AT_SCHEMA = {
     of: { type: "string" },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true] },
-    tabWith: { type: "string", description: "The key of a widget that opens with the app, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
+    tabWith: { type: "string", description: "A widget, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
 } as const;
+
+/** How an entry's at names a widget, said once beside each tool's at. */
+const AT_NAMES = "A widget at names (of or tabWith) is one that opens with the app, by its key, or one asked earlier in this same call, by its"
+  + " name or key: placed once that one is written. Never this widget itself or one asked after it.";
 
 /** A widget is wide when it draws a table: a new one goes below the map. */
 const PLACING = { wide: (widget: Widget) => drawsTable(widget.ui) };
@@ -138,15 +146,16 @@ function checkDrawnWith(catalogs: readonly AppCatalogName[], widgets: readonly W
 }
 
 /** A widget asked for: what it shows, the one to keep or change, and where it goes as given (checked when written). */
-interface WidgetEntry { readonly instructions: string; readonly key?: string; readonly at?: unknown }
+interface WidgetEntry { readonly instructions: string; readonly key?: string; readonly name?: string; readonly at?: unknown }
 
 /** The widget entries a tool was given, trimmed. */
 function widgetEntries(args: unknown): WidgetEntry[] {
   const entries = (args as { widgets?: unknown } | null)?.widgets;
   return Array.isArray(entries) ? entries.map((entry) => {
-    const { instructions, key, at } = (entry ?? {}) as Record<string, unknown>;
+    const { instructions, key, name, at } = (entry ?? {}) as Record<string, unknown>;
     return {
       instructions: typeof instructions === "string" ? instructions.trim() : "", ...(typeof key === "string" && key.trim() ? { key: key.trim() } : {}),
+      ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, MAX_ENTRY_NAME) } : {}),
       ...(at !== undefined && at !== null ? { at } : {}),
     };
   }) : [];
@@ -318,14 +327,46 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (have.length + asked.length - keys.length > MAX_WIDGETS) {
       return `${tool} was refused: the app would have more than ${MAX_WIDGETS} widgets, the most it may. Ask for fewer, or remove one first.`;
     }
+    // A new one opens with the app: refused before any is made, rather than made and then refused by the layout's check.
+    const opening = layoutKeys(draft.get().layout).length + asked.length - keys.length;
+    if (opening > MAX_OPEN_WIDGETS) {
+      const reason = tooManyOpen(opening);
+      reportRefusal({ conversation: "builder", agent: "builder", tool, reason });
+      return `${tool} was refused: ${reason}`;
+    }
     // Where each goes is checked against what opens with the app now, before any is made.
     let places: (PanelAt | undefined)[];
+    // One placed by a new one named earlier in the call (its tabWith or of): which, and the at asked, the name in it.
+    const byName: ({ readonly index: number; readonly field: "tabWith" | "of"; readonly at: Record<string, unknown> } | undefined)[] = [];
     const paneStarted = new Map<string, string>();
-    const at0 = (at: PanelAt | undefined) => (at && "side" in at && at.pane ? JSON.stringify(at) : undefined);
+    const at0 = (at: PanelAt | Record<string, unknown> | undefined) => (at && "side" in at && at["pane"] ? JSON.stringify(at) : undefined);
+    const newPane = (index: number) => at0(places[index] ?? byName[index]?.at);
     try {
-      places = asked.map(({ at, key }, index) => (at === undefined ? undefined : checkPanelAt(at, draft.get().layout, key, `widgets[${index}].at`)));
-      // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at.
-      const alone = places.findIndex((at) => at0(at) !== undefined && places.filter((other) => at0(other) === at0(at)).length < 2);
+      const named = new Map<string, number>();
+      asked.forEach(({ name, key }, index) => {
+        if (name === undefined) return;
+        if (key !== undefined) throw new Error(`widgets[${index}] has a key and a name: a name is for a new widget; one being changed is named by its key.`);
+        if (named.has(name) || layoutKeys(draft.get().layout).includes(name)) throw new Error(`widgets[${index}].name "${name}" is already a widget's name or key; give each new one its own.`);
+        named.set(name, index);
+      });
+      places = asked.map(({ at, key }, index) => {
+        if (at === undefined) return undefined;
+        const where = `widgets[${index}].at`;
+        const given = (at && typeof at === "object" && !Array.isArray(at) ? at : {}) as Record<string, unknown>;
+        const field = (["tabWith", "of"] as const).find((each) => typeof given[each] === "string" && named.has(given[each] as string));
+        if (!field) return checkPanelAt(at, draft.get().layout, key, where);
+        const target = named.get(given[field] as string)!;
+        if (target >= index) throw new Error(`${where}.${field} "${given[field]}" is ${target === index ? "this widget" : "asked after this one"}: name one asked before it in this call.`);
+        // Its shape is checked now, as if by the map; where it goes, once the named one is written.
+        if (field === "of") checkPanelAt({ ...given, of: "map" }, draft.get().layout, key, where);
+        else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a pane, or left out.`);
+        else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?} or {controller}.`);
+        byName[index] = { index: target, field, at: given };
+        return undefined;
+      });
+      // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at, or placed by its name.
+      const alone = asked.findIndex((_, index) => newPane(index) !== undefined
+        && asked.filter((__, other) => newPane(other) === newPane(index)).length < 2 && !byName.some((each) => each?.index === index));
       if (alone >= 0) {
         throw new Error(`widgets[${alone}].at starts a pane no other widget in this call joins: ${NEW_PANE.replaceAll("panel", "widget")}`
           + " Or leave pane out.");
@@ -336,9 +377,21 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       return `${tool} was refused: ${reason}`;
     }
     // Each is written as soon as it is made, so the Design view opens it while the others are still being made; the runner
-    // reads the turn's writes as one change.
+    // reads the turn's writes as one change. Each one's key once written, or none when it was not made, is for the ones
+    // asked beside it by name.
+    const writtenKeys = asked.map(() => {
+      let resolve!: (key: string | undefined) => void;
+      return { promise: new Promise<string | undefined>((done) => (resolve = done)), resolve: (key: string | undefined) => resolve(key) };
+    });
     const made = await Promise.all(asked.map(async ({ instructions, key: revised }, index) => {
-      const outcome = await makeWidget({ ...map, port }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
+      try {
+        return await makeOne(instructions, revised, index, (key) => writtenKeys[index]!.resolve(key));
+      } finally {
+        writtenKeys[index]!.resolve(undefined);
+      }
+    }));
+    async function makeOne(instructions: string, revised: string | undefined, index: number, wrote: (key: string) => void) {
+      const outcome = await makeWidget({ ...map!, port: port! }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) {
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
         return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
@@ -347,9 +400,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       // where a new panel goes, until it is moved; a changed one stays where it is, unless it was asked to go elsewhere.
       // A part the place names that went meanwhile places it as if none was named.
       // Ones asked together with the same new pane share it: the first written starts it, the rest join it.
-      const shared = at0(places[index]);
+      // One placed by a new one's name is written once that one is, by its key; as if no place was named when it was not made.
+      const by = byName[index];
+      const target = by ? await writtenKeys[by.index]!.promise : undefined;
+      const resolved = (() => {
+        if (!by || !target) return places[index];
+        try { return checkPanelAt({ ...by.at, [by.field]: target }, draft.get().layout, revised, `widgets[${index}].at`); } catch { return undefined; }
+      })();
+      const shared = newPane(index);
       const starter = shared ? paneStarted.get(shared) : undefined;
-      const at = starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : places[index];
+      const at = starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : resolved;
       const usable = usableAt(draft.get().layout, at, outcome.widget.key);
       const written = revised
         ? (() => {
@@ -360,6 +420,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         : widgetAdded(draft.get(), outcome.widget, { ...PLACING, ...(usable ? { at: usable } : {}) });
       const { widget } = written;
       draft.update({ widgets: written.widgets, layout: written.layout });
+      wrote(widget.key);
       if (shared && !paneStarted.has(shared)) paneStarted.set(shared, widget.key);
       const opens = layoutKeys(written.layout).includes(widget.key);
       return {
@@ -371,7 +432,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
         ].join("\n"),
       };
-    }));
+    }
     // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
     if (made.every((outcome) => "widget" in outcome)) {
       submission.drafted.push(...made.map((outcome) => ("said" in outcome ? outcome.said : "")));
@@ -404,6 +465,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const keys = entries.flatMap(({ key }) => key ?? []);
       if (new Set(keys).size < keys.length) throw new Error("widgets names one widget more than once.");
       if (entries.length > MAX_WIDGETS) throw new Error(`widgets has ${entries.length} entries; an app has at most ${MAX_WIDGETS}.`);
+      const opening = entries.filter(({ instructions, key }) => instructions && !key).length
+        + layoutKeys(now.layout).filter((key) => entries.some((entry) => entry.key === key)).length;
+      if (opening > MAX_OPEN_WIDGETS) throw new Error(tooManyOpen(opening));
       if (!map.port && entries.some(({ instructions }) => instructions)) throw new Error("the map is still opening, so no widget can be made yet. Try again once it has.");
       checkDrawnWith(parts.catalogs, own.filter((widget) => entries.some(({ instructions, key }) => !instructions && key === widget.key)),
         "Keep those catalogs, or give the widget instructions so it is made again, or leave it out.");
@@ -456,7 +520,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
             items: { ...WIDGET_ENTRY, properties: {
               ...WIDGET_ENTRY.properties,
               key: { type: "string", description: "One of the app's widgets: alone, to keep it; with instructions, to change it." },
-              at: { ...AT_SCHEMA, description: `Where a new one opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+              at: { ...AT_SCHEMA, description: `Where a new one opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description} ${AT_NAMES}` },
             } },
             description: "The widgets the app opens with: instructions for a new one, or the key of one the app has to keep.",
           },
@@ -563,7 +627,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
                 ...WIDGET_ENTRY,
                 properties: {
                   ...WIDGET_ENTRY.properties, key: { type: "string", description: "The widget to change; leave it out for a new one." },
-                  at: { ...AT_SCHEMA, description: `Where it opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description}` },
+                  at: { ...AT_SCHEMA, description: `Where it opens around the map; leave it out for where a new panel goes. ${AT_SCHEMA.description} ${AT_NAMES}` },
                 },
                 required: ["instructions"],
               },

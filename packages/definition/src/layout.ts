@@ -535,11 +535,12 @@ export function describeLayout(layout: LayoutNode | undefined, name: (key: strin
 }
 
 /** Which container suits what, as a preference told to whoever places panels; `at` names how. */
-export const CONTAINER_USES = "A plain panel is for what should stay in sight beside the map. A pane — two or more panels: at {tabWith: an"
-  + " open panel, pane: true} makes its group a pane with this one, the same {side, of, pane: true} at given to two or more in one call starts"
-  + " a new one, and {tabWith: one of a pane's panels} joins it — is for a few related views"
-  + " the user switches between by icons, in the room of one."
-  + " A controller — at {controller: a corner} — is for secondary things the user opens over the map on demand, one at a time; it takes no room, so the map stays large.";
+export const CONTAINER_USES = "Keep panels in sight as plain panels beside the map while the map keeps about half the workspace;"
+  + " with three or fewer, an app usually needs neither a pane nor a controller."
+  + " A pane — two or more panels sharing the room of one, switched by icons: at {tabWith: an open panel, pane: true} makes its group a"
+  + " pane with this one, the same {side, of, pane: true} at given to two or more in one call starts a new one, and {tabWith: one of a"
+  + " pane's panels} joins it — only when more related views than fit beside the map would otherwise squeeze it."
+  + " A controller — at {controller: a corner}, opened over the map on demand, one at a time, taking no room — only for what is rarely needed.";
 
 /** What a pane and a controller are, said beside a layout that has one; empty when it has neither. */
 export function describeContainers(layout: LayoutNode | undefined): string {

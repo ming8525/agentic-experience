@@ -112,19 +112,41 @@ function usageByAgent(entries: readonly Usage[]) {
   return by;
 }
 
+/**
+ * What a failed run leaves to go on: the whole error, the step it failed in, a screenshot then, and whether the map
+ * had loaded: the builder names it once it has (whether its view had drawn a canvas is kept beside).
+ */
+async function failure(page: Page, run: string, step: string, error: unknown) {
+  const shot = `${run}-failed.png`;
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, shot) }).catch(() => undefined);
+  const map = await page.evaluate(() => ({
+    button: document.querySelector(".builder-map > button")?.textContent?.trim() ?? null,
+    viewDrawn: document.querySelector(".builder-preview .workspace-map canvas") !== null,
+  })).catch(() => ({ button: null, viewDrawn: false }));
+  return {
+    failed: error instanceof Error ? error.message.split("\n")[0]! : String(error),
+    error: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error),
+    step, screenshot: shot, mapLoaded: map.button !== null && !/Choose a map|Loading…|Could not load/.test(map.button), map,
+  };
+}
+
 /** One case, from a fresh builder to its widgets set out. */
-async function runCase(page: Page, each: EvalCase, repeat: number) {
+async function runCase(page: Page, each: EvalCase, repeat: number, progress: { step: string }) {
+  progress.step = "open the builder";
   await page.goto("/build");
   const builder = page.locator(".builder-conversation");
   const mapButton = page.locator(".builder-map > button");
   await expect(mapButton).toBeEnabled({ timeout: SIGN_IN_MS });
   await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());
 
+  progress.step = "choose the map";
   await mapButton.click();
   const picker = page.getByRole("dialog");
   await picker.getByLabel("Web map item id").fill(each.map);
   await picker.getByRole("button", { name: "Open" }).click();
   const ideas = builder.getByRole("button", { name: "Explore app ideas" });
+  progress.step = "wait for the map to open (Explore app ideas enabled)";
   await expect(ideas).toBeEnabled({ timeout: 120_000 });
   const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
 
@@ -141,9 +163,11 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
     await box.press("Enter");
   });
 
+  progress.step = typeof each.ask === "string" ? "the builder's turn on the request" : "the ideas turn";
   if (typeof each.ask === "string") await send(each.ask);
   else {
     await turn(() => ideas.click());
+    progress.step = "the builder's turn on the first direction";
     // The first direction offered; with none (a map it finds no basis in), the follow-up below asks for the app.
     const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
     if (await first.count() > 0) await turn(() => first.click());
@@ -152,12 +176,15 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   let followedUp = false;
   if (!(await written())) {
     followedUp = true;
+    progress.step = "the builder's turn on the follow-up";
     await send(FOLLOW_UP);
   }
   const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
+  progress.step = "wait for the widgets to be made";
   await expect(builder.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
+  progress.step = "read the result";
   const settledMs = Date.now() - started;
 
   const panels = await pane.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
@@ -181,6 +208,12 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
     controllers: await pane.locator(".map-controller-icons").count(),
     inControllers: await pane.locator(".map-controller-icons button").count(),
   };
+  // Plain panels: drawn beside the map, in no pane; the map's share of the workspace's width.
+  const plain = panels.length - containers.inPanes;
+  const box = async (selector: string) => (await pane.locator(selector).first().boundingBox()) ?? { width: 0, height: 0 };
+  const [workspace, mapBox] = [await box(".workspace"), await box(".workspace-map")];
+  const mapShare = workspace.width ? Math.round((100 * mapBox.width) / workspace.width) : 100;
+  const mapHeightShare = workspace.height ? Math.round((100 * mapBox.height) / workspace.height) : 100;
   const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
   const failed = await builder.locator(".builder-summary-notes li").allTextContents();
   // Folded steps have no inner text: read their text content.
@@ -206,7 +239,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       startersAndWidgets: await summary(".builder-summary-starters"),
     },
     widgets: {
-      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers, failed: failed.length, notMade: notMade.length,
+      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain }, mapShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
     },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
@@ -241,6 +274,9 @@ function summarise(runs: readonly unknown[]) {
     inPanes: mean(list, (run) => run.widgets.containers.inPanes),
     controllers: mean(list, (run) => run.widgets.containers.controllers),
     inControllers: mean(list, (run) => run.widgets.containers.inControllers),
+    plain: mean(list, (run) => run.widgets.containers.plain),
+    mapShare: mean(list, (run) => run.widgets.mapShare),
+    mapHeightShare: mean(list, (run) => run.widgets.mapHeightShare),
     charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
     lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),
     filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
@@ -249,6 +285,8 @@ function summarise(runs: readonly unknown[]) {
     builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
     widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
+    widgetInputK: mean(list, (run) => (run.usage["widget"]?.input ?? 0) / 1000),
+    widgetOutputK: mean(list, (run) => (run.usage["widget"]?.output ?? 0) / 1000),
     widgetRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "widget").length),
     rejected: mean(list, (run) => run.rejected.length),
     longReplies: mean(list, (run) => run.longReplies.length),
@@ -272,10 +310,11 @@ test("live eval: the builder's fixed requests, each run the same way", async ({ 
   const runs: unknown[] = [];
   for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
     for (const each of chosen) {
+      const progress = { step: "" };
       try {
-        runs.push(await runCase(page, each, repeat));
+        runs.push(await runCase(page, each, repeat, progress));
       } catch (error) {
-        runs.push({ case: each.id, repeat, failed: error instanceof Error ? error.message.split("\n")[0] : String(error) });
+        runs.push({ case: each.id, repeat, ...await failure(page, `${each.id}-${repeat}`, progress.step, error) });
       }
       mkdirSync(OUT, { recursive: true });
       writeFileSync(file, JSON.stringify({ commit, startedAt, repeats: REPEATS, runs }, null, 2));
