@@ -8,7 +8,8 @@
  * transport's numbers and names (`core/model/model-usage.ts`), nothing asked or
  * answered and no credential. `main.tsx` imports this only in development.
  *
- * Beside them, what the turns' checks refused (`core/model/refusals.ts`), on
+ * Beside them, what the turns' checks refused and the queries the service
+ * rejected, with what each was sent (`core/model/refusals.ts`), on
  * `.refusals`: the Host's reasons, which may name the map's fields and values,
  * one console line each. And on `.longReplies`, each tool reply longer than
  * `LONG_REPLY_CHARACTERS` (its tool and length only), a console warning each:
@@ -58,7 +59,7 @@ export function installModelUsageLog(): void {
   watchRefusals((refusal) => {
     refusals.push({ ...refusal, at: new Date().toISOString() });
     if (refusals.length > KEPT) refusals.shift();
-    console.debug(`[refused] ${refusal.conversation ?? "?"}/${refusal.agent ?? "?"} ${refusal.tool}: ${refusal.reason}`);
+    console.debug(`[refused] ${refusal.conversation ?? "?"}/${refusal.agent ?? "?"} ${refusal.tool}: ${refusal.reason}${refusal.rejected ? ` — sent ${refusal.rejected}` : ""}`);
   });
   watchLongReplies((reply) => {
     longReplies.push({ ...reply, at: new Date().toISOString() });

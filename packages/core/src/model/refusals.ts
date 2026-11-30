@@ -12,6 +12,11 @@
  * A widget the builder asked for and the widget agent made none of is reported
  * the same way, as `notMade`: not a refusal the model could repair in its turn,
  * but what the run ended without.
+ *
+ * A query the service itself rejected is reported too, as `rejected`: what it
+ * was sent, as JSON, the model's where clause included (never the credential,
+ * which travels in a header), so a query the service will not take can be found.
+ * It is not a check of ours the model could repair, and is counted apart.
  */
 
 import type { UsageLabel } from "./model-usage.js";
@@ -22,7 +27,12 @@ export interface Refusal extends Partial<UsageLabel> {
   readonly reason: string;
   /** Not a submission refused: a widget asked for that was not made, and why. */
   readonly notMade?: true;
+  /** Not a submission refused: what the service was sent when it rejected a query, as JSON, at most `SENT_CHARACTERS` long. */
+  readonly rejected?: string;
 }
+
+/** Enough for a where clause and its other parameters; a long geometry is cut. */
+export const SENT_CHARACTERS = 2_000;
 
 /** Enough for a list of problems; a refusal that names many values is cut. */
 export const REASON_CHARACTERS = 400;
@@ -35,10 +45,14 @@ export function watchRefusals(listener: (refusal: Refusal) => void): () => void 
   return () => { listeners.delete(listener); };
 }
 
-export function reportRefusal({ reason, ...rest }: Refusal): void {
+export function reportRefusal({ reason, rejected, ...rest }: Refusal): void {
   if (listeners.size === 0) return;
   const joined = reason.split("\n").map((line) => line.trim()).filter(Boolean).join(" | ");
-  const refusal = { ...rest, reason: joined.length > REASON_CHARACTERS ? `${joined.slice(0, REASON_CHARACTERS - 1)}…` : joined };
+  const refusal = {
+    ...rest,
+    reason: joined.length > REASON_CHARACTERS ? `${joined.slice(0, REASON_CHARACTERS - 1)}…` : joined,
+    ...(rejected !== undefined ? { rejected: rejected.length > SENT_CHARACTERS ? `${rejected.slice(0, SENT_CHARACTERS - 1)}…` : rejected } : {}),
+  };
   for (const listener of listeners) {
     try { listener(refusal); } catch { /* A listener never fails a turn. */ }
   }

@@ -11,9 +11,10 @@
  * not quality: widgets set out and on demand and what each draws, the ones
  * that did not open, those the widget agent made none of (`notMade`, with
  * why), the builder's tool calls, time, the model usage the dev
- * build keeps (`window.modelUsage`, numbers only), and what the checks refused,
+ * build keeps (`window.modelUsage`, numbers only), what the checks refused,
  * with the Host's reasons (`.refusals`), so a repaired run is told from one that
- * read the map first. Quality is the person's
+ * read the map first, and apart, the queries the service rejected, with what
+ * each was sent, and the tool replies over the long-reply bound (`.longReplies`). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
  * Records and screenshots go to `e2e/eval-results/`, which git ignores: a page
@@ -65,18 +66,28 @@ test.use({ headless: false, viewport: { width: 1440, height: 900 } });
 
 interface Usage { readonly agent: string; readonly ok: boolean; readonly inputTokens?: number; readonly cachedInputTokens?: number; readonly outputTokens?: number; readonly ms: number }
 
-interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string; readonly notMade?: true }
+interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string; readonly notMade?: true; readonly rejected?: string }
 
-/** What the checks refused, and apart, the widgets asked for that were not made. */
-async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[] }> {
+interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
+
+/** What the checks refused, and apart, the widgets asked for that were not made and the queries the service rejected. */
+async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[]; readonly rejected: Refused[] }> {
   const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { refusals?: Refused[] } }).modelUsage;
-    return (log?.refusals ?? []).map(({ agent, tool, reason, notMade }) => ({ ...(agent ? { agent } : {}), tool, reason, ...(notMade ? { notMade } : {}) }));
+    return (log?.refusals ?? []).map(({ agent, tool, reason, notMade, rejected }) => ({ ...(agent ? { agent } : {}), tool, reason, ...(notMade ? { notMade } : {}), ...(rejected ? { rejected } : {}) }));
   });
   return {
-    refused: all.filter((each) => !each.notMade),
+    refused: all.filter((each) => !each.notMade && !each.rejected),
     notMade: all.filter((each) => each.notMade).map(({ tool, reason }) => ({ tool, reason })),
+    rejected: all.filter((each) => each.rejected).map(({ reason, rejected }) => ({ tool: "queryFeatures", reason, rejected })),
   };
+}
+
+async function longReplies(page: Page): Promise<LongReply[]> {
+  return page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { longReplies?: LongReply[] } }).modelUsage;
+    return (log?.longReplies ?? []).map(({ agent, tool, characters }) => ({ ...(agent ? { agent } : {}), tool, characters }));
+  });
 }
 
 async function usage(page: Page): Promise<Usage[]> {
@@ -166,7 +177,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
   const errors = await builder.locator(".chat-error").allInnerTexts();
   const summary = async (selector: string) => (await builder.locator(selector).allInnerTexts()).join("\n") || null;
   const entries = await usage(page);
-  const { refused, notMade } = await refusals(page);
+  const { refused, notMade, rejected } = await refusals(page);
+  const long = await longReplies(page);
 
   mkdirSync(OUT, { recursive: true });
   const shot = `${each.id}-${repeat}.png`;
@@ -190,6 +202,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
     ms: { turn: turnMs, settled: settledMs },
     usage: usageByAgent(entries),
     refused,
+    rejected,
+    longReplies: long,
     screenshot: shot,
     /** Filled in by the person, from the screenshot: 1 (no) to 3 (yes). */
     rating: { servesIntent: null, varied: null, wouldKeep: null, note: null },
@@ -216,6 +230,8 @@ function summarise(runs: readonly unknown[]) {
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
     widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
     widgetRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "widget").length),
+    rejected: mean(list, (run) => run.rejected.length),
+    longReplies: mean(list, (run) => run.longReplies.length),
     requests: mean(list, (run) => total(run, "requests")),
     inputK: mean(list, (run) => total(run, "input") / 1000),
     outputK: mean(list, (run) => total(run, "output") / 1000),
