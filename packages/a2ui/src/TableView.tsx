@@ -1,6 +1,8 @@
 /**
  * The browser half of `table.ts`: a table whose rows may be clicked, by pointer
- * or keyboard, and whose selected rows are marked and scrolled into view.
+ * or keyboard, and whose selected rows are marked and scrolled into view. A
+ * cell never breaks inside a word: a long one is cut with "…", whole on hover,
+ * and a table wider than its region scrolls sideways.
  * It scrolls under its header; in a region it fills (`fill.ts`), within the
  * height that region has left.
  */
@@ -10,6 +12,13 @@ import { useEffect, useRef } from "react";
 
 import { filledHeight, watchFill } from "./fill.js";
 import { cellText, clickRow, selectedRows, tableApi, type TableColumn } from "./table.js";
+
+/** A cell cut short with "…" shows its whole value on hover; one shown whole needs no tip. */
+function titleIfCut(event: { readonly currentTarget: HTMLElement }) {
+  const cell = event.currentTarget;
+  if (cell.scrollWidth > cell.clientWidth) cell.title = cell.textContent ?? "";
+  else cell.removeAttribute("title");
+}
 
 /** The least height a table filling a region scrolls within: its header and a few rows. */
 const MIN_FILL_HEIGHT = 120;
@@ -56,7 +65,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
                 },
               } : {})}
             >
-              {columns.map((column) => <td key={column.key} data-align={column.align}>{cellText(row[column.key], column, locale)}</td>)}
+              {columns.map((column) => <td key={column.key} data-align={column.align}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(row[column.key], column, locale)}</span></td>)}
             </tr>
           ))}
         </tbody>

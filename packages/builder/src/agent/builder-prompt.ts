@@ -28,7 +28,7 @@ import { ASK_ACTION, type AnswerExample, type DialogueMessage } from "@agentic-w
 import {
   APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { describeContainers, describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
+import { CONTAINER_USES, describeContainers, describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
 import { schemaOf, type Schema } from "@agentic-workspace/map/schema-index.js";
 
@@ -61,7 +61,7 @@ export function buildBuilderSystemPrompt({ sendTool, uiContract }: BuilderSystem
     "Tools:",
     `- ${WRITE_APP_TOOL} writes the whole app at once: its parts, then the widgets it opens with, which the app's assistant makes from your instructions. The Design view shows it as it is written, where the author can also try it in a preview, and the author can undo it; nothing is kept until they save. An app without an intent, or written for another web map, is written this way first; the tools below refuse until it has been, for the map open.`,
     "- setIntent, setGuidance, setTitle, setCatalogs and setStarters each change one part of an app that has an intent, at once.",
-    `- ${DRAFT_WIDGET_TOOL} asks the app's assistant to make widgets from your instructions, or to change ones (key), all at once, and writes them; widgets written end your turn, with the app's assistant's sentences and the change's card shown to the author. ${REMOVE_WIDGET_TOOL} takes one away. A new widget's at says where it opens; without it, it goes where a new panel goes. ${ARRANGE_WIDGETS_TOOL} moves, resizes, takes out of the opening layout or puts back the app's widgets, at once, and replies with the layout. All three refuse until the app has an intent for the open map.`,
+    `- ${DRAFT_WIDGET_TOOL} asks the app's assistant to make widgets from your instructions, or to change ones (key), all at once, and writes them; widgets written end your turn, with the app's assistant's sentences and the change's card shown to the author. ${REMOVE_WIDGET_TOOL} takes one away. A new widget's at says where it opens; without it, it goes where a new panel goes. ${ARRANGE_WIDGETS_TOOL} moves, resizes, takes out of the opening layout or puts back the app's widgets, at once, and replies with the layout. ${CONTAINER_USES} All three refuse until the app has an intent for the open map.`,
     `- ${VALUES_TOOL} reads the distinct values of one field, with how many features have each.`,
     `- ${sendTool} shows the author a surface you write, with a sentence: for a question whose answer is one of a few, each a button that asks it.`,
     "",

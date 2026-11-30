@@ -8,7 +8,8 @@
  * Each case starts on a fresh /build, opens its map, and sends its request (or
  * takes the first idea). A turn that writes no app gets one fixed follow-up, so
  * every run ends written or says it did not. What is recorded is the process,
- * not quality: widgets set out and on demand and what each draws, the ones
+ * not quality: widgets set out and on demand and what each draws, the panes
+ * and controllers they are in (`containers`), the ones
  * that did not open, those the widget agent made none of (`notMade`, with
  * why), the builder's tool calls, time, the model usage the dev
  * build keeps (`window.modelUsage`, numbers only), what the checks refused,
@@ -165,10 +166,21 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       chart: node.querySelectorAll(".a2ui-vega-chart").length,
       table: node.querySelectorAll(".a2ui-table-scroll").length,
       tableRows: node.querySelectorAll(".a2ui-table-scroll tbody tr").length,
+      list: node.querySelectorAll(".a2ui-list").length,
+      listRows: node.querySelectorAll(".a2ui-list > :is(li, .a2ui-list-item-none)").length,
       filter: node.querySelectorAll(".a2ui-filter").length,
       stat: node.querySelectorAll(".a2ui-stat").length,
     },
   })));
+  // Containers: panes by their rails, the panels in them; controllers by their bars, the widgets folded in each, which
+  // draw no panel until opened.
+  const containers = {
+    // Each panel of a pane draws its rail; only the one shown is visible, so a visible rail is a pane.
+    panes: await pane.locator(".workspace-pane-rail").filter({ visible: true }).count(),
+    inPanes: await pane.locator(".workspace-pane .workspace-panel[data-panel]").count(),
+    controllers: await pane.locator(".map-controller-icons").count(),
+    inControllers: await pane.locator(".map-controller-icons button").count(),
+  };
   const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
   const failed = await builder.locator(".builder-summary-notes li").allTextContents();
   // Folded steps have no inner text: read their text content.
@@ -194,7 +206,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number) {
       startersAndWidgets: await summary(".builder-summary-starters"),
     },
     widgets: {
-      open: panels.length, onDemand: onDemand.length, failed: failed.length, notMade: notMade.length,
+      open: panels.length + containers.inControllers, onDemand: onDemand.length, containers, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
     },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length },
@@ -224,9 +236,17 @@ function summarise(runs: readonly unknown[]) {
     open: mean(list, (run) => run.widgets.open),
     failed: mean(list, (run) => run.widgets.failed),
     notMade: mean(list, (run) => run.widgets.notMade),
+    widgets: mean(list, (run) => run.widgets.open + run.widgets.onDemand),
+    panes: mean(list, (run) => run.widgets.containers.panes),
+    inPanes: mean(list, (run) => run.widgets.containers.inPanes),
+    controllers: mean(list, (run) => run.widgets.containers.controllers),
+    inControllers: mean(list, (run) => run.widgets.containers.inControllers),
     charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
+    lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),
     filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
     stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),
+    writeApp: mean(list, (run) => run.tools.writeApp),
+    builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
     widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
     widgetRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "widget").length),

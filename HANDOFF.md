@@ -88,8 +88,8 @@ waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
    the panel's handles. Open: a closed panel cannot be changed, and saving a changed panel as a widget.
 2. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
    Embeddings (Experience Builder's way) behind the same search only if it does not.
-3. Panes and controllers, step 2: placing into them (`place.at`, `arrangePanels`, `arrangeWidgets`), the narrow-screen
-   fallback, and arranging them by hand in Design. Step 1 (the nodes, icons, drawing) is done.
+3. Panes and controllers: the narrow-screen fallback, and arranging them by hand in Design. Done: the nodes, icons and
+   drawing (step 1); both agents placing into and out of them (step 2).
 4. Later candidates: apps as Portal items; streaming.
 
 ## Live runs
