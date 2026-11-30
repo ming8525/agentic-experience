@@ -240,6 +240,18 @@ panes (two or three), no controller, widget agent 10.5 requests and 95k input to
 workspace's width in two of them: chicago-analyst-1 (49% wide, 61% high: a stats panel above it, a year chart
 across the bottom) and cities-analyst-2 (45% wide, full height: a pane on each side).
 
+Read before planned (11-30, `f4b6955`, not yet rated; a plan is refused until the conversation read the map's data,
+and a planned widget not made holds back the intent and starters; the second repeat drops a view when the first plan
+has three or more, otherwise adds one): all 20 runs wrote an app. No plan was asked before a read, so the refusal never
+fired (in `c3709bd`, 4 of 20 runs had planned before any read). 18 matched their plan. Two planned widgets were not
+made, each holding the intent and starters back: in chicago-analyst-1 (hours of day, which the dates lack) the builder
+gave both again in the same turn, without the hours; in cities-audience-2 (vacancy by state, a where clause the
+service refused) it ended the turn without them, and after the follow-up wrote the app whole again with a city ranking
+in that widget's place, which no plan had shown. No drop left a one-widget app. The map kept 50–68% of the workspace's
+width (mean 61) and 53–100% of its height (mean 89); no controller; panes only in the analyst cases (one or two per
+app). Builder requests 6.3 per run on the eight cases (4.9) and 7.3 on the analyst ones (4.0); widget agent 3.5
+requests and 31k input tokens (3.2, 28k), and 9.0 and 81k (10.5, 95k).
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
