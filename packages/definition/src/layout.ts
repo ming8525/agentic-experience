@@ -7,7 +7,7 @@
  * widgets the app has.
  */
 
-import { AppDefinitionError, MAP_CORNERS, type LayoutController, type LayoutNode, type LayoutTabs, type MapCorner, type Widget } from "./app-definition.js";
+import { AppDefinitionError, MAP_CORNERS, NEW_PANE, type LayoutController, type LayoutNode, type LayoutTabs, type MapCorner, type Widget } from "./app-definition.js";
 
 /** An app's widgets and where the ones it opens with go. */
 export interface WidgetsAndLayout {
@@ -379,14 +379,14 @@ export function foldedKeys(layout: LayoutNode | undefined, drawn: LayoutNode | u
 const hasMap = (node: LayoutNode): boolean => "map" in node || ("split" in node && node.parts.some(hasMap));
 
 /**
- * The least sizes `layout` is drawn with in `size`: `LEAST_PANEL` and `LEAST_MAP`, or, where even the fitted layout
+ * The least sizes `layout` is drawn with in `size`: `LEAST_PANEL` (and a pane's panel, its rail too) and `LEAST_MAP`, or, where even the fitted layout
  * needs more than the workspace has, those scaled down until it does not, so no part is pushed out of it.
  */
 export function leastWithin(layout: LayoutNode | undefined, size: { readonly width: number; readonly height: number }) {
   const least = layout ? leastExtent(layout) : LEAST_MAP;
   const scale = { width: Math.min(1, size.width / least.width), height: Math.min(1, size.height / least.height) };
   const scaled = (of: { readonly width: number; readonly height: number }) => ({ width: Math.floor(of.width * scale.width), height: Math.floor(of.height * scale.height) });
-  return { panel: scaled(LEAST_PANEL), map: scaled(LEAST_MAP) };
+  return { panel: scaled(LEAST_PANEL), pane: scaled({ ...LEAST_PANEL, width: LEAST_PANEL.width + PANE_RAIL }), map: scaled(LEAST_MAP) };
 }
 
 /** The least and most share of its split a model may give a part. */
@@ -408,13 +408,28 @@ export function placesIn(layout: LayoutNode | undefined, key?: string): string {
   return `the map, ${open.length ? `an open panel: ${quoted(open)}${panes.length ? ` (in a pane: ${panes.map((tabs) => `(${quoted(tabs)})`).join(", ")})` : ""}` : "no panel (none is open)"}; or a controller on a corner: ${corners.join(", ")}`;
 }
 
+export { NEW_PANE };
+
 /** A pane holds two panels or more: one is a plain panel with a rail. Throws what to fix for a pane of one in `layout`. */
 export function checkPanes(layout: LayoutNode | undefined, at = "layout"): void {
   const lone = panesOf(layout).find((pane) => pane.tabs.length < 2);
   if (lone) {
-    throw new AppDefinitionError(`${at} has "${lone.tabs[0]}" alone in a pane: a pane holds two panels or more. Put another with it`
+    throw new AppDefinitionError(`${at} has "${lone.tabs[0]}" alone in a pane: ${NEW_PANE} Or put an open one with it`
       + ` ({tabWith: "${lone.tabs[0]}"}), or leave pane out.`);
   }
+}
+
+/**
+ * Where a move goes, of several asked in one call: ones given the same new pane share it, the first starting it and
+ * each after joining it while it is open. `started` is the call's, by the at asked.
+ */
+export function sharedPaneAt(started: Map<string, string>, at: PanelAt, key: string, layout: LayoutNode | undefined): PanelAt {
+  if (!("side" in at) || !at.pane) return at;
+  const asked = JSON.stringify(at);
+  const first = started.get(asked);
+  if (first !== undefined && first !== key && gridKeys(layout).includes(first)) return { tabWith: first };
+  started.set(asked, key);
+  return at;
 }
 
 /** The panes of a layout. */
@@ -521,7 +536,8 @@ export function describeLayout(layout: LayoutNode | undefined, name: (key: strin
 
 /** Which container suits what, as a preference told to whoever places panels; `at` names how. */
 export const CONTAINER_USES = "A plain panel is for what should stay in sight beside the map. A pane — two or more panels: at {tabWith: an"
-  + " open panel, pane: true} makes its group a pane with this one, and {tabWith: one of a pane's panels} joins it — is for a few related views"
+  + " open panel, pane: true} makes its group a pane with this one, the same {side, of, pane: true} at given to two or more in one call starts"
+  + " a new one, and {tabWith: one of a pane's panels} joins it — is for a few related views"
   + " the user switches between by icons, in the room of one."
   + " A controller — at {controller: a corner} — is for secondary things the user opens over the map on demand, one at a time; it takes no room, so the map stays large.";
 

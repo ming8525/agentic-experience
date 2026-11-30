@@ -34,7 +34,7 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
-import type { LayoutNode, LayoutTabs } from "@agentic-workspace/definition/app-definition.js";
+import { distinctIcons, type LayoutNode, type LayoutTabs, type WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import { controllerKeys, controllersOf, fittedLayout, normalLayout, sameLayout, withControllers } from "@agentic-workspace/definition/layout.js";
 import { CONTAINER_ICON_PATHS, WIDGET_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
@@ -54,9 +54,9 @@ function MapPanel() {
   return <div className="workspace-map">{useContext(SlotsContext)!.map}<Controllers /></div>;
 }
 
-/** A panel's icon, from the Host's set. */
-function PanelIcon({ panel }: { readonly panel: WorkspacePanel<unknown> }) {
-  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={WIDGET_ICON_PATHS[panel.icon ?? "stat"]} /></svg>;
+/** A panel's icon, from the Host's set: among those drawn with it, one none of the others has (`distinctIcons`). */
+function PanelIcon({ icon }: { readonly icon: WidgetIcon }) {
+  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={WIDGET_ICON_PATHS[icon]} /></svg>;
 }
 
 function Glyph16({ path }: { readonly path: string }) {
@@ -98,12 +98,13 @@ function AnswerPanel({ params, api, containerApi }: IDockviewPanelProps<{ readon
   if (!pane) return <PanelBody panel={panel} />;
   // Drawn only while it is the one shown, so the rail marks it; a click shows another.
   const members = pane.tabs.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
+  const icons = distinctIcons(members.map((member) => member.icon));
   return <div className="workspace-pane">
     <nav className="workspace-pane-rail" aria-label="Pane panels">
-      {members.map((member) => <IconButton
+      {members.map((member, index) => <IconButton
         key={member.key} label={member.title} aria-current={member.key === panel.key ? "true" : undefined}
         onClick={() => containerApi.getPanel(member.key)?.api.setActive()}
-      ><PanelIcon panel={member} /></IconButton>)}
+      ><PanelIcon icon={icons[index]!} /></IconButton>)}
     </nav>
     <section className="workspace-pane-body" aria-label={panel.title}>
       <header className="workspace-pane-head">
@@ -134,12 +135,13 @@ function Controllers() {
     {controllers.map(({ corner, keys }) => {
       const panels = keys.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
       const shown = panels.find((panel) => panel.key === open);
+      const icons = distinctIcons(panels.map((panel) => panel.icon));
       return <div key={corner} className="map-controller" data-corner={corner}>
         <div className="map-controller-icons" role="toolbar" aria-label={`Widgets, ${corner.replace("-", " ")}`}>
-          {panels.map((panel) => <IconButton
+          {panels.map((panel, index) => <IconButton
             key={panel.key} label={panel.title} aria-expanded={panel.key === open}
             onClick={() => setOpen(panel.key === open ? undefined : panel.key)}
-          ><PanelIcon panel={panel} /></IconButton>)}
+          ><PanelIcon icon={icons[index]!} /></IconButton>)}
         </div>
         {shown
           ? <section className="map-controller-panel" aria-label={shown.title}>

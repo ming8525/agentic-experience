@@ -20,7 +20,7 @@
 
 import type { LayoutNode, RefreshOn, WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, checkPanes, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
+  checkPanelAt, checkPanelSize, checkPanes, sharedPaneAt, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys, resizedPanel, sameLayout,
   withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
@@ -172,6 +172,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     },
     arrange(moves) {
       let next = state.layout;
+      const panes = new Map<string, string>();
       moves.forEach((move, index) => {
         const where = `moves[${index}]`;
         const open = layoutKeys(next);
@@ -182,7 +183,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         if (Object.keys(rest).length > 0 || [at, width, height].filter((each) => each !== undefined).length !== 1) {
           throw new Error(`${where}: give {panel, at} to move it, or {panel, width} or {panel, height} to resize it.`);
         }
-        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, checkPanelAt(at, next, panel, `${where}.at`));
+        next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, sharedPaneAt(panes, checkPanelAt(at, next, panel, `${where}.at`), panel, next));
       });
       checkPanes(next, "The arrangement");
       // What the model moved is no longer where the user's hand put it.

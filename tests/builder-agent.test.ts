@@ -427,7 +427,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
     { calls: "arrangeWidgets", args: { moves: [{ widget: "arrests", at: { controller: "bottom-left" } }] } },
     { says: "放进控制器了。" },
     { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { controller: "bottom-left" } }, { widget: "arrests", at: { controller: "middle" } }] } },
-    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "right", of: "map", pane: true } }, { widget: "arrests", at: { tabWith: "types" } }] } },
+    { calls: "arrangeWidgets", args: { moves: [{ widget: "types", at: { side: "right", of: "map", pane: true } }, { widget: "arrests", at: { side: "right", of: "map", pane: true } }] } },
     { says: "放进面板组了。" },
     { calls: "draftWidget", args: { widgets: [{ instructions: "逮捕情况，放角落", at: { controller: "top-right" } }] } },
     widgetMade("crimes", "Arrest", "where", "三。"),
@@ -460,7 +460,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   assert.equal(model.seen.length, asked);
 
   // Into a controller on a corner, made there; then out of it into a new pane, all or none, a corner that is none
-  // refused naming the corners; a new widget made into a controller.
+  // refused naming the corners, two given the same new pane in one call sharing it; a new widget made into a controller.
   await runner.ask("把逮捕的放到左下角");
   assert.equal(describeLayout(state.layout), 'column(map 65% with controller bottom-left("arrests"), "types" 35%)');
   await runner.ask("两个放在一个面板组里，在地图右边");
@@ -472,7 +472,7 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
 
   // Written whole: new widgets asked together with one new pane share it, and one goes to a controller.
   await runner.ask("重写，左边放一个面板组");
-  assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at starts a pane no other widget asked here joins: a pane holds two widgets or more\./);
+  assert.match(model.seen.join("\n"), /draftWidget was refused: widgets\[0\]\.at starts a pane no other widget in this call joins: a pane holds two widgets or more\. To start one, give the same \{side, of, share\?, pane: true\} at to two or more widgets in one call; or give one \{tabWith: an open widget, pane: true\}/);
   assert.equal(describeLayout(state.layout), 'row(pane("first", "second"; showing "first") 24%, map 36% with controller bottom-left("third"), "types" 40%)', "the pane left with one by the rewrite is a plain panel");
 });
 

@@ -997,9 +997,12 @@ test("a pane shares its area among its panels, always showing one, switched by i
   const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
   const widgets = [
     widget("by-type", "Cases by type", list), widget("chart", "Chart of types", chart), widget("count", "Type count", 'root = Column([Text($/results/r1/description), Text(formatString("${/results/r1/total} types"))])', "stat"),
-    widget("legend-types", "Types on the map", list, "category"), widget("top", "Top types", list, "star"),
+    // Two widgets of one controller with the same icon.
+    widget("legend-types", "Types on the map", list, "category"),
+    widget("top", "Top types", 'root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
   ];
-  await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
+  const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
+  await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
   await seedCredential(page);
   await page.addInitScript(({ key, map, widgets }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -1058,7 +1061,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over).toHaveAccessibleName("Types on the map");
   await expect(over.locator('.workspace-panel[data-panel="legend-types"]')).toContainText("BATTERY");
   const box = (await over.boundingBox())!;
-  expect(box.height, "as tall as what it holds: a title and two rows").toBeLessThan(160);
+  expect(box.height, "as tall as what it holds: a title and two rows, the long one wrapped").toBeLessThan(220);
   expect(box.x >= before.x && box.x + box.width <= before.x + before.width + 1 && box.y + box.height <= before.y + before.height + 1, "it opens over the map").toBe(true);
   expect(await map.boundingBox(), "the map keeps its size").toEqual(before);
   await page.screenshot({ path: testInfo.outputPath("controller-1440x900.png") });
@@ -1067,6 +1070,17 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over).toHaveCount(1);
   await expect(over).toHaveAccessibleName("Top types");
   await expect(controller.getByRole("button", { name: "Top types" })).toHaveAttribute("aria-expanded", "true");
+  // Given the same icon, the two are drawn with different ones.
+  const glyphs = await controller.locator("svg path").evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  expect(new Set(glyphs).size, "no two icons of a controller alike").toBe(2);
+  // A long cell is cut on one line, not broken inside a word, and shows whole on hover.
+  const cell = over.locator(".a2ui-cell").filter({ hasText: "DECEPTIVE" });
+  const cut = await cell.evaluate((each) => ({ cut: each.scrollWidth > each.clientWidth, lines: Math.round(each.getBoundingClientRect().height / parseFloat(getComputedStyle(each).lineHeight)) }));
+  expect(cut).toEqual({ cut: true, lines: 1 });
+  await cell.hover();
+  await expect(cell).toHaveAttribute("title", long);
+  await page.screenshot({ path: testInfo.outputPath("controller-table-1440x900.png") });
+  await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
   await over.getByRole("button", { name: "Fold Top types" }).click();
   await expect(over).toHaveCount(0);
   await expect(controller.getByRole("button")).toHaveCount(2);

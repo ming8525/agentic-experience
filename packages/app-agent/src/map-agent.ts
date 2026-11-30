@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   MAP_CORNERS, MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
@@ -76,12 +76,13 @@ const AT_PARAMETER = {
   type: "object",
   description: "Where the panel goes: {side, of, share?, pane?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
     + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it`
-    + " as a tab beside an open panel, in its pane when it is in one; {controller} puts it in the controller on a corner of the map.",
+    + ` as a tab beside an open panel, in its pane when it is in one; {controller} puts it in the controller on a corner of the map. With pane: ${NEW_PANE}`
+    + " place puts one panel, so it starts a pane only with tabWith; arrangePanels moves several in one call.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string", description: "\"map\", or the key of an open panel." },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
-    pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, holding this one." },
+    pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, which the others given the same at in this call join; with tabWith: make that panel's group a pane." },
     tabWith: { type: "string", description: "The key of an open panel: a tab beside it, in its pane when it is in one." },
     controller: { type: "string", enum: [...MAP_CORNERS], description: "A corner of the map: in the controller there, made if there is none." },
   },
@@ -226,8 +227,9 @@ function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { rea
   if (at === undefined || at === null || !layout) return {};
   const checked = checkPanelAt(at, layout.current(), key, "place.at");
   if ("side" in checked && checked.pane) {
-    throw new Error("place.at: a pane holds two panels or more, and this one would be alone in it. Give {tabWith: <an open panel>, pane: true}"
-      + " to make that panel's group a pane with this one, or leave pane out.");
+    throw new Error("place.at: this one would be alone in a new pane, and a pane holds two panels or more. Give {tabWith: <an open panel>, pane: true}"
+      + " to make that panel's group a pane with this one; or place it without pane, then give it and another the same {side, of, pane: true}"
+      + " at in one arrangePanels call; or leave pane out.");
   }
   return { at: checked };
 }

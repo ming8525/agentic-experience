@@ -59,7 +59,7 @@ import {
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
   checkPanelAt, checkPanelSize, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
-  withoutPanel, type PanelAt,
+  NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
@@ -98,8 +98,8 @@ const AT_SCHEMA = {
   type: "object",
   description: "{side, of, share?, pane?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
     + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it as a tab beside one, in its pane`
-    + " when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none. Widgets asked in one call"
-    + " with the same {side, of, share?, pane: true} share that one pane.",
+    + ` when it is in one; {controller} puts it in the controller on a corner of the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "widget")}`
+    + " Widgets given the same new-pane at in one call share that one pane.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string" },
@@ -327,8 +327,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       // A new pane holds two widgets or more: one asked into a new pane needs another asked with the same at.
       const alone = places.findIndex((at) => at0(at) !== undefined && places.filter((other) => at0(other) === at0(at)).length < 2);
       if (alone >= 0) {
-        throw new Error(`widgets[${alone}].at starts a pane no other widget asked here joins: a pane holds two widgets or more. Give another`
-          + " widget the same at, or {tabWith: <an open widget>, pane: true} to make that one's group a pane with it, or leave pane out.");
+        throw new Error(`widgets[${alone}].at starts a pane no other widget in this call joins: ${NEW_PANE.replaceAll("panel", "widget")}`
+          + " Or leave pane out.");
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -625,6 +625,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     if (!Array.isArray(moves) || moves.length === 0) throw new Error("give moves: [{widget, at}, {widget, width}, {widget, height} or {widget, onDemand: true}, …].");
     const { widgets } = draft.get();
     let layout = draft.get().layout;
+    const panes = new Map<string, string>();
     moves.forEach((move, index) => {
       const where = `moves[${index}]`;
       const { widget: key, at, width, height, onDemand, ...rest } = (move && typeof move === "object" ? move : {}) as Record<string, unknown>;
@@ -641,7 +642,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         if (!open.includes(key)) throw new Error(`${where}: "${key}" is on demand, so it has no size; put it back with at first.`);
         layout = resizedPanel(layout, key, size);
       } else {
-        const place = checkPanelAt(at, layout, key, `${where}.at`);
+        const place = sharedPaneAt(panes, checkPanelAt(at, layout, key, `${where}.at`), key, layout);
         layout = open.includes(key) ? movedPanel(layout, key, place) : widgetPutBack({ widgets, layout }, key, { ...PLACING, at: place });
       }
     });

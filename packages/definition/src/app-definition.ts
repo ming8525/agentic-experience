@@ -103,6 +103,35 @@ export const WIDGET_ICONS = [
 ] as const;
 export type WidgetIcon = (typeof WIDGET_ICONS)[number];
 
+/** Icons near each in meaning, tried in order for a panel whose own icon another drawn with it has. */
+const ICON_KIN: Record<WidgetIcon, readonly WidgetIcon[]> = {
+  chart: ["trend", "share", "dashboard"], trend: ["chart", "dashboard"], share: ["chart", "category"], table: ["list", "category"],
+  list: ["table", "category"], stat: ["gauge", "dashboard", "info", "star"], gauge: ["stat", "dashboard"], dashboard: ["stat", "chart"],
+  map: ["place", "search"], filter: ["search", "category"], place: ["map", "search"], date: ["trend", "info"], people: ["category", "star"],
+  category: ["list", "filter", "star"], info: ["warning", "stat"], warning: ["info", "star"], star: ["category", "info"], search: ["filter", "place"],
+};
+
+/**
+ * The icons of panels drawn together — a pane's rail, a controller's row — in order, `fallback` for one with none: each
+ * keeps its own unless one before it took it; that one gets the first unused icon near it in meaning, else in the set.
+ * No two look alike while the set lasts.
+ */
+export function distinctIcons(icons: readonly (WidgetIcon | undefined)[], fallback: WidgetIcon = "stat"): WidgetIcon[] {
+  const used = new Set<WidgetIcon>();
+  const own = icons.map((icon) => icon ?? fallback).map((icon) => (used.has(icon) ? undefined : (used.add(icon), icon)));
+  return own.map((icon, index) => {
+    if (icon) return icon;
+    const asked = icons[index] ?? fallback;
+    const other = [...ICON_KIN[asked], ...WIDGET_ICONS].find((each) => !used.has(each)) ?? asked;
+    used.add(other);
+    return other;
+  });
+}
+
+/** How a pane is made, as a schema and a refusal say it: a pane holds two panels or more. */
+export const NEW_PANE = "a pane holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
+  + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a pane with it.";
+
 export interface WidgetQuery {
   readonly id: string;
   /** What `queryFeatures` was called with. */
@@ -348,7 +377,7 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
   const lone = paneOfOne(layout);
-  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: a pane holds two panels or more. Put another with it ({tabWith: "${lone}"}), or leave pane out.`);
+  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
   if (!("split" in layout) && !("map" in layout && layout.controllers)) {
     throw new AppDefinitionError("layout must set out at least one widget: split from the map, or in a controller on it.");
   }

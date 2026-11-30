@@ -465,7 +465,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   await runner.ask("把年份放到左上角");
   await runner.ask("再放一个，放在面板组里");
   // A pane holds two or more: one alone in a new pane is refused, saying how to make one with an open panel.
-  assert.match(model.seen.at(-1)!, /place\.at: a pane holds two panels or more, and this one would be alone in it\. Give \{tabWith: <an open panel>, pane: true\}/);
+  assert.match(model.seen.at(-1)!, /place\.at: this one would be alone in a new pane, and a pane holds two panels or more\. Give \{tabWith: <an open panel>, pane: true\}.*give it and another the same \{side, of, pane: true\} at in one arrangePanels call/);
   assert.equal(describeLayout(workspace.getState().layout), 'row("types" 30%, column(map 65% with controller top-left("year"), pane("robberies", "more"; showing "robberies") 35%) 70%)');
   await runner.ask("整理一下");
   assert.match(model.seen.at(-3)!, /pane\(\.\.\.\) is one area showing one of its panels at a time.* A controller is a row of icons on a corner of the map/);

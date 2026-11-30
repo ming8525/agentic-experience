@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { checkLayout, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkLayout, distinctIcons, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { checkPanelAt, controllerKeys, gridKeys, movedPanel, PANE_RAIL, withControllers, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
@@ -196,6 +196,8 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
     layout: { map: true, controllers: [{ corner: "top-right", keys: ["a"] }] },
   });
   assert.equal(definition("chart").widgets![0]!.icon, "chart");
+  // Drawn together, no two look alike: a repeat takes an unused icon near its own; one with none, the Host's pick.
+  assert.deepEqual(distinctIcons(["chart", "chart", undefined, "stat", "trend"]), ["chart", "share", "stat", "gauge", "trend"]);
   assert.equal(definition(undefined).widgets![0]!.icon, undefined);
   assert.throws(() => definition("rocket"), new RegExp(`widgets\\[0\\]\\.icon "rocket" is not one of the icons: ${WIDGET_ICONS.join(", ")}; or leave it out\\.`));
 
@@ -213,6 +215,7 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   const laid = dockviewLayout(layout, new Map(["a", "b", "c"].map((key) => [key, key])), { width: 1000, height: 600 })!;
   assert.deepEqual((laid.grid.root.data as { data: unknown }[])[1]!.data, { id: "group-2", views: ["a", "b", "c"], activeView: "b", hideHeader: true });
   assert.deepEqual(Object.keys(laid.panels), ["map", "a", "b", "c"]);
+  assert.equal(laid.panels["a"]!.minimumWidth, LEAST_PANEL.width + PANE_RAIL, "a pane's least width counts its rail");
   assert.equal(dockviewLayout(onMap, new Map(), { width: 1000, height: 600 }), null, "the map alone: nothing for dockview to set out");
   // Read back, a pane shows what the user shows now, which is no change to the layout; the controllers come from the workspace.
   const switched = structuredClone(laid);
@@ -260,10 +263,17 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   // A pane holds two or more: made from an open panel's group with the new one, refused alone, and a plain panel once a
   // close leaves it one.
   assert.equal(describeLayout(withPanel(beside, "b", { tabWith: "a", pane: true })), 'row(map 60%, pane("a", "b"; showing "a") 40%)');
-  assert.equal(refused({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] }), 'layout has "a" alone in a pane: a pane holds two panels or more. Put another with it ({tabWith: "a"}), or leave pane out.');
+  assert.equal(refused({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] }), 'layout has "a" alone in a pane: a pane holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to'
+    + ' two or more panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel\'s group a pane with it. Or put an'
+    + ' open one with it ({tabWith: "a"}), or leave pane out.');
   const two = createWorkspace<{ dispose(): void }>();
   two.open(["a", "b"].map(panel), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b"], pane: { shown: "a" }, share: 40 }] });
   assert.throws(() => two.arrange([{ panel: "b", at: { side: "bottom", of: "a", pane: true } }]), /The arrangement has "b" alone in a pane: a pane holds two panels or more/);
+  // Two or more given the same new pane in one call share it.
+  const three = createWorkspace<{ dispose(): void }>();
+  three.open(["a", "b", "c"].map(panel), { split: "row", parts: [{ map: true, share: 60 }, { split: "column", parts: [{ tabs: ["a"], share: 34 }, { tabs: ["b"], share: 33 }, { tabs: ["c"], share: 33 }], share: 40 }] });
+  three.arrange([{ panel: "b", at: { side: "left", of: "map", pane: true } }, { panel: "c", at: { side: "left", of: "map", pane: true } }]);
+  assert.equal(describeLayout(three.getState().layout), 'row(pane("b", "c"; showing "b") 24%, map 36%, "a" 40%)');
   two.close("b");
   assert.equal(describeLayout(two.getState().layout), 'row(map 60%, "a" 40%)');
   const refusal = (value: unknown) => { try { checkPanelAt(value, held, "x", "at"); return ""; } catch (error) { return (error as Error).message; } };

@@ -99,8 +99,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   alone is a plain panel. Which panel a pane shows after opening, and which controller panel is open, is the
   user's and never saved; a controller takes no room, so nothing goes beside it and it has no size (`tests/layout.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A widget's icon is a name from the Host's set (`WIDGET_ICONS`), refused otherwise with the set; the Host draws it, and
-  picks one when none is given (`tests/layout.test.ts`).
+- A widget's icon is a name from the Host's set (`WIDGET_ICONS`), refused otherwise with the set; the Host draws it,
+  picks one when none is given, and draws no two of one pane or controller alike (`distinctIcons`; `tests/layout.test.ts`,
+  `e2e/tests/conversation.spec.ts`).
 
 ### The map
 

@@ -16,7 +16,7 @@
 
 import type { SerializedDockview } from "dockview-react";
 import type { LayoutNode } from "@agentic-workspace/definition/app-definition.js";
-import { fittedLayout, LEAST_MAP, leastWithin, normalLayout } from "@agentic-workspace/definition/layout.js";
+import { fittedLayout, LEAST_MAP, leastWithin, normalLayout, panesOf } from "@agentic-workspace/definition/layout.js";
 
 /** The map's panel: always there, alone in its group, with no tab to drag or close. */
 export const MAP_PANEL = "map";
@@ -42,6 +42,7 @@ export function dockviewLayout(
   const shown = fittedLayout(normalLayout(layout, (key) => open.has(key)), size);
   if (!shown || !("split" in shown)) return null;
   const least = leastWithin(shown, size);
+  const inPanes = new Set(panesOf(shown).flatMap((pane) => pane.tabs));
   let groups = 0;
   // `size` is a part's extent along its parent's split; `across`, the extent its own parts split.
   const grid = (part: LayoutNode, extent: number, across: number): GridNode => "split" in part
@@ -63,7 +64,8 @@ export function dockviewLayout(
     panels: Object.fromEntries([
       [MAP_PANEL, { id: MAP_PANEL, contentComponent: "map", title: "Map", renderer: "always", minimumWidth: least.map.width, minimumHeight: least.map.height }],
       ...[...open].map(([key, title]) => [key, {
-        id: key, contentComponent: "answer", title, params: { key }, renderer: "always", minimumWidth: least.panel.width, minimumHeight: least.panel.height,
+        id: key, contentComponent: "answer", title, params: { key }, renderer: "always",
+        minimumWidth: (inPanes.has(key) ? least.pane : least.panel).width, minimumHeight: least.panel.height,
       }]),
     ]),
   };
