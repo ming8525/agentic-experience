@@ -21,7 +21,8 @@
  * each was sent, and the tool replies over the long-reply bound (`.longReplies`),
  * and each widget left in the app measured on the results it was made with
  * (`.measures`: rows, distinct values, nulls, and the flags `empty`, `single`
- * and `mostlyNull`, advice the widget agent is not yet given). Quality is the person's
+ * and `mostlyNull`, advice the widget agent is given once; `fixed` counts those
+ * it sent again without the flag). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
  * Records and screenshots go to `e2e/eval-results/`, which git ignores: a page
@@ -90,13 +91,13 @@ interface Refused { readonly agent?: string; readonly tool: string; readonly rea
 
 interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
 
-interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly results: readonly unknown[] }
+interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly advised?: readonly string[]; readonly results: readonly unknown[] }
 
 /** Each widget's last measure, as it was last made: a widget changed later is measured again. */
 async function measures(page: Page): Promise<Map<string, Measured>> {
   const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
-    return (log?.measures ?? []).map(({ key, title, flags, results }) => ({ key, title, flags, results }));
+    return (log?.measures ?? []).map(({ key, title, flags, advised, results }) => ({ key, title, flags, ...(advised ? { advised } : {}), results }));
   });
   return new Map(all.map((each) => [each.key, each]));
 }
@@ -308,7 +309,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     const expanded = async () => (await edge.getAttribute("data-collapsed")) === null;
     for (let index = 0; index < await icons.count(); index += 1) {
       // Another icon shows that one, expanding the pane; the one shown expands it when collapsed.
-      if (index !== shownAt || !await expanded()) await icons.nth(index).click();
+      if (await icons.nth(index).getAttribute("aria-current") !== "true" || !await expanded()) await icons.nth(index).click();
       await expect(edge.locator(".workspace-panel[data-panel]")).toHaveCount(1);
       // Read once the member shown is the one clicked, not the one before it.
       const before = panels.at(-1)?.key;
@@ -412,7 +413,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandTitles: onDemand, failures: failed, notMadeReasons: notMade,
-      weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured") },
+      weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured"),
+        fixed: measured.filter((each) => each.advised?.some((flag) => !each.flags.includes(flag))).length },
       measures: measured,
     },
     asked,
@@ -474,6 +476,7 @@ function summarise(runs: readonly unknown[]) {
     single: mean(list, (run) => run.widgets.weak.single),
     mostlyNull: mean(list, (run) => run.widgets.weak.mostlyNull),
     clear: mean(list, (run) => run.widgets.weak.clear),
+    fixed: mean(list, (run) => run.widgets.weak.fixed ?? 0),
     questionCards: mean(list, (run) => run.asked.cards),
     questions: mean(list, (run) => run.asked.questions),
     writeApp: mean(list, (run) => run.tools.writeApp),

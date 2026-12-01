@@ -2,7 +2,7 @@
  * Each widget the widget agent made, measured on the results it opened with
  * (`measureSource`, `app-agent/src/source.ts`), for whoever is watching in
  * development: how much it holds, and flags for what is likely weak. Advice,
- * never a refusal, and never told to a model.
+ * never a refusal: the widget agent is told it once, and may send again.
  *
  * Reported only while someone listens, as refusals are (`refusals.ts`): the
  * app installs a listener in development alone
@@ -48,6 +48,8 @@ export interface SourceMeasure {
 export interface WidgetMeasured extends SourceMeasure {
   readonly key: string;
   readonly title: string;
+  /** The flags the widget agent was advised on and sent it again for. */
+  readonly advised?: readonly SourceFlag[];
 }
 
 const listeners = new Set<(measured: WidgetMeasured) => void>();

@@ -746,6 +746,8 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
       + 'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
       + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
       + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row)), chart])', BY_TYPE),
+    // Advised once that it holds one group, it is kept as sent with a sentence.
+    { says: "这两年只有一种类型，照原样保留。" },
     // Another run: a value guessed in a where clause.
     widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
@@ -768,7 +770,11 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   assert.deepEqual(outcome.widget.queries, [{ id: "r1", args: BY_TYPE }]);
   assert.deepEqual([outcome.widget.key, outcome.widget.title, outcome.widget.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
   assert.match(outcome.widget.ui, /_template\(\$\/results\/r1\/rows, row\)/);
-  assert.equal(model.seen.length, 3, "each widget in one call, refused or accepted");
+  // A thin widget is advice, once, never a refusal: by handle, never a value.
+  assert.match(told, /The widget would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./);
+  assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
+  assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count missing from the fake row");
+  assert.equal(model.seen.length, 4, "each widget in one call, refused or accepted, and the advice answered");
   map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
   const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.widget] });
   assert.equal(guessed.widget, undefined);

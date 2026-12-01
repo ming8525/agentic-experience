@@ -113,6 +113,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   }, [mode.previewing]);
   /** How the Design view has set the widgets out, while it is shown. */
   const [designStatus, setDesignStatus] = useState<DesignStatus | null>(null);
+  /** The widget a build card's row asked the Design view to show. */
+  const [showing, setShowing] = useState<{ readonly key: string; readonly seq: number }>();
   const composer = useRef<HTMLInputElement>(null);
   /** Put back, as the app card's button calls it: the latest, over the draft as it is then. */
   const putBackRef = useRef<(key: string) => void>(() => undefined);
@@ -151,6 +153,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       catalog: composed,
       readConnection: () => latestConnection.current.read(),
       onAnswerOther: () => composer.current?.focus(),
+      // A build card's row: back to Design, which shows that widget.
+      onShowWidget: (key) => {
+        setMode((now) => now.previewing ? { ...now, previewing: false } : now);
+        setShowing((now) => ({ key, seq: (now?.seq ?? 0) + 1 }));
+      },
       // The model's code loads with the author's first message.
       createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, catalog: composed, ideasLanguage: navigator.language }),
     });
@@ -350,7 +357,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
               },
             }}
             // What the author arranges in Design is the app's layout: written at once, with no model and no card.
-            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }), onStatus: setDesignStatus } })}
+            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }), onStatus: setDesignStatus, show: showing } })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");

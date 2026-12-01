@@ -10,8 +10,12 @@
  * captures a widget from it that holds on any day (`source.ts`). Its session is
  * still, so the tools that change the map are not offered.
  *
- * Each widget made is measured on the results it opened with (`measureSource`)
- * and reported, only while someone listens (`core/model/widget-measures.ts`).
+ * Each widget accepted is measured on the results it opened with (`measureSource`).
+ * A flag is advice, never a refusal, given once (`SurfaceRun.advise`): the model
+ * may send the widget again, or answer in a sentence to keep it, as a thin
+ * widget may be true only today. The widget made comes back with its measure and
+ * the flags it was advised on, and is reported only while someone listens
+ * (`core/model/widget-measures.ts`).
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -19,8 +23,8 @@ import {
   MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, WIDGET_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { resultId } from "@agentic-workspace/map/results.js";
-import { reportWidgetMeasure, widgetMeasuresWatched } from "@agentic-workspace/core/model/widget-measures.js";
-import { captureWidget, measureOpened, openSource } from "./source.js";
+import { reportWidgetMeasure, widgetMeasuresWatched, type SourceFlag, type SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
+import { captureWidget, measureOpened, MOSTLY_NULL_SHARE, openSource } from "./source.js";
 import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
 import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./widget-prompt.js";
 
@@ -91,6 +95,39 @@ export type WidgetAgentOptions = SurfaceAgentOptions;
 export interface WidgetOutcome {
   readonly text: string;
   readonly widget?: Widget;
+  /** What its results held when it was made. */
+  readonly measure?: SourceMeasure;
+  /** The flags it was advised on and sent again for; the measure says whether it still has them. */
+  readonly advised?: readonly SourceFlag[];
+}
+
+const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = {
+  empty: "matched nothing",
+  single: "holds a single value",
+  mostlyNull: "is empty in most rows",
+};
+
+/**
+ * Advice on a widget accepted with flags: what each result showed, by handle and column, never a value. None when
+ * it has none.
+ */
+export function measureAdvice({ results, flags }: SourceMeasure): string | undefined {
+  if (flags.length === 0) return undefined;
+  const lines = results.flatMap((result) => result.flags.map((flag) => {
+    if (flag === "empty") return `${result.id} ${FLAG_WORDS.empty}.`;
+    if (flag === "single") {
+      const one = result.columns.filter((column) => column.distinct === 1 && column.nullShare === 0).map((column) => `"${column.name}"`);
+      return result.grouped && result.total === 1 ? `${result.id} is a breakdown of one group.` : `${result.id}'s ${one.join(", ")} ${FLAG_WORDS.single} in all ${result.rows} rows.`;
+    }
+    const empty = result.columns.filter((column) => column.nullShare > MOSTLY_NULL_SHARE).map((column) => `"${column.name}" (${Math.round(column.nullShare * 100)}%)`);
+    return `${result.id}'s ${empty.join(", ")} ${FLAG_WORDS.mostlyNull}.`;
+  }));
+  return [
+    "The widget would hold, but it may show its users little:",
+    ...lines.map((line) => `- ${line}`),
+    "Send it again, changed, if a different query shows more (another field, a wider condition, a column left out); this is the only advice you get."
+      + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
+  ].join("\n");
 }
 
 export interface WidgetAgent {
@@ -112,7 +149,9 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
   return {
     systemPrompt,
     async generate(request, signal) {
-      const played = await agent.play<{ readonly widget: Widget }>({
+      // What the widget advice was given on held, before it was sent again.
+      let firstFlags: readonly SourceFlag[] = [];
+      const played = await agent.play<{ readonly widget: Widget; readonly measure: SourceMeasure }>({
         message: buildWidgetTurnMessage(request),
         parameters,
         /** The widget the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
@@ -130,12 +169,20 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
           const icon = meta.icon ?? request.revise?.icon;
           const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) }, session);
           if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
-          if (widgetMeasuresWatched()) reportWidgetMeasure({ key: taken.widget.key, title: taken.widget.title, ...measureOpened(made, session) });
-          return { messages: made.messages, ui: made.ui, widget: taken.widget };
+          return { messages: made.messages, ui: made.ui, widget: taken.widget, measure: measureOpened(made, session) };
         },
         acceptedReply: (made) => `Widget "${made.widget.key}" accepted.`,
+        advise: (made) => {
+          const advice = measureAdvice(made.measure);
+          if (advice) firstFlags = made.measure.flags;
+          return advice;
+        },
       }, systemPrompt, signal);
-      return { text: played.text, ...(played.made ? { widget: played.made.widget } : {}) };
+      if (!played.made) return { text: played.text };
+      const { widget, measure } = played.made;
+      const advised = played.advised?.sentAgain ? firstFlags : undefined;
+      if (widgetMeasuresWatched()) reportWidgetMeasure({ key: widget.key, title: widget.title, ...measure, ...(advised ? { advised } : {}) });
+      return { text: played.text, widget, measure, ...(advised ? { advised } : {}) };
     },
   };
 }

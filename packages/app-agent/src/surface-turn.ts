@@ -66,6 +66,11 @@ export interface SurfaceRun<T> {
   accept(args: unknown, ask: Ask): Made<T> | Promise<Made<T>>;
   /** What the model is told of an accepted call. */
   acceptedReply(made: Made<T>): string;
+  /**
+   * Advice on an accepted call, given once: the run goes on, the call kept, and the model may send again. What it sends
+   * next, if accepted, is made instead; if it answers in words or is refused to the end, the call kept is made.
+   */
+  advise?(made: Made<T>): string | undefined;
   /** The answer a reply is about, which every query and surface stays within. */
   readonly scope?: ReplyScope | undefined;
   /** This agent's own tools, beside `send_ui` and the session's. */
@@ -84,6 +89,8 @@ export interface PlayedRun<T> {
   readonly called: readonly string[];
   /** What the filters the model set kept of earlier questions. */
   readonly kept: readonly KeptCondition[];
+  /** The advice given, and whether what was made is what was sent after it. */
+  readonly advised?: { readonly advice: string; readonly sentAgain: boolean };
 }
 
 export interface SurfaceAgent {
@@ -109,6 +116,8 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
       let replacing: Replacing | undefined;
       let made: PlayedRun<T>["made"] = null;
       let said: string | undefined;
+      // The call advice was given on, kept until another is accepted.
+      let advised: { advice: string; made: NonNullable<PlayedRun<T>["made"]>; said: string | undefined } | undefined;
       const { scope } = run;
 
       const tools = session.tools({
@@ -147,7 +156,13 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
           } catch (error) {
             return attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
           }
-          made = { ...accepted, messages: withFilterActions(accepted.messages, session.results) };
+          const shown = { ...accepted, messages: withFilterActions(accepted.messages, session.results) };
+          const advice = advised ? undefined : run.advise?.(accepted);
+          if (advice) {
+            advised = { advice, made: shown, said: sentenceOf(args) };
+            return advice;
+          }
+          made = shown;
           said = sentenceOf(args);
           // The run ends here (`endWhen`): the sentence came with the surface.
           return run.acceptedReply(accepted);
@@ -160,12 +175,17 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
         onActivity: (activity) => options.onActivity?.(activity),
       });
       const result = await agent.invoke({ messages: [new HumanMessage(run.message)] }, signal ? { signal } : undefined);
+      const sentAgain = made !== null;
+      if (made === null && advised) {
+        made = advised.made;
+        said = advised.said;
+      }
       const text = made ? said ?? "" : lastText(result.messages as BaseMessage[]).trim();
       if (made === null && attempts.exhausted) {
         throw new TurnError(`The model could not produce a surface this app accepts within ${MAX_ATTEMPTS} attempts.`, attempts.reasons.at(-1));
       }
       if (!text && made === null) throw new TurnError("The turn ended with neither an answer nor a surface.");
-      return { text, made, results, targets: [...targets], called, kept };
+      return { text, made, results, targets: [...targets], called, kept, ...(advised ? { advised: { advice: advised.advice, sentAgain } } : {}) };
     },
   };
 }

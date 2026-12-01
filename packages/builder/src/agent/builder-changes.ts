@@ -12,6 +12,11 @@
  * Design view shows the app, and Undo takes it back. Save is the author's one
  * confirmation.
  *
+ * A turn that makes widgets draws its card as they start (`buildCard`): one row per widget, how its making stands,
+ * kept by the Host from what each one's making returned, never a model's word. Its Undo waits for the turn, and its
+ * parts come in when the turn ends (`builtChange`): the same card, now the change. A row of a widget made shows it in
+ * the Design view, with no model.
+ *
  * Undo holds only while the app is still as that change left it: undoing over
  * a later change or an edit in the header would lose it. So whether
  * a card's Undo stands is read from the draft each time (`states`), not kept
@@ -22,9 +27,39 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
 import { describeLayout, layoutKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
+import type { SourceFlag } from "@agentic-workspace/core/model/widget-measures.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
+/** A build row: the page shows that widget in the Design view. */
+export const SHOW_WIDGET_ACTION = "showWidget";
+
+/** How one widget's making stands, on the build card. */
+export type BuildRowState =
+  | { readonly state: "making" }
+  | { readonly state: "made"; readonly key: string; readonly opens: boolean }
+  /** Advised on its flags and sent again: those it no longer has, and those it still has. */
+  | { readonly state: "flagged" | "fixed"; readonly key: string; readonly opens: boolean; readonly fixed: readonly SourceFlag[]; readonly flags: readonly SourceFlag[] }
+  | { readonly state: "notMade"; readonly problem: string };
+
+export type BuildRow = BuildRowState & { readonly name: string };
+
+const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = { empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty" };
+const flagWords = (flags: readonly SourceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
+
+/** A row as the card shows it. */
+function shownRow(row: BuildRow) {
+  const where = "opens" in row ? row.opens ? "opens with the app" : "on demand" : "";
+  const detail = row.state === "making" ? "Making…"
+    : row.state === "notMade" ? `Not made: ${row.problem}`
+    : [
+      `Made; ${where}`,
+      ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagWords(row.fixed)}`] : []),
+      ...(row.state !== "made" && row.flags.length > 0 ? [`may show little: ${flagWords(row.flags)}`] : []),
+    ].join("; ");
+  // Only one that opens with the app is in the Design view to show.
+  return { label: row.name, detail, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
+}
 
 /** The parts of the draft a change moves, and the map the intent was written for. */
 export interface DraftParts {
@@ -108,13 +143,15 @@ export function createChanges(): Changes {
 }
 
 const CARD = `label = Text($/change/label, "caption")
+build = Column(_template($/build, buildRow))
+buildRow = ChoiceRow($label, $detail, $shows, Event("${SHOW_WIDGET_ACTION}", {key: $key}))
 part = Column([partValue, partWas])
 partValue = Field($label, $value)
 partWas = Text($was, "caption")
 parts = Column(_template($/parts, part))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-body = Column([label, parts])
+body = Column([label, build, parts])
 root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
@@ -144,9 +181,45 @@ function changedParts(before: DraftParts, after: DraftParts) {
 /** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. Undo stays in sight when the parts fold. */
 export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
   const parts = changedParts(before, after);
-  const dataModel = { change: { id, label }, parts, undo: undoState({ undone: false, standing: true, idle: true }) };
+  const dataModel = { change: { id, label }, build: [], parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
+}
+
+const BUILDING = "Making the widgets";
+
+/** The card for a turn's widgets as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
+export function buildCard(catalog: ComposedCatalog<ComponentApi>, rows: readonly BuildRow[], surfaceId: string): AgentToRendererMessage[] {
+  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map(shownRow), parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
+  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
+    .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
+}
+
+
+/** A build card's rows, as the making now stands. */
+export function buildRows(surfaceId: string, rows: readonly BuildRow[]): AgentToRendererMessage[] {
+  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/build", value: rows.map(shownRow) } }];
+}
+
+/** A build card once its turn ended: change `id`, each part it changed and what it was, with its rows kept. */
+export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard): AgentToRendererMessage[] {
+  return [
+    { version: "1.0", updateDataModel: { surfaceId, path: "/change", value: { id, label } } },
+    { version: "1.0", updateDataModel: { surfaceId, path: "/parts", value: changedParts(before, after) } },
+  ];
+}
+
+/** A build card whose turn changed nothing: no Undo to give. */
+export function builtNothing(surfaceId: string): AgentToRendererMessage[] {
+  return [
+    { version: "1.0", updateDataModel: { surfaceId, path: "/change", value: { id: "", label: "Nothing was changed" } } },
+    { version: "1.0", updateDataModel: { surfaceId, path: "/undo", value: { fresh: false, standing: false, idle: true, label: "Nothing to undo" } } },
+  ];
+}
+
+/** The rows as the next turns read them. */
+export function buildText(rows: readonly BuildRow[]): string {
+  return rows.map((row) => { const { label, detail } = shownRow(row); return `${label}: ${detail}`; }).join("\n");
 }
 
 /** What a card's button shows, once its change is undone, the app changed, or a turn started or ended. */

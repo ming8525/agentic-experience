@@ -72,8 +72,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   binds a result the conversation lacks is refused (also `tests/map-agent.test.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, or `Table.selected`, is refused (`a2ui/src/filter.ts`, `a2ui/src/table.ts`).
-- Host-drawn surfaces (opening, idea choices, question, plan, map, change and app cards) are fixed Express with data
-  put in, never spliced; the builder's model writes no surface (idea choices, question and app cards:
+- Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
+  put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
   `tests/builder-agent.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
@@ -136,7 +136,11 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 - Write tools share the save-time checks, so the draft never holds what Save would refuse.
 - An app opens with at most `MAX_OPEN_WIDGETS` widgets (`checkLayout`), refused naming the limit before any is made;
   how many it needs is the builder's preference, from the intent.
-- Each turn's writes are one change with a model-free Undo; Save is the one confirmation.
+- Each turn's writes are one change with a model-free Undo; Save is the one confirmation. A turn that makes widgets
+  draws its build card as they start, one row each, set by the Host from what each making returned, never a model's
+  word; when the turn ends it is the change's card.
+- A widget's measure is advice, never a refusal: the widget agent is told its flags once and may send again or keep it
+  (`tests/map-turns.test.ts`).
 - A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
   refused until the conversation has read the map's data. A planned widget not made holds back the intent and starters

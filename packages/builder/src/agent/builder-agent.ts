@@ -47,6 +47,7 @@ import { sentenceOf, type AgentToRendererMessage } from "@agentic-workspace/a2ui
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
+import type { SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
@@ -69,7 +70,7 @@ import {
   ARRANGE_WIDGETS_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, REMOVE_WIDGET_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
 } from "./builder-prompt.js";
-import type { ChangeTarget, DraftParts } from "./builder-changes.js";
+import type { BuildRow, ChangeTarget, DraftParts } from "./builder-changes.js";
 
 
 /** Each part of an app as the tools that write it take it. */
@@ -149,6 +150,12 @@ function checkDrawnWith(catalogs: readonly AppCatalogName[], widgets: readonly W
 /** A widget asked for: what it shows, the one to keep or change, and where it goes as given (checked when written). */
 interface WidgetEntry { readonly instructions: string; readonly key?: string; readonly name?: string; readonly at?: unknown }
 
+/** A widget not yet made, named by its instructions' first words. */
+function shortName(instructions: string): string {
+  const words = instructions.split(/\s+/);
+  return words.length > 8 ? `${words.slice(0, 8).join(" ")}…` : instructions;
+}
+
 /** The widget entries a tool was given, trimmed. */
 function widgetEntries(args: unknown): WidgetEntry[] {
   const entries = (args as { widgets?: unknown } | null)?.widgets;
@@ -196,7 +203,12 @@ export interface BuilderTurnOutcome {
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
-export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "widgets" | "layout"> & { readonly surfaceId: string; readonly exploreIdeas?: boolean };
+export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | "guidance" | "elsewhere" | "catalogs" | "starters" | "widgets" | "layout"> & {
+  readonly surfaceId: string;
+  readonly exploreIdeas?: boolean;
+  /** Every widget the turn makes, as its making stands, each time one starts or ends: the Host's build card. */
+  onBuild?(rows: readonly BuildRow[]): void;
+};
 
 export interface BuilderAgent {
   readonly systemPrompt: string;
@@ -229,6 +241,9 @@ interface Submission {
   readonly held: Set<"intent" | "starters">;
   /** A plan's widgets that were not made, and why: the Host tells the author. */
   readonly dropped: { readonly name: string; readonly problem: string }[];
+  /** Every widget asked this turn, as its making stands. */
+  readonly rows: BuildRow[];
+  onBuild?(rows: readonly BuildRow[]): void;
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -292,7 +307,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   async function makeWidget(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
     instructions: string, revise: Widget | undefined, have: readonly Widget[],
-  ): Promise<{ readonly widget: Widget; readonly said: string } | { readonly problem: string }> {
+  ): Promise<{ readonly widget: Widget; readonly said: string; readonly measure?: SourceMeasure; readonly advised?: readonly SourceFlag[] } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the widget is made.
@@ -308,7 +323,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         instructions, schema: await schema.describe(instructions), mapState: await session.describeState(),
         surfaceId: "builder-widget", have, ...(revise ? { revise } : {}),
       });
-      return outcome.widget ? { widget: outcome.widget, said: outcome.text } : { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
+      if (!outcome.widget) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
+      return { widget: outcome.widget, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}) };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
       return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
@@ -389,6 +405,16 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       let resolve!: (key: string | undefined) => void;
       return { promise: new Promise<string | undefined>((done) => (resolve = done)), resolve: (key: string | undefined) => resolve(key) };
     });
+    // A row each, in the order asked, after the turn's earlier ones; each set as its widget's making ends.
+    const first = submission.rows.length;
+    submission.rows.push(...asked.map(({ name, key, instructions }): BuildRow => ({
+      state: "making", name: name ?? have.find((widget) => widget.key === key)?.title ?? shortName(instructions),
+    })));
+    const setRow = (index: number, row: BuildRow) => {
+      submission.rows[first + index] = row;
+      submission.onBuild?.([...submission.rows]);
+    };
+    submission.onBuild?.([...submission.rows]);
     const made = await Promise.all(asked.map(async ({ instructions, key: revised }, index) => {
       try {
         return await makeOne(instructions, revised, index, (key) => writtenKeys[index]!.resolve(key));
@@ -399,6 +425,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     async function makeOne(instructions: string, revised: string | undefined, index: number, wrote: (key: string) => void) {
       const outcome = await makeWidget({ ...map!, port: port! }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) {
+        setRow(index, { state: "notMade", name: submission.rows[first + index]!.name, problem: outcome.problem });
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
         dropped?.push({ name: asked[index]!.name ?? instructions, problem: outcome.problem });
         return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
@@ -430,6 +457,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       wrote(widget.key);
       if (shared && !paneStarted.has(shared)) paneStarted.set(shared, widget.key);
       const opens = layoutKeys(written.layout).includes(widget.key);
+      const flags = outcome.measure?.flags ?? [];
+      const fixed = (outcome.advised ?? []).filter((flag) => !flags.includes(flag));
+      setRow(index, flags.length > 0 || fixed.length > 0
+        ? { state: flags.length > 0 ? "flagged" : "fixed", name: widget.title, key: widget.key, opens, fixed, flags }
+        : { state: "made", name: widget.title, key: widget.key, opens });
       return {
         ...outcome,
         line: [
@@ -822,7 +854,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         options.onCalled?.(OFFER_IDEAS, ideas.length ? `Offered ${ideas.length} app direction(s).` : "Asked for more context.");
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
-      const submission: Submission = { surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false };
+      const submission: Submission = {
+        surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [],
+        ...(turn.onBuild ? { onBuild: turn.onBuild } : {}),
+      };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({
         ...turn, map, ...parts, elsewhere: map !== null && parts.intent !== "" && writtenFor !== map.itemId,

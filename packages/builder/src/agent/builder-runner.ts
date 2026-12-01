@@ -39,7 +39,9 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
-import { changeCard, changeState, createChanges, sameParts, UNDO_CHANGE_ACTION, type ChangeCard } from "./builder-changes.js";
+import {
+  buildCard, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, createChanges, sameParts, SHOW_WIDGET_ACTION, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard,
+} from "./builder-changes.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, planState, planText, type Plan } from "./builder-plan.js";
@@ -70,6 +72,8 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
   };
   /** Other… on a question card: the author answers in their own words, so the page focuses the composer. */
   onAnswerOther?(): void;
+  /** A build card's row: the page shows that widget in the Design view. */
+  onShowWidget?(key: string): void;
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
@@ -204,6 +208,33 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     return { id: surfaceId, view };
   }
 
+  /**
+   * The turn's build card, drawn when its first widget starts and kept current as each one's making ends; once the
+   * turn ends, it is the turn's change.
+   */
+  function startBuild(): { readonly onBuild: (rows: readonly BuildRow[]) => void; readonly drawn: () => { readonly surfaceId: string; readonly view: S } | undefined } {
+    let drawn: { surfaceId: string; view: S } | undefined;
+    let rows: readonly BuildRow[] = [];
+    return {
+      drawn: () => drawn,
+      onBuild(next) {
+        rows = next;
+        if (drawn) {
+          drawn.view.ingest(buildRows(drawn.surfaceId, rows));
+          return;
+        }
+        changeCards += 1;
+        const surfaceId = `builder-change-${changeCards}`;
+        const view = options.createSurface();
+        view.ingest(buildCard(catalog, rows, surfaceId));
+        surfaces.set(surfaceId, view);
+        drawn = { surfaceId, view };
+        // The rows as they stand when the next turn reads them.
+        append({ kind: "assistant", text: "", surface: { id: surfaceId, view, get dialogueText() { return buildText(rows); } } });
+      },
+    };
+  }
+
   async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "exploreIdeas"> = {}): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
@@ -225,6 +256,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const surfaceId = `builder-${turns}`;
     setBusy(true);
     const before = draft.get();
+    const build = startBuild();
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
       if (agent?.model !== connection.model) {
@@ -234,7 +266,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const latest = latestPlan();
       const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
       const outcome = await agent.agent.generate({
-        userText: text, history, surfaceId, ...context, ...(plan ? { plan } : {}), ...(sourceMap && read.has(sourceMap) ? { read: true } : {}),
+        userText: text, history, surfaceId, onBuild: build.onBuild, ...context, ...(plan ? { plan } : {}), ...(sourceMap && read.has(sourceMap) ? { read: true } : {}),
       });
       if (outcome.read && sourceMap) read.add(sourceMap);
       let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
@@ -254,7 +286,16 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           surface = { id: surfaceId, view, dialogueText: planText(outcome.plan, false), foldable: false };
         } else surface = { id: surfaceId, view };
       }
-      // A turn's writes are one change; its card goes with the turn's words when the turn drew nothing else.
+      // A turn's writes are one change: on its build card, when it made widgets; otherwise its own card, which goes with
+      // the turn's words when the turn drew nothing else.
+      const card = build.drawn();
+      if (card) {
+        const after = draft.get();
+        if (sameParts(before, after)) card.view.ingest(builtNothing(card.surfaceId));
+        else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }));
+        if (outcome.text || surface) append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });
+        return;
+      }
       const changed = changeSurface({ label: "Changed", before, after: draft.get() });
       if (changed && !surface) {
         append({ kind: "assistant", text: outcome.text, surface: changed });
@@ -312,6 +353,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           card.chosen[q] = c;
           refreshCards();
         } else if (allChosen(card.asked, card.chosen)) await runTurn(answersText(card.asked, card.chosen as number[]));
+        return;
+      }
+      if (name === SHOW_WIDGET_ACTION) {
+        if (typeof context["key"] === "string" && context["key"] && draft.get().widgets.some((widget) => widget.key === context["key"])) options.onShowWidget?.(context["key"]);
         return;
       }
       if (name === UNDO_CHANGE_ACTION) {
