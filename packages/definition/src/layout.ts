@@ -8,7 +8,7 @@
  */
 
 import {
-  AppDefinitionError, EDGE_SIDES, MAP_CORNERS, NEW_PANE, type EdgeSide, type LayoutController, type LayoutEdgePane, type LayoutMap, type LayoutNode, type LayoutTabs,
+  AppDefinitionError, EDGE_SIDES, MAP_CORNERS, NEW_PANE, type EdgeSide, type LayoutController, type LayoutEdgePane, type LayoutMap, type LayoutNode, type LayoutSplit, type LayoutTabs,
   type MapCorner, type Widget,
 } from "./app-definition.js";
 
@@ -618,6 +618,56 @@ export function describeLayout(layout: LayoutNode | undefined, name: (key: strin
     return `${node.split}(${node.parts.map(part).join(", ")})${share}`;
   };
   return grid(layout ? part(layout) : "map");
+}
+
+/**
+ * Where `key` sits, in the Host's few words for an author: on demand; in a side pane, with whom, and whether it opens
+ * folded; on the map at a corner; or in the grid, on which side of the map, in a pane or as a tab with whom, and next to
+ * which panel when its own group is split from another's. `name` says another panel's name.
+ */
+export function placeOf(layout: LayoutNode | undefined, key: string, name: (key: string) => string = (other) => `“${other}”`): string {
+  const others = (keys: readonly string[]) => keys.filter((each) => each !== key).map(name).join(", ");
+  const edge = edgeOf(layout, key);
+  if (edge) {
+    const with_ = others(edge.keys);
+    return `${edge.side === "left" ? "Left" : "Right"} side pane${with_ ? ` with ${with_}` : ""}${edge.collapsed ? ", folded" : ""}`;
+  }
+  const controller = controllersOf(layout).find((each) => each.keys.includes(key));
+  if (controller) {
+    const with_ = others(controller.keys);
+    return `On the map, ${controller.corner.replace("-", " ")}${with_ ? `, with ${with_}` : ""}`;
+  }
+  // The path from the root to the group holding it: each split, and which of its parts leads there.
+  const path: { readonly split: LayoutSplit; readonly index: number }[] = [];
+  const find = (node: LayoutNode): LayoutTabs | undefined => {
+    if ("tabs" in node) return node.tabs.includes(key) ? node : undefined;
+    if ("map" in node) return undefined;
+    for (const [index, part] of node.parts.entries()) {
+      path.push({ split: node, index });
+      const found = find(part);
+      if (found) return found;
+      path.pop();
+    }
+    return undefined;
+  };
+  const group = layout ? find(layout) : undefined;
+  if (!group) return "On demand";
+  const hasMap = (node: LayoutNode): boolean => "map" in node || ("split" in node && node.parts.some(hasMap));
+  const side = (split: LayoutSplit, from: number, to: number) => split.split === "row" ? (to > from ? "right of" : "left of") : (to > from ? "below" : "above");
+  // On which side of the map: in the deepest split holding both.
+  const common = [...path].reverse().find(({ split }) => split.parts.some(hasMap));
+  const words = [common ? `${side(common.split, common.split.parts.findIndex(hasMap), common.index)} the map` : "Beside the map"];
+  // Next to which panel, when its group is split from another's below that.
+  const own = path.at(-1);
+  if (own && own !== common) {
+    const neighbour = own.split.parts[own.index === 0 ? 1 : own.index - 1];
+    const first = neighbour && "tabs" in neighbour ? neighbour.tabs[0] : undefined;
+    if (first) words.push(`${side(own.split, own.index === 0 ? 1 : own.index - 1, own.index)} ${name(first)}`);
+  }
+  if (group.pane) words.push(`in a pane with ${others(group.tabs)}`);
+  else if (group.tabs.length > 1) words.push(`a tab with ${others(group.tabs)}`);
+  const text = words.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** What each place a panel can go is, told to whoever places panels; which fits is theirs to choose for each app. `at` names how. */

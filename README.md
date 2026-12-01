@@ -37,7 +37,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously.
-- **The app** opens with the map's layers and its starters, drawn by the Host with no model
+- **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
   call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `setLayerVisibility` (show, hide, or show only some layers),
   `openMapTool` (the legend or the layer list), and `findPlace` where the portal has a geocoder. A query can

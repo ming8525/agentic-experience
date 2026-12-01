@@ -43,7 +43,7 @@ import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import {
   buildCard, buildFixes, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, createChanges, REMOVE_FLAGGED_ACTION, sameParts, SHOW_WIDGET_ACTION,
-  TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedWidget,
+  placeIn, TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedWidget,
 } from "./builder-changes.js";
 import type { Widget } from "@agentic-workspace/definition/app-definition.js";
 import { widgetsKept } from "@agentic-workspace/definition/layout.js";
@@ -229,11 +229,15 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   function startBuild(): {
     readonly onBuild: (rows: readonly BuildRow[]) => void;
     readonly drawn: () => { readonly surfaceId: string; readonly view: S; readonly rows: readonly BuildRow[] } | undefined;
+    /** The turn ended: each made row says where its widget sits now. */
+    readonly settle: (place: (key: string) => string) => void;
   } {
     let drawn: { surfaceId: string; view: S } | undefined;
     let rows: readonly BuildRow[] = [];
+    let placed: ((key: string) => string) | undefined;
     return {
       drawn: () => drawn && { ...drawn, rows },
+      settle: (place) => { placed = place; },
       onBuild(next) {
         rows = next;
         if (drawn) {
@@ -247,7 +251,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         surfaces.set(surfaceId, view);
         drawn = { surfaceId, view };
         // The rows as they stand when the next turn reads them.
-        append({ kind: "assistant", text: "", surface: { id: surfaceId, view, get dialogueText() { return buildText(rows); } } });
+        append({ kind: "assistant", text: "", surface: { id: surfaceId, view, get dialogueText() { return buildText(rows, placed); } } });
       },
     };
   }
@@ -309,7 +313,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       if (card) {
         const after = draft.get();
         if (sameParts(before, after)) card.view.ingest(builtNothing(card.surfaceId));
-        else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }));
+        else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }, card.rows));
+        // Where each sits as the turn left it; one later moved is the next change's to say.
+        const settled = { widgets: after.widgets, layout: after.layout };
+        build.settle((key) => placeIn(settled, key));
         const flagged = card.rows.flatMap((row) => {
           const made = row.state === "flagged" ? after.widgets.find((widget) => widget.key === row.key) : undefined;
           return made && row.state === "flagged" ? [{ key: row.key, title: made.title, flags: row.flags, made }] : [];

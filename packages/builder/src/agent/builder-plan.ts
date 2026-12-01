@@ -11,8 +11,8 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { checkStarters, MAX_OPEN_WIDGETS, tooManyOpen, type LayoutNode, type LayoutTabs, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, checkPanes, controllersOf, describeLayout, edgeOf, sharedPaneAt, widgetAdded, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkStarters, MAX_OPEN_WIDGETS, tooManyOpen, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { checkPanelAt, checkPanes, describeLayout, placeOf, sharedPaneAt, widgetAdded, withPanel } from "@agentic-workspace/definition/layout.js";
 
 export const PROPOSE_PLAN_TOOL = "proposePlan";
 export const BUILD_PLAN_ACTION = "buildPlan";
@@ -44,33 +44,6 @@ export interface Plan {
 }
 
 const quoted = (name: string) => `“${name}”`;
-
-/**
- * Where a widget sits in the plan's whole layout, in the Host's words: in an edge pane, with whom and whether it opens
- * expanded; in a controller and its place; in a pane with whom; tabbed with whom; or a plain panel and where its `at` put it. Read from the layout, as a later widget may make
- * an earlier one's group a pane.
- */
-function whereOf(layout: LayoutNode | undefined, name: string, at: Readonly<Record<string, unknown>> | undefined): string {
-  const others = (keys: readonly string[]) => keys.filter((key) => key !== name).map(quoted).join(", ");
-  const edge = edgeOf(layout, name);
-  if (edge) {
-    const with_ = others(edge.keys);
-    return `In the ${edge.side} pane${with_ ? `, with ${with_}` : ""}; it opens ${edge.collapsed ? "collapsed" : "expanded"}`;
-  }
-  const controller = controllersOf(layout).find((each) => each.keys.includes(name));
-  if (controller) {
-    const with_ = others(controller.keys);
-    return `In a controller, ${controller.corner.replace("-", " ")}${with_ ? `, with ${with_}` : ""}`;
-  }
-  const group = (node: LayoutNode | undefined): LayoutTabs | undefined => !node || "map" in node ? undefined
-    : "tabs" in node ? (node.tabs.includes(name) ? node : undefined) : node.parts.map(group).find(Boolean);
-  const tabs = group(layout);
-  if (tabs?.pane) return `In a pane with ${others(tabs.tabs)}`;
-  if (tabs && tabs.tabs.length > 1) return `Tabbed with ${others(tabs.tabs)}`;
-  if (!at || typeof at["side"] !== "string") return "Plain panel";
-  const side = ({ left: "left of", right: "right of", top: "above", bottom: "below" } as Record<string, string>)[at["side"]] ?? at["side"];
-  return `Plain panel, ${side} ${at["of"] === "map" ? "the map" : quoted(String(at["of"]))}`;
-}
 
 /** A stand-in widget for laying a plan out: only its key counts. */
 const standIn = (name: string): Widget => ({ key: name, title: name, purpose: name, queries: [{ id: "r1", args: {} }], ui: "root = Text(\"\")" });
@@ -123,7 +96,7 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
   checkPanes(laid.layout, "The plan's layout");
   return {
     id, mapId, intent: intent.trim(), starters: questions, layout: describeLayout(laid.layout, quoted),
-    widgets: planned.map((widget) => ({ ...widget, where: whereOf(laid.layout, widget.name, widget.at) })),
+    widgets: planned.map((widget) => ({ ...widget, where: placeOf(laid.layout, widget.name, quoted) })),
   };
 }
 
@@ -137,17 +110,16 @@ export function planText(plan: Plan, built: boolean): string {
 }
 
 const CARD = `label = Text("Plan", "caption")
-intent = Field("What it is for", $/plan/intent)
-widget = Column([widgetShows, widgetWhere])
-widgetShows = Field($name, $shows)
-widgetWhere = Text($where, "caption")
+intent = Text($/plan/intent)
+widget = ListItem(title=$name, subtitle=formatString("${"$"}{shows} · ${"$"}{where}"))
 opensWith = Text("Opens with", "caption")
-widgets = Column(_template($/plan/widgets, widget))
-layout = Field("Layout", $/plan/layout)
-starters = Field("Starters", $/plan/starters)
+widgets = List(_template($/plan/widgets, widget))
+startersLabel = Text("Starters", "caption")
+starter = Text($text)
+starters = List(_template($/plan/starters, starter))
 build = Button(Text("${BUILD_PLAN_LABEL}"), checks=[{condition: $/build/fresh, message: "Built."}, {condition: $/build/latest, message: "A newer plan replaces this one."}, {condition: $/build/onMap, message: "Its map is not open."}, {condition: $/build/idle, message: "Wait for the builder to finish."}], action=Event("${BUILD_PLAN_ACTION}", {id: $/plan/id}))
 actions = Row([build], justify="end")
-body = Column([label, intent, opensWith, widgets, layout, starters])
+body = Column([label, intent, opensWith, widgets, startersLabel, starters])
 root = ActionCard(body, actions)`;
 
 export interface PlanButton {
@@ -163,7 +135,7 @@ export interface PlanButton {
 export function planCard(catalog: ComposedCatalog<ComponentApi>, plan: Plan, surfaceId: string): AgentToRendererMessage[] {
   const dataModel = {
     plan: {
-      id: plan.id, intent: plan.intent, layout: plan.layout, starters: plan.starters.join(" · ") || "None",
+      id: plan.id, intent: plan.intent, starters: plan.starters.map((text) => ({ text: `“${text}”` })),
       widgets: plan.widgets.map(({ name, shows, where }) => ({ name, shows, where })),
     },
     build: { fresh: true, latest: true, onMap: true, idle: true } satisfies PlanButton,

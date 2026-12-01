@@ -356,6 +356,29 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     return () => { unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
   }, [api, workspace]);
 
+  // A panel shown again is marked a moment, so asking for one already in view still answers.
+  useEffect(() => {
+    let seen = workspace.getState().focus?.seq ?? 0, frame = 0;
+    const mark = () => {
+      const focus = workspace.getState().focus;
+      if (!focus?.shown || focus.seq === seen) return;
+      seen = focus.seq;
+      cancelAnimationFrame(frame);
+      // Twice: once for dockview or the pane to bring it forward, once for React to draw it there.
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+        const shown = document.querySelector<HTMLElement>(`.workspace-panel[data-panel="${CSS.escape(focus.key)}"]`);
+        if (!shown) return;
+        shown.scrollIntoView({ block: "nearest" });
+        shown.classList.remove("workspace-panel-shown");
+        void shown.offsetWidth;
+        shown.classList.add("workspace-panel-shown");
+        shown.addEventListener("animationend", () => shown.classList.remove("workspace-panel-shown"), { once: true });
+      }); });
+    };
+    const unsubscribe = workspace.subscribe(mark);
+    return () => { unsubscribe(); cancelAnimationFrame(frame); };
+  }, [workspace]);
+
   // Read after the user's own hand — a drag, a resize, a close — never after the Host placed or arranged something.
   useEffect(() => {
     const root = element.current;
