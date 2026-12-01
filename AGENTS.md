@@ -214,6 +214,6 @@ sign-in, model and services stubbed.
 - Never claim it runs or tests pass without running them.
 - Chrome and Host-drawn text are English; the app's conversation follows the user's language.
 - Commit or open a PR only when asked: target `develop`, end messages and PR bodies with `Generated
-  with AI`, use the `merrickhan` GitHub account. After a merge, sync `develop`, delete the branch,
+  with AI`, use the `ming8525` GitHub account. After a merge, sync `develop`, delete the branch,
   start the next one.
 - Never commit `e2e/zz-live-*` scratch scripts or credentials; never change sharing to pass a run.
