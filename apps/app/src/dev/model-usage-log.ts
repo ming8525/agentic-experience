@@ -13,11 +13,15 @@
  * `.refusals`: the Host's reasons, which may name the map's fields and values,
  * one console line each. And on `.longReplies`, each tool reply longer than
  * `LONG_REPLY_CHARACTERS` (its tool and length only), a console warning each:
- * a bound the map session missed. `.clear()` empties all three.
+ * a bound the map session missed. And on `.measures`, each widget the widget
+ * agent made, measured on the results it opened with
+ * (`core/model/widget-measures.ts`): rows, distinct values, nulls and flags, a
+ * console line each when flagged. `.clear()` empties all four.
  */
 
 import { LONG_REPLY_CHARACTERS, watchLongReplies, watchModelUsage, type LongReply, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
+import { watchWidgetMeasures, type WidgetMeasured } from "@agentic-workspace/core/model/widget-measures.js";
 
 /** Entries kept: enough for a long session, bounded so it never grows without end. */
 const KEPT = 2_000;
@@ -26,10 +30,12 @@ export function installModelUsageLog(): void {
   const entries: (ModelUsage & { readonly at: string })[] = [];
   const refusals: (Refusal & { readonly at: string })[] = [];
   const longReplies: (LongReply & { readonly at: string })[] = [];
+  const measures: (WidgetMeasured & { readonly at: string })[] = [];
   const log = {
     entries,
     refusals,
     longReplies,
+    measures,
     table: () => console.table(entries),
     summary: () => {
       const by = new Map<string, { requests: number; failed: number; input: number; cached: number; output: number }>();
@@ -45,7 +51,7 @@ export function installModelUsageLog(): void {
       }
       console.table(Object.fromEntries([...by].map(([key, row]) => [key, { ...row, cachedShare: row.input ? Math.round((100 * row.cached) / row.input) / 100 : 0 }])));
     },
-    clear: () => { entries.length = 0; refusals.length = 0; longReplies.length = 0; },
+    clear: () => { entries.length = 0; refusals.length = 0; longReplies.length = 0; measures.length = 0; },
   };
   (window as unknown as { modelUsage: typeof log }).modelUsage = log;
   watchModelUsage((usage) => {
@@ -65,5 +71,10 @@ export function installModelUsageLog(): void {
     longReplies.push({ ...reply, at: new Date().toISOString() });
     if (longReplies.length > KEPT) longReplies.shift();
     console.warn(`[long reply] ${reply.conversation ?? "?"}/${reply.agent ?? "?"} ${reply.tool}: ${reply.characters} characters (over ${LONG_REPLY_CHARACTERS})`);
+  });
+  watchWidgetMeasures((measured) => {
+    measures.push({ ...measured, at: new Date().toISOString() });
+    if (measures.length > KEPT) measures.shift();
+    if (measured.flags.length > 0) console.debug(`[measured] widget ${measured.key}: ${measured.flags.join(", ")}`);
   });
 }

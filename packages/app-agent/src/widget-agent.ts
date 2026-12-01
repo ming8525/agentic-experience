@@ -9,6 +9,9 @@
  * an app, so it is cached. The call is refused unless the source kernel
  * captures a widget from it that holds on any day (`source.ts`). Its session is
  * still, so the tools that change the map are not offered.
+ *
+ * Each widget made is measured on the results it opened with (`measureSource`)
+ * and reported, only while someone listens (`core/model/widget-measures.ts`).
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -16,7 +19,8 @@ import {
   MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, WIDGET_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { resultId } from "@agentic-workspace/map/results.js";
-import { captureWidget, openSource } from "./source.js";
+import { reportWidgetMeasure, widgetMeasuresWatched } from "@agentic-workspace/core/model/widget-measures.js";
+import { captureWidget, measureOpened, openSource } from "./source.js";
 import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
 import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./widget-prompt.js";
 
@@ -126,6 +130,7 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
           const icon = meta.icon ?? request.revise?.icon;
           const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) }, session);
           if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+          if (widgetMeasuresWatched()) reportWidgetMeasure({ key: taken.widget.key, title: taken.widget.title, ...measureOpened(made, session) });
           return { messages: made.messages, ui: made.ui, widget: taken.widget };
         },
         acceptedReply: (made) => `Widget "${made.widget.key}" accepted.`,
