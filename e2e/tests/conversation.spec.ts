@@ -18,6 +18,11 @@ async function openMap(page: Page, options: StubOptions, catalogs?: string): Pro
   return stubs;
 }
 
+/** The builder's app card, the Host's, and one of its values by label: a part of the app, or a widget by its title. */
+const appCard = (page: Page) => page.locator('[data-surface="builder-app"]');
+const cardValue = (page: Page, label: string) => appCard(page).locator(".a2ui-field")
+  .filter({ has: page.locator(".a2ui-field-label").getByText(label, { exact: true }) }).locator(".a2ui-field-value");
+
 async function ask(page: Page, text: string): Promise<void> {
   await page.getByRole("textbox", { name: "Ask about this map" }).fill(text);
   await page.getByRole("button", { name: "Send" }).click();
@@ -798,7 +803,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   await ask.fill("Show the cases per type beside the map."); await ask.press("Enter");
   // The turn ends on the widget written: the app's assistant's sentence and the change's card, with no reply of the builder's.
   await expect(builder.getByText("Cases per type, most first.")).toBeVisible();
-  await expect(builder.getByText("Widgets: “Cases per type”")).toBeVisible();
+  await expect(cardValue(page, "Cases per type")).toHaveText("Opens with the app");
   await expect(builder.getByRole("button", { name: "Undo" })).toBeVisible();
   // The app's assistant was given the instructions, not the builder's conversation.
   const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
@@ -874,11 +879,9 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   // Closed: it no longer opens with the app, and is on demand, not deleted; made with no model, it still opens.
   await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
   // Said in the app's summary beside the conversation: Design's workspace has the whole width.
-  const onDemand = page.locator(".builder-conversation").getByRole("group", { name: "Widgets on demand" });
-  await expect(onDemand).toContainText("On demand: “Cases per type”");
-  await expect(onDemand).toContainText("Closed in Design, a widget stays in the app, on demand");
-  await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Cases per type");
-  await expect(onDemand.locator('li[data-widget="types"]')).toContainText("Opens");
+  const onDemand = appCard(page).getByRole("button", { name: "Put back" });
+  await expect(appCard(page)).toContainText("On demand: the app's assistant opens one when it answers a question.");
+  await expect(cardValue(page, "Cases per type")).toHaveText("On demand; it opens");
   await expect(panelOf("types")).toHaveCount(0);
   await save.click();
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
@@ -926,7 +929,7 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
 
   // Put back in Design by hand, with no model: it opens with the app again, a change Save keeps.
   await live.click();
-  await onDemand.getByRole("button", { name: "Put back" }).click();
+  await onDemand.click();
   await expect(panelOf("types")).toContainText("BATTERY");
   await expect(onDemand).toHaveCount(0);
   await expect(save).toBeEnabled();
@@ -986,7 +989,8 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/build?app=crowded");
   const builder = page.locator(".builder-conversation");
-  await expect(builder.locator(".builder-summary-folded")).toHaveText("Shown as tabs here for lack of room: “below-1” · “below-2”. Dragging here saves what is shown.");
+  for (const below of ["below-1", "below-2"]) await expect(cardValue(page, below)).toHaveText("Opens with the app; shown as a tab here for lack of room");
+  await expect(appCard(page).getByText("Dragging a tab here saves what is shown.")).toBeVisible();
   await page.locator(".dv-tab").filter({ hasText: "below-2" }).click();
   await expect(panelOf("below-2")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
@@ -1268,7 +1272,7 @@ function layoutKeysOf(layout: unknown): string[] {
   return !node ? [] : node.tabs ? [...node.tabs] : (node.parts ?? []).flatMap(layoutKeysOf);
 }
 
-test("map ideas support both typed references and a choice the builder takes up, asking with choices of its own", async ({ page }) => {
+test("map ideas support both typed references and a choice the builder takes up, asking the author's decisions on the Host's card", async ({ page }) => {
   const ideas = "Explore app ideas";
   const directions = [
     { title: "Community meeting prep", description: "Help residents discuss recorded incidents in their neighborhood.", shows: ["Incidents per type", "Incidents by year", "Incidents by hour", "Busiest blocks", "Arrest share"] },
@@ -1277,11 +1281,11 @@ test("map ideas support both typed references and a choice the builder takes up,
   const stubs = await stub(page, { privateMap: true, model: [
     { call: "offerAppIdeas", args: { ideas: directions, question: "Which direction would you like to explore?" } },
     { say: "What would community workers want to look up in an individual report?" },
-    { call: "send_ui", args: { say: "Who will open it first?", ui: [
-      'root = Column([residents, organizers])',
-      'residents = ChoiceRow("Residents", "Starters ask about their own neighborhood.", true, Event("ask", {text: "Residents"}))',
-      'organizers = ChoiceRow("Organizers", "Starters compare areas ahead of a meeting.", true, Event("ask", {text: "Organizers"}))',
-    ].join("\n") } },
+    { call: "askAuthor", args: { say: "Two things are yours to decide.", questions: [
+      { question: "Who will open it first?", recommended: { title: "Residents", means: "Starters ask about their own neighborhood." }, others: [{ title: "Organizers", means: "Starters compare areas ahead of a meeting." }] },
+      { question: "What should it open with?", recommended: { title: "Incidents by type", means: "A breakdown beside the map." }, others: [{ title: "Latest incidents", means: "A list of the newest records." }] },
+    ] } },
+    { say: "Planning it for residents." },
   ] });
   await seedCredential(page);
   await page.goto("/build");
@@ -1335,18 +1339,33 @@ test("map ideas support both typed references and a choice the builder takes up,
   await page.setViewportSize({ width: 390, height: viewport.height });
   await choices.getByRole("button", { name: directions[1]!.title }).click({ trial: true }); // The last choice remains reachable without unfolding.
   await first.press("Enter");
-  await expect(builder.getByText("Who will open it first?")).toBeVisible();
-  await expect(builder.locator('[data-surface="builder-3"]').getByRole("button", { name: "Residents", exact: true }))
-    .toHaveAccessibleDescription("Starters ask about their own neighborhood.");
+  await expect(builder.getByText("Two things are yours to decide.")).toBeVisible();
+  const asked = builder.locator('[data-surface="builder-3"]');
+  await expect(asked.getByText("Who will open it first?")).toBeVisible();
+  await expect(asked.getByRole("button", { name: "Residents (recommended)", exact: true })).toHaveAccessibleDescription("Starters ask about their own neighborhood.");
   await expect(builder.locator(".chat-user").last()).toHaveText(directions[0]!.title);
   const selection = stubs.modelRequests[2]!.body;
   expect(selection.tools?.some(tool => tool.name === "writeApp")).toBe(true); // A choice is the author's answer to the one builder.
   expect(JSON.stringify(selection.input)).toContain(`1. ${directions[0]!.title}: ${directions[0]!.description}`);
   await expect(preview).toHaveCount(0);
   await page.setViewportSize(viewport);
+  // Other… is the author's own words: the composer, with no model.
+  await asked.getByRole("button", { name: "Other…" }).click();
+  await expect(input).toBeFocused();
+  const send = asked.getByRole("button", { name: "Send answers" });
+  await asked.getByRole("button", { name: "Organizers", exact: true }).click();
+  await expect(asked.getByText("Your answer: Organizers")).toBeVisible();
+  await expect(send).toBeDisabled();
+  await asked.getByRole("button", { name: "Incidents by type (recommended)", exact: true }).click();
+  expect(stubs.modelRequests).toHaveLength(3);
+  await send.click();
+  await expect(builder.locator(".chat-user").last()).toHaveText("Who will open it first? Organizers\nWhat should it open with? Incidents by type");
+  await expect(builder.getByText("Planning it for residents.")).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(4);
+  await expect(asked.getByRole("button", { name: "Residents (recommended)", exact: true })).toBeDisabled();
   await choose(ITEM_ID);
   await expect(first).toBeDisabled();
-  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.modelRequests).toHaveLength(4);
 });
 
 test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
@@ -1496,7 +1515,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(page.getByRole("button", { name: /^Apply/ })).toHaveCount(0);
   expect(await sameView!.evaluate((element) => element.isConnected)).toBe(true);
   expect(itemReads(), "Design reuses the map already opened for browsing").toBe(beforeWrite);
-  await expect(page.locator(".builder-summary-intent")).toHaveText(longPurpose);
+  await expect(cardValue(page, "What it is for")).toHaveText(longPurpose);
   await expect(save).toBeEnabled();
 
   // The write's change is long: on a narrow screen it folds, its Undo still in sight.
@@ -1549,7 +1568,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await page.locator('[data-surface="builder-change-2"]').getByRole("button", { name: "Undo" }).click();
   await change.getByRole("button", { name: "Undo" }).click();
   await expect(change.getByRole("button", { name: "Undone" })).toBeDisabled();
-  await expect(page.locator(".builder-summary-intent")).toHaveCount(0);
+  await expect(appCard(page)).toHaveCount(0);
   await expect(preview).toHaveCount(0);
   await expect(browsing.locator(".esri-view-surface")).toBeVisible();
   await expect(save).toBeDisabled();
@@ -1564,7 +1583,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await picker.getByRole("button", { name: "Open" }).click();
   const moved = page.locator('[data-surface="builder-map-1"]');
   await expect(moved.getByText("“ChicagoCr”: no Arrest.")).toBeVisible();
-  await expect(page.locator(".builder-summary-elsewhere")).toBeVisible();
+  await expect(appCard(page).getByText("Written for another map: keep it for this one, or rewrite it, in the conversation.")).toBeVisible();
   await expect(save).toBeDisabled();
   await expect(preview).toHaveCount(0);
   await moved.getByRole("button", { name: "Keep it for this map" }).click();
@@ -1670,7 +1689,7 @@ test("an author changes an app from one selected answer, retries its question an
   await expect(undo, "undone only while the app is as the change left it").toBeDisabled();
   await editTitle.fill(title);
   await expect(undo).toBeEnabled();
-  await expect(builder.locator(".builder-summary-intent")).toHaveText(intent);
+  await expect(cardValue(page, "What it is for")).toHaveText(intent);
   await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
   await enterPreview.click();
   await expect(previewAsk).toHaveValue("");

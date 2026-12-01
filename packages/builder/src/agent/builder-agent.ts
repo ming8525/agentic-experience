@@ -34,18 +34,16 @@
  * Widgets all written end the turn with the app's assistant's sentences: the
  * change's card shows what was written, so the builder has nothing to add.
  *
- * A turn ends in words, in a surface the model writes (`send_ui`, for a
- * question with choices; its buttons only ask), or in the app written whole
- * with every widget made, which its sentence came with (`endWhen`).
+ * A turn ends in words, in a card the Host draws (the author's questions,
+ * `askAuthor`, or a plan), or in the app written whole with every widget made,
+ * which its sentence came with (`endWhen`). The model writes no surface here.
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 
-import type { ComponentApi, ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
-import { createSendUi, sentenceOf, SurfaceRefusal, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { absolutePaths, componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
-import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
+import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
+import { sentenceOf, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
@@ -63,7 +61,8 @@ import {
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
-import { builderCatalog, builderQuestions } from "./builder-opening.js";
+import { builderCatalog } from "./builder-opening.js";
+import { ASK_AUTHOR_SCHEMA, ASK_AUTHOR_TOOL, checkQuestions, questionsCard, type AuthorQuestions } from "./builder-ask.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
 import { BUILD_PLAN_LABEL, checkAgainstPlan, checkPlan, MAX_PLAN_INTENT, MAX_PLAN_SHOWS, MAX_WIDGET_NAME, planCard, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
 import {
@@ -163,23 +162,6 @@ function widgetEntries(args: unknown): WidgetEntry[] {
   }) : [];
 }
 
-/** A builder surface's buttons ask: there is nothing else in the builder for them to do. */
-const onlyAsks: SurfaceCheck = (messages) => {
-  const other = [...new Set(eventNames(componentsOf(messages)).filter((name) => name !== ASK_ACTION))];
-  return other.length > 0
-    ? { reason: `a button's event is ${other.map((name) => `"${name}"`).join(", ")}, which nothing in the builder answers`,
-      advice: `A button here asks: Event("${ASK_ACTION}", {text: "<what the author would say>"}). To write the app, call ${WRITE_APP_TOOL}.` }
-    : undefined;
-};
-
-/** The Host puts no data into a builder surface, so a binding would draw nothing. */
-const noBindings: SurfaceCheck = (messages) => {
-  const paths = absolutePaths(componentsOf(messages));
-  return paths.length > 0
-    ? { reason: `the surface binds ${paths.join(", ")}, and there is no data to bind here`, advice: "Write every value as literal text." }
-    : undefined;
-};
-
 /** The definition being built, as the tools see it. */
 export interface BuilderDraft extends ChangeTarget {
   map(): BuilderMapContext | null;
@@ -201,12 +183,14 @@ export interface BuilderAgentOptions {
 
 export interface BuilderTurnOutcome {
   readonly text: string;
-  /** A surface to draw — the model's question, or the ideas — or empty when the turn answered in words. */
+  /** A surface to draw — the author's questions, a plan, or the ideas — or empty when the turn answered in words. */
   readonly surface: readonly AgentToRendererMessage[];
   readonly called: readonly string[];
   readonly ideas?: readonly AppIdea[];
   /** A new app's plan, drawn as the turn's surface. */
   readonly plan?: Plan;
+  /** The author's questions, drawn as the turn's surface. */
+  readonly questions?: AuthorQuestions;
   /** The turn read the open map's data. */
   readonly read?: boolean;
 }
@@ -238,6 +222,7 @@ interface Submission {
   readonly attempts: Attempts;
   readonly called: string[];
   plan?: Plan;
+  questions?: AuthorQuestions;
   /** The turn read the map's data, with a read that was not refused. */
   read?: boolean;
   /** The parts a widget not made held back this turn and not yet given again: until they are, Save waits. */
@@ -249,8 +234,7 @@ interface Submission {
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const { draft } = options;
   const catalog = options.catalog ?? builderCatalog();
-  const sendUi = createSendUi(builderQuestions.catalog, { macros: builderQuestions.macros, checks: [...builderQuestions.checks, onlyAsks, noBindings] });
-  const systemPrompt = buildBuilderSystemPrompt({ sendTool: sendUi.name, uiContract: sendUi.prompt });
+  const systemPrompt = buildBuilderSystemPrompt();
   const model = modelFor(options.model, options.connection, "a builder agent");
 
   /** What the author's activity line shows of a tool's reply: its first line. */
@@ -541,19 +525,28 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
 
   function buildAgent(turn: BuilderTurn, submission: Submission, reads: MapSession | undefined) {
     const { called } = submission;
-    const send = new ContractTool({
-      name: sendUi.name,
-      description: sendUi.description,
-      schema: sendUi.parameters as unknown as typeof ANY_ARGUMENTS,
+    const askAuthor = new ContractTool({
+      name: ASK_AUTHOR_TOOL,
+      description: "Asks the author the decisions you cannot reasonably make yourself, together, as a card: each question with the choice you recommend, shown first, and the others,"
+        + " and an Other… row for their own words. Writes nothing; ends your turn.",
+      schema: ASK_AUTHOR_SCHEMA as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
-        called.push(sendUi.name);
-        try {
-          submission.surface = sendUi.parse(args, turn.surfaceId);
-        } catch (error) {
-          return submission.attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
+        called.push(ASK_AUTHOR_TOOL);
+        let text: string;
+        if (submission.surface) text = `${ASK_AUTHOR_TOOL} was refused: this turn has already shown the author a card; your turn is over.`;
+        else {
+          try {
+            const asked = checkQuestions(args, turn.surfaceId.replace(/^builder-/, "q"));
+            submission.questions = asked;
+            submission.surface = questionsCard(catalog, asked, turn.surfaceId);
+            submission.said = sentenceOf(args) ?? "";
+            text = `The ${asked.questions.length === 1 ? "question is" : `${asked.questions.length} questions are`} shown to the author. Nothing is written; your turn is over.`;
+          } catch (error) {
+            text = submission.attempts.refuse(ASK_AUTHOR_TOOL, error);
+          }
         }
-        submission.said = sentenceOf(args);
-        return "Surface accepted and shown.";
+        report(ASK_AUTHOR_TOOL, text);
+        return text;
       },
     });
     const proposePlan = new ContractTool({
@@ -682,7 +675,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       },
     });
     const tools = [
-      send,
+      askAuthor,
       proposePlan,
       writeApp,
       arrangeWidgets,
@@ -853,7 +846,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
       return {
         text, surface: submission.surface ?? [], called: submission.called,
-        ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.read ? { read: true } : {}),
+        ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.questions ? { questions: submission.questions } : {}), ...(submission.read ? { read: true } : {}),
       };
     },
   };

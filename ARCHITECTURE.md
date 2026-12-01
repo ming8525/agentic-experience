@@ -84,7 +84,7 @@ the Host's. Panels and their layout belong to the current conversation and are c
 size, as in a narrow window, beside an opened chat or with many panels, it is drawn fitted, neighbouring panels made one tab group along the way it
 overflows (`fittedLayout`), again whenever the workspace is resized; what still cannot fit draws its least sizes smaller (`leastWithin`), so no part is pushed
 out of the workspace. A fold is only how the layout is drawn (`WorkspaceState.drawn`), never the layout: it unfolds once there is room, a turn is told both,
-and in Design the summary names the widgets shown as tabs only there. A click that only shows another tab of a folded group changes nothing; a drag is the
+and in Design the app card names the widgets shown as tabs only there. A click that only shows another tab of a folded group changes nothing; a drag is the
 hand's, and what it leaves, folds included, is the layout. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
@@ -161,6 +161,10 @@ Where a new panel goes without `at` is decided by the Host from its content, on 
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.
 
+Builder questions: the builder asks the author only what it cannot reasonably decide, with `askAuthor` (`builder-ask.ts`): one to three questions, each a
+recommended choice and one to three others, drawn by the Host as a card with an Other… row that focuses the composer. One question asks at a click; several
+are chosen one each, kept by the runner, and sent together in the Host's words. The builder's model has no `send_ui`: every builder surface is the Host's.
+
 Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
 (`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
 `setStarters`) refuse until the draft is written for the open map. A new widget opens where `draftWidget`'s `at` says, else where a new panel goes
@@ -169,9 +173,9 @@ held to `checkLayout`, and replies with the layout. Each builder turn is told th
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Live (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the Live toggle in the header (off is
 Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
-conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said in the app's summary above the builder's conversation (`MapApp`'s `design.onStatus`), each list folding: widgets being made, and each that fails, clear of the map. What the author's hand arranges in Design (a drag, a resize, a
+conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per widget: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize, a
 close) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a click inside a panel or the map is not. Closing a widget
-there makes it on demand, never deletes it (that is `removeWidget`): the summary lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
+there makes it on demand, never deletes it (that is `removeWidget`): the app card lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Live runs the app as a user would: a new
 conversation from the draft each time it is turned on, on the map as it opened, with the app's chat open in place of the builder's (`MapApp`'s `chatOpen`;
