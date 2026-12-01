@@ -72,8 +72,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   binds a result the conversation lacks is refused (also `tests/map-agent.test.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, or `Table.selected`, is refused (`a2ui/src/filter.ts`, `a2ui/src/table.ts`).
-- Host-drawn surfaces (opening, idea choices, plan, map and change cards) are fixed Express with data put
-  in, never spliced (idea choices: `tests/builder-agent.test.ts`; others no check yet).
+- Host-drawn surfaces (opening, idea choices, question, plan, map, change and app cards) are fixed Express with data
+  put in, never spliced; the builder's model writes no surface (idea choices, question and app cards:
+  `tests/builder-agent.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
   `app-agent/src/actions.ts`).

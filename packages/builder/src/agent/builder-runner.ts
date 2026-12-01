@@ -11,6 +11,12 @@
  * the runner answers without the model (`builder-changes.ts`); there is no step
  * between a write and the draft, and Save is the author's one confirmation.
  *
+ * The author's questions (`askAuthor`) are drawn as a card the runner keeps
+ * (`builder-ask.ts`): one question asks at a click; with several, each choice
+ * is kept here and Send answers sends them as one message, in the Host's
+ * words; Other… is the page's, focusing the composer. A card takes answers
+ * only until the next turn starts.
+ *
  * A new app's plan is drawn as a card with a Build this button the runner
  * answers (`builder-plan.ts`): the click marks the latest plan built and starts
  * the turn that writes it. Each turn is told the latest plan, and whether it
@@ -37,6 +43,7 @@ import { changeCard, changeState, createChanges, sameParts, UNDO_CHANGE_ACTION, 
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, planState, planText, type Plan } from "./builder-plan.js";
+import { allChosen, ANSWER_OTHER_ACTION, answersText, CHOOSE_ANSWER_ACTION, questionsState, questionsText, SEND_ANSWERS_ACTION, type AuthorQuestions } from "./builder-ask.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
@@ -61,6 +68,8 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
     /** Its buttons the page answers, such as opening the map picker, by action name. */
     readonly actions?: Readonly<Record<string, () => void>>;
   };
+  /** Other… on a question card: the author answers in their own words, so the page focuses the composer. */
+  onAnswerOther?(): void;
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
@@ -89,6 +98,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   // Plans drawn, by card; the latest is the one a turn is told of, and the only one that builds.
   let plans: { readonly plan: Plan; readonly surfaceId: string }[] = [];
   let built: string | undefined;
+  // Question cards drawn, with the choice taken for each question; a card takes answers until the next turn starts.
+  let asking: { readonly asked: AuthorQuestions; readonly surfaceId: string; readonly chosen: (number | undefined)[]; open: boolean }[] = [];
+  const askingOn = (surfaceId: string, id: unknown) => asking.find((card) => card.surfaceId === surfaceId && card.asked.id === id);
   const latestPlan = () => plans.at(-1);
   // The maps whose data this conversation read, which a plan is made from.
   let read = new Set<string>();
@@ -149,6 +161,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         fresh: built !== plan.id || (!draft.get().intent && draft.get().widgets.length === 0), latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle,
       }));
     }
+    for (const { asked, surfaceId, chosen, open } of asking) {
+      surfaces.get(surfaceId)?.ingest(questionsState(surfaceId, asked, chosen, open && idle));
+    }
     for (const state of changes.states(draft.get())) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
@@ -166,6 +181,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     offer = undefined;
     plans = [];
     built = undefined;
+    asking = [];
     read = new Set();
     transcript.clear();
   }
@@ -199,6 +215,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       opening = undefined;
     }
     append({ kind: "user", text });
+    // Whatever the author says next answers, or puts aside, every question card.
+    for (const card of asking) card.open = false;
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in again." });
       return;
@@ -228,6 +246,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           offer = { surfaceId, mapId: sourceMap, ideas: outcome.ideas };
           const dialogueText = offer.ideas.map((idea, i) => `${i + 1}. ${idea.title}: ${idea.description} ${ideaShows(idea)}`).join("\n");
           surface = { id: surfaceId, view, dialogueText, foldable: false };
+        } else if (outcome.questions) {
+          asking = [...asking, { asked: outcome.questions, surfaceId, chosen: outcome.questions.questions.map(() => undefined), open: true }];
+          surface = { id: surfaceId, view, dialogueText: questionsText(outcome.questions), foldable: false };
         } else if (outcome.plan) {
           plans = [...plans, { plan: outcome.plan, surfaceId }];
           surface = { id: surfaceId, view, dialogueText: planText(outcome.plan, false), foldable: false };
@@ -281,6 +302,18 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         await runTurn(BUILD_PLAN_LABEL);
         return;
       }
+      if (name === CHOOSE_ANSWER_ACTION || name === SEND_ANSWERS_ACTION || name === ANSWER_OTHER_ACTION) {
+        const card = askingOn(surfaceId, context["id"]);
+        if (!card?.open || transcript.getState().busy) return;
+        if (name === ANSWER_OTHER_ACTION) options.onAnswerOther?.();
+        else if (name === CHOOSE_ANSWER_ACTION) {
+          const q = context["q"], c = context["c"];
+          if (typeof q !== "number" || typeof c !== "number" || !card.asked.questions[q]?.choices[c]) return;
+          card.chosen[q] = c;
+          refreshCards();
+        } else if (allChosen(card.asked, card.chosen)) await runTurn(answersText(card.asked, card.chosen as number[]));
+        return;
+      }
       if (name === UNDO_CHANGE_ACTION) {
         if (transcript.getState().busy) return;
         const outcome = changes.undo(context, draft);
@@ -315,7 +348,11 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       }
       const asked = askedText(name, context);
       if (asked !== undefined) {
-        if (offer && surfaceId === offer.surfaceId) {
+        const card = asking.find((each) => each.surfaceId === surfaceId);
+        if (card) {
+          // A choice of a card's one question, while it takes answers.
+          if (card.open && card.asked.questions[0]?.choices.some((choice) => choice.title === asked)) await runTurn(asked);
+        } else if (offer && surfaceId === offer.surfaceId) {
           // A direction is the author's answer, on the map it was offered for; the dialogue already holds its description.
           if (offer.ideas.some(idea => idea.title === asked) && draft.map()?.itemId === offer.mapId) await runTurn(asked);
         } else await runTurn(asked);

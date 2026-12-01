@@ -14,7 +14,7 @@ import test from "node:test";
 
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_IDEAS_PROMPT } from "@agentic-workspace/builder/agent/builder-ideas.js";
-import { builderQuestions } from "@agentic-workspace/builder/agent/builder-opening.js";
+import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.js";
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
@@ -48,13 +48,13 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
-  const builderUi = createSendUi(builderQuestions.catalog, builderQuestions);
   // What a turn is told besides the map and the conversation: a widget to open, a panel to change.
   const widget = { key: "k", title: "", purpose: "", queries: [{ id: "r1", args: {} }], ui: "" };
   const panel: PanelSource = { key: "k", title: "", source: { queries: [{ id: "r1", args: {} }], ui: "", follows: ["filter"] }, held: new Map([["r1", "r1"]]) };
   const read = [
     APP_IDEAS_PROMPT,
-    buildBuilderSystemPrompt({ sendTool: builderUi.name, uiContract: builderUi.prompt }),
+    buildBuilderSystemPrompt(),
+    JSON.stringify(ASK_AUTHOR_SCHEMA),
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
     buildMapTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", widgets: { have: [widget] }, panels: [panel] }),
     JSON.stringify(answerSendParameters(sendUi, [widget], true)),

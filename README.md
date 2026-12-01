@@ -273,6 +273,13 @@ requests, widget agent 9.75 and 87k. The map kept 45–72% of the workspace's wi
 (`a84c703`) had broken the eval's read: it read before Design drew the widgets, and missed the grid (dockview keeps
 none of our classes on its root); no baseline above is affected.
 
+Questions and the app card, slice 1 (12-01, `feat/ask-author`, quick set only, not a baseline; the builder asks with
+`askAuthor`, the Host's card, and has no `send_ui`; the eval reads the app from the app card and answers a question card
+with its recommended choices): all 4 runs wrote an app and matched their plan, 3, 3, 6 and 6 widgets, none failed,
+unmade or flagged. One question card in four runs (chicago-analyst, one question, before its plan); the vague requests
+went straight to a plan. Builder requests 5, 5, 15 and 6: chicago-analyst read field values 13 times around its
+question (the slice 0 analyst mean was 8.5 requests), one run, to watch in the full set.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the

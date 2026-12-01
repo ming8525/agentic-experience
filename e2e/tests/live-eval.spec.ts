@@ -6,8 +6,9 @@
  * every case runs in that tab.
  *
  * Each case starts on a fresh /build, opens its map, and sends its request (or
- * takes the first idea). A turn that writes no app gets one fixed follow-up, so
- * every run ends written or says it did not. What is recorded is the process,
+ * takes the first idea). A question card is answered with its recommended
+ * choices, and a turn that writes no app gets one fixed follow-up, so every run
+ * ends written or says it did not. The app is read from the builder's app card. What is recorded is the process,
  * not quality: widgets set out and on demand and what each draws, the edge
  * panes (each side's and how it opens), grid panes and controllers (by
  * place) they are in (`containers`), the map's width share as it opens and
@@ -89,13 +90,13 @@ interface Refused { readonly agent?: string; readonly tool: string; readonly rea
 
 interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
 
-interface Measured { readonly key: string; readonly flags: readonly string[]; readonly results: readonly unknown[] }
+interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly results: readonly unknown[] }
 
 /** Each widget's last measure, as it was last made: a widget changed later is measured again. */
 async function measures(page: Page): Promise<Map<string, Measured>> {
   const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
-    return (log?.measures ?? []).map(({ key, flags, results }) => ({ key, flags, results }));
+    return (log?.measures ?? []).map(({ key, title, flags, results }) => ({ key, title, flags, results }));
   });
   return new Map(all.map((each) => [each.key, each]));
 }
@@ -201,13 +202,38 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
     if (await first.count() > 0) await turn(() => first.click());
   }
-  const written = () => builder.locator(".builder-summary-intent").count().then((count) => count > 0);
+  // The app card: shown once the app has an intent, each part and widget a labelled value.
+  const card = builder.locator('[data-surface="builder-app"]');
+  const written = () => card.count().then((count) => count > 0);
+  const cardFields = () => card.locator(".a2ui-field").evaluateAll((nodes) => nodes.map((node) => ({
+    label: node.querySelector(".a2ui-field-label")?.textContent ?? "", value: node.querySelector(".a2ui-field-value")?.textContent ?? "",
+  })));
+  /** The widgets on the card, each with how it opens. */
+  const widgetRows = async () => (await cardFields()).filter(({ value }) => /^(Opens with the app|Did not open|On demand)/.test(value));
+  // The latest question card, by its Other… row: answered with every recommended choice.
+  const questionCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Other…" }) });
+  const asked = { cards: 0, questions: 0, texts: [] as string[] };
   // The latest plan card, by its Build this button: the first is built, or changed once, then built.
   const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
   let changed: string | undefined;
   let plannedWidgets: number | undefined;
-  for (let round = 0; round < 4 && !(await written()); round += 1) {
+  for (let round = 0; round < 6 && !(await written()); round += 1) {
+    const questions = questionCards.last();
+    const recommended = questions.getByRole("button", { name: /\(recommended\)$/ });
+    if (await questionCards.count() > 0 && await recommended.first().isEnabled()) {
+      const count = await recommended.count();
+      asked.cards += 1;
+      asked.questions += count;
+      asked.texts.push((await questions.innerText()).replace(/\s*\n\s*/g, " | "));
+      progress.step = "the builder's turn on the recommended answers";
+      if (count === 1) await turn(() => recommended.first().click());
+      else {
+        for (let index = 0; index < count; index += 1) await recommended.nth(index).click();
+        await turn(() => questions.getByRole("button", { name: "Send answers" }).click());
+      }
+      continue;
+    }
     const plan = planCards.last();
     const build = plan.getByRole("button", { name: "Build this" });
     if (await planCards.count() > 0 && await build.isEnabled()) {
@@ -238,16 +264,16 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   // Design draws the map first and the widgets once it has loaded, and says it is making them only once it has mounted:
   // so the widgets the draft lists are waited for, each drawn somewhere (a pane and an edge pane show one at a time, by
   // their rails), set on demand, or said not to open.
-  const listed = async () => (await builder.locator(".builder-summary-starters").allInnerTexts())
-    .filter((line) => line.startsWith("Widgets:")).reduce((sum, line) => sum + (line.match(/“/g)?.length ?? 0), 0);
   const placed = () => page.locator([
     `.builder-preview ${GRID}:not(.workspace-pane *)`,
     ".builder-preview .workspace-pane-rail button", ".builder-preview .edge-pane-rail button", ".builder-preview .map-controller-icons button",
-    ".builder-summary-on-demand li[data-widget]", ".builder-summary-notes li",
   ].join(", ")).count();
   await expect(async () => {
     expect(await builder.getByText("Making the widgets…").count()).toBe(0);
-    expect(await placed()).toBeGreaterThanOrEqual(await listed());
+    const rows = await widgetRows();
+    expect(rows.some(({ value }) => value.includes("checking that it opens"))).toBe(false);
+    const elsewhere = rows.filter(({ value }) => !value.startsWith("Opens with the app")).length;
+    expect(await placed() + elsewhere).toBeGreaterThanOrEqual(rows.length);
   }).toPass({ timeout: TURN_MS, intervals: [1_000] });
   progress.step = "read the result";
   const settledMs = Date.now() - started;
@@ -347,20 +373,26 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       if (!edge.collapsed) await element.locator('.edge-pane-rail button[aria-current="true"]').click();
     }
   }
-  const onDemand = await builder.locator(".builder-summary-on-demand li[data-widget]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-widget")));
-  const failed = await builder.locator(".builder-summary-notes li").allTextContents();
+  const rows = await widgetRows();
+  // On demand and not opened, by title: the card names widgets as the author reads them.
+  const onDemand = rows.filter(({ value }) => value.startsWith("On demand")).map(({ label }) => label);
+  const failed = rows.filter(({ value }) => value.startsWith("Did not open")).map(({ label, value }) => `“${label}”: ${value}`);
   // Folded steps have no inner text: read their text content.
   const steps = await builder.locator(".chat-steps ol > li").allTextContents();
   const tools = steps.map((step) => step.split(":")[0]!.trim());
   const errors = await builder.locator(".chat-error").allInnerTexts();
-  const summary = async (selector: string) => (await builder.locator(selector).allInnerTexts()).join("\n") || null;
+  const fields = await cardFields();
+  const field = (label: string) => fields.find((each) => each.label === label)?.value ?? null;
   const entries = await usage(page);
   const { refused, notMade, rejected } = await refusals(page);
   const long = await longReplies(page);
   // The widgets the app holds, each measured as it was last made; one made but dropped since is not counted.
   const made = await measures(page);
-  const measured = [...new Set([...panels.map((panel) => panel.key), ...onDemand.filter((key): key is string => key !== null)])]
-    .map((key) => made.get(key) ?? { key, flags: ["unmeasured"], results: [] });
+  const byTitle = new Map([...made.values()].map((each) => [each.title, each]));
+  const measured = [
+    ...[...new Set(panels.map((panel) => panel.key))].map((key) => made.get(key) ?? { key, title: "", flags: ["unmeasured"], results: [] }),
+    ...onDemand.map((title) => byTitle.get(title) ?? { key: "", title, flags: ["unmeasured"], results: [] }),
+  ];
   const flagged = (flag: string) => measured.filter((each) => each.flags.includes(flag)).length;
 
   mkdirSync(OUT, { recursive: true });
@@ -371,18 +403,19 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     case: each.id, repeat, map: { itemId: each.map, title: mapTitle }, ask: each.ask, followedUp,
     written: await written(),
     app: {
-      title: await summary(".builder-summary-title"),
-      intent: await summary(".builder-summary-intent"),
-      catalogs: await summary(".builder-summary-catalogs"),
-      startersAndWidgets: await summary(".builder-summary-starters"),
+      title: (await card.locator(".a2ui-heading").allInnerTexts()).join("\n") || null,
+      intent: field("What it is for"),
+      catalogs: field("Answers can also use"),
+      startersAndWidgets: [field("Starters"), rows.length ? `Widgets: ${rows.map(({ label }) => `“${label}”`).join(" · ")}` : null].filter(Boolean).join("\n") || null,
     },
     widgets: {
       open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
-      panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
+      panels, onDemandTitles: onDemand, failures: failed, notMadeReasons: notMade,
       weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured") },
       measures: measured,
     },
+    asked,
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
     plan: {
       plans: tools.filter((name) => name === "proposePlan").length, changed: changed ?? null, plannedWidgets: plannedWidgets ?? null,
@@ -441,6 +474,8 @@ function summarise(runs: readonly unknown[]) {
     single: mean(list, (run) => run.widgets.weak.single),
     mostlyNull: mean(list, (run) => run.widgets.weak.mostlyNull),
     clear: mean(list, (run) => run.widgets.weak.clear),
+    questionCards: mean(list, (run) => run.asked.cards),
+    questions: mean(list, (run) => run.asked.questions),
     writeApp: mean(list, (run) => run.tools.writeApp),
     builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
     plans: mean(list, (run) => run.plan.plans),

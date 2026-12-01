@@ -40,7 +40,7 @@ import {
   portalMismatch,
   type MapAppDefinition,
 } from "@agentic-workspace/definition/app-definition.js";
-import { widgetPutBack } from "@agentic-workspace/definition/layout.js";
+import { layoutKeys, widgetPutBack } from "@agentic-workspace/definition/layout.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
@@ -54,6 +54,7 @@ import { mapFit } from "./agent/map-fit.js";
 import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
+import { APP_CARD_ID, appCard, appCardUpdate, PUT_BACK_ACTION } from "./agent/builder-app-card.js";
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
@@ -113,6 +114,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   /** How the Design view has set the widgets out, while it is shown. */
   const [designStatus, setDesignStatus] = useState<DesignStatus | null>(null);
   const composer = useRef<HTMLInputElement>(null);
+  /** Put back, as the app card's button calls it: the latest, over the draft as it is then. */
+  const putBackRef = useRef<(key: string) => void>(() => undefined);
 
   // The builder's tools read and write the definition between renders.
   const current = useRef({ map, parts });
@@ -147,10 +150,20 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       draft,
       catalog: composed,
       readConnection: () => latestConnection.current.read(),
+      onAnswerOther: () => composer.current?.focus(),
       // The model's code loads with the author's first message.
       createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, catalog: composed, ideasLanguage: navigator.language }),
     });
     return runner;
+  }, []);
+  /** The app as it stands, the Host's card beside the conversation; its Put back is the page's, with no model. */
+  const card = useMemo(() => {
+    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
+    const view = createAnswerSurface(composed.catalog, {
+      onAction: ({ name, context }) => { if (name === PUT_BACK_ACTION && typeof context["key"] === "string") putBackRef.current(context["key"]); },
+    });
+    view.ingest(appCard(composed));
+    return view;
   }, []);
 
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
@@ -218,10 +231,14 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const design = preview && !mode.previewing ? designStatus : null;
 
   /** A widget on demand opens with the app again, where a new panel goes: written at once, like the author's hand in Design. */
-  function putBack(key: string) {
+  putBackRef.current = (key: string) => {
     const { widgets: all, layout: now } = current.current.parts;
+    if (!all.some((widget) => widget.key === key) || layoutKeys(now).includes(key)) return;
     update({ widgets: all, layout: widgetPutBack({ widgets: all, layout: now }, key, { wide: (widget) => drawsTable(widget.ui) }) });
-  }
+  };
+  useEffect(() => {
+    card.ingest(appCardUpdate({ title: effectiveTitle, intent: intent.trim(), guidance, elsewhere, catalogs, starters, widgets, layout, design }));
+  }, [card, effectiveTitle, intent, guidance, elsewhere, catalogs, starters, widgets, layout, design]);
 
   const saveState = !binding
     ? "No map yet"
@@ -291,16 +308,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       {fit && <p className="builder-map-fit" role="note">{fit}</p>}
       <div className={live ? "builder-body is-live" : "builder-body"}>
         <section className="builder-conversation" aria-label="Build the app" hidden={live}>
-          {intent.trim() && <div className="builder-summary">
-            <p className="builder-summary-title">{effectiveTitle || "Untitled app"}</p>
-            <p className="builder-summary-intent">{intent.trim()}</p>
-            {guidance && <p className="builder-summary-guidance">Guidance: {guidance}</p>}
-            {elsewhere && <p className="builder-summary-elsewhere">Written for another map: keep it for this one, or rewrite it, in the conversation.</p>}
-            {catalogs.length > 0 && <p className="builder-summary-catalogs">Answers can also use: {catalogs.join(", ")}</p>}
-            {starters.length > 0 && <p className="builder-summary-starters">Opens with: {starters.map((text) => `“${text}”`).join(" · ")}</p>}
-            {widgets.length > 0 && <p className="builder-summary-starters">Widgets: {widgets.map((widget) => `“${widget.title}”`).join(" · ")}</p>}
-            {design && <DesignSummary status={design} titleOf={(key) => widgets.find((widget) => widget.key === key)?.title ?? key} onPutBack={putBack} />}
-          </div>}
+          {intent.trim() && <div className="builder-summary" data-surface={APP_CARD_ID}>{renderSurface(card, (view) => view)}</div>}
           <ChatView
             source={conversation}
             ready={connection.ready}
@@ -358,44 +366,4 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 /** "Open in a new tab": a box with an arrow leaving it. */
 function OpenIcon() {
   return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4" /></svg>;
-}
-
-/**
- * How the Design view set the widgets out, in the app's summary: being made, shown as tabs for lack of room though the
- * layout sets them apart (a drag here saves what is shown, tabs and all), the layout's that did not open, and those on demand, each with whether it still opens and a way back into the layout. Each list folds, so the conversation
- * keeps its room; neither is shown when it has nothing to say.
- */
-function DesignSummary({ status, titleOf, onPutBack }: {
-  readonly status: DesignStatus;
-  readonly titleOf: (key: string) => string;
-  readonly onPutBack: (key: string) => void;
-}) {
-  const { busy, failed, onDemand, error, folded } = status;
-  const notOpened = failed.length + (error ? 1 : 0);
-  return (<>
-    {busy && <p className="builder-summary-making" role="status">Making the widgets…</p>}
-    {folded.length > 0 && <p className="builder-summary-folded" title="The app keeps them side by side, and draws them so where there is room, unless a drag here saves the tabs.">
-      Shown as tabs here for lack of room: {folded.map((key) => `“${titleOf(key)}”`).join(" · ")}. Dragging here saves what is shown.
-    </p>}
-    {notOpened > 0 && <details className="builder-summary-notes" open>
-      <summary>{error ? "The widgets cannot be set out" : `${failed.length === 1 ? "1 widget" : `${failed.length} widgets`} did not open`}</summary>
-      <ul>
-        {error && <li>{error}</li>}
-        {failed.map(({ key, title, reason }) => <li key={key} data-widget={key}>“{title}”: {reason}</li>)}
-      </ul>
-    </details>}
-    {onDemand.length > 0 && <details className="builder-summary-on-demand" aria-label="Widgets on demand" open>
-      <summary>On demand: {onDemand.map(({ title }) => `“${title}”`).join(" · ")}</summary>
-      <p className="builder-summary-hint">Closed in Design, a widget stays in the app, on demand: the app's assistant opens it when it answers a question. To delete one, ask the builder.</p>
-      <ul>
-        {onDemand.map(({ key, title, opens, reason }) => <li key={key} data-widget={key}>
-          <span className="builder-summary-widget">{title}</span>
-          <span className="builder-summary-check" data-opens={opens === undefined ? undefined : String(opens)}>
-            {opens === undefined ? "Checking…" : opens ? "Opens" : `Does not open: ${reason}`}
-          </span>
-          <button type="button" className="secondary-button" onClick={() => onPutBack(key)} title="Open it with the app again, where a new panel goes">Put back</button>
-        </li>)}
-      </ul>
-    </details>}
-  </>);
 }
