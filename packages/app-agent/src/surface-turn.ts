@@ -89,8 +89,8 @@ export interface PlayedRun<T> {
   readonly called: readonly string[];
   /** What the filters the model set kept of earlier questions. */
   readonly kept: readonly KeptCondition[];
-  /** The advice given, and whether what was made is what was sent after it. */
-  readonly advised?: { readonly advice: string; readonly sentAgain: boolean };
+  /** The advice given, and whether what was made is what was sent after it; if not, what the model answered it. */
+  readonly advised?: { readonly advice: string; readonly sentAgain: boolean; readonly reply?: string };
 }
 
 export interface SurfaceAgent {
@@ -176,6 +176,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
       });
       const result = await agent.invoke({ messages: [new HumanMessage(run.message)] }, signal ? { signal } : undefined);
       const sentAgain = made !== null;
+      const reply = !sentAgain && advised ? lastText(result.messages as BaseMessage[]).trim() : "";
       if (made === null && advised) {
         made = advised.made;
         said = advised.said;
@@ -185,7 +186,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
         throw new TurnError(`The model could not produce a surface this app accepts within ${MAX_ATTEMPTS} attempts.`, attempts.reasons.at(-1));
       }
       if (!text && made === null) throw new TurnError("The turn ended with neither an answer nor a surface.");
-      return { text, made, results, targets: [...targets], called, kept, ...(advised ? { advised: { advice: advised.advice, sentAgain } } : {}) };
+      return { text, made, results, targets: [...targets], called, kept, ...(advised ? { advised: { advice: advised.advice, sentAgain, ...(reply ? { reply } : {}) } } : {}) };
     },
   };
 }

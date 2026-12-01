@@ -9,7 +9,9 @@
  *
  * Whatever a turn's tools wrote is drawn after it as one change, with an Undo
  * the runner answers without the model (`builder-changes.ts`); there is no step
- * between a write and the draft, and Save is the author's one confirmation.
+ * between a write and the draft, and Save is the author's one confirmation. A
+ * widget still flagged when its turn ended is the author's on that build card:
+ * Try again asks the builder in the Host's words; Remove is a change of its own.
  *
  * The author's questions (`askAuthor`) are drawn as a card the runner keeps
  * (`builder-ask.ts`): one question asks at a click; with several, each choice
@@ -40,8 +42,11 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import {
-  buildCard, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, createChanges, sameParts, SHOW_WIDGET_ACTION, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard,
+  buildCard, buildFixes, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, createChanges, REMOVE_FLAGGED_ACTION, sameParts, SHOW_WIDGET_ACTION,
+  TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedWidget,
 } from "./builder-changes.js";
+import type { Widget } from "@agentic-workspace/definition/app-definition.js";
+import { widgetsKept } from "@agentic-workspace/definition/layout.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
 import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, planState, planText, type Plan } from "./builder-plan.js";
@@ -110,6 +115,13 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   let read = new Set<string>();
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
+  // Each build card's widgets still flagged when its turn ended, as they were made: the author's to try again or remove.
+  let fixing: { readonly surfaceId: string; readonly flagged: readonly (FlaggedWidget & { readonly made: Widget })[] }[] = [];
+  /** A card's flagged widgets the app still holds as they were made. */
+  const standing = (flagged: (typeof fixing)[number]["flagged"]) => flagged.filter(({ key, made }) => {
+    const now = draft.get().widgets.find((widget) => widget.key === key);
+    return now !== undefined && JSON.stringify(now) === JSON.stringify(made);
+  });
   const mapChanges = createMapChanges();
   /** The map the app was written for, as it was when last open. */
   let known: BuilderMapContext | undefined;
@@ -171,6 +183,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     for (const state of changes.states(draft.get())) {
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
+    for (const { surfaceId, flagged } of fixing) surfaces.get(surfaceId)?.ingest(buildFixes(surfaceId, standing(flagged), idle));
     for (const state of mapChanges.states(draft.map()?.itemId, draft.get().writtenFor)) {
       surfaces.get(state.surfaceId)?.ingest(mapChangeState(state, idle));
     }
@@ -186,6 +199,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     plans = [];
     built = undefined;
     asking = [];
+    fixing = [];
     read = new Set();
     transcript.clear();
   }
@@ -212,11 +226,14 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
    * The turn's build card, drawn when its first widget starts and kept current as each one's making ends; once the
    * turn ends, it is the turn's change.
    */
-  function startBuild(): { readonly onBuild: (rows: readonly BuildRow[]) => void; readonly drawn: () => { readonly surfaceId: string; readonly view: S } | undefined } {
+  function startBuild(): {
+    readonly onBuild: (rows: readonly BuildRow[]) => void;
+    readonly drawn: () => { readonly surfaceId: string; readonly view: S; readonly rows: readonly BuildRow[] } | undefined;
+  } {
     let drawn: { surfaceId: string; view: S } | undefined;
     let rows: readonly BuildRow[] = [];
     return {
-      drawn: () => drawn,
+      drawn: () => drawn && { ...drawn, rows },
       onBuild(next) {
         rows = next;
         if (drawn) {
@@ -293,6 +310,14 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         const after = draft.get();
         if (sameParts(before, after)) card.view.ingest(builtNothing(card.surfaceId));
         else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }));
+        const flagged = card.rows.flatMap((row) => {
+          const made = row.state === "flagged" ? after.widgets.find((widget) => widget.key === row.key) : undefined;
+          return made && row.state === "flagged" ? [{ key: row.key, title: made.title, flags: row.flags, made }] : [];
+        });
+        // A widget this turn made again is no earlier card's to fix, however it came out.
+        const remade = new Set(card.rows.flatMap((row) => ("key" in row ? [row.key] : [])));
+        fixing = fixing.map((each) => ({ ...each, flagged: each.flagged.filter(({ key }) => !remade.has(key)) }));
+        if (flagged.length > 0) fixing = [...fixing, { surfaceId: card.surfaceId, flagged }];
         if (outcome.text || surface) append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });
         return;
       }
@@ -357,6 +382,21 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       }
       if (name === SHOW_WIDGET_ACTION) {
         if (typeof context["key"] === "string" && context["key"] && draft.get().widgets.some((widget) => widget.key === context["key"])) options.onShowWidget?.(context["key"]);
+        return;
+      }
+      if (name === TRY_AGAIN_ACTION || name === REMOVE_FLAGGED_ACTION) {
+        // Only a widget the app still holds as its turn left it, flagged, and only between turns.
+        const fix = standing(fixing.find((card) => card.surfaceId === surfaceId)?.flagged ?? []).find(({ key }) => key === context["key"]);
+        if (!fix || transcript.getState().busy) return;
+        if (name === TRY_AGAIN_ACTION) {
+          await runTurn(tryAgainText(fix));
+          return;
+        }
+        const before = draft.get();
+        draft.update(widgetsKept(before, (key) => key !== fix.key));
+        const changed = changeSurface({ label: `Removed “${fix.title}”`, before, after: draft.get() });
+        if (changed) append({ kind: "assistant", text: "", surface: changed });
+        refreshCards();
         return;
       }
       if (name === UNDO_CHANGE_ACTION) {

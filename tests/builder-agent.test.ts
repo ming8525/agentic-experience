@@ -689,13 +689,13 @@ test("widgets asked for together are made side by side, each by its own run of t
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "地图上没有这个图层，请换一个说法。");
 });
 
-test("the build card is the Host's: a row per widget, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo; a row of a widget that opens shows it in Design, with no model", async () => {
+test("the build card is the Host's: a row per widget, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo; a row of a widget that opens shows it in Design, with no model; one still flagged gives the builder one round, then is the author's, with Try again and Remove", async () => {
   const port = createFakeMap();
   const ONE = [{ Primary_Ty: "ROBBERY", count: 2 }];
   // The first widget's query holds one group, and again sent, two; every one after holds one.
   port.rows = [ONE, [...ONE, { Primary_Ty: "THEFT", count: 5 }], ONE];
   const shown: string[] = [];
-  const { runner, model, surfaces, click, node } = builderRunning([
+  const { runner, model, state, surfaces, click, node } = builderRunning([
     { calls: "draftWidget", args: { widgets: [{ instructions: "各类型案件数" }] } },
     widgetMade("crimes", "Primary_Ty", "types"),
     widgetMade("crimes", "Primary_Ty", "types", "按类型分组了。"),
@@ -704,6 +704,16 @@ test("the build card is the Host's: a row per widget, Making… until its making
     { says: "地图上没有这个图层。" },
     { says: "这两年只有抢劫一种，照原样保留。" },
     { says: "另一个做不了：没有这个图层。" },
+    // Try again: the builder changes it, and it holds two groups.
+    { calls: "draftWidget", args: { widgets: [{ key: "robbery", instructions: "各类型案件数" }] } },
+    widgetMade("crimes", "Primary_Ty", "robbery"),
+    // Flagged, kept, given its round, changed, and still flagged: the turn ends.
+    { calls: "draftWidget", args: { widgets: [{ instructions: "各状态案件数" }] } },
+    widgetMade("crimes", "Primary_Ty", "status"),
+    { says: "只有一种。" },
+    { calls: "draftWidget", args: { widgets: [{ key: "status", instructions: "各类型案件数，所有年份" }] } },
+    widgetMade("crimes", "Primary_Ty", "status"),
+    { says: "还是只有一种。" },
   ], { intent: INTENT, port, onShowWidget: (key) => shown.push(key) });
   // Drawn as the widget starts, before the app's assistant is asked.
   const generate = model._generate.bind(model);
@@ -728,6 +738,31 @@ test("the build card is the Host's: a row per widget, Making… until its making
   await click("buildRow", "/build/0", view);
   await click("buildRow", "/build/1", view);
   assert.deepEqual(shown, ["robbery"], "a widget made is shown in Design; one not made has nothing to show");
+  // Still flagged once made, the builder had one round, told the measure and what the app's assistant did with the advice.
+  assert.match(model.seen.find((seen) => seen.includes("You have one round")) ?? "", /"robbery" \(各Primary_Ty\):\n- r\d+ is a breakdown of one group\.\nThe app's assistant was advised and kept it, answering: 这两年只有抢劫一种，照原样保留。[^]*You have one round for it/);
+
+  // The turn ended with it flagged: the author's, with Try again and Remove, while the app holds it as made.
+  const fixes = () => surfaces[view]!.nodes().filter((each) => each.componentId === "fixLabel").map((each) => each["text"]);
+  assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
+  await click("remove", "/fixes/0", view);
+  assert.equal(model.calls, 8, "Remove asks no model");
+  assert.ok(!state.widgets.some((widget) => widget.key === "robbery"));
+  assert.deepEqual(fixes(), []);
+  await click("undo");
+  assert.ok(state.widgets.some((widget) => widget.key === "robbery"), "a change of its own, undone with its card");
+  assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
+  port.rows = [[...ONE, { Primary_Ty: "THEFT", count: 5 }]];
+  await click("tryAgain", "/fixes/0", view);
+  assert.match(model.seen[8]!, /Try “各Primary_Ty” \(robbery\) again: it may show little \(a single value\)\./, "a turn, in the Host's words");
+  assert.deepEqual(fixes(), [], "changed, it is no longer the card's to fix");
+
+  // Changed in its round and still flagged: the turn ends, its row kept, with no third round of the builder's.
+  port.rows = [ONE];
+  await runner.ask("再加一个各状态的");
+  assert.equal(model.calls, 16);
+  assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made; opens with the app; may show little: a single value");
+  const told = runner.getState().entries.at(-1);
+  assert.equal(told?.kind === "assistant" ? told.text : undefined, "还是只有一种。");
 });
 
 test("the author's questions are the Host's card: several are answered one choice each and sent together in the Host's words, Other… is the page's, and a card takes answers only until the next turn", async () => {

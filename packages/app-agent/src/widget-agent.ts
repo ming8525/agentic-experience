@@ -99,6 +99,8 @@ export interface WidgetOutcome {
   readonly measure?: SourceMeasure;
   /** The flags it was advised on and sent again for; the measure says whether it still has them. */
   readonly advised?: readonly SourceFlag[];
+  /** Advised and kept as it was sent: what the model answered the advice. */
+  readonly kept?: string;
 }
 
 const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = {
@@ -111,9 +113,19 @@ const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = {
  * Advice on a widget accepted with flags: what each result showed, by handle and column, never a value. None when
  * it has none.
  */
-export function measureAdvice({ results, flags }: SourceMeasure): string | undefined {
-  if (flags.length === 0) return undefined;
-  const lines = results.flatMap((result) => result.flags.map((flag) => {
+export function measureAdvice(measure: SourceMeasure): string | undefined {
+  if (measure.flags.length === 0) return undefined;
+  return [
+    "The widget would hold, but it may show its users little:",
+    ...measureLines(measure).map((line) => `- ${line}`),
+    "Send it again, changed, if a different query shows more (another field, a wider condition, a column left out); this is the only advice you get."
+      + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
+  ].join("\n");
+}
+
+/** Each flag of a widget's results, a line each, naming the result, its columns and how much they hold. */
+export function measureLines({ results }: SourceMeasure): string[] {
+  return results.flatMap((result) => result.flags.map((flag) => {
     if (flag === "empty") return `${result.id} ${FLAG_WORDS.empty}.`;
     if (flag === "single") {
       const one = result.columns.filter((column) => column.distinct === 1 && column.nullShare === 0).map((column) => `"${column.name}"`);
@@ -122,12 +134,6 @@ export function measureAdvice({ results, flags }: SourceMeasure): string | undef
     const empty = result.columns.filter((column) => column.nullShare > MOSTLY_NULL_SHARE).map((column) => `"${column.name}" (${Math.round(column.nullShare * 100)}%)`);
     return `${result.id}'s ${empty.join(", ")} ${FLAG_WORDS.mostlyNull}.`;
   }));
-  return [
-    "The widget would hold, but it may show its users little:",
-    ...lines.map((line) => `- ${line}`),
-    "Send it again, changed, if a different query shows more (another field, a wider condition, a column left out); this is the only advice you get."
-      + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
-  ].join("\n");
 }
 
 export interface WidgetAgent {
@@ -182,7 +188,8 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
       const { widget, measure } = played.made;
       const advised = played.advised?.sentAgain ? firstFlags : undefined;
       if (widgetMeasuresWatched()) reportWidgetMeasure({ key: widget.key, title: widget.title, ...measure, ...(advised ? { advised } : {}) });
-      return { text: played.text, widget, measure, ...(advised ? { advised } : {}) };
+      const kept = played.advised?.reply;
+      return { text: played.text, widget, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}) };
     },
   };
 }
