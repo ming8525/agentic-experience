@@ -56,7 +56,7 @@ import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app
 import { createWidgetAgent, measureLines } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
@@ -82,7 +82,7 @@ const PART_SCHEMAS = {
   intent: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
   guidance: { type: "string", maxLength: MAX_INTENT_CHARACTERS },
   catalogs: { type: "array", items: { type: "string", enum: [...APP_CATALOGS] } },
-  starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } },
+  starters: { type: "array", minItems: MIN_STARTERS, maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS } },
 } as const;
 type Part = keyof typeof PART_SCHEMAS;
 
@@ -634,7 +634,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         type: "object",
         properties: {
           intent: { type: "string", maxLength: MAX_PLAN_INTENT, description: "What the app is for and for whom, in a sentence or two, in the author's language." },
-          starters: { type: "array", maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
+          starters: { type: "array", minItems: MIN_STARTERS, maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
           widgets: {
             type: "array", minItems: 1, maxItems: MAX_OPEN_WIDGETS,
             description: "The widgets the app opens with, in order.",
@@ -651,7 +651,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           },
           say: { type: "string", description: "A sentence to the author: what you chose that they may want to change, in their language." },
         },
-        required: ["intent", "widgets", "say"],
+        required: ["intent", "starters", "widgets", "say"],
         additionalProperties: false,
       } as unknown as typeof ANY_ARGUMENTS,
       func: async (args: unknown) => {
@@ -780,7 +780,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           draft.update({ catalogs });
           return `The catalogs are now: ${catalogs.join(", ") || "none"}`;
         }, submission),
-      tool("setStarters", `Writes the questions the app opens with, shown to its users as buttons. The whole list each time; at most ${MAX_STARTERS}, each at most ${MAX_STARTER_CHARACTERS} characters.`, "starters", (value) => {
+      tool("setStarters", `Writes the questions the app opens with, shown to its users as buttons. The whole list each time; ${MIN_STARTERS} to ${MAX_STARTERS}, each at most ${MAX_STARTER_CHARACTERS} characters.`, "starters", (value) => {
           const starters = checkStarters(value);
           draft.update({ starters });
           return `The starters are now: ${starters.map((text) => JSON.stringify(text)).join(", ") || "none"}`;

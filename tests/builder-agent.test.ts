@@ -14,7 +14,7 @@ import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, 
 import { buildCard, UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspace/builder/agent/builder-changes.js";
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { checkQuestions, questionsCard } from "@agentic-workspace/builder/agent/builder-ask.js";
-import { appCard, appCardUpdate } from "@agentic-workspace/builder/agent/builder-app-card.js";
+import { appCard, appCardUpdate, appSummary, type AppCardState } from "@agentic-workspace/builder/agent/builder-app-card.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
@@ -165,8 +165,8 @@ test("an app is first written whole: the builder asks with choices, then writes 
   assert.equal(written?.kind === "assistant" && written.surface, undefined, "its sentence after the build card");
   const built = buildCardOf(runner);
   assert.ok(built, "the write is one change, on the card that drew its widgets as they were made");
-  assert.match(built?.surface?.dialogueText ?? "", /^各Status: Made; opens with the app$/);
-  assert.ok(surfaces[2]!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各Status” (opens with the app)"));
+  assert.match(built?.surface?.dialogueText ?? "", /^各Status: Made · Right of the map$/);
+  assert.ok(surfaces[2]!.nodes().some((each) => each["description"] === "Made · Right of the map"), "its row says where the widget sits");
   assert.equal(node("undo")?.["isValid"], true);
 
   await runner.ask("只留一个开场问题");
@@ -267,11 +267,13 @@ test("a new app is written only from the plan the author built: its widgets the 
   assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*widgets\[0\]\.at\.tabWith "逮捕" is not a widget before it in the plan: name one of none \(it is the first\)\./);
   assert.deepEqual(onePartWrites(state), { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
   const planCard = surfaces.length - 1;
-  assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "类型" && each["value"] === "各类型案件数"));
-  // Each widget's place is read from the whole layout: the first is in the pane the second makes with it.
-  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "In a pane with “逮捕”"));
-  assert.ok(surfaces[planCard]!.nodes().some((each) => each["text"] === "In a pane with “类型”"));
-  assert.ok(surfaces[planCard]!.nodes().some((each) => each["label"] === "Layout" && each["value"] === 'row(map 60%, pane(“类型”, “逮捕”; showing “类型”) 40%)'));
+  // A row per widget: its name, what it shows and where it sits, each place read from the whole layout: the first is in
+  // the pane the second makes with it. The layout itself is the builder's, not on the card.
+  const planTexts = surfaces[planCard]!.nodes().map((each) => each["text"]);
+  assert.deepEqual(planTexts.filter((text) => text === "类型" || text === "逮捕"), ["类型", "逮捕"]);
+  assert.ok(planTexts.includes("各类型案件数 · Right of the map, in a pane with “逮捕”"));
+  assert.ok(planTexts.includes("是否逮捕 · Right of the map, in a pane with “类型”"));
+  assert.ok(!planTexts.some((text) => typeof text === "string" && text.includes("60%")));
   assert.equal(node("build")?.["isValid"], true);
 
   // Typed, it is not built: only the author's click builds it.
@@ -300,9 +302,8 @@ test("a new app is written only from the plan the author built: its widgets the 
   const revised = surfaces.length - 1;
   assert.equal(node("build", planCard)?.["isValid"], false, "a newer plan replaces it");
   assert.equal(node("build", revised)?.["isValid"], true);
-  // The card says each widget's place and how its edge pane opens.
-  assert.ok(surfaces[revised]!.nodes().some((each) => each["text"] === "In the left pane; it opens collapsed"));
-  assert.ok(surfaces[revised]!.nodes().some((each) => each["label"] === "Layout" && each["value"] === 'left edge pane(“地区”; showing “地区”; collapsed) | row(map 60%, pane(“类型”, “逮捕”; showing “类型”) 40%)'));
+  // The card says each widget's place, and that its side pane opens folded.
+  assert.ok(surfaces[revised]!.nodes().some((each) => each["text"] === "各地区案件数 · Left side pane, folded"));
   await runner.ask("建吧");
   const notBuilt = [...model.seen.join("\n").matchAll(/the author has not built the latest plan \((p\d+)\)/g)].map((match) => match[1]);
   assert.ok(notBuilt.length >= 2 && notBuilt.at(-1) !== "p1", "the plan to build is the revised one");
@@ -391,7 +392,7 @@ test("an intent or title past the saved definition's limits, a catalog there is 
     { calls: "setStarters", args: { starters: ["哪种案件最多？", "哪种案件最多？"] } },
     { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: [], starters: ["哪种案件最多？", "哪种案件最多？"], widgets: [{ instructions: "各类型案件数" }] } },
     { calls: "setCatalogs", args: { catalogs: [] } },
-    { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: ["format"], starters: [], widgets: [{ key: "trend" }, { key: "since" }] } },
+    { calls: "writeApp", args: { title: "芝加哥案件", intent: INTENT, catalogs: ["format"], starters: ["哪年最多？"], widgets: [{ key: "trend" }, { key: "since" }] } },
     { says: "没写成。" },
   ], { intent: INTENT });
   // Widgets made with the app's catalogs: a chart, and a date written in a template.
@@ -520,7 +521,7 @@ test("a widget is made by the app's widget-authoring agent, from the builder's i
   assert.equal(port.clickFollowers(), 0);
   port.click({ layerId: "crimes", objectId: 4 });
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
-  assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Widgets" && each["value"] === "“各类型案件” (opens with the app)"));
+  assert.ok(surfaces.at(-1)!.nodes().some((each) => each["description"] === "Made · Right of the map"), "its row says where it went");
   // Written, the widget ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.
   assert.equal(model.seen.length, 2);
   const said = runner.getState().entries.at(-1);
@@ -590,7 +591,8 @@ test("the builder arranges the app's widgets as the author's hand does: a new on
   assert.match(model.seen[6]!, /arrangeWidgets was refused, and nothing was moved: moves\[1\]\.widget "nope" is not one of the app's widgets: "types" \(各Primary_Ty\), "arrests" \(各Arrest\)\./);
   assert.match(model.seen[7]!, /Arranged: column\(map 65%, "types" 35%\)\. On demand: "arrests"\./);
   assert.deepEqual(state.layout, { split: "column", parts: [{ map: true, share: 65 }, { tabs: ["types"], share: 35 }] });
-  assert.ok(surfaces.at(-1)!.nodes().some((each) => each["label"] === "Layout" && each["value"] === "column(map 65%, “各Primary_Ty” 35%)"));
+  const moved = surfaces.at(-1)!.nodes().map((each) => each["text"]);
+  assert.ok(moved.includes("Moved · Below the map") && moved.includes("Now on demand"), "each widget moved, in words");
 
   // One on demand is put back where it is asked; Undo takes the change back, with no model.
   await runner.ask("把逮捕的放回来，和类型放一起");
@@ -726,13 +728,13 @@ test("the build card is the Host's: a row per widget, Making… until its making
   assert.deepEqual(making, ["各类型案件数: Making…"], "the row is the Host's, named by the instructions until the widget is made");
   assert.match(model.seen[2]!, /The widget would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./, "the advice, once, to the app's assistant");
   const card = buildCardOf(runner);
-  assert.equal(card?.surface?.dialogueText, "各Primary_Ty: Made; opens with the app; fixed: a single value");
+  assert.equal(card?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map; fixed: a single value");
   assert.equal(model.seen.length, 3, "fixed, the turn ends with no round of the builder's");
   assert.equal(node("undo", surfaces.indexOf(card!.surface!.view as HeadlessSurface))?.["isValid"], true, "the change's Undo, on the build card");
 
   await runner.ask("再加两个");
   const second = buildCardOf(runner, "builder-change-2");
-  assert.match(second?.surface?.dialogueText ?? "", /^各Primary_Ty: Made; opens with the app; may show little: a single value\n不存在的图层: Not made: /,
+  assert.match(second?.surface?.dialogueText ?? "", /^各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value\n不存在的图层: Not made: /,
     "kept as sent after the advice, it stays flagged; one not made says why");
   const view = surfaces.indexOf(second!.surface!.view as HeadlessSurface);
   await click("buildRow", "/build/0", view);
@@ -760,7 +762,7 @@ test("the build card is the Host's: a row per widget, Making… until its making
   port.rows = [ONE];
   await runner.ask("再加一个各状态的");
   assert.equal(model.calls, 16);
-  assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made; opens with the app; may show little: a single value");
+  assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value");
   const told = runner.getState().entries.at(-1);
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "还是只有一种。");
 });
@@ -817,19 +819,26 @@ test("the app card is the Host's: fixed Express, the draft and Design's status i
   const surface = createHeadlessSurface(builderCatalog().catalog);
   surface.ingest(appCard(builderCatalog()));
   const widget = (key: string, title: string) => ({ key, title, purpose: title, queries: [{ id: "r1", args: {} }], ui: "root = Text(\"\")" });
-  const update = appCardUpdate({
+  const state: AppCardState = {
     title: "案件", intent: "帮民警查案件", guidance: "", elsewhere: false, catalogs: ["chart"], starters: ["哪种最多？"],
     widgets: [widget("a", "甲"), widget("b", "乙"), widget("c", "丙"), widget("d", "丁")],
     layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b", "c"], share: 40 }] },
     design: { busy: false, failed: [{ key: "b", title: "乙", reason: "查询失败" }], folded: ["c"], onDemand: [{ key: "d", title: "丁", opens: false, reason: "缺字段" }] },
-  });
+  };
+  const update = appCardUpdate(state);
   surface.ingest(update);
   assert.doesNotMatch(JSON.stringify(update.filter((message) => "updateComponents" in message)), /案件|民警|甲|乙|丙|丁/, "only the Host's components; the app's words are data");
-  const fields = surface.nodes().filter((each) => each.type === "Field").map((each) => [each["label"], each["value"]]);
-  assert.deepEqual(fields, [
-    ["What it is for", "帮民警查案件"], ["Answers can also use", "chart"], ["Starters", "“哪种最多？”"],
-    ["甲", "Opens with the app"], ["乙", "Did not open: 查询失败"], ["丙", "Opens with the app; shown as a tab here for lack of room"],
-    ["丁", "On demand; it does not open: 缺字段"],
-  ], "no guidance or other-map note when there is none");
+  const texts = surface.nodes().map((each) => each["text"]).filter((text) => typeof text === "string");
+  assert.deepEqual(texts, [
+    "帮民警查案件", "Answers can also draw: chart", "Show the starter",
+    "Widgets", "甲", "Right of the map, a tab with “乙”, “丙”", "乙", "Did not open: 查询失败", "丙", "Right of the map, a tab with “甲”, “乙”; shown as a tab here for lack of room",
+    "Dragging a tab here saves what is shown.", "On demand: the app's assistant opens one when it answers a question.", "丁", "It does not open: 缺字段", "Put back",
+  ], "no guidance or other-map note when there is none; each widget a row, its state under it");
+  // The starters, the author's least concern, are shown at their button's click.
+  surface.ingest(appCardUpdate({ ...state, startersShown: true }));
+  assert.ok(surface.nodes().some((each) => each["text"] === "“哪种最多？”"));
+  assert.ok(surface.nodes().some((each) => each["text"] === "Hide the starters"));
+  // Folded, one line: what opens, what is on demand, the starters, and the widget that did not open, by name.
+  assert.equal(appSummary(state), "3 widgets · 1 on demand · 1 starter · did not open: “乙”");
   assert.ok(surface.nodes().some((each) => each.componentId === "putBack"), "an on-demand widget can be put back");
 });

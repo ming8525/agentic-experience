@@ -60,8 +60,11 @@ export interface WorkspaceState<S> {
   readonly panels: readonly WorkspacePanel<S>[];
   /** Closed by the user since last placed, latest first. */
   readonly closed: readonly ClosedPanel[];
-  /** The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. */
-  readonly focus?: { readonly key: string; readonly seq: number };
+  /**
+   * The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. `shown` when
+   * it was open already and shown again, so the page marks it: one in view would otherwise not seem to answer.
+   */
+  readonly focus?: { readonly key: string; readonly seq: number; readonly shown?: true };
   /** Where the open panels sit around the map, each once; none while only the map is out. */
   readonly layout?: LayoutNode;
   /** Panels the user's hand moved or resized in this conversation, until a turn's model moves them. */
@@ -241,7 +244,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const held = edgeOf(state.layout, key);
       const layout = held ? withEdgeState(state.layout, held.side, { shown: key, collapsed: false }) : state.layout;
       const { folded: _, layout: __, ...rest } = state;
-      update({ ...rest, ...unfolded(state.folded, [held?.side]), ...(layout ? { layout } : {}), focus: focusOn(key) });
+      update({ ...rest, ...unfolded(state.folded, [held?.side]), ...(layout ? { layout } : {}), focus: { ...focusOn(key), shown: true } });
     },
     edge(side, change) {
       const pane = edgesOf(state.layout).find((each) => each.side === side);

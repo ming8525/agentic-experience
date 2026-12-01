@@ -197,7 +197,9 @@ export interface StoredApp {
 export const STORED_APP_VERSION = 1;
 export const MAX_INTENT_CHARACTERS = 2000;
 export const MAX_TITLE_CHARACTERS = 120;
-export const MAX_STARTERS = 4;
+/** An app opens with one to three starters: one, so its chat never opens with nothing to click; three, so they stay a way in. */
+export const MIN_STARTERS = 1;
+export const MAX_STARTERS = 3;
 export const MAX_STARTER_CHARACTERS = 160;
 export const DEFAULT_INTENT = "Answer questions about this map's data, and show the answers on the map.";
 
@@ -235,6 +237,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const guidance = checkGuidance(value["guidance"]);
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
+  // None named is a map tried by address, or an app saved before every app had one; a list given holds one to three.
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
   const widgets = value["widgets"] === undefined ? [] : checkWidgets(value["widgets"]);
   const layout = value["layout"] === undefined ? undefined : checkLayout(value["layout"], widgets);
@@ -436,7 +439,9 @@ function paneOfOne(node: LayoutNode): string | undefined {
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */
 export function checkStarters(value: unknown): string[] {
   if (!Array.isArray(value)) throw new AppDefinitionError("starters must be a list of questions.");
-  if (value.length > MAX_STARTERS) throw new AppDefinitionError(`starters has ${value.length} questions; at most ${MAX_STARTERS}.`);
+  if (value.length < MIN_STARTERS || value.length > MAX_STARTERS) {
+    throw new AppDefinitionError(`starters has ${value.length} questions; an app opens with ${MIN_STARTERS} to ${MAX_STARTERS}.`);
+  }
   const starters = value.map((starter, index) => {
     if (typeof starter !== "string" || !starter.trim()) throw new AppDefinitionError(`starters[${index}] is not a question.`);
     const text = starter.trim();

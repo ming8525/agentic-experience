@@ -27,7 +27,7 @@
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
-import { describeLayout, layoutKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
+import { layoutKeys, placeOf, resizedKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
 import type { SourceFlag } from "@agentic-workspace/core/model/widget-measures.js";
 
 /** The card's button; the builder answers it, not the model. */
@@ -52,13 +52,13 @@ export type BuildRow = BuildRowState & { readonly name: string };
 const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = { empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty" };
 export const flagWords = (flags: readonly SourceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
 
-/** A row as the card shows it. */
-function shownRow(row: BuildRow) {
-  const where = "opens" in row ? row.opens ? "opens with the app" : "on demand" : "";
+/** A row as the card shows it; `place`, where its widget sits once the turn ended. */
+function shownRow(row: BuildRow, place?: (key: string) => string) {
+  const where = !("opens" in row) ? "" : place ? place(row.key) : row.opens ? "opens with the app" : "on demand";
   const detail = row.state === "making" ? "Making…"
     : row.state === "notMade" ? `Not made: ${row.problem}`
     : [
-      `Made; ${where}`,
+      `Made${place ? " · " : "; "}${where}`,
       ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagWords(row.fixed)}`] : []),
       ...(row.state !== "made" && row.flags.length > 0 ? [`may show little: ${flagWords(row.flags)}`] : []),
     ].join("; ");
@@ -89,7 +89,7 @@ export interface ChangeTarget {
 
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Each part as the author reads it. */
+/** Each part as the author reads it; the widgets and where they sit are rows of their own (`widgetChanges`). */
 function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS, string>> {
   return {
     title: parts.title,
@@ -97,14 +97,37 @@ function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS
     guidance: parts.guidance,
     catalogs: parts.catalogs.join(", ") || "None",
     starters: parts.starters.map((text) => `“${text}”`).join(" · ") || "None",
-    widgets: parts.widgets.map((widget) => `“${widget.title}”${layoutKeys(parts.layout).includes(widget.key) ? " (opens with the app)" : " (on demand)"}`).join(" · ") || "None",
-    layout: parts.layout
-      ? describeLayout(parts.layout, (key) => `“${parts.widgets.find((widget) => widget.key === key)?.title ?? key}”`)
-      : "The map alone",
   };
 }
 
-const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Opens with", widgets: "Widgets", layout: "Layout" } as const;
+const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Starters" } as const;
+
+/** Where `key` sits in `parts`, the other widgets named by title. */
+export function placeIn(parts: Pick<DraftParts, "widgets" | "layout">, key: string): string {
+  return placeOf(parts.layout, key, (other) => `“${parts.widgets.find((widget) => widget.key === other)?.title ?? other}”`);
+}
+
+/**
+ * A row per widget a change moved, in the Host's words: added and where, removed, made again, moved and where to,
+ * taken out to on demand or put back, or resized. One `skip` names is the build card's row already.
+ */
+export function widgetChanges(before: DraftParts, after: DraftParts, skip: ReadonlySet<string> = new Set()): { readonly title: string; readonly detail: string }[] {
+  const keys = [...after.widgets.map((widget) => widget.key), ...before.widgets.map((widget) => widget.key).filter((key) => !after.widgets.some((widget) => widget.key === key))];
+  const resized = resizedKeys(before.layout, after.layout);
+  return keys.filter((key) => !skip.has(key)).flatMap((key) => {
+    const was = before.widgets.find((widget) => widget.key === key);
+    const now = after.widgets.find((widget) => widget.key === key);
+    if (!was) return [{ title: now!.title, detail: `Added · ${placeIn(after, key)}` }];
+    if (!now) return [{ title: was.title, detail: "Removed" }];
+    const from = placeIn(before, key), to = placeIn(after, key);
+    const words = [
+      ...(JSON.stringify(was) !== JSON.stringify(now) ? ["Made again"] : []),
+      ...(from !== to ? [to === "On demand" ? "Now on demand" : from === "On demand" ? `Put back · ${to}` : `Moved · ${to}`]
+        : resized.includes(key) ? ["Resized"] : []),
+    ];
+    return words.length > 0 ? [{ title: now.title, detail: words.join(" · ") }] : [];
+  });
+}
 
 /** Where a change's card stands, for its button. */
 export interface ChangeState {
@@ -154,6 +177,8 @@ part = Column([partValue, partWas])
 partValue = Field($label, $value)
 partWas = Text($was, "caption")
 parts = Column(_template($/parts, part))
+widget = ListItem(title=$title, subtitle=$detail)
+widgets = Column(_template($/widgets, widget))
 fix = Row([fixLabel, tryAgain, remove])
 fixLabel = Text($label, "caption")
 tryAgain = Button(Text("Try again"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${TRY_AGAIN_ACTION}", {key: $key}))
@@ -161,7 +186,7 @@ remove = Button(Text("Remove"), checks=[{condition: $idle, message: "Wait for th
 fixes = Column(_template($/fixes, fix))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-body = Column([label, build, fixes, parts])
+body = Column([label, build, fixes, widgets, parts])
 root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
@@ -182,7 +207,7 @@ export interface ChangeCard {
 function changedParts(before: DraftParts, after: DraftParts) {
   const was = shownParts(before);
   const now = shownParts(after);
-  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0, widgets: before.widgets.length === 0, layout: before.layout === undefined };
+  const empty = { title: before.title === "", intent: before.intent === "", guidance: before.guidance === "", catalogs: before.catalogs.length === 0, starters: before.starters.length === 0 };
   return (Object.keys(PART_LABELS) as (keyof typeof PART_LABELS)[])
     .filter((part) => was[part] !== now[part])
     .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "" : `Was: ${was[part]}` }));
@@ -191,7 +216,7 @@ function changedParts(before: DraftParts, after: DraftParts) {
 /** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. Undo stays in sight when the parts fold. */
 export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
   const parts = changedParts(before, after);
-  const dataModel = { change: { id, label }, build: [], fixes: [], parts, undo: undoState({ undone: false, standing: true, idle: true }) };
+  const dataModel = { change: { id, label }, build: [], fixes: [], widgets: widgetChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -200,21 +225,27 @@ const BUILDING = "Making the widgets";
 
 /** The card for a turn's widgets as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
 export function buildCard(catalog: ComposedCatalog<ComponentApi>, rows: readonly BuildRow[], surfaceId: string): AgentToRendererMessage[] {
-  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map(shownRow), fixes: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
+  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), fixes: [], widgets: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
 
 
-/** A build card's rows, as the making now stands. */
-export function buildRows(surfaceId: string, rows: readonly BuildRow[]): AgentToRendererMessage[] {
-  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/build", value: rows.map(shownRow) } }];
+/** A build card's rows, as the making now stands; once the turn ended, each made one saying where it sits. */
+export function buildRows(surfaceId: string, rows: readonly BuildRow[], place?: (key: string) => string): AgentToRendererMessage[] {
+  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/build", value: rows.map((row) => shownRow(row, place)) } }];
 }
 
-/** A build card once its turn ended: change `id`, each part it changed and what it was, with its rows kept. */
-export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard): AgentToRendererMessage[] {
+/**
+ * A build card once its turn ended: change `id`, its rows saying where each widget sits, the other widgets it moved,
+ * and each part it changed and what it was.
+ */
+export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard, rows: readonly BuildRow[]): AgentToRendererMessage[] {
+  const own = new Set(rows.flatMap((row) => ("key" in row ? [row.key] : [])));
   return [
+    ...buildRows(surfaceId, rows, (key) => placeIn(after, key)),
     { version: "1.0", updateDataModel: { surfaceId, path: "/change", value: { id, label } } },
+    { version: "1.0", updateDataModel: { surfaceId, path: "/widgets", value: widgetChanges(before, after, own) } },
     { version: "1.0", updateDataModel: { surfaceId, path: "/parts", value: changedParts(before, after) } },
   ];
 }
@@ -247,8 +278,8 @@ export function tryAgainText({ key, title, flags }: FlaggedWidget): string {
 }
 
 /** The rows as the next turns read them. */
-export function buildText(rows: readonly BuildRow[]): string {
-  return rows.map((row) => { const { label, detail } = shownRow(row); return `${label}: ${detail}`; }).join("\n");
+export function buildText(rows: readonly BuildRow[], place?: (key: string) => string): string {
+  return rows.map((row) => { const { label, detail } = shownRow(row, place); return `${label}: ${detail}`; }).join("\n");
 }
 
 /** What a card's button shows, once its change is undone, the app changed, or a turn started or ended. */

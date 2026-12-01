@@ -26,7 +26,7 @@
 
 import type { AnswerExample, DialogueMessage } from "@agentic-workspace/chat/transcript.js";
 import {
-  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
+  APP_CATALOG_USES, APP_CATALOGS, MAX_INTENT_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, type AppCatalogName, type LayoutNode, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { CONTAINER_USES, describeContainers, describeLayout, layoutKeys } from "@agentic-workspace/definition/layout.js";
 import { BUILD_PLAN_LABEL, planText, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
@@ -51,7 +51,7 @@ export function buildBuilderSystemPrompt(): string {
     `- the title, a few words. At most ${MAX_TITLE_CHARACTERS} characters.`,
     "- the catalogs the app's answers may draw with. Every app's answers have text, lists, cards and the map's buttons; a catalog adds:",
     ...APP_CATALOGS.map((name) => `  - ${name}: ${APP_CATALOG_USES[name]}`),
-    `- the starters (at most ${MAX_STARTERS}): when the app opens, its users see what the map holds and these as buttons, and a click asks one. They are how a user who does not know what to ask begins.`,
+    `- the starters (${MIN_STARTERS} to ${MAX_STARTERS}): when the app opens, its users see what the map holds and these as buttons, and a click asks one. They are how a user who does not know what to ask begins.`,
     `- the widgets (at most ${MAX_WIDGETS}, of which at most ${MAX_OPEN_WIDGETS} open with the app): what the app shows beside its map without being asked — a breakdown, a ranking, a chart, a table of what is in view — each made again from the map's data whenever the app opens, for every user. A new one opens with the app; where each sits around the map is the app's layout, saved with it, which ${ARRANGE_WIDGETS_TOOL} and the author's hand in the Design view arrange, and one taken out of it is on demand: still the app's, opened when the app's assistant finds it answers what a user asks. The app's assistant can still answer anything else in the chat.`,
     "",
     "Tools:",

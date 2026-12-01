@@ -54,7 +54,7 @@ import { mapFit } from "./agent/map-fit.js";
 import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
-import { APP_CARD_ID, appCard, appCardUpdate, PUT_BACK_ACTION } from "./agent/builder-app-card.js";
+import { APP_CARD_ID, appCard, appCardUpdate, appSummary, PUT_BACK_ACTION, TOGGLE_STARTERS_ACTION } from "./agent/builder-app-card.js";
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
@@ -163,11 +163,16 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     });
     return runner;
   }, []);
-  /** The app as it stands, the Host's card beside the conversation; its Put back is the page's, with no model. */
+  // The app card's starters, folded until the author shows them.
+  const [startersShown, setStartersShown] = useState(false);
+  /** The app as it stands, the Host's card beside the conversation; its Put back and its starters' button are the page's, with no model. */
   const card = useMemo(() => {
     const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
     const view = createAnswerSurface(composed.catalog, {
-      onAction: ({ name, context }) => { if (name === PUT_BACK_ACTION && typeof context["key"] === "string") putBackRef.current(context["key"]); },
+      onAction: ({ name, context }) => {
+        if (name === PUT_BACK_ACTION && typeof context["key"] === "string") putBackRef.current(context["key"]);
+        if (name === TOGGLE_STARTERS_ACTION) setStartersShown((shown) => !shown);
+      },
     });
     view.ingest(appCard(composed));
     return view;
@@ -201,7 +206,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
-  const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), ...(starters.length > 0 ? { starters } : {}),
+  const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), starters,
     ...(widgets.length > 0 ? { widgets } : {}), ...(layout ? { layout } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
@@ -243,9 +248,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     if (!all.some((widget) => widget.key === key) || layoutKeys(now).includes(key)) return;
     update({ widgets: all, layout: widgetPutBack({ widgets: all, layout: now }, key, { wide: (widget) => drawsTable(widget.ui) }) });
   };
-  useEffect(() => {
-    card.ingest(appCardUpdate({ title: effectiveTitle, intent: intent.trim(), guidance, elsewhere, catalogs, starters, widgets, layout, design }));
-  }, [card, effectiveTitle, intent, guidance, elsewhere, catalogs, starters, widgets, layout, design]);
+  const cardState = useMemo(() => ({ title: effectiveTitle, intent: intent.trim(), guidance, elsewhere, catalogs, starters, widgets, layout, design, startersShown }),
+    [effectiveTitle, intent, guidance, elsewhere, catalogs, starters, widgets, layout, design, startersShown]);
+  useEffect(() => card.ingest(appCardUpdate(cardState)), [card, cardState]);
+  // Folded to one line, so the conversation keeps its room; the author opens it.
+  const [cardOpen, setCardOpen] = useState(false);
 
   const saveState = !binding
     ? "No map yet"
@@ -315,7 +322,15 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       {fit && <p className="builder-map-fit" role="note">{fit}</p>}
       <div className={live ? "builder-body is-live" : "builder-body"}>
         <section className="builder-conversation" aria-label="Build the app" hidden={live}>
-          {intent.trim() && <div className="builder-summary" data-surface={APP_CARD_ID}>{renderSurface(card, (view) => view)}</div>}
+          {intent.trim() && (
+            <div className={cardOpen ? "builder-summary is-open" : "builder-summary"} data-surface={APP_CARD_ID}>
+              <button type="button" className="builder-summary-toggle" aria-expanded={cardOpen} aria-controls="builder-app-card" onClick={() => setCardOpen((open) => !open)}>
+                <span className="builder-summary-title">{effectiveTitle || "Untitled app"}</span>
+                <span className="builder-summary-counts">{appSummary(cardState)}</span>
+              </button>
+              <div id="builder-app-card" className="builder-summary-card" hidden={!cardOpen}>{renderSurface(card, (view) => view)}</div>
+            </div>
+          )}
           <ChatView
             source={conversation}
             ready={connection.ready}
