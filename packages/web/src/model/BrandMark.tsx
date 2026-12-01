@@ -1,4 +1,4 @@
-/** The product's mark, an "a" on a hexagon in the Builder's amber: on the sign-in page and at the head of the Builder's pages. */
+/** The product's mark, "ax" (Agentic Experience) on a hexagon in the Builder's amber: on the sign-in page and at the head of the Builder's pages. */
 
 import { useId } from "react";
 
@@ -14,7 +14,7 @@ export function BrandMark({ className }: { readonly className?: string }) {
       </defs>
       <path d="M50 3 93 28v56L50 109 7 84V28Z" fill={`url(#${fill})`} />
       <path d="M50 3 93 28 50 53 7 28Z" fill="#fff" opacity=".12" />
-      <text x="50" y="74" textAnchor="middle" fill="#fff">a</text>
+      <text x="50" y="71" textAnchor="middle" fill="#fff">ax</text>
     </svg>
   );
 }

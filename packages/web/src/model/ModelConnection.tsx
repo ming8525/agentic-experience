@@ -16,7 +16,6 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { CALLBACK_PATH, MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
 import { BrandMark } from "./BrandMark.js";
-import { LoginMap } from "./LoginMap.js";
 
 export function useModelConnection(onChange: (notice: string) => void) {
   const currentChange = useRef(onChange);
@@ -82,7 +81,7 @@ export interface LoginPageProps {
 }
 
 /**
- * Signing in, over a map drawn for it (`LoginMap`). A deployment built with its client ID (and so its Portal) shows
+ * Signing in, on a soft gray. A deployment built with its client ID (and so its Portal) shows
  * only the button; a build without one asks for both, and says what signing in does, for whoever is setting it up.
  */
 export function LoginPage({ connection, headline, blurb }: LoginPageProps) {
@@ -95,7 +94,6 @@ export function LoginPage({ connection, headline, blurb }: LoginPageProps) {
 
   return (
     <section className="login-screen">
-      <LoginMap />
       <div className="login-hero">
         <BrandMark className="login-mark" />
         <h1 id="main-heading" tabIndex={-1}>{headline}</h1>

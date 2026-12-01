@@ -236,7 +236,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     <main className="builder">
       <header className="map-app-head builder-head a2ui-light">
         <div className="builder-head-app">
-          <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark /><span className="wordmark-text">Agentic App Builder</span></a>
+          <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark /><span className="wordmark-text">Agentic Experience</span></a>
           <input
             className="builder-title"
             type="text"
