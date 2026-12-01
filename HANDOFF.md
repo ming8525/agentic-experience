@@ -1,6 +1,6 @@
-# HANDOFF — 2026-11-28
+# HANDOFF — 2026-12-01
 
-`develop` holds everything through PR #66. Rules and conventions are in `AGENTS.md`,
+`develop` holds everything through PR #106. Rules and conventions are in `AGENTS.md`,
 structure in `ARCHITECTURE.md`, live results in `README.md`. This file keeps the plan and the decisions
 not written elsewhere.
 
@@ -23,6 +23,12 @@ not written elsewhere.
   like a Filter yet reached only its panel. If a case for one appears, revisit as named views shared by
   widgets, as Experience Builder's data source views: each a layer within the map's filter plus a
   choice, each panel saying its view, choosing one asking again every widget that uses it.
+- The builder's loop stays on LangChain's `createAgent` with our middleware, not deepagents (12-01). deepagents was
+  removed on 11-30 (`74a2a96`): it adds tools and prompt text even with `tools: []`, and its browser build needed Vite
+  fixes. What it adds is against this plan: `write_todos` is a list the model writes, where the checklist must be the
+  Host's; `task` makes delegation the model's choice, where `draftWidget` starts widget agents in code, side by side.
+  Approval falls between turns (Host events), so no interrupt or checkpointer is needed. Revisit if the builder takes
+  long, open-ended work the model should break down itself (several maps, long sessions that need summarizing).
 
 ## Widgets (agreed 2026-11-26)
 
@@ -82,15 +88,65 @@ Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' 
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now
 waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
 
-## Open, in the order proposed
+## Plan: a guided build (agreed 2026-12-01)
 
-1. Run a panel change live: whether the model prefers a change for a variation, and writes it in
-   the panel's handles. Open: a closed panel cannot be changed, and saving a changed panel as a widget.
-2. Whether a search by words finds the field: watch outlined layers for a wrong field picked.
-   Embeddings (Experience Builder's way) behind the same search only if it does not.
-3. Panes and controllers: the narrow-screen fallback, and arranging them by hand in Design. Done: the nodes, icons and
-   drawing (step 1); both agents placing into and out of them (step 2).
-4. Later candidates: apps as Portal items; streaming.
+Building an app should feel guided: the builder does the detailed work, checks its own results, and asks the author
+only what changes what the app is for. What it shows and asks goes through Host-drawn A2UI cards, not prose; its own
+words are a sentence or two. The model of the interaction is Claude Code's, made for the browser: plan then approve, a
+live checklist, a question with a recommended choice, tool activity in one line, a short summary at the end.
+
+Agreed:
+
+- **The author's explicit requests are followed.** A code limit still refuses (`MAX_OPEN_WIDGETS`, `checkLayout`),
+  and the refusal is said, never worked around in silence.
+- **One build card per build turn.** It is the live checklist while widgets are made, one row per widget, and becomes
+  the change card, with Undo, when the turn ends. Its rows are the loop's state, kept by the Host from code: the model
+  cannot mark one done. A click on a row shows that widget in Design (on demand or folded included).
+- **One app card, kept current**, in place of the React summary block (`BuilderPage.tsx`): intent, starters, widgets
+  with their state and place, on demand ones put back, the ones that did not open. Not posted again after each change.
+- **A question is a tool** (`askAuthor`, Host-drawn like the plan card): one to three questions, each with choices,
+  the recommended one first, enforced in code; "Other" focuses the composer. Asking stays a preference: only what
+  changes what the app is for.
+- **A widget is measured in code** as it is made (`app-agent/source.ts`, on the results `openSource` opened): rows,
+  distinct values, share of nulls, a single value, empty. A flag is **advice, never a refusal**: empty or one value may
+  be true only today (records in view, the last 30 days).
+- **The loop, decided by code** (`endWhen` grown into a turn policy in `core/src/model/`):
+  - inner: the widget agent is given a flag once as advice and may send again, within `MAX_ATTEMPTS`;
+  - measured: each row is clear, fixed (and what was fixed), or flagged;
+  - all clear or fixed: the turn ends with no model round;
+  - flagged: the builder gets one more round, the measures and what was tried in the tool reply (no reasoning is
+    replayed). It may ask that widget again with new instructions, held to the plan's `shows` for it, or ask the author
+    when it judges the fix a trade-off or a substitute;
+  - that round spent, what is still flagged ends as buttons on its row.
+- **Builder cards show what was read** only as Host-drawn cards with the data put in. The builder's model still never
+  states a value: the plan's basis names reads, and the Host draws their numbers.
+
+Slices, in order:
+
+0. Measures in the evaluation: the measure function in the source kernel, reported in development like `notMade`
+   (`core/src/model/refusals.ts`), recorded per widget by `E2E_LIVE=eval`; a baseline run on `develop`. No behaviour
+   changes.
+1. `askAuthor` and its card; the app card in place of the summary block.
+2. The build card and the loop: the checklist, the inner advice, the one outer round, Undo at the end.
+3. The plan card edited by hand: a widget ticked off, a place or a starter changed, written by the Host with no model
+   and `checkPlan`'s checks, as a new plan id the next turn is told. Build this, and any change of purpose, go to the
+   builder as structured input.
+4. The plan's basis: the reads behind it, drawn briefly on the plan card.
+
+Measured with `E2E_LIVE=eval` against slice 0's baseline. Its scripted author takes a question's recommended choice,
+so runs stay comparable. Per app: questions to the author (keep low), problems fixed by the builder and decisions put
+to the author, widgets opened, weak widgets left (empty, a single value), plans matched, builder rounds.
+
+Not in this plan: renaming the `@agentic-workspace/*` packages.
+
+Parked (the plan before 12-01):
+
+- Run a panel change live: whether the model prefers a change for a variation, and writes it in the panel's handles.
+  Open: a closed panel cannot be changed, and saving a changed panel as a widget.
+- Whether a search by words finds the field: watch outlined layers for a wrong field picked. Embeddings (Experience
+  Builder's way) behind the same search only if it does not.
+- Panes and controllers: the narrow-screen fallback, and arranging them by hand in Design.
+- Later candidates: apps as Portal items; streaming.
 
 ## Live runs
 
