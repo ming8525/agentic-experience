@@ -119,11 +119,15 @@ asks the real model about ChicagoCr and expects 134. Traces, videos and screensh
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
-The builder's evaluation set is `E2E_LIVE=eval pnpm e2e` (one sign-in, about 8 minutes): fixed requests on ChicagoCr and
-US Major Cities — vague, for an audience, rich, and the first idea taken — each built twice from a fresh `/build`. It
-records per run the widgets and what each draws, those not made and why, the builder's tool calls, what the checks refused, time and tokens,
-with a screenshot to rate by hand, in `e2e/eval-results/` (ignored by git: a page may show the account), and prints
-per-case means. `EVAL_REPEATS` and `EVAL_CASES` narrow it.
+The builder's evaluation set is `E2E_LIVE=eval pnpm e2e` (one sign-in): fixed requests on ChicagoCr and US Major
+Cities — vague, for an audience, rich, the first idea taken, and an analyst's many views — each built from a fresh
+`/build`. By default it runs the quick set, the vague and analyst requests on each map once, the analyst plans changed
+once before they are built (about 5 minutes); `EVAL_SET=full` runs every request twice, the second time changing the plan
+(about 20 minutes), and is what a baseline below is recorded from. It records per run the widgets and what each draws,
+each measured on the results it was made with (flags `empty`, `single`, `mostlyNull`), those not made and why, the
+builder's tool calls, what the checks refused, time and tokens, with a screenshot to rate by hand, in
+`e2e/eval-results/` (ignored by git: a page may show the account), and prints per-case means. `EVAL_REPEATS` and
+`EVAL_CASES` override either set.
 
 ## Model connection
 
@@ -254,6 +258,20 @@ in that widget's place, which no plan had shown. No drop left a one-widget app. 
 width (mean 61) and 53–100% of its height (mean 89); no controller; panes only in the analyst cases (one or two per
 app). Builder requests 6.3 per run on the eight cases (4.9) and 7.3 on the analyst ones (4.0); widget agent 3.5
 requests and 31k input tokens (3.2, 28k), and 9.0 and 81k (10.5, 95k).
+
+Widgets measured, slice 0 (12-01, `develop` at `90646dd` with `feat/widget-measures`, not yet rated; nothing changed in
+what the builder or the widget agent is told: each widget made is measured on the results it opened with, rows,
+distinct values and nulls, flagged `empty`, `single` or `mostlyNull` as advice, never a refusal; the full set): all 20
+runs wrote an app and matched their plan, 69 widgets, none failed, unmade or held back. 67 measured (one edge pane
+member was read twice in each cities-analyst run, since fixed in the eval): **1 flagged** — `single` in
+cities-idea-2, a "fewest cities by state" result whose 3 states each hold one city (one value in a column, not
+one group), which a person may well keep — and none `empty` or `mostlyNull`. On these two maps the widget agent
+already leaves few widgets thin by these measures, so slice 2's loop is judged by what it costs as much as what it
+finds. On the eight cases: 2.75 widgets per app, 0.56 panes, a controller in 1 of 16 runs; builder 6.1 requests,
+widget agent 4.0 and 36k input tokens. Analyst cases: 6.25 widgets, 1.5 panes, edge panes in 2 of 4 runs; builder 8.5
+requests, widget agent 9.75 and 87k. The map kept 45–72% of the workspace's width (mean 61). The builder's new shell
+(`a84c703`) had broken the eval's read: it read before Design drew the widgets, and missed the grid (dockview keeps
+none of our classes on its root); no baseline above is affected.
 
 ### ChicagoCr — 134 crimes, one hosted point layer
 

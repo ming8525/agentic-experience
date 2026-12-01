@@ -14,6 +14,9 @@
  *   day it was made (`widgetProblems`): words that state a number its queries
  *   do not ask, a fixed date, features or a row chosen by id, a place found in
  *   that conversation;
+ * - **measure**: how much an opened source's results hold (`measureSource`):
+ *   rows, distinct values, nulls, and flags for what is likely weak. Advice
+ *   for whoever made it, never a refusal;
  * - **derive**: a new source from a change to a panel's current one: new
  *   arguments for some of its queries, new Express, or both
  *   (`deriveSource`), written in the source's ids or in the handles the
@@ -26,9 +29,10 @@
 
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
+import type { ColumnMeasure, ResultMeasure, SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
 import { AppDefinitionError, checkWidget, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
-import type { MapSession } from "@agentic-workspace/map/session.js";
+import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { refreshProblem } from "./answer-checks.js";
 import { withFilterActions } from "./filter-control.js";
 import { boundResults } from "./result-bindings.js";
@@ -383,4 +387,45 @@ export async function deriveSource(
     const said = error instanceof Error ? error.message : String(error);
     return { problems: [said.replace(/\br\d+\b/g, (id) => to.get(id) ?? id)] };
   }
+}
+
+/** A column is mostly null above this share of its rows: a preference, tuned from live runs. */
+export const MOSTLY_NULL_SHARE = 0.5;
+
+const blank = (value: unknown): boolean => value === null || value === undefined || value === "" || value === NO_VALUE;
+
+/**
+ * How much each result a source shows holds, with the query it was asked by (`MapSession.askedOf`): numbers and
+ * flags, never a value, and nothing refused. Columns are measured on the rows kept, which `whole` says are all.
+ */
+export function measureSource(shown: readonly { readonly result: MapResult; readonly asked?: Readonly<Record<string, unknown>> }[]): SourceMeasure {
+  const results = shown.map(({ result, asked }): ResultMeasure => {
+    const { rows } = result;
+    const groupBy = asked?.["groupBy"];
+    const grouped = result.kind === "statistics" && ((Array.isArray(groupBy) ? groupBy.length > 0 : Boolean(groupBy)) || asked?.["groupByArea"] !== undefined);
+    const columns = result.columns.filter((name) => name !== "objectId" && name !== "ref").map((name): ColumnMeasure => {
+      const values = rows.map((row) => row[name]);
+      const held = values.filter((value) => !blank(value));
+      return {
+        name,
+        distinct: new Set(held.map((value) => JSON.stringify(value))).size,
+        nullShare: rows.length === 0 ? 0 : Math.round((100 * (values.length - held.length)) / rows.length) / 100,
+      };
+    });
+    const flags: SourceFlag[] = [];
+    if (result.total === 0 || rows.length === 0) flags.push("empty");
+    if ((grouped && result.total === 1) || (rows.length >= 2 && columns.some((column) => column.distinct === 1 && column.nullShare === 0))) flags.push("single");
+    if (rows.length > 0 && columns.some((column) => column.nullShare > MOSTLY_NULL_SHARE)) flags.push("mostlyNull");
+    return { id: result.id, kind: result.kind, total: result.total, rows: rows.length, whole: rows.length >= result.total, grouped, columns, flags };
+  });
+  return { results, flags: [...new Set(results.flatMap((result) => result.flags))] };
+}
+
+/** How much each result an opened source shows holds, with the query it was asked by. */
+export function measureOpened(opened: Pick<OpenedSurface, "shows">, session: MapSession): SourceMeasure {
+  return measureSource(opened.shows.flatMap((id) => {
+    const result = session.results.get(id);
+    const asked = session.askedOf(id);
+    return result ? [{ result, ...(asked ? { asked } : {}) }] : [];
+  }));
 }

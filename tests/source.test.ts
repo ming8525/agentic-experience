@@ -10,8 +10,9 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSource, deriveSource, type Source } from "@agentic-workspace/app-agent/source.js";
-import { createMapSession } from "@agentic-workspace/map/session.js";
+import { captureSource, deriveSource, measureSource, type Source } from "@agentic-workspace/app-agent/source.js";
+import type { MapResult } from "@agentic-workspace/map/results.js";
+import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
@@ -61,4 +62,30 @@ test("a change to a source's Express alone keeps its queries, asked again as new
   assert.deepEqual(derived.source.queries, current.queries);
   assert.equal(derived.source.ui, chart);
   assert.deepEqual(derived.opened.shows, ["r4"]);
+});
+
+/** A result as a session would hold it, for measuring. */
+function held(kind: MapResult["kind"], columns: readonly string[], rows: readonly Record<string, unknown>[], total = rows.length): MapResult {
+  return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
+}
+
+test("a source's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {
+  const grouped = { groupBy: ["Type"] };
+  const measured = (result: MapResult, asked?: Record<string, unknown>) => measureSource([{ result, ...(asked ? { asked } : {}) }]).flags;
+
+  assert.deepEqual(measured(held("features", ["objectId", "Type"], [], 0)), ["empty"]);
+  assert.deepEqual(measured(held("statistics", ["ref", "Type", "count"], [{ ref: "r1/1", Type: "A", count: 3 }]), grouped), ["single"], "a breakdown of one group");
+  assert.deepEqual(measured(held("statistics", ["ref", "count"], [{ ref: "r1/1", count: 3 }]), { statistics: [] }), [], "a headline count is one row, not one group");
+  assert.deepEqual(measured(held("features", ["objectId", "Type", "n"], [{ objectId: 1, Type: "A", n: 1 }, { objectId: 2, Type: "A", n: 2 }])), ["single"], "a column with one value");
+  assert.deepEqual(measured(held("statistics", ["ref", "Type", "count"], [
+    { ref: "r1/1", Type: "A", count: 3 }, { ref: "r1/2", Type: NO_VALUE, count: 4 }, { ref: "r1/3", Type: null, count: 5 },
+  ]), grouped), ["mostlyNull"], "a group with no value counts as null");
+
+  const clear = measureSource([{ result: held("features", ["objectId", "Type", "n"], [{ objectId: 1, Type: "A", n: 1 }, { objectId: 2, Type: "B", n: null }], 9) }]);
+  assert.deepEqual(clear.flags, []);
+  assert.deepEqual(clear.results[0], {
+    id: "r1", kind: "features", total: 9, rows: 2, whole: false, grouped: false,
+    columns: [{ name: "Type", distinct: 2, nullShare: 0 }, { name: "n", distinct: 1, nullShare: 0.5 }],
+    flags: [],
+  }, "measured on the rows kept, which it says are not all");
 });
