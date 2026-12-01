@@ -17,12 +17,18 @@
  * build keeps (`window.modelUsage`, numbers only), what the checks refused,
  * with the Host's reasons (`.refusals`), so a repaired run is told from one that
  * read the map first, and apart, the queries the service rejected, with what
- * each was sent, and the tool replies over the long-reply bound (`.longReplies`). Quality is the person's
+ * each was sent, and the tool replies over the long-reply bound (`.longReplies`),
+ * and each widget left in the app measured on the results it was made with
+ * (`.measures`: rows, distinct values, nulls, and the flags `empty`, `single`
+ * and `mostlyNull`, advice the widget agent is not yet given). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
  * Records and screenshots go to `e2e/eval-results/`, which git ignores: a page
- * may show the signed-in account. `EVAL_REPEATS` (default 2) and `EVAL_CASES`
- * (comma-separated ids) narrow a run.
+ * may show the signed-in account. By default a run is the quick set, one repeat
+ * of the cases marked `quick`, about five minutes: what tells a regression or a
+ * large change. `EVAL_SET=full` runs every case twice, about twenty, and is what a
+ * baseline in `README.md` is recorded from. `EVAL_REPEATS` and `EVAL_CASES`
+ * (comma-separated ids) override either.
  */
 
 import { execSync } from "node:child_process";
@@ -41,32 +47,37 @@ interface EvalCase {
   readonly map: string;
   /** What the author types, or the first idea taken. */
   readonly ask: string | { readonly idea: true };
+  /** In the quick set. */
+  readonly quick?: true;
+  /** In the quick set, its plan is changed once before it is built, as every case's is in the full set's second repeat. */
+  readonly changesPlan?: true;
 }
 
 const CASES: readonly EvalCase[] = [
-  { id: "chicago-vague", map: CHICAGO, ask: "Draft an app for this map." },
+  { id: "chicago-vague", map: CHICAGO, ask: "Draft an app for this map.", quick: true },
   { id: "chicago-audience", map: CHICAGO, ask: "Build an app for a neighbourhood safety group that wants to see what kinds of crime happen and whether arrests follow." },
   { id: "chicago-rich", map: CHICAGO, ask: "Build an overview app for analysts: headline numbers, how things change over the years, a breakdown they can filter the map by, and the records in view." },
   { id: "chicago-idea", map: CHICAGO, ask: { idea: true } },
-  { id: "cities-vague", map: CITIES, ask: "Draft an app for this map." },
+  { id: "cities-vague", map: CITIES, ask: "Draft an app for this map.", quick: true },
   { id: "cities-audience", map: CITIES, ask: "帮我起草一个给同事查阅和比较城市的应用。" },
   { id: "cities-rich", map: CITIES, ask: "Build an app for planners comparing cities by population: the largest cities, how population is spread across states, and a table of the cities in view." },
   { id: "cities-idea", map: CITIES, ask: { idea: true } },
   // Asking for many views, so containers are used live.
-  { id: "chicago-analyst", map: CHICAGO, ask: "Build an analyst workbench for this map with six or seven views: headline counts, the trend over the years, the breakdown by crime type, arrests by type, the busiest districts, the busiest hours of the day, and the newest records in view." },
-  { id: "cities-analyst", map: CITIES, ask: "Build an app for a demographic analyst with six or seven views of these cities: the largest cities, population growth from 2000 to 2007, cities by state, median age, household size, housing vacancy, and the cities in view." },
+  { id: "chicago-analyst", map: CHICAGO, ask: "Build an analyst workbench for this map with six or seven views: headline counts, the trend over the years, the breakdown by crime type, arrests by type, the busiest districts, the busiest hours of the day, and the newest records in view.", quick: true, changesPlan: true },
+  { id: "cities-analyst", map: CITIES, ask: "Build an app for a demographic analyst with six or seven views of these cities: the largest cities, population growth from 2000 to 2007, cities by state, median age, household size, housing vacancy, and the cities in view.", quick: true, changesPlan: true },
 ];
 
 /** Sent once when a turn neither plans nor writes an app: the same for every case, so runs stay comparable. */
 const FOLLOW_UP = "Choose what you think fits best and plan the app.";
-/** In the second repeat, one change asked of the first plan before it is built: a view dropped when it has three or more, else one added. */
+/** In the full set's second repeat, or a quick case marked `changesPlan`, one change asked of the first plan before it is built: a view dropped when it has three or more, else one added. */
 const CHANGES = { add: "Add one more view that these users would want.", drop: "Drop the view you think matters least." };
 const SIGN_IN_MS = 180_000;
 const TURN_MS = 300_000;
 
-const REPEATS = Number(process.env["EVAL_REPEATS"] ?? 2);
+const FULL = process.env["EVAL_SET"] === "full";
+const REPEATS = Number(process.env["EVAL_REPEATS"] ?? (FULL ? 2 : 1));
 const ONLY = process.env["EVAL_CASES"]?.split(",").map((id) => id.trim()).filter(Boolean);
-const chosen = CASES.filter((each) => !ONLY || ONLY.includes(each.id));
+const chosen = CASES.filter((each) => ONLY ? ONLY.includes(each.id) : FULL || each.quick);
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-results");
 
 // Wide enough for the builder's chat to leave the Design view an app's width.
@@ -77,6 +88,17 @@ interface Usage { readonly agent: string; readonly ok: boolean; readonly inputTo
 interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string; readonly notMade?: true; readonly rejected?: string }
 
 interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
+
+interface Measured { readonly key: string; readonly flags: readonly string[]; readonly results: readonly unknown[] }
+
+/** Each widget's last measure, as it was last made: a widget changed later is measured again. */
+async function measures(page: Page): Promise<Map<string, Measured>> {
+  const all = await page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
+    return (log?.measures ?? []).map(({ key, flags, results }) => ({ key, flags, results }));
+  });
+  return new Map(all.map((each) => [each.key, each]));
+}
 
 /** What the checks refused, and apart, the widgets asked for that were not made and the queries the service rejected. */
 async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[]; readonly rejected: Refused[] }> {
@@ -128,7 +150,7 @@ async function failure(page: Page, run: string, step: string, error: unknown) {
   mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: join(OUT, shot) }).catch(() => undefined);
   const map = await page.evaluate(() => ({
-    button: document.querySelector(".builder-map > button")?.textContent?.trim() ?? null,
+    button: document.querySelector("button.map-chip")?.textContent?.trim() ?? null,
     viewDrawn: document.querySelector(".builder-preview .workspace-map canvas") !== null,
   })).catch(() => ({ button: null, viewDrawn: false }));
   return {
@@ -143,7 +165,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   progress.step = "open the builder";
   await page.goto("/build");
   const builder = page.locator(".builder-conversation");
-  const mapButton = page.locator(".builder-map > button");
+  const mapButton = page.locator("button.map-chip");
   await expect(mapButton).toBeEnabled({ timeout: SIGN_IN_MS });
   await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());
 
@@ -180,7 +202,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     if (await first.count() > 0) await turn(() => first.click());
   }
   const written = () => builder.locator(".builder-summary-intent").count().then((count) => count > 0);
-  // The latest plan card, by its Build this button: the first is built, or in the second repeat changed once, then built.
+  // The latest plan card, by its Build this button: the first is built, or changed once, then built.
   const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
   let changed: string | undefined;
@@ -191,7 +213,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     if (await planCards.count() > 0 && await build.isEnabled()) {
       // Its widgets are its fields but the intent, the layout and the starters.
       const widgetsIn = async () => await plan.locator(".a2ui-field").count() - 3;
-      if (repeat === 2 && changed === undefined) {
+      if ((FULL ? repeat === 2 : each.changesPlan) && changed === undefined) {
         changed = (await widgetsIn()) >= 3 ? CHANGES.drop : CHANGES.add;
         progress.step = "the builder's turn on the change to the plan";
         await send(changed);
@@ -209,13 +231,29 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
+  // The grid's panels: in the workspace's frame, in no edge pane or controller. Dockview draws the grid with classes of
+  // its own, and none of ours on its root.
+  const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.edge-pane *, .map-controller *)";
   progress.step = "wait for the widgets to be made";
-  await expect(builder.getByText("Making the widgets…")).toHaveCount(0, { timeout: TURN_MS });
+  // Design draws the map first and the widgets once it has loaded, and says it is making them only once it has mounted:
+  // so the widgets the draft lists are waited for, each drawn somewhere (a pane and an edge pane show one at a time, by
+  // their rails), set on demand, or said not to open.
+  const listed = async () => (await builder.locator(".builder-summary-starters").allInnerTexts())
+    .filter((line) => line.startsWith("Widgets:")).reduce((sum, line) => sum + (line.match(/“/g)?.length ?? 0), 0);
+  const placed = () => page.locator([
+    `.builder-preview ${GRID}:not(.workspace-pane *)`,
+    ".builder-preview .workspace-pane-rail button", ".builder-preview .edge-pane-rail button", ".builder-preview .map-controller-icons button",
+    ".builder-summary-on-demand li[data-widget]", ".builder-summary-notes li",
+  ].join(", ")).count();
+  await expect(async () => {
+    expect(await builder.getByText("Making the widgets…").count()).toBe(0);
+    expect(await placed()).toBeGreaterThanOrEqual(await listed());
+  }).toPass({ timeout: TURN_MS, intervals: [1_000] });
   progress.step = "read the result";
   const settledMs = Date.now() - started;
 
   // What a drawn panel draws, by key.
-  const drawn = (scope: ReturnType<Page["locator"]>) => scope.locator(".workspace-panel[data-panel]").evaluateAll((nodes) => nodes.map((node) => ({
+  const drawn = (scope: ReturnType<Page["locator"]>, panels = ".workspace-panel[data-panel]") => scope.locator(panels).evaluateAll((nodes) => nodes.map((node) => ({
     key: node.getAttribute("data-panel")!,
     draws: {
       chart: node.querySelectorAll(".a2ui-vega-chart").length,
@@ -229,8 +267,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   })));
   type Drawn = Awaited<ReturnType<typeof drawn>>[number];
   // The grid's panels: those dockview draws around the map, plain or in a grid pane.
-  const grid = await drawn(pane.locator(".workspace"));
-  const inGridPanes = await pane.locator(".workspace .workspace-pane .workspace-panel[data-panel]").count();
+  const grid = await drawn(pane, GRID);
+  const inGridPanes = await pane.locator(".workspace-pane .workspace-panel[data-panel]").count();
   // Edge panes as they open: the side, how many widgets, collapsed or expanded. Each member is shown in turn to read what
   // it draws, then the pane is left as it opened: in Design the hand changes nothing saved.
   const edgePanes = pane.locator(".edge-pane");
@@ -246,6 +284,9 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       // Another icon shows that one, expanding the pane; the one shown expands it when collapsed.
       if (index !== shownAt || !await expanded()) await icons.nth(index).click();
       await expect(edge.locator(".workspace-panel[data-panel]")).toHaveCount(1);
+      // Read once the member shown is the one clicked, not the one before it.
+      const before = panels.at(-1)?.key;
+      if (before !== undefined) await expect(edge.locator(".workspace-panel[data-panel]")).not.toHaveAttribute("data-panel", before);
       panels.push(...await drawn(edge));
     }
     // Back as it opened: showing what it showed, collapsed if it was.
@@ -269,7 +310,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   }
   const panels = [...grid, ...edges.flatMap((edge) => edge.panels), ...controllers.flatMap((controller) => controller.panels)];
   const containers = {
-    gridPanes: await pane.locator(".workspace .workspace-pane-rail").filter({ visible: true }).count(),
+    gridPanes: await pane.locator(".workspace-pane-rail").filter({ visible: true }).count(),
     inGridPanes,
     edges: edges.map(({ side, widgets, collapsed }) => ({ side, widgets, collapsed })),
     inEdges: edges.reduce((sum, edge) => sum + edge.widgets, 0),
@@ -316,6 +357,11 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const entries = await usage(page);
   const { refused, notMade, rejected } = await refusals(page);
   const long = await longReplies(page);
+  // The widgets the app holds, each measured as it was last made; one made but dropped since is not counted.
+  const made = await measures(page);
+  const measured = [...new Set([...panels.map((panel) => panel.key), ...onDemand.filter((key): key is string => key !== null)])]
+    .map((key) => made.get(key) ?? { key, flags: ["unmeasured"], results: [] });
+  const flagged = (flag: string) => measured.filter((each) => each.flags.includes(flag)).length;
 
   mkdirSync(OUT, { recursive: true });
   const shot = `${each.id}-${repeat}.png`;
@@ -334,6 +380,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandKeys: onDemand, failures: failed, notMadeReasons: notMade,
+      weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured") },
+      measures: measured,
     },
     tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
     plan: {
@@ -389,6 +437,10 @@ function summarise(runs: readonly unknown[]) {
     lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),
     filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
     stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),
+    empty: mean(list, (run) => run.widgets.weak.empty),
+    single: mean(list, (run) => run.widgets.weak.single),
+    mostlyNull: mean(list, (run) => run.widgets.weak.mostlyNull),
+    clear: mean(list, (run) => run.widgets.weak.clear),
     writeApp: mean(list, (run) => run.tools.writeApp),
     builderRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "builder").length),
     plans: mean(list, (run) => run.plan.plans),
@@ -429,7 +481,7 @@ test("live eval: the builder's fixed requests, each run the same way", async ({ 
         runs.push({ case: each.id, repeat, ...await failure(page, `${each.id}-${repeat}`, progress.step, error) });
       }
       mkdirSync(OUT, { recursive: true });
-      writeFileSync(file, JSON.stringify({ commit, startedAt, repeats: REPEATS, runs }, null, 2));
+      writeFileSync(file, JSON.stringify({ commit, startedAt, set: FULL ? "full" : "quick", repeats: REPEATS, runs }, null, 2));
       console.log(`[eval] ${each.id} #${repeat} recorded`);
     }
   }
