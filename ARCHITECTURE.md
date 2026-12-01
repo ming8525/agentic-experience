@@ -113,7 +113,11 @@ app's widget-authoring agent (`widget-agent.ts`) once per widget asked, side by 
 binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
 as a call would be) and the surface opened as the app will open it (`openSource`). It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
 on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`):
+Each widget accepted is measured on the results it opened with (`measureSource`): one that matched nothing, holds a single value or is mostly empty is
+advised so, once, by handle and column (`SurfaceRun.advise`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
+it answers in a sentence and the first stands. Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`).
+The turn's build card (`builder-changes.ts`) is drawn as the first widget starts, a row each, Making… until the Host sets what its making returned: made,
+fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a widget that opens shows it in Design (`Workspace.show`):
 a widget open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while in Live
 is shown in Design, the Live run thrown away. All written, the builder's turn ends there, its words
 the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's widgets: it reruns

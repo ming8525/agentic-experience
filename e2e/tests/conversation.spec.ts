@@ -1518,10 +1518,18 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(cardValue(page, "What it is for")).toHaveText(longPurpose);
   await expect(save).toBeEnabled();
 
-  // The write's change is long: on a narrow screen it folds, its Undo still in sight.
+  // The write's change is the card that drew its widget as it was made: the row the Host set once its making ended,
+  // which shows the widget in Design, with no model.
+  const change = page.locator('[data-surface="builder-change-1"]');
+  const built = change.getByRole("button", { name: "Cases per type", exact: true });
+  await expect(built).toContainText("Made; opens with the app");
+  await built.click();
+  await expect(design.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(4);
+
+  // It is long: on a narrow screen it folds, its Undo still in sight.
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 400, height: viewport.height });
-  const change = page.locator('[data-surface="builder-change-1"]');
   const fold = change.getByRole("button", { name: "Show details" });
   await expect(fold).toHaveAttribute("aria-expanded", "false");
   await change.getByRole("button", { name: "Undo" }).click({ trial: true }); // Details never cover the action.

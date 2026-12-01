@@ -280,6 +280,21 @@ unmade or flagged. One question card in four runs (chicago-analyst, one question
 went straight to a plan. Builder requests 5, 5, 15 and 6: chicago-analyst read field values 13 times around its
 question (the slice 0 analyst mean was 8.5 requests), one run, to watch in the full set.
 
+Slice 1 baseline (12-01, `develop` at `0069a52`, the full set): 19 of 20 runs read (cities-analyst-2 was lost to the
+eval reading an edge pane member twice once the pane opened on its second, since fixed); all wrote an app and matched
+their plan, none failed, unmade or held back, **none flagged**. One question card in 19 runs, in chicago-analyst-1: one
+question, a substitute for a busiest-hours view the data's dates cannot give, the recommended choice first. That run
+took 13 builder requests against 8 for its twin without a question, as the quick run's 15 did: asking cost about
+five more builder requests. On the eight cases: 2.6 widgets per app, 0.5 panes; builder 5.6 requests
+(slice 0: 6.1), widget agent 3.6 and 32k input tokens (4.0, 36k). Analyst cases (3 runs): 6.7 widgets; builder 8.3
+requests (8.5), widget agent 8.7 and 78k (9.75, 87k).
+
+The build card and the advice, slice 2a (12-01, `feat/build-card`, quick set only, not a baseline; a widget's flags are
+told once to the widget agent, which may send it again, and the Host's build card shows each widget's making): all 4
+runs wrote an app, 3, 4, 6 and 6 widgets, all measured clear, so no advice was given and none fixed; the edge pane read
+in cities-analyst now holds. Builder requests 6, 5, 13 (a question card, as in slice 1) and 6; widget agent 3, 5, 8 and
+8, one request per widget as before.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the

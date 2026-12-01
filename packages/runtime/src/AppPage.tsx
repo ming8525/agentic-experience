@@ -269,6 +269,8 @@ export interface MapAppProps {
   readonly design?: {
     readonly onArranged: (layout: LayoutNode | undefined) => void;
     readonly onStatus?: (status: DesignStatus) => void;
+    /** A widget to bring into view, as a tab, an edge pane or a controller shows one; a new `seq` shows it again. */
+    readonly show?: { readonly key: string; readonly seq: number } | undefined;
   };
   /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
   readonly run?: number;
@@ -297,6 +299,20 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   useEffect(() => {
     if (view) void view.show({ widgets: JSON.parse(widgets) as Widget[], ...(layout !== "null" ? { layout: JSON.parse(layout) as LayoutNode } : {}) });
   }, [view, widgets, layout]);
+  // Shown once its panel is open: the Design view may still be setting the widgets out.
+  const showing = design?.show;
+  const pendingShow = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const tryShow = () => {
+      const key = pendingShow.current;
+      if (!key || !workspace.getState().panels.some((panel) => panel.key === key)) return;
+      pendingShow.current = undefined;
+      workspace.show(key);
+    };
+    pendingShow.current = showing?.key;
+    tryShow();
+    return workspace.subscribe(tryShow);
+  }, [workspace, showing?.key, showing?.seq]);
   const reportOpened = useRef(onOpened);
   reportOpened.current = onOpened;
   const reportLoadState = useRef(onLoadState);
