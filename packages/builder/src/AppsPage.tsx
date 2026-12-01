@@ -21,7 +21,7 @@ export function AppsPage({ store, connection }: { readonly store: AppStore; read
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark />Agentic App Builder</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark />Agentic Experience</a>
         <span className="stage-label">Apps</span>
         <ConnectionBadge connection={connection} />
       </header>

@@ -382,7 +382,7 @@ export function AppPage({ definition, connection, links }: AppPageProps) {
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">a</span>Agentic App Builder</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">ax</span>Agentic Experience</a>
         <span className="stage-label">{title}</span>
         {links}
         {connection.ready && <ConnectionBadge connection={connection} />}

@@ -96,11 +96,8 @@ function Shell() {
       <main className="login-main">
         <LoginPage
           connection={connection}
-          headline="Agentic App Builder"
-          blurb={<p>
-            Describe an app in your own words, and agents write its instructions and widgets on your web map. It runs at
-            once, and keeps evolving as you ask.
-          </p>}
+          headline="Agentic Experience"
+          blurb={<p>Create agentic apps with natural language, and let them evolve as users' needs change.</p>}
         />
       </main>
     );
