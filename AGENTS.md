@@ -140,7 +140,8 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   draws its build card as they start, one row each, set by the Host from what each making returned, never a model's
   word; when the turn ends it is the change's card.
 - A widget's measure is advice, never a refusal: the widget agent is told its flags once and may send again or keep it
-  (`tests/map-turns.test.ts`).
+  (`tests/map-turns.test.ts`); one still flagged gives the builder one more round, once a turn, and what is still flagged
+  when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
 - A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
   refused until the conversation has read the map's data. A planned widget not made holds back the intent and starters

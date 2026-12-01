@@ -32,7 +32,10 @@
  * or puts back the app's widgets, held to the layout Save checks (`checkLayout`)
  * and written with the turn's change, like the author's own hand in Design.
  * Widgets all written end the turn with the app's assistant's sentences: the
- * change's card shows what was written, so the builder has nothing to add.
+ * change's card shows what was written, so the builder has nothing to add. One
+ * still flagged once made, after the app's assistant's advice, gives the builder
+ * one more round, once a turn, told its measure and what was tried (`stillFlagged`);
+ * what is still flagged when the turn ends is the author's, on the build card.
  *
  * A turn ends in words, in a card the Host draws (the author's questions,
  * `askAuthor`, or a plan), or in the app written whole with every widget made,
@@ -50,7 +53,7 @@ import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import type { SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
+import { createWidgetAgent, measureLines } from "@agentic-workspace/app-agent/widget-agent.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,
@@ -150,6 +153,30 @@ function checkDrawnWith(catalogs: readonly AppCatalogName[], widgets: readonly W
 /** A widget asked for: what it shows, the one to keep or change, and where it goes as given (checked when written). */
 interface WidgetEntry { readonly instructions: string; readonly key?: string; readonly name?: string; readonly at?: unknown }
 
+/**
+ * The builder's one round for widgets still flagged once made: each one's measure, what the app's assistant did with
+ * its advice, and what the builder may do. A preference, not a rule: whatever it does, the next widgets written end the
+ * turn, and what is still flagged then is the author's, on its row.
+ */
+function stillFlagged(widgets: readonly {
+  readonly key: string; readonly title: string; readonly measure: SourceMeasure; readonly advised: readonly SourceFlag[] | undefined;
+  readonly kept: string | undefined; readonly shows: string | undefined;
+}[]): string {
+  return [
+    `${widgets.length === 1 ? "A widget" : "Widgets"} may show the app's users little, measured on the results ${widgets.length === 1 ? "it" : "each"} opened with:`,
+    ...widgets.map(({ key, title, measure, advised, kept, shows }) => [
+      `"${key}" (${title}):`,
+      ...measureLines(measure).map((line) => `- ${line}`),
+      advised ? "The app's assistant was advised and sent it again; this is as it was sent again." : `The app's assistant was advised and kept it${kept ? `, answering: ${kept}` : "."}`,
+      ...(shows ? [`The plan the author built says it shows: ${shows}`] : []),
+    ].join("\n")),
+    `You have one round for ${widgets.length === 1 ? "it" : "them"}: change one with ${DRAFT_WIDGET_TOOL}, by its key, with instructions for a query that shows more`
+      + " and still shows what it was asked to; or, when the only fix changes what it shows or puts another widget in its place, ask the author with"
+      + ` ${ASK_AUTHOR_TOOL}; or keep it, when a thin result is right, and say why in a sentence. A thin result may be true only today. The next widgets`
+      + " written end your turn; whatever is still flagged then is left to the author, with Try again and Remove on its row.",
+  ].join("\n\n");
+}
+
 /** A widget not yet made, named by its instructions' first words. */
 function shortName(instructions: string): string {
   const words = instructions.split(/\s+/);
@@ -244,6 +271,10 @@ interface Submission {
   /** Every widget asked this turn, as its making stands. */
   readonly rows: BuildRow[];
   onBuild?(rows: readonly BuildRow[]): void;
+  /** The builder was given its one round for the widgets still flagged once made: the next widgets written end the turn. */
+  reviewed: boolean;
+  /** The plan the author built, which a new app's widgets were written from. */
+  readonly built?: Plan;
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -307,7 +338,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   async function makeWidget(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
     instructions: string, revise: Widget | undefined, have: readonly Widget[],
-  ): Promise<{ readonly widget: Widget; readonly said: string; readonly measure?: SourceMeasure; readonly advised?: readonly SourceFlag[] } | { readonly problem: string }> {
+  ): Promise<{ readonly widget: Widget; readonly said: string; readonly measure?: SourceMeasure; readonly advised?: readonly SourceFlag[]; readonly kept?: string } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the widget is made.
@@ -324,7 +355,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         surfaceId: "builder-widget", have, ...(revise ? { revise } : {}),
       });
       if (!outcome.widget) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
-      return { widget: outcome.widget, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}) };
+      return { widget: outcome.widget, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}), ...(outcome.kept ? { kept: outcome.kept } : {}) };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
       return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
@@ -405,13 +436,19 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       let resolve!: (key: string | undefined) => void;
       return { promise: new Promise<string | undefined>((done) => (resolve = done)), resolve: (key: string | undefined) => resolve(key) };
     });
-    // A row each, in the order asked, after the turn's earlier ones; each set as its widget's making ends.
-    const first = submission.rows.length;
-    submission.rows.push(...asked.map(({ name, key, instructions }): BuildRow => ({
-      state: "making", name: name ?? have.find((widget) => widget.key === key)?.title ?? shortName(instructions),
-    })));
+    // A row each, in the order asked, after the turn's earlier ones; each set as its widget's making ends. One this turn
+    // made already, changed again, keeps its row.
+    const slots = asked.map(({ name, key, instructions }) => {
+      const row: BuildRow = { state: "making", name: name ?? have.find((widget) => widget.key === key)?.title ?? shortName(instructions) };
+      const earlier = key === undefined ? -1 : submission.rows.findIndex((each) => "key" in each && each.key === key);
+      if (earlier >= 0) {
+        submission.rows[earlier] = row;
+        return earlier;
+      }
+      return submission.rows.push(row) - 1;
+    });
     const setRow = (index: number, row: BuildRow) => {
-      submission.rows[first + index] = row;
+      submission.rows[slots[index]!] = row;
       submission.onBuild?.([...submission.rows]);
     };
     submission.onBuild?.([...submission.rows]);
@@ -425,7 +462,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     async function makeOne(instructions: string, revised: string | undefined, index: number, wrote: (key: string) => void) {
       const outcome = await makeWidget({ ...map!, port: port! }, draft.get(), instructions, have.find((widget) => widget.key === revised), have);
       if ("problem" in outcome) {
-        setRow(index, { state: "notMade", name: submission.rows[first + index]!.name, problem: outcome.problem });
+        setRow(index, { state: "notMade", name: submission.rows[slots[index]!]!.name, problem: outcome.problem });
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
         dropped?.push({ name: asked[index]!.name ?? instructions, problem: outcome.problem });
         return { ...outcome, line: `For "${instructions}", ${tool} made no widget: ${outcome.problem}` };
@@ -463,7 +500,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         ? { state: flags.length > 0 ? "flagged" : "fixed", name: widget.title, key: widget.key, opens, fixed, flags }
         : { state: "made", name: widget.title, key: widget.key, opens });
       return {
-        ...outcome,
+        ...outcome, key: widget.key, title: widget.title, flags,
         line: [
           `${revised ? "Changed" : "Drafted"} widget "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}`,
           `It asks: ${widget.queries.map((query) => String(query.args["description"] ?? query.id)).join("; ")}.`,
@@ -472,12 +509,21 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         ].join("\n"),
       };
     }
-    // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
-    if (made.every((outcome) => "widget" in outcome)) {
-      submission.drafted.push(...made.map((outcome) => ("said" in outcome ? outcome.said : "")));
+    // Ones still flagged once made, after the app's assistant's advice, give the builder one more round, once a turn.
+    const flagged = submission.reviewed ? [] : made.flatMap((outcome, index) => ("flags" in outcome && outcome.flags.length > 0 ? [{ outcome, index }] : []));
+    const lines = made.map((outcome) => outcome.line);
+    if (flagged.length > 0) {
+      submission.reviewed = true;
+      lines.push(stillFlagged(flagged.map(({ outcome, index }) => ({
+        key: outcome.key, title: outcome.title, measure: outcome.measure!, advised: outcome.advised, kept: outcome.kept,
+        shows: submission.built?.widgets.find((planned) => planned.name === asked[index]!.name)?.shows,
+      }))));
+    } else if (made.every((outcome) => "widget" in outcome)) {
+      // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
+      // One kept after the advice, with why.
+      submission.drafted.push(...made.map((outcome) => ("said" in outcome ? [outcome.said, outcome.kept].filter(Boolean).join(" ") : "")));
       submission.ended = true;
     }
-    const lines = made.map((outcome) => outcome.line);
     return lines.join("\n\n");
   }
 
@@ -637,7 +683,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       name: WRITE_APP_TOOL,
       description: "Writes the whole app at once, and the Design view shows it: each part as setIntent, setGuidance, setTitle, setCatalogs and setStarters take it,"
         + " and the widgets it opens with, which the app's assistant makes from your instructions, each written as it is made (as long as an answer in the app)."
-        + " The author can undo it. Every widget made ends your turn.",
+        + " The author can undo it. Every widget made ends your turn, unless one may show its users little: the reply says what then.",
       schema: {
         type: "object",
         properties: {
@@ -742,7 +788,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       new ContractTool({
         name: DRAFT_WIDGET_TOOL,
         description: "Asks the app's assistant to make widgets from your instructions, or to change ones by key, all at once, and writes them to the app;"
-          + " the Design view shows them. Takes as long as an answer in the app. Widgets written end your turn.",
+          + " the Design view shows them. Takes as long as an answer in the app. Widgets written end your turn, unless one may show its users little: the reply says what then.",
         schema: {
           type: "object",
           properties: {
@@ -856,7 +902,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }
       const submission: Submission = {
         surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [],
-        ...(turn.onBuild ? { onBuild: turn.onBuild } : {}),
+        reviewed: false, ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
       };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({

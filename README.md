@@ -295,6 +295,11 @@ runs wrote an app, 3, 4, 6 and 6 widgets, all measured clear, so no advice was g
 in cities-analyst now holds. Builder requests 6, 5, 13 (a question card, as in slice 1) and 6; widget agent 3, 5, 8 and
 8, one request per widget as before.
 
+The builder's one round and the row buttons, slice 2b (12-01, `feat/build-round`, quick set only): all 4 runs wrote an
+app, 3, 3, 6 and 6 widgets, all clear again, so neither the advice, the builder's round nor the buttons came up; no
+question card. Builder requests 6, 5, 8 and 5; widget agent 6, 5, 8 and 7, with 2, 2, 0 and 1 refusals, each repaired. On this set a
+weak widget has not yet been seen live.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
