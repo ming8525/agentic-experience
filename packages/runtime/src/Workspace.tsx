@@ -15,16 +15,17 @@
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
  * may only be split off its edges.
  *
- * Two containers arrange panels without tabs. A pane is a group whose panels
+ * Two containers arrange panels without tabs, besides the sidebars. A pane, a dock to the author, is a group whose panels
  * share its area, one always shown: dockview draws it with no tabs, and each of
- * its panels draws the pane's icon rail beside itself, its own icon marked, so
- * a click on another shows that one. A controller is a row of icons on a corner
+ * its panels draws the pane's icon rail on its side away from the map, its own icon marked, so
+ * a click on another shows that one, and a click on the one shown collapses the pane to its rail and back (`Folds`).
+ * A controller, a launcher to the author, is a row of icons on a corner
  * of the map, drawn over the map by the map's own panel and never by dockview:
  * a click opens that panel over the map, one at a time, and its fold button or
  * its icon again folds it back. Which one is open is the user's, kept here
  * only; placed or shown again by a turn, a panel in a controller opens.
  *
- * Outside the grid, an edge pane runs the app's full height: the left one at its far left, the right one between the
+ * Outside the grid, an edge pane, a sidebar to the author, runs the app's full height: the left one at its far left, the right one between the
  * grid and the app's chat. Its icon rail shows one of its panels; a click on the one shown collapses the pane to the
  * rail and back, a click on another shows that one. Neither is dockview's: the grid gets what room they leave. Where
  * they stand is the layout's, and the user's hand on a rail is told back to the workspace (`Workspace.edge`).
@@ -36,11 +37,11 @@
  */
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { DockviewReact, themeLight, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
+import { DockviewDefaultTab, DockviewReact, themeLight, type DockviewApi, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
 import { distinctIcons, type EdgeSide, type LayoutNode, type LayoutTabs, type WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
-import { controllersOf, edgesOf, fittedLayout, normalLayout, offGridKeys, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
+import { controllersOf, edgesOf, fittedLayout, mapSideOf, normalLayout, offGridKeys, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
 import { CONTAINER_ICON_PATHS, WIDGET_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import type { Workspace, WorkspacePanel } from "./ui/workspace.js";
@@ -51,6 +52,72 @@ interface Slots {
   readonly map: ReactNode;
   readonly workspace: Workspace<unknown>;
   readonly renderPanel: (view: unknown) => ReactNode;
+  readonly folds: Folds;
+}
+
+/** A pane collapsed to its rail: the extent it had along its split, a row or a column, and its least and most there. */
+interface Fold { readonly row: boolean; readonly extent: number; readonly least: number; readonly most: number }
+
+/**
+ * The panes in the grid the user's hand collapsed to their rail, by `paneId`. Only how they are drawn: the layout keeps
+ * each at the extent it had (`unfolded`), so a fold is never saved, and a layout set out anew draws them expanded.
+ */
+interface Folds {
+  readonly get: () => ReadonlyMap<string, Fold>;
+  readonly set: (id: string, fold: Fold | undefined) => void;
+  readonly clear: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+function createFolds(): Folds {
+  let folds: ReadonlyMap<string, Fold> = new Map();
+  const listeners = new Set<() => void>();
+  const update = (next: ReadonlyMap<string, Fold>) => { folds = next; for (const listener of listeners) listener(); };
+  return {
+    get: () => folds,
+    set(id, fold) {
+      const next = new Map(folds);
+      if (fold) next.set(id, fold); else next.delete(id);
+      update(next);
+    },
+    clear() { if (folds.size) update(new Map()); },
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+}
+
+const paneId = (keys: readonly string[]) => keys.join("\n");
+
+type GridNode = SerializedDockview["grid"]["root"];
+
+/** Whether the group holding `key` sits in a row, beside its neighbours, rather than in a column. */
+function inRow(serialized: SerializedDockview, key: string): boolean | undefined {
+  // `row`: whether this node's parts lie side by side. A leaf answers its parent's.
+  const find = (node: GridNode, row: boolean, parent: boolean): boolean | undefined => node.type === "branch"
+    ? (node.data as GridNode[]).map((child) => find(child, !row, row)).find((found) => found !== undefined)
+    : (node.data as { views: readonly string[] }).views.includes(key) ? parent : undefined;
+  const row = serialized.grid.orientation === ("HORIZONTAL" as unknown as typeof serialized.grid.orientation);
+  return find(serialized.grid.root, row, !row);
+}
+
+/** `serialized` with each collapsed pane at the extent it had: a fold is the user's, never the layout's. */
+function unfolded(serialized: SerializedDockview, folds: ReadonlyMap<string, Fold>): SerializedDockview {
+  if (folds.size === 0) return serialized;
+  const foldOf = (node: GridNode) => node.type === "leaf" ? folds.get(paneId((node.data as { views: readonly string[] }).views)) : undefined;
+  // A collapsed pane takes back the extent it had, from its neighbours, which took its room.
+  const open = (node: GridNode): GridNode => {
+    if (node.type === "leaf") return node;
+    const parts = node.data as GridNode[];
+    const total = parts.reduce((sum, part) => sum + (part.size ?? 0), 0);
+    const back = parts.reduce((sum, part) => sum + (foldOf(part)?.extent ?? 0), 0);
+    const now = parts.reduce((sum, part) => sum + (foldOf(part) ? part.size ?? 0 : 0), 0);
+    const rest = total - now;
+    const scale = rest > 0 ? Math.max(0, total - back) / rest : 1;
+    return { ...node, data: parts.map((part) => {
+      const fold = foldOf(part);
+      return fold ? { ...part, size: fold.extent } : open({ ...part, size: (part.size ?? 0) * scale } as GridNode);
+    }) } as GridNode;
+  };
+  return { ...serialized, grid: { ...serialized.grid, root: open(serialized.grid.root) } };
 }
 
 const SlotsContext = createContext<Slots | null>(null);
@@ -94,27 +161,60 @@ function paneOf(layout: LayoutNode | undefined, key: string): LayoutTabs | undef
   return layout.parts.map((part) => paneOf(part, key)).find(Boolean);
 }
 
-function AnswerPanel({ params, api, containerApi }: IDockviewPanelProps<{ readonly key: string }>) {
-  const { workspace } = useContext(SlotsContext)!;
+function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly key: string }>) {
+  const { workspace, folds } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
+  const folded = useSyncExternalStore(folds.subscribe, folds.get);
+  const rail = useRef<HTMLElement>(null);
   const panel = state.panels.find((each) => each.key === params.key);
   if (!panel) return null;
   const pane = paneOf(state.drawn ?? state.layout, panel.key);
   if (!pane) return <PanelBody panel={panel} />;
-  // Drawn only while it is the one shown, so the rail marks it; a click shows another.
+  // Drawn only while it is the one shown, so the rail marks it; a click shows another. Like a controller, a pane only
+  // arranges: it has no close.
   const members = pane.tabs.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
   const icons = distinctIcons(members.map((member) => member.icon));
-  return <div className="workspace-pane">
-    <nav className="workspace-pane-rail" aria-label="Pane panels">
+  const id = paneId(pane.tabs);
+  const fold = folded.get(id);
+  // Collapsed to its rail along its split: narrowed beside its neighbours, or lowered above or below them.
+  const collapse = (collapsed: boolean) => {
+    const group = containerApi.getPanel(panel.key)?.group;
+    const nav = rail.current;
+    if (!group || !nav) return;
+    if (collapsed) {
+      const row = inRow(containerApi.toJSON(), panel.key) ?? true;
+      const last = nav.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+      const size = Math.ceil(row ? nav.offsetWidth : last - nav.getBoundingClientRect().top + parseFloat(getComputedStyle(nav).paddingBottom));
+      folds.set(id, row
+        ? { row, extent: group.api.width, least: group.minimumWidth, most: group.maximumWidth }
+        : { row, extent: group.api.height, least: group.minimumHeight, most: group.maximumHeight });
+      group.api.setConstraints(row ? { minimumWidth: size, maximumWidth: size } : { minimumHeight: size, maximumHeight: size });
+      group.api.setSize(row ? { width: size } : { height: size });
+    } else if (fold) {
+      folds.set(id, undefined);
+      group.api.setConstraints(fold.row ? { minimumWidth: fold.least, maximumWidth: fold.most } : { minimumHeight: fold.least, maximumHeight: fold.most });
+      group.api.setSize(fold.row ? { width: fold.extent } : { height: fold.extent });
+    }
+  };
+  // Its rail on its outer side, away from the map, as a sidebar's is: right of the map, on its right.
+  const end = mapSideOf(state.drawn ?? state.layout, panel.key) === "right";
+  return <div className="workspace-pane" data-collapsed={fold ? true : undefined} data-rail={end ? "end" : undefined}>
+    <nav ref={rail} className="workspace-pane-rail" aria-label="Dock panels">
       {members.map((member, index) => <IconButton
-        key={member.key} label={member.title} aria-current={member.key === panel.key ? "true" : undefined}
-        onClick={() => containerApi.getPanel(member.key)?.api.setActive()}
+        key={member.key} label={member.key === panel.key ? `${fold ? "Expand" : "Collapse"} ${member.title}` : member.title}
+        aria-current={member.key === panel.key ? "true" : undefined} aria-expanded={member.key === panel.key ? !fold : undefined}
+        onClick={() => {
+          if (member.key === panel.key) return collapse(!fold);
+          collapse(false);
+          containerApi.getPanel(member.key)?.api.setActive();
+        }}
       ><PanelIcon icon={icons[index]!} /></IconButton>)}
     </nav>
-    <section className="workspace-pane-body" aria-label={panel.title}>
+    {/* Hidden, not unmounted, so what it shows keeps its state. */}
+    <section className="workspace-pane-body" aria-label={panel.title} style={fold ? { display: "none" } : undefined}>
       <header className="workspace-pane-head">
         <span>{panel.title}</span>
-        <IconButton label={`Close ${panel.title}`} onClick={() => api.close()}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
+        <IconButton label="Collapse the dock" onClick={() => collapse(true)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
       </header>
       <PanelBody panel={panel} />
     </section>
@@ -142,7 +242,7 @@ function Controllers() {
       const shown = panels.find((panel) => panel.key === open);
       const icons = distinctIcons(panels.map((panel) => panel.icon));
       return <div key={corner} className="map-controller" data-corner={corner}>
-        <div className="map-controller-icons" role="toolbar" aria-label={`Widgets, ${corner.replace("-", " ")}`}>
+        <div className="map-controller-icons" role="toolbar" aria-label={`Launcher, ${corner.replace("-", " ")}`}>
           {panels.map((panel, index) => <IconButton
             key={panel.key} label={panel.title} aria-expanded={panel.key === open}
             onClick={() => setOpen(panel.key === open ? undefined : panel.key)}
@@ -174,7 +274,7 @@ function EdgePane({ side }: { readonly side: EdgeSide }) {
   const shown = members.find((member) => member.key === pane?.shown) ?? members[0];
   if (!pane || !shown) return null;
   const icons = distinctIcons(members.map((member) => member.icon));
-  const name = `${side === "left" ? "Left" : "Right"} pane`;
+  const name = `${side === "left" ? "Left" : "Right"} sidebar`;
   const collapsed = pane.collapsed === true;
   return <aside className="edge-pane" data-side={side} data-collapsed={collapsed || undefined} aria-label={name}>
     <nav className="edge-pane-rail" aria-label={`${name} panels`}>
@@ -187,10 +287,7 @@ function EdgePane({ side }: { readonly side: EdgeSide }) {
     {collapsed ? null : <section className="workspace-pane-body" aria-label={shown.title}>
       <header className="workspace-pane-head">
         <span>{shown.title}</span>
-        <span className="edge-pane-buttons">
-          <IconButton label={`Collapse the ${side} pane`} onClick={() => workspace.edge(side, { collapsed: true })}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
-          <IconButton label={`Close ${shown.title}`} onClick={() => workspace.close(shown.key)}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
-        </span>
+        <IconButton label={`Collapse the ${side} sidebar`} onClick={() => workspace.edge(side, { collapsed: true })}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
       </header>
       <PanelBody panel={shown} />
     </section>}
@@ -198,6 +295,11 @@ function EdgePane({ side }: { readonly side: EdgeSide }) {
 }
 
 const COMPONENTS = { map: MapPanel, answer: AnswerPanel };
+
+/** A tab to show and drag a panel by, never to close it: no panel is closed by hand, wherever it sits. */
+function Tab(props: IDockviewPanelHeaderProps) {
+  return <DockviewDefaultTab {...props} hideClose />;
+}
 
 /**
  * A panel just set out below the map, shrunk to what it holds when that is
@@ -237,10 +339,11 @@ function holdMap(api: DockviewApi): void {
  * last fitted layout it set out with what dockview drew of it, so a fitted drawing held to least sizes is not set out
  * again and again.
  */
-interface Synced { seq: number; arranging: boolean; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
+interface Synced { seq: number; arranging: boolean; readonly folds: Folds; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
 
 /** The arrangement dockview shows, every panel kept, with the controllers and edge panes the workspace has. */
-const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>) => withOffGrid(layoutOf(api.toJSON(), () => true), workspace.getState().layout);
+const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>, folds: Folds) =>
+  withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), () => true), workspace.getState().layout);
 
 /** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
 function target(api: DockviewApi, workspace: Workspace<unknown>) {
@@ -268,7 +371,7 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
     for (const panel of [...api.panels]) {
       if (panel.id !== MAP_PANEL && (held.includes(panel.id) || !state.panels.some((each) => each.key === panel.id))) panel.api.close();
     }
-    const shown = shownLayout(api, workspace);
+    const shown = shownLayout(api, workspace, synced.folds);
     const kept = synced.fitted && sameLayout(synced.fitted.target, fitted) && sameLayout(synced.fitted.shown, shown);
     if (fresh.length > 0 || (!sameLayout(shown, fitted) && !kept)) {
       const open = new Map(state.panels.filter((panel) => !held.includes(panel.key)).map((panel) => [panel.key, panel.title]));
@@ -286,6 +389,8 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
         keep(laid.grid.root);
         api.fromJSON(laid, { reuseExistingPanels: true });
         holdMap(api);
+        // Set out anew, every pane is drawn expanded.
+        synced.folds.clear();
         laidOut = true;
       }
     }
@@ -301,7 +406,7 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
   // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled. A fold
   // is only how it is drawn: the layout is kept, and the drawing told beside it.
   const report = () => {
-    const drawn = shownLayout(api, workspace);
+    const drawn = shownLayout(api, workspace, synced.folds);
     synced.fitted = { target: fitted, shown: drawn };
     if (folded) workspace.drew(drawn);
     else {
@@ -334,14 +439,16 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
   readonly arranged?: Arranged;
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
-  const synced = useRef<Synced>({ seq: 0, arranging: false });
+  const [folds] = useState(createFolds);
+  const synced = useRef<Synced>({ seq: 0, arranging: false, folds });
   const current = useRef({ workspace, arranged });
   current.current = { workspace, arranged };
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!api) return;
     // Another stage's workspace counts afresh; what the last one set out goes, as it is not this one's.
-    synced.current = { seq: 0, arranging: false };
+    folds.clear();
+    synced.current = { seq: 0, arranging: false, folds };
     const room = workspace as Workspace<unknown>;
     sync(api, room, synced.current);
     const unsubscribe = room.subscribe(() => sync(api, room, synced.current));
@@ -354,7 +461,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     });
     if (box) resized.observe(box);
     return () => { unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
-  }, [api, workspace]);
+  }, [api, workspace, folds]);
 
   // A panel shown again is marked a moment, so asking for one already in view still answers.
   useEffect(() => {
@@ -388,10 +495,10 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       const { workspace: room, arranged: watching } = current.current;
       // Only the fitted drawing again, as after a click on a tab of a folded group: the hand changed nothing.
       const { fitted, folded } = target(api, room);
-      if (folded && dragged.length === 0 && sameLayout(shownLayout(api, room), fitted)) return;
-      room.arranged(shownLayout(api, room), "hand", dragged);
+      if (folded && dragged.length === 0 && sameLayout(shownLayout(api, room, folds), fitted)) return;
+      room.arranged(shownLayout(api, room, folds), "hand", dragged);
       if (!watching) return;
-      const layout = withOffGrid(layoutOf(api.toJSON(), watching.isWidget), watching.layout);
+      const layout = withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), watching.isWidget), watching.layout);
       const size = { width: api.width, height: api.height };
       if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isWidget), size))) watching.onChange(layout);
     });
@@ -412,14 +519,15 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       window.removeEventListener("pointerup", settle, true);
       moved.dispose(); dropped.dispose(); removed.dispose();
     };
-  }, [api]);
+  }, [api, folds]);
 
   return (
-    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode }}>
+    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, folds }}>
       <div className="workspace-frame"><EdgePane side="left" /><div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}
         components={COMPONENTS}
+        defaultTabComponent={Tab}
         disableFloatingGroups
         onReady={(event) => {
           event.api.addPanel({ id: MAP_PANEL, component: "map", title: "Map", renderer: "always", ...MIN_MAP });

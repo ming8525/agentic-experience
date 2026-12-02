@@ -315,7 +315,7 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
       ? [`Put where they are by the user's hand: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]
       : []),
     ...(state.folded?.length
-      ? [`Collapsed or expanded by the user's hand, as the arrangement says: the ${state.folded.join(" and ")} edge pane${state.folded.length > 1 ? "s" : ""}.`]
+      ? [`Collapsed or expanded by the user's hand, as the arrangement says: the ${state.folded.join(" and ")} sidebar${state.folded.length > 1 ? "s" : ""}.`]
       : []),
     ...(state.closed.length
       ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]

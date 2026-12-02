@@ -60,7 +60,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
-  checkPanelAt, checkPanelSize, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept,
+  checkPanelAt, checkPanelSize, checkSides, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPlaced,
   NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -102,19 +102,19 @@ const WIDGET_ENTRY = {
 const AT_SCHEMA = {
   type: "object",
   description: "{side, of, share?, pane?} splits the map or a widget that opens with the app (of: \"map\" or its key) and puts this one on that side,"
-    + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it as a tab beside one, in its pane`
-    + " when it is in one; {edge} puts it in the edge pane on that side of the app, full height, made if there is none, and"
-    + " shows it there, the pane opening collapsed to its rail with collapsed: true, expanded with false, else as it was (expanded"
-    + ` when new); {controller} puts it in the controller at that place on the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "widget")}`
-    + " Widgets given the same new-pane at in one call share that one pane.",
+    + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new dock with pane: true; {tabWith} adds it as a tab beside one, in its dock`
+    + " when it is in one; {edge} puts it in the sidebar on that side of the app, full height, made if there is none, and"
+    + " shows it there, the sidebar opening collapsed to its rail with collapsed: true, expanded with false, else as it was (expanded"
+    + ` when new); {controller} puts it in the launcher at that place on the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "widget")}`
+    + " Widgets given the same new-dock at in one call share that one dock. A dock and a sidebar never share a side of the map.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string" },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true] },
-    tabWith: { type: "string", description: "A widget, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
+    tabWith: { type: "string", description: "A widget, never \"map\": a tab beside it, in its dock when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     edge: { type: "string", enum: [...EDGE_SIDES] },
-    collapsed: { type: "boolean", description: "With edge: whether the pane opens collapsed to its icon rail." },
+    collapsed: { type: "boolean", description: "With edge: whether the sidebar opens collapsed to its icon rail." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
@@ -410,7 +410,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         if (target >= index) throw new Error(`${where}.${field} "${given[field]}" is ${target === index ? "this widget" : "asked after this one"}: name one asked before it in this call.`);
         // Its shape is checked now, as if by the map; where it goes, once the named one is written.
         if (field === "of") checkPanelAt({ ...given, of: "map" }, draft.get().layout, key, where);
-        else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a pane, or left out.`);
+        else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a dock, or left out.`);
         else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
         byName[index] = { index: target, field, at: given };
         return undefined;
@@ -419,9 +419,18 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const alone = asked.findIndex((_, index) => newPane(index) !== undefined
         && asked.filter((__, other) => newPane(other) === newPane(index)).length < 2 && !byName.some((each) => each?.index === index));
       if (alone >= 0) {
-        throw new Error(`widgets[${alone}].at starts a pane no other widget in this call joins: ${NEW_PANE.replaceAll("panel", "widget")}`
+        throw new Error(`widgets[${alone}].at starts a dock no other widget in this call joins: ${NEW_PANE.replaceAll("panel", "widget")}`
           + " Or leave pane out.");
       }
+      // Where the places asked put them, before any is made: a dock and a sidebar never share a side.
+      let placed = draft.get().layout;
+      const joined = new Map<string, string>();
+      asked.forEach(({ key, name }, index) => {
+        const at = places[index];
+        const own = key ?? name ?? `widgets[${index}]`;
+        if (at) placed = withPlaced(placed, own, sharedPaneAt(joined, at, own, placed));
+      });
+      checkSides(placed, "The layout these places make");
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       reportRefusal({ conversation: "builder", agent: "builder", tool, reason });
@@ -893,6 +902,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         layout = open.includes(key) ? movedPanel(layout, key, place) : widgetPutBack({ widgets, layout }, key, { ...PLACING, at: place });
       }
     });
+    checkSides(layout, "The arrangement");
     return layout && checkLayout(layout, widgets);
   }
 

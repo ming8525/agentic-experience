@@ -89,8 +89,10 @@ hand's, and what it leaves, folds included, is the layout. A panel is a size con
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 
-Three containers only arrange, so a widget stays queries and Express. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
-headerless, and each of its panels draws the pane's icon rail beside itself, so it always shows one; it folds like a tab group, a pane still, and its rail
+Three containers only arrange, so a widget stays queries and Express. To the author and every model they are a dock, a sidebar and a launcher; the code
+and the saved format call them a pane, an edge pane and a controller. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
+headerless, and each of its panels draws the pane's icon rail on its side away from the map (`mapSideOf`), so it always shows one; a click on the icon
+shown collapses it to its rail by the user's hand, read back at the size it had, so never saved (`Folds`, `Workspace.tsx`); it folds like a tab group, a pane still, and its rail
 adds to its least width (`PANE_RAIL`). A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
 map's own panel draws its icons on that corner and the one panel open over the map. Its widgets open with the app, folded; which one is open, like which
 panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
@@ -105,7 +107,9 @@ alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turn
 dockview's element and the right one after it, so it sits between the map with its panels and the chat, at the screen's edge when there is no chat. It may hold one panel, one
 a side; its rail shows one panel at a time and collapses it to the rail's width. `{edge, collapsed?}` places into it, or, for a panel already there, shows it
 and opens the pane as asked (`movedPanel`); how it opens is saved. The user's hand on the rail goes to the workspace (`Workspace.edge`), never to the app's
-layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
+layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A pane and an edge pane
+never share a side of the map, as two rails there read as one (`checkSides`, run with `checkPanes` and on every placement); it is not a check of a stored
+app, which loads as saved. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
 Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
 outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
 opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
@@ -180,9 +184,9 @@ held to `checkLayout`, and replies with the layout. Each builder turn is told th
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Live (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the Live toggle in the header (off is
 Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
-conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per widget: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize, a
-close) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a click inside a panel or the map is not. Closing a widget
-there makes it on demand, never deletes it (that is `removeWidget`): the app card lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
+conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per widget: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a
+click inside a panel or the map is not. No panel has a close button (`Tab`, `Workspace.tsx`), so a widget is made on demand by the builder
+(`arrangeWidgets`' `onDemand`), never deleted by it (that is `removeWidget`); the workspace still handles a close, for a way to remove one by hand to come: the app card lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Live runs the app as a user would: a new
 conversation from the draft each time it is turned on, on the map as it opened, with the app's chat open in place of the builder's (`MapApp`'s `chatOpen`;

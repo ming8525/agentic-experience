@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, REFRESH_ON, checkPanelKey, checkPanelTitle, checkRefreshOn, type RefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, checkSides, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, withPlaced, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
@@ -75,20 +75,21 @@ export interface Placement {
 const AT_PARAMETER = {
   type: "object",
   description: "Where the panel goes: {side, of, share?, pane?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
-    + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new pane with pane: true; {tabWith} adds it`
-    + " as a tab beside an open panel, in its pane when it is in one; {edge} puts it in the edge pane on that side of the app, full"
-    + " height, made if there is none, and shows it there, the pane collapsed to its rail with collapsed: true, expanded with false,"
-    + ` else as it is; {controller} puts it in the controller at that place on the map. With pane: ${NEW_PANE}`
-    + " place puts one panel, so it starts a pane only with tabWith; arrangePanels moves several in one call.",
+    + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new dock with pane: true; {tabWith} adds it`
+    + " as a tab beside an open panel, in its dock when it is in one; {edge} puts it in the sidebar on that side of the app, full"
+    + " height, made if there is none, and shows it there, the sidebar collapsed to its rail with collapsed: true, expanded with false,"
+    + ` else as it is; {controller} puts it in the launcher at that place on the map. With pane: ${NEW_PANE}`
+    + " place puts one panel, so it starts a dock only with tabWith; arrangePanels moves several in one call. A dock and a sidebar"
+    + " never share a side of the map.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string", description: "\"map\", or the key of an open panel." },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
-    pane: { type: "boolean", enum: [true], description: "With side and of: start a pane there, which the others given the same at in this call join; with tabWith: make that panel's group a pane." },
-    tabWith: { type: "string", description: "The key of an open panel, never \"map\": a tab beside it, in its pane when it is in one. To sit beside the map, give {side, of: \"map\"}." },
-    edge: { type: "string", enum: [...EDGE_SIDES], description: "A side of the app: in the edge pane there, made if there is none." },
-    collapsed: { type: "boolean", description: "With edge: collapse the pane to its icon rail (true) or expand it (false); an open panel given its own edge again stays there." },
-    controller: { type: "string", enum: [...MAP_CORNERS], description: "A place on the map: in the controller there, made if there is none." },
+    pane: { type: "boolean", enum: [true], description: "With side and of: start a dock there, which the others given the same at in this call join; with tabWith: make that panel's group a dock." },
+    tabWith: { type: "string", description: "The key of an open panel, never \"map\": a tab beside it, in its dock when it is in one. To sit beside the map, give {side, of: \"map\"}." },
+    edge: { type: "string", enum: [...EDGE_SIDES], description: "A side of the app: in the sidebar there, made if there is none." },
+    collapsed: { type: "boolean", description: "With edge: collapse the sidebar to its icon rail (true) or expand it (false); an open panel given its own edge again stays there." },
+    controller: { type: "string", enum: [...MAP_CORNERS], description: "A place on the map: in the launcher there, made if there is none." },
   },
   additionalProperties: false,
 };
@@ -231,10 +232,11 @@ function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { rea
   if (at === undefined || at === null || !layout) return {};
   const checked = checkPanelAt(at, layout.current(), key, "place.at");
   if ("side" in checked && checked.pane) {
-    throw new Error("place.at: this one would be alone in a new pane, and a pane holds two panels or more. Give {tabWith: <an open panel>, pane: true}"
-      + " to make that panel's group a pane with this one; or place it without pane, then give it and another the same {side, of, pane: true}"
+    throw new Error("place.at: this one would be alone in a new dock, and a dock holds two panels or more. Give {tabWith: <an open panel>, pane: true}"
+      + " to make that panel's group a dock with this one; or place it without pane, then give it and another the same {side, of, pane: true}"
       + " at in one arrangePanels call; or leave pane out.");
   }
+  checkSides(withPlaced(layout.current(), key, checked), "place.at");
   return { at: checked };
 }
 
@@ -252,8 +254,8 @@ function placementOf(args: unknown, layout: TurnLayout | undefined): Placement |
 function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
-    description: "Move or resize open workspace panels: a side of the map or of another panel, a new pane, a tab beside one or in its pane,"
-      + " an edge pane of the app (or collapse or expand one, giving a panel in it its own edge), a controller on the map, or a width or height."
+    description: "Move or resize open workspace panels: a side of the map or of another panel, a new dock, a tab beside one or in its dock,"
+      + " a sidebar of the app (or collapse or expand one, giving a panel in it its own edge), a launcher on the map, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
     func: async (args: unknown) => {

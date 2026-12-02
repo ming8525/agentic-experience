@@ -94,20 +94,26 @@ Checked by `tests/map-turns.test.ts` unless named.
 - Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
   it. Each turn is told it, and which panels the user's hand put where they are, until the model moves them
   (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
-- The model moves panels only through `place.at` and `arrangePanels`, into and out of panes and controllers too,
-  checked against what is open, all or none; a refusal names the open panels, the panes and the controllers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
+- The containers have one name each, the author's and every model's: a dock (a pane in the grid), a sidebar (an edge
+  pane) and a launcher (a controller). The code's names and the saved format keep `pane`, `edges` and `controllers`
+  (`tests/layout.test.ts`).
+- The model moves panels only through `place.at` and `arrangePanels`, into and out of docks and launchers too,
+  checked against what is open, all or none; a refusal names the open panels, the docks and the launchers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
   conversation. The builder arranges the app's widgets through `draftWidget`'s `at` and `arrangeWidgets`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
-- Panes, edge panes and controllers only arrange. A pane in the grid holds two panels or more: a lone one is refused,
-  and one a close leaves alone is a plain panel. An edge pane may hold one; there is at most one a side, full height,
-  the left at the app's far left and the right between the map with its panels and the chat, never right of it. How an edge pane
+- No panel has a close button, wherever it sits: a tab only shows and drags it (`e2e/tests/conversation.spec.ts`); a way to remove
+  one by hand is still to come. Docks, sidebars and launchers only arrange. A dock holds two panels or more: a lone one is refused,
+  and one a close leaves alone is a plain panel. A sidebar may hold one; there is at most one a side, full height,
+  the left at the app's far left and the right between the map with its panels and the chat, never right of it. A dock and
+  a sidebar never share a side of the map (`checkSides`): a placement or arrangement that would is refused, naming both;
+  a saved app that has them still loads. A dock's rail is on its side away from the map. How a sidebar
   opens, expanded or collapsed, is set by `at`, `arrangeWidgets` and `writeApp` and saved; the user's hand on its rail
-  is never saved, and the next turn is told it. Which panel a pane shows after opening, and which controller panel is
-  open, is the user's and never saved; a controller, on a corner of the map or its bottom center, takes no room, so
-  nothing goes beside it and it has no size, as nothing does beside an edge pane's panels (`tests/layout.test.ts`;
+  is never saved, and the next turn is told it. Which panel a dock shows after opening, whether it is collapsed to its rail, and which
+  launcher panel is open, is the user's and never saved; a launcher, on a corner of the map or its bottom center, takes no room, so
+  nothing goes beside it and it has no size, as nothing does beside a sidebar's panels (`tests/layout.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A widget's icon is a name from the Host's set (`WIDGET_ICONS`), refused otherwise with the set; the Host draws it,
-  picks one when none is given, and draws no two of one pane or controller alike (`distinctIcons`; `tests/layout.test.ts`,
+  picks one when none is given, and draws no two of one dock, sidebar or launcher alike (`distinctIcons`; `tests/layout.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 
 ### The map

@@ -322,9 +322,9 @@ export function resizedPanel(layout: LayoutNode | undefined, key: string, size: 
     }
     return undefined;
   };
-  if (controllerKeys(layout).includes(key)) throw new AppDefinitionError(`"${key}" is in a controller on the map, which takes no room: it has no width or height to give.`);
+  if (controllerKeys(layout).includes(key)) throw new AppDefinitionError(`"${key}" is in a launcher on the map, which takes no room: it has no width or height to give.`);
   const edge = edgeOf(layout, key);
-  if (edge) throw new AppDefinitionError(`"${key}" is in the ${edge.side} edge pane, which is full height at a width of the app's own: it has no width or height to give.`);
+  if (edge) throw new AppDefinitionError(`"${key}" is in the ${edge.side} sidebar, which is full height at a width of the app's own: it has no width or height to give.`);
   const found = layout && path(layout);
   if (!found) return layout;
   let at = found.length - 1;
@@ -464,7 +464,7 @@ export const MAX_SHARE = 90;
 /** What a side takes when the model gives no share: from the map, a panel's share beside it or below it; from a panel, half. */
 const SIDE_SHARE = { map: { across: 40, along: 35 }, panel: 50 };
 
-/** Where a panel may go in `layout`, as a refusal names it: the map, the open panels (those in a pane said so), the corners. */
+/** Where a panel may go in `layout`, as a refusal names it: the map, the open panels (those in a dock said so), the sidebars, the corners. */
 export function placesIn(layout: LayoutNode | undefined, key?: string): string {
   const quoted = (keys: readonly string[]) => keys.map((each) => `"${each}"`).join(", ");
   const open = gridKeys(layout).filter((each) => each !== key);
@@ -478,19 +478,44 @@ export function placesIn(layout: LayoutNode | undefined, key?: string): string {
     const held = edgesOf(layout).find((each) => each.side === side)?.keys.filter((each) => each !== key) ?? [];
     return held.length ? `${side} (holding ${quoted(held)})` : side;
   });
-  return `the map, ${open.length ? `an open panel: ${quoted(open)}${panes.length ? ` (in a pane: ${panes.map((tabs) => `(${quoted(tabs)})`).join(", ")})` : ""}` : "no panel (none is open)"};`
-    + ` an edge pane: ${edges.join(", ")}; or a controller: ${corners.join(", ")}`;
+  return `the map, ${open.length ? `an open panel: ${quoted(open)}${panes.length ? ` (in a dock: ${panes.map((tabs) => `(${quoted(tabs)})`).join(", ")})` : ""}` : "no panel (none is open)"};`
+    + ` a sidebar: ${edges.join(", ")}; or a launcher: ${corners.join(", ")}`;
 }
 
 export { NEW_PANE };
 
-/** A pane holds two panels or more: one is a plain panel with a rail. Throws what to fix for a pane of one in `layout`. */
+/**
+ * A dock (a pane in the grid) holds two panels or more, and shares no side of the map with a sidebar (`checkSides`).
+ * Throws what to fix.
+ */
 export function checkPanes(layout: LayoutNode | undefined, at = "layout"): void {
   const lone = panesOf(layout).find((pane) => pane.tabs.length < 2);
   if (lone) {
-    throw new AppDefinitionError(`${at} has "${lone.tabs[0]}" alone in a pane: ${NEW_PANE} Or put an open one with it`
+    throw new AppDefinitionError(`${at} has "${lone.tabs[0]}" alone in a dock: ${NEW_PANE} Or put an open one with it`
       + ` ({tabWith: "${lone.tabs[0]}"}), or leave pane out.`);
   }
+  checkSides(layout, at);
+}
+
+/**
+ * One set of icons a side: a dock left or right of the map and the sidebar on that side read as one rail beside
+ * another. Throws what to fix, naming both. Not a check of a stored app, which loads as it was saved.
+ */
+export function checkSides(layout: LayoutNode | undefined, at = "layout"): void {
+  const quoted = (keys: readonly string[]) => keys.map((each) => `"${each}"`).join(", ");
+  for (const edge of edgesOf(layout)) {
+    const dock = panesOf(layout).find((pane) => mapSideOf(layout, pane.tabs[0]!) === edge.side);
+    if (!dock) continue;
+    const other = edge.side === "left" ? "right" : "left";
+    throw new AppDefinitionError(`${at} has a dock (${quoted(dock.tabs)}) ${edge.side} of the map and the ${edge.side} sidebar`
+      + ` (${quoted(edge.keys)}): one set of icons a side. Put them in one sidebar ({edge: "${edge.side}"}), or the dock on the`
+      + ` ${other} of the map or below it, or the sidebar on the ${other} ({edge: "${other}"}).`);
+  }
+}
+
+/** `layout` with `key` where `at` says: moved when it is open, else set out. */
+export function withPlaced(layout: LayoutNode | undefined, key: string, at: PanelAt): LayoutNode | undefined {
+  return layoutKeys(layout).includes(key) ? movedPanel(layout, key, at) : withPanel(layout, key, at);
 }
 
 /**
@@ -525,7 +550,7 @@ export function checkPanelAt(value: unknown, layout: LayoutNode | undefined, key
   const notOpen = (field: string, value: unknown) => {
     const corner = controllersOf(layout).find((each) => typeof value === "string" && each.keys.includes(value))?.corner;
     return new AppDefinitionError(corner && value !== key
-      ? `${at}.${field} "${value}" is in the controller on ${corner}, which takes no room: to join it give {controller: "${corner}"}; else give ${named()}.`
+      ? `${at}.${field} "${value}" is in the launcher on ${corner}, which takes no room: to join it give {controller: "${corner}"}; else give ${named()}.`
       : `${at}.${field} ${JSON.stringify(value)} is ${value === key && key !== undefined ? "the panel being placed" : "not open"}: give ${named()}.`);
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AppDefinitionError(`${at} is not ${shapes}.`);
@@ -535,18 +560,18 @@ export function checkPanelAt(value: unknown, layout: LayoutNode | undefined, key
   if (given !== 1) throw new AppDefinitionError(`${at}: give one of ${shapes}.`);
   if (edge !== undefined || collapsed !== undefined) {
     if (typeof edge !== "string" || !(EDGE_SIDES as readonly string[]).includes(edge)) throw new AppDefinitionError(`${at}.edge must be a side of the app: ${EDGE_SIDES.join(", ")}.`);
-    if (collapsed !== undefined && typeof collapsed !== "boolean") throw new AppDefinitionError(`${at}.collapsed must be true or false, or left out to keep the pane as it is (expanded when new).`);
+    if (collapsed !== undefined && typeof collapsed !== "boolean") throw new AppDefinitionError(`${at}.collapsed must be true or false, or left out to keep the sidebar as it is (expanded when new).`);
     return { edge: edge as EdgeSide, ...(collapsed === undefined ? {} : { collapsed: collapsed as boolean }) };
   }
   if (controller !== undefined) {
     if (typeof controller !== "string" || !(MAP_CORNERS as readonly string[]).includes(controller)) {
-      throw new AppDefinitionError(`${at}.controller must be a place on the map: ${MAP_CORNERS.join(", ")}.`);
+      throw new AppDefinitionError(`${at}.controller must be a place on the map for a launcher: ${MAP_CORNERS.join(", ")}.`);
     }
     return { controller: controller as MapCorner };
   }
   if (tabWith !== undefined) {
     if (typeof tabWith !== "string" || !open.includes(tabWith)) throw notOpen("tabWith", tabWith);
-    if (pane !== undefined && pane !== true) throw new AppDefinitionError(`${at}.pane must be true, to make the group a pane, or left out.`);
+    if (pane !== undefined && pane !== true) throw new AppDefinitionError(`${at}.pane must be true, to make the group a dock, or left out.`);
     return { tabWith, ...(pane ? { pane: true as const } : {}) };
   }
   if (side !== "left" && side !== "right" && side !== "top" && side !== "bottom") throw new AppDefinitionError(`${at}.side must be left, right, top or bottom.`);
@@ -554,7 +579,7 @@ export function checkPanelAt(value: unknown, layout: LayoutNode | undefined, key
   if (share !== undefined && !(Number.isInteger(share) && (share as number) >= MIN_SHARE && (share as number) <= MAX_SHARE)) {
     throw new AppDefinitionError(`${at}.share must be a whole percent from ${MIN_SHARE} to ${MAX_SHARE}.`);
   }
-  if (pane !== undefined && pane !== true) throw new AppDefinitionError(`${at}.pane must be true, to start a pane there, or left out.`);
+  if (pane !== undefined && pane !== true) throw new AppDefinitionError(`${at}.pane must be true, to start a dock there, or left out.`);
   const fallback = of === "map" ? (side === "left" || side === "right" ? SIDE_SHARE.map.across : SIDE_SHARE.map.along) : SIDE_SHARE.panel;
   return { side, of: of as string, share: (share as number | undefined) ?? fallback, ...(pane ? { pane: true as const } : {}) };
 }
@@ -598,46 +623,30 @@ export function sameLayout(one: LayoutNode | undefined, other: LayoutNode | unde
 
 /**
  * A layout as a model reads it: `row` sets parts side by side, left to right; `column`, top to bottom; each part's
- * share of its split in percent; a tab group lists its keys, each as `name` says; a pane, its keys and the one it
- * shows; the map, the controllers on it by corner (`describeContainers` says what both are).
+ * share of its split in percent; a tab group lists its keys, each as `name` says; a dock, its keys and the one it
+ * shows; the map, the launchers on it by corner (`describeContainers` says what both are).
  */
 export function describeLayout(layout: LayoutNode | undefined, name: (key: string) => string = (key) => `"${key}"`): string {
   const edge = ({ side, keys, shown, collapsed }: LayoutEdgePane) =>
-    `${side} edge pane(${keys.map(name).join(", ")}; showing ${name(shown)}; ${collapsed ? "collapsed" : "expanded"})`;
+    `${side} sidebar(${keys.map(name).join(", ")}; showing ${name(shown)}; ${collapsed ? "collapsed" : "expanded"})`;
   const edges = edgesOf(layout);
   const [left, right] = EDGE_SIDES.map((side) => edges.find((pane) => pane.side === side));
   const grid = (text: string) => [...left ? [edge(left)] : [], text, ...right ? [edge(right)] : []].join(" | ");
   const part = (node: LayoutNode): string => {
     const share = node.share === undefined ? "" : ` ${node.share}%`;
     if ("map" in node) {
-      const controllers = (node.controllers ?? []).map((controller) => `controller ${controller.corner}(${controller.keys.map(name).join(", ")})`);
+      const controllers = (node.controllers ?? []).map((controller) => `launcher ${controller.corner}(${controller.keys.map(name).join(", ")})`);
       return `map${share}${controllers.length ? ` with ${controllers.join(" and ")}` : ""}`;
     }
-    if ("tabs" in node && node.pane) return `pane(${node.tabs.map(name).join(", ")}; showing ${name(node.pane.shown)})${share}`;
+    if ("tabs" in node && node.pane) return `dock(${node.tabs.map(name).join(", ")}; showing ${name(node.pane.shown)})${share}`;
     if ("tabs" in node) return `${node.tabs.length > 1 ? `tabs(${node.tabs.map(name).join(", ")})` : name(node.tabs[0]!)}${share}`;
     return `${node.split}(${node.parts.map(part).join(", ")})${share}`;
   };
   return grid(layout ? part(layout) : "map");
 }
 
-/**
- * Where `key` sits, in the Host's few words for an author: on demand; in a side pane, with whom, and whether it opens
- * folded; on the map at a corner; or in the grid, on which side of the map, in a pane or as a tab with whom, and next to
- * which panel when its own group is split from another's. `name` says another panel's name.
- */
-export function placeOf(layout: LayoutNode | undefined, key: string, name: (key: string) => string = (other) => `“${other}”`): string {
-  const others = (keys: readonly string[]) => keys.filter((each) => each !== key).map(name).join(", ");
-  const edge = edgeOf(layout, key);
-  if (edge) {
-    const with_ = others(edge.keys);
-    return `${edge.side === "left" ? "Left" : "Right"} side pane${with_ ? ` with ${with_}` : ""}${edge.collapsed ? ", folded" : ""}`;
-  }
-  const controller = controllersOf(layout).find((each) => each.keys.includes(key));
-  if (controller) {
-    const with_ = others(controller.keys);
-    return `On the map, ${controller.corner.replace("-", " ")}${with_ ? `, with ${with_}` : ""}`;
-  }
-  // The path from the root to the group holding it: each split, and which of its parts leads there.
+/** The group holding `key` in the grid, with the path to it: each split, and which of its parts leads there. */
+function pathTo(layout: LayoutNode | undefined, key: string) {
   const path: { readonly split: LayoutSplit; readonly index: number }[] = [];
   const find = (node: LayoutNode): LayoutTabs | undefined => {
     if ("tabs" in node) return node.tabs.includes(key) ? node : undefined;
@@ -651,44 +660,77 @@ export function placeOf(layout: LayoutNode | undefined, key: string, name: (key:
     return undefined;
   };
   const group = layout ? find(layout) : undefined;
-  if (!group) return "On demand";
-  const hasMap = (node: LayoutNode): boolean => "map" in node || ("split" in node && node.parts.some(hasMap));
-  const side = (split: LayoutSplit, from: number, to: number) => split.split === "row" ? (to > from ? "right of" : "left of") : (to > from ? "below" : "above");
-  // On which side of the map: in the deepest split holding both.
-  const common = [...path].reverse().find(({ split }) => split.parts.some(hasMap));
-  const words = [common ? `${side(common.split, common.split.parts.findIndex(hasMap), common.index)} the map` : "Beside the map"];
+  return group ? { group, path, common: [...path].reverse().find(({ split }) => split.parts.some(hasMap)) } : undefined;
+}
+
+type MapSide = "left" | "right" | "above" | "below";
+const SIDE_WORDS: Record<MapSide, string> = { left: "left of", right: "right of", above: "above", below: "below" };
+const sideIn = (split: LayoutSplit, from: number, to: number): MapSide => split.split === "row" ? (to > from ? "right" : "left") : (to > from ? "below" : "above");
+
+/** On which side of the map the group holding `key` sits, in the deepest split holding both; none when it is not in the grid. */
+export function mapSideOf(layout: LayoutNode | undefined, key: string): MapSide | undefined {
+  const common = pathTo(layout, key)?.common;
+  return common && sideIn(common.split, common.split.parts.findIndex(hasMap), common.index);
+}
+
+/**
+ * Where `key` sits, in the Host's few words for an author: on demand; in a sidebar, with whom, and whether it opens
+ * folded; on the map at a corner; or in the grid, on which side of the map, in a dock or as a tab with whom, and next to
+ * which panel when its own group is split from another's. `name` says another panel's name.
+ */
+export function placeOf(layout: LayoutNode | undefined, key: string, name: (key: string) => string = (other) => `“${other}”`): string {
+  const others = (keys: readonly string[]) => keys.filter((each) => each !== key).map(name).join(", ");
+  const edge = edgeOf(layout, key);
+  if (edge) {
+    const with_ = others(edge.keys);
+    return `${edge.side === "left" ? "Left" : "Right"} sidebar${with_ ? ` with ${with_}` : ""}${edge.collapsed ? ", folded" : ""}`;
+  }
+  const controller = controllersOf(layout).find((each) => each.keys.includes(key));
+  if (controller) {
+    const with_ = others(controller.keys);
+    return `On the map, ${controller.corner.replace("-", " ")}${with_ ? `, with ${with_}` : ""}`;
+  }
+  const found = pathTo(layout, key);
+  if (!found) return "On demand";
+  const { group, path, common } = found;
+  const words = [common ? `${SIDE_WORDS[sideIn(common.split, common.split.parts.findIndex(hasMap), common.index)]} the map` : "Beside the map"];
   // Next to which panel, when its group is split from another's below that.
   const own = path.at(-1);
   if (own && own !== common) {
     const neighbour = own.split.parts[own.index === 0 ? 1 : own.index - 1];
     const first = neighbour && "tabs" in neighbour ? neighbour.tabs[0] : undefined;
-    if (first) words.push(`${side(own.split, own.index === 0 ? 1 : own.index - 1, own.index)} ${name(first)}`);
+    const next = sideIn(own.split, own.index === 0 ? 1 : own.index - 1, own.index);
+    if (first) words.push(`${SIDE_WORDS[next]} ${name(first)}`);
   }
-  if (group.pane) words.push(`in a pane with ${others(group.tabs)}`);
+  if (group.pane) words.push(`in a dock with ${others(group.tabs)}`);
   else if (group.tabs.length > 1) words.push(`a tab with ${others(group.tabs)}`);
   const text = words.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** What each place a panel can go is, told to whoever places panels; which fits is theirs to choose for each app. `at` names how. */
+/**
+ * What each place a panel can go is, told to whoever places panels; which fits is theirs to choose for each app. `at` names how.
+ * The three containers have one name each, the author's and the model's alike: a dock, a sidebar and a launcher.
+ */
 export const CONTAINER_USES = "Where each panel goes is yours to choose for what the app is for and what each panel shows; no place comes first."
   + " A plain panel ({side, of}) sits beside the map or another panel, in sight and taking its share of the room."
-  + " A pane in the grid ({side, of, pane: true} given to two or more in one call, {tabWith: an open panel, pane: true}, or {tabWith}"
-  + " of a pane's panel to join it) shares one area among two or more panels, one shown at a time by an icon rail."
-  + " An edge pane ({edge: \"left\"} or {edge: \"right\"}) runs the app's full height, the left at its far left and the right"
+  + " A dock ({side, of, pane: true} given to two or more in one call, {tabWith: an open panel, pane: true}, or {tabWith}"
+  + " of a dock's panel to join it) sits in the grid beside or below the map and shares one area among two or more panels, one"
+  + " shown at a time by an icon rail."
+  + " A sidebar ({edge: \"left\"} or {edge: \"right\"}) runs the app's full height, the left at its far left and the right"
   + " between the map with its panels and the chat, one a side; it may hold one panel or more, one shown at a time by an icon rail, and opens"
-  + " expanded, or folded to its rail with collapsed: true."
-  + " A controller ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
+  + " expanded, or folded to its rail with collapsed: true. A dock and a sidebar never share a side of the map."
+  + " A launcher ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
   + " the map, one at a time, taking no room."
   + " Whichever you choose, keep the map about half the workspace as the app opens.";
 
-/** What an edge pane, a pane and a controller are, said beside a layout that has one; empty when it has none. */
+/** What a sidebar, a dock and a launcher are, said beside a layout that has one; empty when it has none. */
 export function describeContainers(layout: LayoutNode | undefined): string {
   const panes = panesOf(layout).length > 0;
   const controllers = controllersOf(layout).length > 0;
   return [
-    ...(edgesOf(layout).length > 0 ? ["A | sets the app's edge panes beside the map and its panels: an edge pane is full height on the app's left or right edge, showing one of its panels at a time by an icon rail; collapsed, it is only its rail, and the user expands it with a click."] : []),
-    ...(panes ? ["pane(...) is one area showing one of its panels at a time, the user choosing which by an icon rail beside it."] : []),
-    ...(controllers ? ["A controller is a row of icons on a corner of the map or at its bottom center, taking no room: each opens its panel over the map, one at a time, and the user folds it back to its icon."] : []),
+    ...(edgesOf(layout).length > 0 ? ["A | sets the app's sidebars beside the map and its panels: a sidebar is full height on the app's left or right edge, showing one of its panels at a time by an icon rail; collapsed, it is only its rail, and the user expands it with a click."] : []),
+    ...(panes ? ["dock(...) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map."] : []),
+    ...(controllers ? ["A launcher is a row of icons on a corner of the map or at its bottom center, taking no room: each opens its panel over the map, one at a time, and the user folds it back to its icon."] : []),
   ].join(" ");
 }

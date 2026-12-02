@@ -101,5 +101,5 @@ export const WIDGET_ICON_PATHS = {
   search: search24,
 } as const satisfies Record<WidgetIcon, string>;
 
-/** The buttons of a pane's or a controller's panel: close it, fold it back to its icon. */
-export const CONTAINER_ICON_PATHS = { close: x24, fold: chevronUp24 } as const;
+/** The button of a pane's or a controller's panel: fold it back to its icon. Panes only arrange: none closes. */
+export const CONTAINER_ICON_PATHS = { fold: chevronUp24 } as const;
