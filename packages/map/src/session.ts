@@ -150,10 +150,21 @@ export interface MapSessionHooks {
   onTarget?(handle: string): void;
   /** Any tool ran, in order. The text is what the model was told; `ok`, that it was not refused and did not fail. */
   onCalled?(name: string, text: string, ok: boolean): void;
+  /** `getFieldValues` read a field's values: what it read, for a Host that draws them. */
+  onValues?(read: ValuesRead): void;
   /** A filter the model set keeps conditions of earlier questions; a query's are its result's `kept`. */
   onKept?(kept: readonly KeptCondition[]): void;
   /** While a change to a source asks a query of it, the query it replaces. */
   replacing?(): Replacing | undefined;
+}
+
+/** One field's distinct values across a layer, most common first, as `getFieldValues` read them. */
+export interface ValuesRead {
+  readonly layer: { readonly id: string; readonly title: string };
+  readonly field: { readonly name: string; readonly label: string };
+  readonly values: readonly { readonly value: string | number | boolean | null; readonly count: number }[];
+  /** It read `MAX_DISTINCT_VALUES`, so there may be more. */
+  readonly more: boolean;
 }
 
 export interface MapSession {
@@ -1308,10 +1319,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return quoteList(values.slice(0, shown)) + (shown < values.length ? ` (${values.length - shown} more, too long to name here)` : "");
   }
 
-  async function fieldValues(args: Record<string, unknown>): Promise<string> {
+  async function fieldValues(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<string> {
     const layer = layerNamed(requiredString(args, "layer"));
     const field = fieldNamed(layer, requiredString(args, "field"));
     const rows = await distinctValues(layer, field);
+    hooks.onValues?.({
+      layer: { id: layer.id, title: layer.title }, field: { name: field.name, label: field.label ?? field.alias ?? field.name },
+      values: rows.map((row) => {
+        const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
+        return { value: typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : null, count: Number(row["count"]) };
+      }),
+      more: rows.length === MAX_DISTINCT_VALUES,
+    });
     const values = rows.map((row) => {
       const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
       return `  ${JSON.stringify(value)} (${String(row["count"])})`;
@@ -1683,7 +1702,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const run: Record<MapToolName, (args: Record<string, unknown>) => Promise<Outcome>> = {
         describeLayer: (args) => describe(args, described),
         queryFeatures: (args) => query(args, hooks, earlier),
-        getFieldValues: async (args) => ({ text: await fieldValues(args) }),
+        getFieldValues: async (args) => ({ text: await fieldValues(args, hooks) }),
         setLayerFilter: (args) => setFilter(args, earlier),
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),

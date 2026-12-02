@@ -55,15 +55,19 @@ export const flagWords = (flags: readonly SourceFlag[]) => flags.map((flag) => F
 /** A row as the card shows it; `place`, where its widget sits once the turn ended. */
 function shownRow(row: BuildRow, place?: (key: string) => string) {
   const where = !("opens" in row) ? "" : place ? place(row.key) : row.opens ? "opens with the app" : "on demand";
-  const detail = row.state === "making" ? "Making…"
-    : row.state === "notMade" ? `Not made: ${row.problem}`
+  const parts = row.state === "making" ? ["Making…"]
+    : row.state === "notMade" ? [`Not made: ${row.problem}`]
     : [
-      `Made${place ? " · " : "; "}${where}`,
+      "Made", where,
       ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagWords(row.fixed)}`] : []),
       ...(row.state !== "made" && row.flags.length > 0 ? [`may show little: ${flagWords(row.flags)}`] : []),
-    ].join("; ");
+    ];
+  // As the turn reads it: what became of it and where, then what was fixed or may show little.
+  const detail = parts[0] === "Made" ? [`Made${place ? " · " : "; "}${where}`, ...parts.slice(2)].join("; ") : parts.join("; ");
+  // On the card, a line each: what became of it, where it sits, what was fixed or may show little.
+  const lines = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("\n");
   // Only one that opens with the app is in the Design view to show.
-  return { label: row.name, detail, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
+  return { label: row.name, detail, lines, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
 }
 
 /** The parts of the draft a change moves, and the map the intent was written for. */
@@ -172,7 +176,7 @@ export function createChanges(): Changes {
 
 const CARD = `label = Text($/change/label, "caption")
 build = Column(_template($/build, buildRow))
-buildRow = ChoiceRow($label, $detail, $shows, Event("${SHOW_WIDGET_ACTION}", {key: $key}))
+buildRow = ChoiceRow($label, $lines, $shows, Event("${SHOW_WIDGET_ACTION}", {key: $key}))
 part = Column([partValue, partWas])
 partValue = Field($label, $value)
 partWas = Text($was, "caption")

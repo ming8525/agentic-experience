@@ -1388,8 +1388,9 @@ test("map ideas support both typed references and a choice the builder takes up,
 
 test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; the author edits it by hand with no model; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
   const direction = { title: "Patrol overview", description: "Help officers see what is reported and where.", shows: ["Cases per type", "Cases by year"] };
-  const two = [{ name: "Types", shows: "Cases per type" }, { name: "Years", shows: "Cases by year", at: { side: "bottom", of: "Types" } }];
-  const three = [...two, { name: "Arrests", shows: "Cases with an arrest", at: { controller: "top-right" } }];
+  const basis = [{ layer: LAYER_ID, field: "Primary_Ty" }];
+  const two = [{ name: "Types", shows: "Cases per type", basis }, { name: "Years", shows: "Cases by year", at: { side: "bottom", of: "Types" }, basis }];
+  const three = [...two, { name: "Arrests", shows: "Cases with an arrest", at: { controller: "top-right" }, basis }];
   const planned = (widgets: typeof three, say: string): Step => ({ call: "proposePlan", args: { intent: "Officers see what is reported and where.", starters: ["Which type of case is most common?"], widgets, say } });
   const write: Step = { call: "writeApp", args: { title: "Patrol overview", intent: "Help officers see what is reported, when and where.", catalogs: [], starters: ["Which type of case is most common?"],
     widgets: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
@@ -1416,9 +1417,12 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const first = builder.locator('[data-surface="builder-2"]');
   await expect(first.getByText("Two views, one below the other.")).toHaveCount(0);
   await expect(builder.getByText("Two views, one below the other.")).toBeVisible();
-  await expect(first.getByText("Cases per type · Right of the map, above “Years”", { exact: true })).toBeVisible();
-  await expect(first.getByText("Cases by year · Right of the map, below “Types”")).toBeVisible();
+  await expect(first.getByText("Right of the map, above “Years”", { exact: true })).toBeVisible();
+  await expect(first.getByText("Right of the map, below “Types”", { exact: true })).toBeVisible();
   await expect(first.getByText("50%", { exact: false }), "the layout is the builder's, not the author's").toHaveCount(0);
+  // Under each widget, what it rests on, drawn by the Host from the read: how many values the field holds, the most
+  // common with their counts.
+  await expect(first.getByText("Data: Primary_Ty, 2 values: ROBBERY 2 · BATTERY 4", { exact: true })).toHaveCount(2);
   const save = page.getByRole("button", { name: /^Save \(/ });
   await expect(save).toBeDisabled();
 
@@ -1426,22 +1430,22 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const input = builder.getByRole("textbox", { name: "Ask the builder" });
   await input.fill("Also show arrests, out of the way."); await input.press("Enter");
   const second = builder.locator('[data-surface="builder-3"]');
-  await expect(second.getByText("Cases with an arrest · On the map, top right")).toBeVisible();
+  await expect(second.getByText("On the map, top right", { exact: true })).toBeVisible();
   await expect(first.getByRole("button", { name: "Build this" })).toBeDisabled();
   expect(JSON.stringify(stubs.modelRequests[3]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
 
   // Edited by hand, with no model: a widget left out and put back, the starters rewritten on the card.
   const asked = stubs.modelRequests.length;
   await second.getByRole("button", { name: "Leave out", exact: true }).nth(2).click();
-  await expect(second.getByText("Cases with an arrest · On the map, top right")).toHaveCount(0);
+  await expect(second.getByText("On the map, top right", { exact: true })).toHaveCount(0);
   await expect(second.getByText("Left out", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: "Put back", exact: true }).click();
-  await expect(second.getByText("Cases with an arrest · On the map, top right")).toBeVisible();
+  await expect(second.getByText("On the map, top right", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(second.getByRole("textbox", { name: "Starter 1" })).toHaveValue("Which type of case is most common?");
   await second.getByRole("textbox", { name: "Starter 2" }).fill("Where were most arrests made?");
   await second.getByRole("button", { name: "Use these", exact: true }).click();
-  await expect(second.getByText("“Where were most arrests made?”")).toBeVisible();
+  await expect(second.getByText("Where were most arrests made?", { exact: true })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(asked);
 
   // Built: the plan as the author left it, its widgets where it put them, as one change; the builder is told the edit.
@@ -1487,7 +1491,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   // The app's widget-authoring agent, making the widget the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { queries: [{ ...byType, layer }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
-  const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], widgets: [{ name: "Types", shows: "Cases per type" }], say: "Here is a plan." } };
+  const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], widgets: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
@@ -1556,7 +1560,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   // which shows the widget in Design, with no model: already in view, it is marked a moment, so the click answers.
   const change = page.locator('[data-surface="builder-change-1"]');
   const built = change.getByRole("button", { name: "Cases per type", exact: true });
-  await expect(built).toContainText("Made · Right of the map");
+  await expect(built).toContainText(/Made\s*Right of the map/);
   const types = design.locator('.workspace-panel[data-panel="types"]');
   await expect(types).toBeVisible();
   await built.click();
