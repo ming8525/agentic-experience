@@ -28,3 +28,6 @@ e2e/playwright-report/
 e2e/blob-report/
 # The builder evaluation's records and screenshots (a page may show the signed-in account)
 e2e/eval-results/
+
+# The concept docs page, built from docs/concepts/*.md by build.mjs
+docs/concepts/index.html

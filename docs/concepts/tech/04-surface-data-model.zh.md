@@ -1,0 +1,82 @@
+# Surface 与 data model
+
+一个 A2UI surface = Express（组件树）+ data model（组件绑定的数据）。模型只写 Express；data model 永远由 Host 填入，只装查询结果，放在 `/results/<id>`。所以显示的每个值都等于查询返回的值，绑定路径在渲染前就能检查。
+
+## 为什么由 Host 映射
+
+| 方案 | 做法 | 问题 |
+|---|---|---|
+| LLM 生成 data model | 模型把查询结果重打进 data model | 会抄错、编造；大结果要进 prompt 再被重打一遍；无法校验 |
+| **Host 映射（采用）** | 模型只发起查询、拿到句柄 `r1`，在 Express 里绑定 `/results/r1/rows`；Host 把结果放进 data model | — |
+
+## data model 的结构
+
+```
+/results/<id> = { description, total, shown, rows, filter? }
+```
+
+- `description` 模型给这次查询写的描述；`total` 匹配总数；`shown` 保留的行数（最多 200）；`filter` 运行时所在的图层过滤器。
+- `rows` 的列由**查询参数**决定，不由服务返回决定（`session.ts`）：
+    - 要素查询：`objectId` + `outFields` + 计算列的 `as`
+    - 统计查询：`ref` + `groupByArea` 的标签列（若有）+ `groupBy` 字段 + 统计量的 `as`
+- 服务返回的名字由 port 归一化（`namedColumns`，`arcgis-port.ts`）：统计量和计算列忽略大小写匹配；表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，按顺序改回请求的名字。
+- 再由 session 补全（`present`）：要素 id 改名为 `objectId`；统计行加 `ref`；空分组写成 `—`；日期变成不带时区的 UTC 字符串。
+
+## 模型怎么知道绑定什么
+
+**哪个结果**：它自己这一轮查的。每次 `queryFeatures` 的回复写明：
+
+```
+Result r1 — 2015 年每月犯罪数: 12 groups.
+Rows are at /results/r1/rows, each with: "ref", "Date_month", "count".
+/results/r1/total is the count and /results/r1/description the description; …
+A row's ref names its features: zoomTo and setLayerFilter take { ref }.
+Bind these paths to show the values — one row's at /results/r1/rows/<n>/<column> — …
+<最多 10 行样本>
+```
+
+**哪行哪列**，三种绑定方式（`answer-shapes.ts`）：
+
+| 方式 | 例子 | 行 | 列 |
+|---|---|---|---|
+| 整个 rows，由组件迭代 | `List(_template($/results/r1/rows, item))`，`item` 里写 `$count`；`Table(rows=…, columns=[{key:"count"}])`；VegaChart 的 `data.values` + `encoding.field` | 不选行，每行都画 | 模板内是相对名字 |
+| 结果的汇总值 | `${/results/r1/total}`、`/description` | — | — |
+| 单个单元格 | `$/results/r3/rows/0/count` | 按位置，来自看过的样本 | 绝对路径 |
+
+大多数回答用第一种，模型不需要选行。第三种在会刷新的面板里很脆弱：刷新后 `rows/0` 可能是另一行。
+
+之前轮次的结果，地图状态只给 `id, description, total, where`，不给列；绑定它们的列要靠猜，猜错由 `knownPaths` 拒绝并列出正确的列。
+
+## send_ui 的检查
+
+`send_ui`（`createSendUi`，`a2ui/src/express.ts`）先编译 Express，再跑 catalog 和 app 的检查；失败就拒绝并说明原因，模型在同一轮修复。
+
+| 检查 | 位置 | 拒绝什么 |
+|---|---|---|
+| `noDataWrites` | `result-bindings.ts` | 写 data model（`$/path = …`） |
+| `heldResults` | `result-bindings.ts` | 绑定 `/results/` 以外的路径，或这次对话没有的结果 |
+| `knownPaths` | `result-bindings.ts` | 结果没有的部分；超出保留行数的行号；行里没有的列（大小写也要一致）；模板和图表读的列 |
+| 图表数据 | `chart.ts` | 图表内联数值，而不是绑定某个结果的 rows |
+| 按钮 | `actions.ts`（`knownActions`） | 没有东西响应的事件名 |
+| Filter / Table | `filter.ts`、`table.ts` | 模型写的 Filter 点击、选项、`unfiltered` 或 `Table.selected` |
+
+## 例子：2015 年每月犯罪数
+
+```
+1  模型调用   queryFeatures({ layer: "crimes", description: "2015 年每月犯罪数", where: "Year = 2015",
+                              groupBy: [{ field: "Date", part: "month" }], statistics: [{ type: "count", as: "count" }] })
+2  定列       分组 {Date, month} → EXTRACT(MONTH FROM Date)，命名 Date_month
+              columns = [ref, Date_month, count]          ← 此后固定
+3  发给服务   groupByFieldsForStatistics: ["EXTRACT(MONTH FROM Date)"]，outStatisticFieldName: "count"
+4  服务返回   { EXPR_1: 1, COUNT: 9 }, { EXPR_1: 2, COUNT: 7 } …       ← 命名对不上
+5  归一化     EXPR_1 → Date_month（第 1 个表达式分组）；COUNT → count（忽略大小写）
+6  补全行     { ref: "r1/1", Date_month: 1, count: 9 } …              ← 每行条件另存，供 ref 解析
+7  存为 r1    /results/r1 = { description, total: 12, shown: 12, rows: […], filter: "" }
+8  回复模型   "Rows are at /results/r1/rows, each with: ref, Date_month, count." + 样本行
+9  模型绘制   VegaChart 绑定 $/results/r1/rows，encoding x: Date_month, y: count
+10 检查       写 field: "Count" → 拒绝（列名是 count）；绑定 /results/r2 → 拒绝（没有这个结果）
+11 点击       柱子带 Event("setLayerFilter", { ref: $ref })，点三月 → "r1/3"
+              → Host 取出该行条件 Year = 2015 AND EXTRACT(MONTH FROM Date) = 3 设为过滤器，不调用模型
+```
+
+告诉模型的列和检查所用的列是同一份，唯一来源是查询参数。模型能自由写的只有文字。

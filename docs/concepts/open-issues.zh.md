@@ -1,0 +1,38 @@
+# 待评估问题
+
+当前代码与[已决定的设计](decided-design.zh.md)之间的差距，以及评审中发现的问题。来源：2026-12-01/02 的评审笔记。
+
+## 代码与设计的差距
+
+| # | 问题 | 位置 |
+|---|---|---|
+| 1 | 冻结检查按类型混在一起，只在 `captureWidget` 运行；应拆成 live 组和持久化组，live 组在 `send_ui`（有 `place`/`watch`）和保留 Express 的 `change` 上运行 | `source.ts` 的 `frozenProblems`、`deriveSource` |
+| 2 | 待移除的转移：pin（`canPin`/`pin`）；关闭或被替换的面板回到聊天 | `chat-runner.ts` |
+| 3 | Bug：`canPlace` 为假（1024px 以下）时，放置的回答悄悄落进聊天，`refreshOn` 丢失；而且这一轮完全不告诉模型有工作区。dock、sidebar、launcher 总能放下 | `chat-runner.ts`、`AppPage.tsx` |
+| 4 | `ask` 以纯文本发送，旧回答里的「定位它们」指向当前焦点；应附带句柄 | `askedText` |
+| 5 | 聊天里的 Filter 选项画成 `aria-pressed=false`，读作「都没选」；聊天里去掉 pressed 状态 | `FilterView.tsx` |
+| 6 | 同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词 | 多处 |
+
+## data model
+
+| # | 问题 |
+|---|---|
+| 1 | 行从不对照列检查：服务用 `namedColumns` 不认识的方式命名一列，会通过所有检查然后画成空白。已决定：统一列映射，找不到就拒绝 |
+| 2 | 日期是不带时区的 UTC 字符串（见[问答](faq.zh.md)） |
+| 3 | 可以绑定模型没见过的行：`knownPaths` 接受保留行内的任意行（最多 200），回复只给 10 行样本 |
+| 4 | 行的整形（`objectId`、`ref`、`—`、日期、列）写在 session 闭包里；它是 Host 的契约，应是 `results.ts` 旁的一个纯函数，列检查也放在那里 |
+
+## 告诉 agent 的内容
+
+| # | 问题 |
+|---|---|
+| 1 | 每个打开面板的查询和完整 Express 每轮、每个 round 都重发；每面板一行，`change` 点名时再给 source 即可 |
+| 2 | 面板用三种形状说了三遍（`panels`、`closed`、`changeable`）；可合成一个 surface 列表 |
+| 3 | 之前的结果不带列，之前轮次的查询回复也不重放：绑定旧结果的列靠猜，多花一轮 |
+| 4 | 只有 surface 没有句子的回答，在历史里什么都不留 |
+
+## 仍未决定
+
+- `@key` 重开时，它的结果算不算「app 显示的」（由 `replay` 问出，地图不动）？倾向：算，并把 surface 自己的条件说成面板显示的内容。
+- 没有数据的 surface 不能持久化（`checkWidget` 要求至少一个查询）；要支持纯文字 widget 就得改。
+- 目前所有面板没有关闭按钮，「用户关闭」和 `@key` 重开要等手动移除的方式。
