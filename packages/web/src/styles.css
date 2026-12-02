@@ -1,5 +1,12 @@
+/* Quotes and the middle dot from a Latin face: the CJK faces draw them full width, a wide gap in an English line. */
+@font-face {
+  font-family: "Latin Punctuation";
+  src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"), local("ArialMT");
+  unicode-range: U+00B7, U+2018-201F;
+}
+
 :root {
-  font-family: "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "Latin Punctuation", "Hiragino Sans GB", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: #122e45;
   background: #f1f5fa;
   color-scheme: light;
@@ -670,6 +677,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   --a2ui-icon-size: 16px;
   --a2ui-icon-color: var(--muted);
   --a2ui-font-scale: 1.15;
+  /* A caption a step under the text, not two (13 / 1.15², under 10px, was hard to read). */
+  --a2ui-font-size-xs: 12px;
   --a2ui-line-height-body: 1.55;
   --a2ui-color-on-background: var(--ink);
   --a2ui-color-on-surface: var(--ink);
@@ -838,3 +847,10 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-filter-option:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-filter-option[aria-pressed="true"] { color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); }
 .a2ui-filter-detail { font-variant-numeric: tabular-nums; opacity: .72; }
+
+/* The builder's own cards (the builder's model writes no surface): an item a card lists sits on a quiet tile. */
+.builder-conversation .a2ui-light {
+  --a2ui-card-background: var(--a2ui-color-secondary);
+  --a2ui-card-padding: 10px 12px;
+  --a2ui-card-border-radius: var(--a2ui-border-radius);
+}

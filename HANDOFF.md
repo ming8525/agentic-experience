@@ -132,7 +132,9 @@ Slices, in order:
    and `checkPlan`'s checks, as a new plan id the next turn is told. Places are not edited on the card: they are arranged
    in Design once built, or asked for in words. Build this, and any change of purpose, go to the
    builder as structured input.
-4. The plan's basis: the reads behind it, drawn briefly on the plan card.
+4. The plan's basis: the reads behind it, drawn briefly on the plan card. Each widget of `proposePlan` names the fields this
+   conversation read with `getFieldValues` that it rests on (refused otherwise, naming those read); the Host draws them
+   under the widget from its own read: how many values, the three most common with their counts.
 
 Measured with `E2E_LIVE=eval` against slice 0's baseline. Its scripted author takes a question's recommended choice,
 so runs stay comparable. Per app: questions to the author (keep low), problems fixed by the builder and decisions put

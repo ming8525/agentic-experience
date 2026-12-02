@@ -64,11 +64,11 @@ import {
   NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
-import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
+import { createMapSession, type MapSession, type ValuesRead } from "@agentic-workspace/map/session.js";
 import { builderCatalog } from "./builder-opening.js";
 import { ASK_AUTHOR_SCHEMA, ASK_AUTHOR_TOOL, checkQuestions, questionsCard, type AuthorQuestions } from "./builder-ask.js";
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
-import { BUILD_PLAN_LABEL, checkAgainstPlan, checkPlan, MAX_PLAN_INTENT, MAX_PLAN_SHOWS, MAX_WIDGET_NAME, planCard, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
+import { BUILD_PLAN_LABEL, checkAgainstPlan, checkPlan, MAX_PLAN_INTENT, MAX_PLAN_SHOWS, MAX_WIDGET_BASIS, MAX_WIDGET_NAME, planCard, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
 import {
   ARRANGE_WIDGETS_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_WIDGET_TOOL, mapSchema, REMOVE_WIDGET_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
@@ -225,8 +225,8 @@ export interface BuilderTurnOutcome {
   readonly plan?: Plan;
   /** The author's questions, drawn as the turn's surface. */
   readonly questions?: AuthorQuestions;
-  /** The turn read the open map's data. */
-  readonly read?: boolean;
+  /** The fields' values the turn read on the open map, in order. */
+  readonly reads?: readonly ValuesRead[];
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
@@ -246,8 +246,6 @@ const NO_MAP = "No web map is open, so there is nothing to describe yet. Tell th
 const NO_DRAFT = `The app has no intent yet, so it is written whole first: call ${WRITE_APP_TOOL} with its parts and the widgets it opens with.`;
 /** The Host's last line when a turn ends with the intent or starters still held back. */
 export const SAVE_WAITS = "Save waits until the app's intent and starters are given again.";
-/** The reads that look at the map's data, as a plan must first. */
-const DATA_READS: readonly string[] = [VALUES_TOOL];
 const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} on the fields the app's widgets would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
 const OTHER_MAP = `The app was written for another web map. The author may keep it for this one, with the card the map change drew; otherwise it is written whole again: call ${WRITE_APP_TOOL} with its parts and the widgets it opens with, keeping what still fits.`;
 
@@ -262,8 +260,8 @@ interface Submission {
   readonly called: string[];
   plan?: Plan;
   questions?: AuthorQuestions;
-  /** The turn read the map's data, with a read that was not refused. */
-  read?: boolean;
+  /** The fields' values the turn read, in order: a plan's basis names them. */
+  readonly reads: ValuesRead[];
   /** The parts a widget not made held back this turn and not yet given again: until they are, Save waits. */
   readonly held: Set<"intent" | "starters">;
   /** A plan's widgets that were not made, and why: the Host tells the author. */
@@ -644,8 +642,18 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
                 name: { type: "string", maxLength: MAX_WIDGET_NAME, description: "A short name, unique in the plan, in the author's language: writeApp gives each widget its plan name." },
                 shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists." },
                 at: { ...AT_SCHEMA, description: `Where it sits; leave it out for where a new panel goes. ${AT_SCHEMA.description} A widget at names is one before it in the plan, by name.` },
+                basis: {
+                  type: "array", minItems: 1, maxItems: MAX_WIDGET_BASIS,
+                  description: `The fields read with ${VALUES_TOOL} in this conversation that it counts, ranks, charts or lists; the card draws what was read under it.`,
+                  items: {
+                    type: "object",
+                    properties: { layer: { type: "string" }, field: { type: "string" } },
+                    required: ["layer", "field"],
+                    additionalProperties: false,
+                  },
+                },
               },
-              required: ["name", "shows"],
+              required: ["name", "shows", "basis"],
               additionalProperties: false,
             },
           },
@@ -661,11 +669,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         if (!map) text = `${PROPOSE_PLAN_TOOL} was refused: ${NO_MAP}`;
         else if (written()) {
           text = `${PROPOSE_PLAN_TOOL} was refused: the app is written; change its parts with their tools, or write it whole again with ${WRITE_APP_TOOL}.`;
-        } else if (!turn.read && !submission.read) {
+        } else if ((turn.reads?.length ?? 0) === 0 && submission.reads.length === 0) {
           text = submission.attempts.refuse(PROPOSE_PLAN_TOOL, new Error(UNREAD));
         } else {
           try {
-            const plan = checkPlan(args, turn.surfaceId.replace(/^builder-/, "p"), map.itemId);
+            const plan = checkPlan(args, turn.surfaceId.replace(/^builder-/, "p"), map.itemId, [...(turn.reads ?? []), ...submission.reads]);
             submission.plan = plan;
             submission.surface = planCard(catalog, plan, turn.surfaceId);
             submission.said = sentenceOf(args) ?? "";
@@ -848,9 +856,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const readTools = reads?.tools({
       onCalled: (name, text, ok) => {
         called.push(name);
-        if (ok && DATA_READS.includes(name)) submission.read = true;
         report(name, text);
       },
+      onValues: (read) => submission.reads.push(read),
     }).filter((each) => each.name === VALUES_TOOL || each.name === "describeLayer") ?? [];
     return createTurnAgent({
       model, systemPrompt, tools: [...tools, ...readTools], usage: { conversation: "builder", agent: "builder" },
@@ -901,7 +909,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return { text: question, surface, ideas, called: [OFFER_IDEAS] };
       }
       const submission: Submission = {
-        surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [],
+        surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [], reads: [],
         reviewed: false, ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
       };
       const { writtenFor, ...parts } = draft.get();
@@ -927,7 +935,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
       return {
         text, surface: submission.surface ?? [], called: submission.called,
-        ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.questions ? { questions: submission.questions } : {}), ...(submission.read ? { read: true } : {}),
+        ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.questions ? { questions: submission.questions } : {}), ...(submission.reads.length > 0 ? { reads: submission.reads } : {}),
       };
     },
   };

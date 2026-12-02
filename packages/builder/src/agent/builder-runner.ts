@@ -54,6 +54,7 @@ import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./bui
 import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, EDIT_PLAN_ACTION, NO_REVISION, planEdited, planState, planText, revisePlan, type Plan, type PlanEditing, type PlanRevision } from "./builder-plan.js";
 import { allChosen, ANSWER_OTHER_ACTION, answersText, CHOOSE_ANSWER_ACTION, questionsState, questionsText, SEND_ANSWERS_ACTION, type AuthorQuestions } from "./builder-ask.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
+import type { ValuesRead } from "@agentic-workspace/map/session.js";
 
 /** The renderer's runtime, as far as the runner needs it. */
 export interface BuilderSurface {
@@ -114,8 +115,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   let asking: { readonly asked: AuthorQuestions; readonly surfaceId: string; readonly chosen: (number | undefined)[]; open: boolean }[] = [];
   const askingOn = (surfaceId: string, id: unknown) => asking.find((card) => card.surfaceId === surfaceId && card.asked.id === id);
   const latestPlan = () => plans.at(-1);
-  // The maps whose data this conversation read, which a plan is made from.
-  let read = new Set<string>();
+  // The fields' values this conversation read, by map: a plan is made from them, and its basis names them.
+  let reads = new Map<string, readonly ValuesRead[]>();
   const catalog = options.catalog ?? builderCatalog();
   const changes = createChanges();
   // Each build card's widgets still flagged when its turn ended, as they were made: the author's to try again or remove.
@@ -238,7 +239,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     built = undefined;
     asking = [];
     fixing = [];
-    read = new Set();
+    reads = new Map();
     transcript.clear();
   }
 
@@ -325,9 +326,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const latest = latestPlan();
       const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
       const outcome = await agent.agent.generate({
-        userText: text, history, surfaceId, onBuild: build.onBuild, ...context, ...(plan ? { plan } : {}), ...(sourceMap && read.has(sourceMap) ? { read: true } : {}),
+        userText: text, history, surfaceId, onBuild: build.onBuild, ...context, ...(plan ? { plan } : {}), ...(sourceMap && reads.has(sourceMap) ? { reads: reads.get(sourceMap) } : {}),
       });
-      if (outcome.read && sourceMap) read.add(sourceMap);
+      if (outcome.reads && sourceMap) reads.set(sourceMap, [...(reads.get(sourceMap) ?? []), ...outcome.reads]);
       let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
       if (outcome.surface.length > 0) {
         const view = options.createSurface();

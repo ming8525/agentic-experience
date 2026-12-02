@@ -11,11 +11,15 @@
  * The author edits the latest card by hand, with no model: a widget left out or put back, the starters rewritten. Where
  * a widget sits is arranged in Design once built, or asked for in words. Each edit is the plan proposed, revised (`revisePlan`) and held to `checkPlan` again, under a new
  * id on the same card; the next turn is told the plan as it stands and what the author changed.
+ *
+ * Each widget's basis names the fields' values the conversation read that it rests on; the Host draws their numbers
+ * under the widget on the card from what it read, never from a model's word.
  */
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { checkStarters, MAX_OPEN_WIDGETS, tooManyOpen, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { checkPanelAt, checkPanes, describeLayout, placeOf, sharedPaneAt, widgetAdded, withPanel } from "@agentic-workspace/definition/layout.js";
 
 export const PROPOSE_PLAN_TOOL = "proposePlan";
@@ -25,6 +29,10 @@ export const BUILD_PLAN_LABEL = "Build this";
 export const MAX_WIDGET_NAME = 40;
 export const MAX_PLAN_INTENT = 400;
 export const MAX_PLAN_SHOWS = 160;
+/** The most reads a widget names as its basis. */
+export const MAX_WIDGET_BASIS = 2;
+/** The read a widget's basis names, as the map package's tool is called. */
+const READ_TOOL = "getFieldValues";
 
 export interface PlanWidget {
   readonly name: string;
@@ -33,6 +41,8 @@ export interface PlanWidget {
   readonly at?: Readonly<Record<string, unknown>>;
   /** Where it sits once the plan is laid out, as the card says it: a plain panel, in a pane with whom, or in a controller. */
   readonly where: string;
+  /** The reads it rests on, as the Host read them. */
+  readonly basis: readonly ValuesRead[];
 }
 
 export interface Plan {
@@ -82,11 +92,11 @@ export function revisePlan(proposed: Plan, revision: PlanRevision, id: string): 
   };
   const plan = checkPlan({
     intent: proposed.intent, starters: revision.starters ?? proposed.starters,
-    widgets: kept.map(({ name, shows }) => {
+    widgets: kept.map(({ name, shows, basis }) => {
       const at = placeOfWidget(name);
-      return { name, shows, ...(at ? { at } : {}) };
+      return { name, shows, ...(at ? { at } : {}), basis: basis.map((read) => ({ layer: read.layer.id, field: read.field.name })) };
     }),
-  }, id, proposed.mapId);
+  }, id, proposed.mapId, proposed.widgets.flatMap((widget) => widget.basis));
   const changes = [
     ...revision.left.map((name) => `left out ${quoted(name)}`),
     ...(revision.starters ? ["rewrote the starters"] : []),
@@ -99,11 +109,31 @@ const quoted = (name: string) => `“${name}”`;
 /** A stand-in widget for laying a plan out: only its key counts. */
 const standIn = (name: string): Widget => ({ key: name, title: name, purpose: name, queries: [{ id: "r1", args: {} }], ui: "root = Text(\"\")" });
 
+const readName = (read: ValuesRead) => `${read.field.name} on layer "${read.layer.id}"`;
+const same = (asked: unknown, ...names: string[]) => typeof asked === "string" && names.some((name) => name.toLowerCase() === asked.trim().toLowerCase());
+
+/** The reads a widget's basis names, each one of `reads`, the latest of a field read again. Throws what to fix. */
+function checkBasis(basis: unknown, reads: readonly ValuesRead[], where: string): ValuesRead[] {
+  const known = `The fields read in this conversation: ${[...new Set(reads.map(readName))].join("; ") || "none"}.`;
+  if (!Array.isArray(basis) || basis.length === 0 || basis.length > MAX_WIDGET_BASIS) {
+    throw new Error(`${where}.basis must name the fields read with ${READ_TOOL} that it rests on, 1 to ${MAX_WIDGET_BASIS}, each {layer, field}. ${known}`);
+  }
+  const named: ValuesRead[] = [];
+  basis.forEach((entry, index) => {
+    const { layer, field } = (entry ?? {}) as Record<string, unknown>;
+    const read = [...reads].reverse().find((each) => same(layer, each.layer.id, each.layer.title) && same(field, each.field.name));
+    if (!read) throw new Error(`${where}.basis[${index}] ${JSON.stringify(entry)} is not a field this conversation read with ${READ_TOOL}: read it first, or name one read. ${known}`);
+    if (!named.includes(read)) named.push(read);
+  });
+  return named;
+}
+
 /**
  * `proposePlan`'s arguments checked, as `writeApp` would check the app they name: its widgets laid out in order, each
- * where it asks — naming the map, a corner or one named before it — and held to the layout's rules. Throws what to fix.
+ * where it asks — naming the map, a corner or one named before it — and held to the layout's rules; each one's basis,
+ * against the fields `reads` read. Throws what to fix.
  */
-export function checkPlan(args: unknown, id: string, mapId: string): Plan {
+export function checkPlan(args: unknown, id: string, mapId: string, reads: readonly ValuesRead[]): Plan {
   const { intent, starters, widgets, ...rest } = (args ?? {}) as Record<string, unknown>;
   const extra = Object.keys(rest).filter((name) => name !== "say");
   if (extra.length > 0) throw new Error(`the plan has ${extra.map((name) => `"${name}"`).join(", ")}: give intent, starters, widgets and say.`);
@@ -116,8 +146,8 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
   const panes = new Map<string, string>();
   const planned = widgets.map((entry, index): Omit<PlanWidget, "where"> => {
     const where = `widgets[${index}]`;
-    const { name, shows, at, ...others } = (entry ?? {}) as Record<string, unknown>;
-    if (Object.keys(others).length > 0) throw new Error(`${where} has ${Object.keys(others).map((each) => `"${each}"`).join(", ")}: give name, shows and at.`);
+    const { name, shows, at, basis, ...others } = (entry ?? {}) as Record<string, unknown>;
+    if (Object.keys(others).length > 0) throw new Error(`${where} has ${Object.keys(others).map((each) => `"${each}"`).join(", ")}: give name, shows, at and basis.`);
     if (typeof name !== "string" || !name.trim() || name.trim().length > MAX_WIDGET_NAME) throw new Error(`${where}.name must be a short name, at most ${MAX_WIDGET_NAME} characters.`);
     const own = name.trim();
     if (own === "map" || names.includes(own)) throw new Error(`${where}.name "${own}" is ${own === "map" ? "the map's" : "another widget's"}: give each its own.`);
@@ -141,8 +171,9 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
       const added = widgetAdded(laid, standIn(own));
       laid = { widgets: added.widgets, layout: added.layout };
     }
+    const rests = checkBasis(basis, reads, where);
     names.push(own);
-    return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}) };
+    return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}), basis: rests };
   });
   checkPanes(laid.layout, "The plan's layout");
   return {
@@ -155,28 +186,40 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
 export function planText(plan: Plan, built: boolean): string {
   return [
     `Plan ${plan.id} (${built ? "the author clicked Build this" : `shown with a ${BUILD_PLAN_LABEL} button; not built`}${plan.edited ? `; the author edited ${plan.edited.from} into it by hand: ${plan.edited.changes.join("; ")}` : ""}): ${plan.intent}`,
-    `Opens with: ${plan.widgets.map((widget) => `${quoted(widget.name)} — ${widget.shows} (${widget.where}${widget.at ? `; at ${JSON.stringify(widget.at)}` : ""})`).join("; ")}.`,
+    `Opens with: ${plan.widgets.map((widget) => `${quoted(widget.name)} — ${widget.shows} (${widget.where}${widget.at ? `; at ${JSON.stringify(widget.at)}` : ""}; rests on ${widget.basis.map(readName).join(" and ")})`).join("; ")}.`,
     `Layout: ${plan.layout}. Starters: ${plan.starters.map((text) => JSON.stringify(text)).join(", ") || "none"}.`,
   ].join("\n");
 }
 
 const open = `{condition: $/edit/open, message: "This plan is built or replaced."}`;
 const edit = (what: string, more = "") => `action=Event("${EDIT_PLAN_ACTION}", {id: $/plan/id, edit: "${what}"${more}})`;
-const CARD = `label = Text("Plan", "caption")
+const CARD = `label = Heading("Plan", 2)
 intent = Text($/plan/intent)
-opensWith = Text("Opens with", "caption")
+rule = Divider()
+opensWith = Heading("Opens with", 3)
 leave = Button(Text("Leave out"), "borderless", checks=[${open}, {condition: $/edit/canLeave, message: "A plan opens with one widget at least."}], ${edit("leave", ", name: $name")})
-widget = ListItem(title=$name, subtitle=formatString("${"$"}{shows} · ${"$"}{where}"), trailing=leave)
-widgets = List(_template($/plan/widgets, widget))
-leftLabel = Text("Left out", "caption")
+widgetName = Heading($name, 3)
+widgetHead = Row([widgetName, leave], justify="spaceBetween", align="center")
+widgetShows = Text($shows)
+widgetWhere = Text($where, "caption")
+widgetRead = Text($read, "caption")
+widgetBody = Column([widgetHead, widgetShows, widgetWhere, widgetRead])
+widget = Card(widgetBody)
+widgets = Column(_template($/plan/widgets, widget))
+leftLabel = Heading("Left out", 3)
 putBack = Button(Text("Put back"), "borderless", checks=[${open}], ${edit("putBack", ", name: $name")})
-leftWidget = ListItem(title=$name, subtitle=$shows, trailing=putBack)
-left = List(_template($/plan/left, leftWidget))
-startersLabel = Text("Starters", "caption")
+leftName = Heading($name, 3)
+leftHead = Row([leftName, putBack], justify="spaceBetween", align="center")
+leftShows = Text($shows, "caption")
+leftBody = Column([leftHead, leftShows])
+leftWidget = Card(leftBody)
+left = Column(_template($/plan/left, leftWidget))
+startersRule = Divider()
+startersLabel = Heading("Starters", 3)
 editStarters = Button(Text("Edit"), "borderless", checks=[${open}], ${edit("starters")})
-startersHead = Row([startersLabel, editStarters], align="center")
+startersHead = Row([startersLabel, editStarters], justify="spaceBetween", align="center")
 starter = Text($text)
-starters = List(_template($/plan/starters, starter))
+starters = Column(_template($/plan/starters, starter))
 s0 = TextInput("Starter 1", $/edit/s0)
 s1 = TextInput("Starter 2", $/edit/s1)
 s2 = TextInput("Starter 3", $/edit/s2)
@@ -186,7 +229,7 @@ startersActions = Row([cancelStarters, useStarters], justify="end")
 problem = Text($/edit/problem, "caption")
 build = Button(Text("${BUILD_PLAN_LABEL}"), checks=[{condition: $/build/fresh, message: "Built."}, {condition: $/build/latest, message: "A newer plan replaces this one."}, {condition: $/build/onMap, message: "Its map is not open."}, {condition: $/build/idle, message: "Wait for the builder to finish."}], action=Event("${BUILD_PLAN_ACTION}", {id: $/plan/id}))
 actions = Row([build], justify="end")
-body = Column([${["label", "intent", "opensWith", "widgets", "leftLabel", "left", "startersHead", "starters", "s0", "s1", "s2", "startersActions", "problem"].join(", ")}])
+body = Column([${["label", "intent", "rule", "opensWith", "widgets", "leftLabel", "left", "startersRule", "startersHead", "starters", "s0", "s1", "s2", "startersActions", "problem"].join(", ")}])
 root = ActionCard(body, actions)`;
 
 export interface PlanButton {
@@ -212,19 +255,37 @@ export interface PlanEditing {
 /** The plan's data as the card shows it, and the parts it shows. */
 function planView(plan: Plan, editing: PlanEditing): { readonly data: Record<string, unknown>; readonly parts: readonly string[] } {
   const left = editing.proposed.widgets.filter((widget) => editing.revision.left.includes(widget.name));
+  const layers = new Set(plan.widgets.flatMap((widget) => widget.basis.map((read) => read.layer.id))).size;
   return {
     data: {
-      id: plan.id, intent: plan.intent, starters: plan.starters.map((text) => ({ text: `“${text}”` })),
-      widgets: plan.widgets.map(({ name, shows, where }) => ({ name, shows, where })),
+      id: plan.id, intent: plan.intent, starters: plan.starters.map((text) => ({ text })),
+      widgets: plan.widgets.map(({ name, shows, where, basis }) => ({ name, shows, where, read: readSaid(basis, layers) })),
       left: left.map(({ name, shows }) => ({ name, shows })),
     },
     parts: [
-      "label", "intent", "opensWith", "widgets",
+      "label", "intent", "rule", "opensWith", "widgets",
       ...(left.length > 0 ? ["leftLabel", "left"] : []),
-      "startersHead", ...(editing.starters ? ["s0", "s1", "s2", "startersActions"] : ["starters"]),
+      "startersRule", "startersHead", ...(editing.starters ? ["s0", "s1", "s2", "startersActions"] : ["starters"]),
       ...(editing.problem ? ["problem"] : []),
     ],
   };
+}
+
+/** The most values a read is drawn with on the card. */
+const VALUES_DRAWN = 3;
+
+/** A widget's reads in a line, each its field (and layer, when the plan reads more than one) and its values. */
+function readSaid(basis: readonly ValuesRead[], layers: number): string {
+  return `Data: ${basis.map((read) => `${read.field.label}${layers > 1 ? ` (${read.layer.title})` : ""}, ${valuesSaid(read)}`).join("; ")}`;
+}
+
+/** A read in a line: how many distinct values, and the most common with their counts. */
+function valuesSaid(read: ValuesRead): string {
+  const count = (value: number) => value.toLocaleString("en-US");
+  const value = (each: ValuesRead["values"][number]) => `${each.value === null || each.value === "" ? "(empty)" : String(each.value)} ${count(each.count)}`;
+  const shown = read.values.slice(0, VALUES_DRAWN).map(value);
+  const distinct = `${count(read.values.length)}${read.more ? "+" : ""} ${read.values.length === 1 && !read.more ? "value" : "values"}`;
+  return `${distinct}: ${shown.join(" · ")}${read.values.length > shown.length || read.more ? " · …" : ""}`;
 }
 
 /** The card for `plan`, drawn on `surfaceId`. */
