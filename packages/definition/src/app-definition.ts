@@ -140,9 +140,9 @@ export function distinctIcons(icons: readonly (WidgetIcon | undefined)[], fallba
   });
 }
 
-/** How a pane is made, as a schema and a refusal say it: a pane holds two panels or more. */
-export const NEW_PANE = "a pane holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
-  + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a pane with it.";
+/** How a dock (a pane in the grid) is made, as a schema and a refusal say it: a dock holds two panels or more. */
+export const NEW_PANE = "a dock holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
+  + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a dock with it.";
 
 export interface WidgetQuery {
   readonly id: string;
@@ -374,16 +374,16 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
       if (!isRecord(pane) || Object.keys(pane).some((name) => !["side", "keys", "shown", "collapsed"].includes(name))) throw new AppDefinitionError(`${where} is not {side, keys, shown, collapsed?}.`);
       const { side, shown, collapsed } = pane;
       if (typeof side !== "string" || !(EDGE_SIDES as readonly string[]).includes(side)) throw new AppDefinitionError(`${where}.side must be one of ${EDGE_SIDES.join(", ")}.`);
-      if (sides.has(side)) throw new AppDefinitionError(`${at} has a pane on the ${side} more than once: one edge pane a side.`);
+      if (sides.has(side)) throw new AppDefinitionError(`${at} has a sidebar on the ${side} more than once: one sidebar a side.`);
       sides.add(side);
       const keys = keysAt(pane["keys"], `${where}.keys`);
       if (typeof shown !== "string" || !keys.includes(shown)) throw new AppDefinitionError(`${where}.shown must be one of its keys: ${keys.map((key) => `"${key}"`).join(", ")}.`);
-      if (collapsed !== undefined && collapsed !== true) throw new AppDefinitionError(`${where}.collapsed must be true, or left out for a pane that opens expanded.`);
+      if (collapsed !== undefined && collapsed !== true) throw new AppDefinitionError(`${where}.collapsed must be true, or left out for a sidebar that opens expanded.`);
       return { side: side as EdgeSide, keys, shown, ...(collapsed ? { collapsed: true as const } : {}) };
     });
   };
   const check = (node: unknown, at: string, share: boolean): LayoutNode => {
-    if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group, a pane or a split.`);
+    if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group, a dock or a split.`);
     const { share: given, ...rest } = node;
     if (share !== (given !== undefined) || (share && !(Number.isInteger(given) && (given as number) > 0 && (given as number) < 100))) {
       throw new AppDefinitionError(share ? `${at}.share must be a whole percent of its split, from 1 to 99.` : `${at} is not in a split, so it has no share.`);
@@ -410,7 +410,7 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
     }
     const { split, parts } = rest;
     if ((split !== "row" && split !== "column") || !Array.isArray(parts) || Object.keys(rest).length !== 2) {
-      throw new AppDefinitionError(`${at} is not a map, a tab group, a pane or a split.`);
+      throw new AppDefinitionError(`${at} is not a map, a tab group, a dock or a split.`);
     }
     if (parts.length < 2) throw new AppDefinitionError(`${at} splits fewer than two parts.`);
     const checked = parts.map((part, index) => check(part, `${at}.parts[${index}]`, true));
@@ -423,9 +423,9 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
   if (seen.size > MAX_OPEN_WIDGETS) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
   const lone = paneOfOne(layout);
-  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a pane: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
+  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a dock: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
   if (!("split" in layout) && !("map" in layout && (layout.controllers || layout.edges))) {
-    throw new AppDefinitionError("layout must set out at least one widget: split from the map, in a controller on it, or in an edge pane.");
+    throw new AppDefinitionError("layout must set out at least one widget: split from the map, in a launcher on it, or in a sidebar.");
   }
   return layout;
 }

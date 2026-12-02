@@ -430,7 +430,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .workspace-tip { position: absolute; z-index: 20; display: none; padding: 3px 8px; border-radius: 4px; background: var(--ink); color: var(--paper); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; pointer-events: none; }
 .workspace-icon:is(:hover, :focus-visible) > .workspace-tip { display: block; }
 .workspace-pane-rail .workspace-tip, .edge-pane[data-side="left"] .edge-pane-rail .workspace-tip { left: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
-.edge-pane[data-side="right"] .edge-pane-rail .workspace-tip { right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
+.workspace-pane[data-rail="end"] .workspace-pane-rail .workspace-tip, .edge-pane[data-side="right"] .edge-pane-rail .workspace-tip { left: auto; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
 .workspace-pane-head .workspace-tip { right: 0; top: calc(100% + 4px); }
 .map-controller[data-corner^="top"] .workspace-tip { top: calc(100% + 6px); }
 .map-controller[data-corner^="bottom"] .workspace-tip { bottom: calc(100% + 6px); }
@@ -453,8 +453,10 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .edge-pane[data-side="left"] .edge-pane-rail { border-right: 1px solid var(--line); }
 .edge-pane[data-side="right"] .edge-pane-rail { border-left: 1px solid var(--line); }
 .edge-pane[data-collapsed] .edge-pane-rail { border: 0; }
-.edge-pane-buttons { display: flex; flex: none; }
 .workspace-pane-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 44px; padding: 6px 0; border-right: 1px solid var(--line); background: var(--chat-bg); }
+.workspace-pane[data-rail="end"] { flex-direction: row-reverse; }
+.workspace-pane[data-rail="end"] .workspace-pane-rail { border-right: none; border-left: 1px solid var(--line); }
+.workspace-pane[data-collapsed] .workspace-pane-rail { border: none; }
 .workspace-pane-body { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .workspace-pane-body > .workspace-panel { flex: 1; min-height: 0; height: auto; }
 /* Controllers: icons on the map's corners, a dark bar unlike the map's own white buttons and clear of them, a panel opening

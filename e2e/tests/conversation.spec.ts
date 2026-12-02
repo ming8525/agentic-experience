@@ -370,17 +370,12 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   expect(before!.width).toBeGreaterThan(300);
   await expect(answer.getByRole("button", { name: "Show in workspace" })).toBeAttached();
 
-  // Closed, it is back in the chat and the map takes its room back; nothing asked the model.
-  await page.locator(".dv-tab", { hasText: "Chart the cases by type." }).locator(".dv-default-tab-action").click();
-  await expect(panel).toHaveCount(0);
-  await expect(chart.locator("svg .mark-rect path")).toHaveCount(3);
-  await expect(answer.locator(".chat-placed")).toHaveCount(0);
-  await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(before!.width);
-  await expect(answer.getByRole("button", { name: "Move to workspace" })).toBeAttached();
+  // No panel is closed by hand: its tab shows and drags it, with no close button.
+  await expect(page.locator(".dv-tab", { hasText: "Chart the cases by type." }).locator(".dv-default-tab-action")).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a surface the model places moves to a workspace panel where it asked, and the chat keeps its words; dragged by hand, the next turn is told where it sits now; closed, it is back in the chat, the next turn is told so, and pinning sets it out again", async ({ page }) => {
+test("a surface the model places moves to a workspace panel where it asked, and the chat keeps its words; dragged by hand, the next turn is told where it sits now", async ({ page }) => {
   const chartStep = (title: string): Step => ({
     call: "send_ui",
     args: {
@@ -394,7 +389,6 @@ test("a surface the model places moves to a workspace panel where it asked, and 
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
       chartStep("Cases per type"),
       { say: "It is below the map." },
-      { say: "That chart was closed." },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   }, "chart");
@@ -436,21 +430,7 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   const told = JSON.stringify(stubs.modelRequests[2]!.body.input);
   expect(told).toMatch(/Arranged around the map: column\(map \d+%, \\"cases-by-type\\" \d+%\)/);
   expect(told).toContain('Put where they are by the user\'s hand: \\"cases-by-type\\".');
-
-  await tab.locator(".dv-default-tab-action").click();
-  await expect(panel).toHaveCount(0);
-  await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
-  await ask(page, "Is the chart still there?");
-  await expect(page.getByText("That chart was closed.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).toContain('Closed by the user:\\n- key \\"cases-by-type\\": \\"Cases per type\\", showing r1');
-  expect(JSON.stringify(stubs.modelRequests[3]!.body.input)).not.toContain("by the user's hand");
-
-  await answer.hover();
-  await answer.getByRole("button", { name: "Move to workspace" }).click();
-  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
-  await expect(answer.getByRole("button", { name: "Show in workspace" })).toBeAttached();
-  await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
-  expect(stubs.modelRequests).toHaveLength(4);
+  expect(stubs.modelRequests).toHaveLength(3);
 });
 
 test("a turn changes a panel's query: the panel shows the new answer, and both answers read back as they were", async ({ page }) => {
@@ -487,12 +467,6 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
   const first = page.locator(".chat-assistant", { hasText: "Cases per type." });
   await expect(first.locator('[data-surface="turn-1"]').getByText("BATTERY: 4")).toBeVisible();
   await expect(second.locator(".chat-placed")).toHaveText("In the workspace: With an arrest");
-
-  // Closed, the changed answer is back in the chat too, as it was answered; the first has not moved.
-  await page.locator(".dv-tab", { hasText: "With an arrest" }).locator(".dv-default-tab-action").click();
-  await expect(second.locator('[data-surface="turn-2"]').getByText("ROBBERY: 1")).toBeVisible();
-  await expect(second.locator('[data-surface="turn-2"]').getByText("BATTERY: 4")).toHaveCount(0);
-  await expect(first.locator('[data-surface="turn-1"]').getByText("ROBBERY: 2")).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(3);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
@@ -540,10 +514,6 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await expect(panel.locator(".workspace-note")).toHaveText(`Map filter on "ChicagoCr": Year = 2015`);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(4);
-
-  // Closed, the panel's answer is back in the chat as it was answered.
-  await page.locator(".dv-tab", { hasText: "Cases per type" }).locator(".dv-default-tab-action").click();
-  await expect(page.locator(`[data-surface="${SURFACE_ID}"] .a2ui-vega-chart svg .mark-rect path`)).toHaveCount(2);
 });
 
 test("a table placed in the workspace goes below the map, scrolls under its header within the height left, and a click on a row locates it without the model", async ({ page }) => {
@@ -847,7 +817,7 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
 });
 
-test("what the author arranges in Design is the app's layout and is saved; a widget closed there is on demand, still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand widget by key, and nothing done there reaches the draft or Design", async ({ page }) => {
+test("what the author arranges in Design is the app's layout and is saved; a widget on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand widget by key, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
   const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
@@ -864,7 +834,7 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "arranged", savedAt: new Date().toISOString(), version: 1,
       definition: { title: "Case desk", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map, widgets,
-        layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "again"], share: 40 }] } },
+        layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["again"], share: 40 }] } },
     }));
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
   await page.goto("/build?app=arranged");
@@ -872,7 +842,7 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   const design = page.getByRole("region", { name: "Design", exact: true }), preview = page.getByRole("region", { name: "Live", exact: true });
   const panelOf = (key: string) => pane.locator(`.workspace-panel[data-panel="${key}"]`);
   // Design: the app as it will be saved, with no conversation.
-  await expect(panelOf("types")).toContainText("BATTERY");
+  await expect(panelOf("again")).toContainText("BATTERY");
   await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
   // No column beside the workspace: it has the pane's whole width, as near the app's own as the page allows.
   await expect(pane.locator(".map-app-chat")).toBeHidden();
@@ -887,9 +857,7 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   const box = (await map.boundingBox())!;
   await pane.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect(save).toBeEnabled();
-  // Closed: it no longer opens with the app, and is on demand, not deleted; made with no model, it still opens.
-  await pane.locator(".dv-tab", { hasText: "Cases per type" }).getByRole("button", { name: /close/i }).click();
-  // Said in the app's summary beside the conversation: Design's workspace has the whole width.
+  // On demand: it does not open with the app, and is not deleted; made with no model, it still opens. Said in the app's summary beside the conversation: Design's workspace has the whole width.
   const onDemand = appCard(page).getByRole("button", { name: "Put back" });
   await openAppCard(page);
   await expect(cardLine(page)).toContainText("1 widget · 1 on demand");
@@ -916,11 +884,10 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await tryApp.fill("Which type is most common?"); await tryApp.press("Enter");
   await expect(preview.getByText("Battery is the most common.")).toBeVisible();
   await expect(panelOf("types")).toContainText("BATTERY");
-  // What the author's hand does in the preview is not the app's.
-  const againTab = pane.locator(".dv-tab", { hasText: "Types again" });
-  await againTab.click();
-  await againTab.getByRole("button", { name: /close/i }).click();
-  await expect(panelOf("again")).toHaveCount(0);
+  // What the author's hand does in the preview is not the app's: dragged to the map's left edge, nothing changes to save.
+  const mapBox = (await map.boundingBox())!;
+  await pane.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: 8, y: mapBox.height / 2 } });
+  await expect.poll(async () => (await panelOf("again").boundingBox())!.x).toBeLessThan((await map.boundingBox())!.x);
   await expect(save).toHaveAccessibleName("Save (Saved)");
   await expect(save).toBeDisabled();
 
@@ -1040,13 +1007,17 @@ test("a pane shares its area among its panels, always showing one, switched by i
 
   // The pane shows the panel it is saved showing, its icon marked; the others' icons are on its rail, the Host's pick
   // where the widget has none.
-  const rail = page.getByRole("navigation", { name: "Pane panels" }).filter({ visible: true });
+  const rail = page.getByRole("navigation", { name: "Dock panels" }).filter({ visible: true });
   const shownPanes = page.locator(".workspace-pane-body").filter({ visible: true });
   await expect(shownPanes).toHaveCount(1);
   await expect(shownPanes).toHaveAccessibleName("Chart of types");
   await expect(shownPanes.locator(".workspace-panel canvas, .workspace-panel svg").first()).toBeVisible();
+  // A pane only arranges: it has no close.
+  await expect(shownPanes.getByRole("button", { name: /^Close / })).toHaveCount(0);
+  // Right of the map, its rail is on its outer side, away from the map, as a sidebar's is.
+  expect((await rail.boundingBox())!.x).toBeGreaterThan((await shownPanes.boundingBox())!.x);
   const labels = (buttons: ReturnType<Page["locator"]>) => buttons.evaluateAll((each) => each.map((button) => button.getAttribute("aria-label")));
-  expect(await labels(rail.getByRole("button"))).toEqual(["Cases by type", "Chart of types", "Type count"]);
+  expect(await labels(rail.getByRole("button"))).toEqual(["Cases by type", "Collapse Chart of types", "Type count"]);
   await expect(rail.getByRole("button", { name: "Chart of types" })).toHaveAttribute("aria-current", "true");
   await expect(page.locator(".dv-tab").filter({ hasText: "Cases by type" }), "a pane has no tabs").toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("pane-1440x900.png") });
@@ -1059,12 +1030,30 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(shownPanes).toHaveAccessibleName("Type count");
   await expect(shownPanes.locator('.workspace-panel[data-panel="count"]')).toContainText("2 types");
   await expect(rail.getByRole("button", { name: "Type count" })).toHaveAttribute("aria-current", "true");
+  // A click on the one shown collapses the pane to its rail, the map taking its room, and again expands it as it was.
+  const mapWidth = async () => (await page.locator(".workspace-map").boundingBox())!.width;
+  const wide = await mapWidth();
+  await rail.getByRole("button", { name: "Collapse Type count" }).click();
+  await expect(shownPanes).toHaveCount(0);
+  await expect(rail.getByRole("button", { name: "Expand Type count" })).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => (await page.locator(".workspace-pane").filter({ visible: true }).boundingBox())!.width).toBeLessThan(50);
+  expect(await mapWidth()).toBeGreaterThan(wide + 300);
+  await rail.getByRole("button", { name: "Expand Type count" }).click();
+  await expect(shownPanes).toHaveAccessibleName("Type count");
+  await expect.poll(mapWidth).toBeCloseTo(wide, 0);
+  // Collapsed by its header's button, a click on another icon expands it showing that one.
+  await shownPanes.getByRole("button", { name: "Collapse the dock" }).click();
+  await expect(shownPanes).toHaveCount(0);
+  await rail.getByRole("button", { name: "Cases by type" }).click();
+  await expect(shownPanes).toHaveAccessibleName("Cases by type");
+  await expect.poll(mapWidth).toBeCloseTo(wide, 0);
+  await rail.getByRole("button", { name: "Type count" }).click();
   // An icon says its title on hover, as its accessible name does.
   await rail.getByRole("button", { name: "Chart of types" }).hover();
   await expect(page.getByRole("tooltip", { name: "Chart of types" })).toBeVisible();
 
   // The controller's widgets opened with the app, folded to their icons, over the map: none takes room beside it.
-  const controller = page.getByRole("toolbar", { name: "Widgets, top right" });
+  const controller = page.getByRole("toolbar", { name: "Launcher, top right" });
   await expect(controller.getByRole("button")).toHaveCount(2);
   expect(await labels(controller.getByRole("button"))).toEqual(["Types on the map", "Top types"]);
   const over = page.locator(".map-controller-panel");
@@ -1144,8 +1133,8 @@ test("edge panes run the app's full height, the left at its far left and the rig
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?app=edges");
 
-  const left = page.getByRole("complementary", { name: "Left pane" });
-  const right = page.getByRole("complementary", { name: "Right pane" });
+  const left = page.getByRole("complementary", { name: "Left sidebar" });
+  const right = page.getByRole("complementary", { name: "Right sidebar" });
   await expect(left.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
   await expect(right.locator('.workspace-panel[data-panel="top"]'), "a pane of one").toContainText("BATTERY");
   const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
@@ -1161,7 +1150,7 @@ test("edge panes run the app's full height, the left at its far left and the rig
   await page.screenshot({ path: testInfo.outputPath("edges-1440x900.png") });
 
   // A click on the shown panel's icon collapses the pane to its rail, and the map takes the room; again, it expands.
-  const rail = left.getByRole("navigation", { name: "Left pane panels" });
+  const rail = left.getByRole("navigation", { name: "Left sidebar panels" });
   await rail.getByRole("button", { name: "Collapse Cases by type" }).click();
   await expect(left.locator(".workspace-panel")).toHaveCount(0);
   expect((await box(left)).width).toBeLessThanOrEqual(44);
@@ -1173,13 +1162,14 @@ test("edge panes run the app's full height, the left at its far left and the rig
   await expect(left.getByRole("region", { name: "Fewest types" })).toBeVisible();
   await expect(left.locator('.workspace-panel[data-panel="fewest"]')).toContainText("ROBBERY");
   await expect(left.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
+  await expect(left.getByRole("button", { name: /^Close / })).toHaveCount(0);
   // Collapsed from a switched panel, it expands on any icon, showing that one.
-  await left.getByRole("button", { name: "Collapse the left pane" }).click();
+  await left.getByRole("button", { name: "Collapse the left sidebar" }).click();
   await rail.getByRole("button", { name: "Cases by type" }).click();
   await expect(left.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
 
   // The bottom-center controller: its icons centred at the map's foot, its panel opening above them.
-  const controller = page.getByRole("toolbar", { name: "Widgets, bottom center" });
+  const controller = page.getByRole("toolbar", { name: "Launcher, bottom center" });
   const offCentre = async () => {
     const [bar, map] = [await box(controller), await box(page.locator(".workspace-map"))];
     return Math.abs(bar.x + bar.width / 2 - (map.x + map.width / 2));
@@ -1251,13 +1241,16 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
   // The change's card says, a row per widget, where each went, in words.
   const change = builder.locator('[data-surface="builder-change-1"]');
   await expect(change.getByText("Put back · On the map, bottom right", { exact: true })).toBeAttached();
-  await expect(change.getByText("Moved · Right of the map, in a pane with “Cases types”, “Cases top”", { exact: true })).toBeAttached();
+  await expect(change.getByText("Moved · Right of the map, in a dock with “Cases types”, “Cases top”", { exact: true })).toBeAttached();
 
   // Design draws them as arranged: a pane of three, and the fourth, on demand before, in a controller.
-  const rail = page.getByRole("navigation", { name: "Pane panels" }).filter({ visible: true });
+  const rail = page.getByRole("navigation", { name: "Dock panels" }).filter({ visible: true });
   await expect(rail.getByRole("button")).toHaveCount(3);
-  const controller = page.getByRole("toolbar", { name: "Widgets, bottom right" });
+  const controller = page.getByRole("toolbar", { name: "Launcher, bottom right" });
   await expect(controller.getByRole("button", { name: "Cases where" })).toBeVisible();
+  // Collapsed by the author's hand, it is saved as it was arranged: a fold is never the app's.
+  await rail.getByRole("button", { name: /^Collapse / }).click();
+  await expect(page.locator(".workspace-pane-body").filter({ visible: true })).toHaveCount(0);
   await page.getByRole("button", { name: /^Save \(/ }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   expect(stored.layout).toEqual({ split: "row", parts: [
@@ -1280,8 +1273,8 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
   await expect(page.locator(".workspace-pane-body").filter({ visible: true })).toHaveAccessibleName("Again by type");
   // What the model was told: the containers, and how to place into them.
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
-  expect(told).toContain('controller bottom-right(\\"where\\", \\"recount\\")');
-  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("A controller ({controller: a corner, or");
+  expect(told).toContain('launcher bottom-right(\\"where\\", \\"recount\\")');
+  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body)).toContain("A launcher ({controller: a corner, or");
 });
 
 /** The keys a stored layout opens. */
@@ -1455,7 +1448,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(second.getByRole("button", { name: "Leave out", exact: true }).first()).toBeDisabled();
   const design = page.getByRole("region", { name: "Design", exact: true });
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
-  await expect(page.getByRole("toolbar", { name: "Widgets, top right" }).getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("toolbar", { name: "Launcher, top right" }).getByRole("button")).toHaveCount(1);
   await expect(second.getByRole("button", { name: "Build this" })).toBeDisabled();
   await expect(save).toBeEnabled();
   // A panel's overlay out of place, as for a moment while the panels are laid out, never makes the page scroll.
