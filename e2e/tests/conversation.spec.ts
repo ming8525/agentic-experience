@@ -1386,7 +1386,7 @@ test("map ideas support both typed references and a choice the builder takes up,
   expect(stubs.modelRequests).toHaveLength(4);
 });
 
-test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
+test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; the author edits it by hand with no model; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
   const direction = { title: "Patrol overview", description: "Help officers see what is reported and where.", shows: ["Cases per type", "Cases by year"] };
   const two = [{ name: "Types", shows: "Cases per type" }, { name: "Years", shows: "Cases by year", at: { side: "bottom", of: "Types" } }];
   const three = [...two, { name: "Arrests", shows: "Cases with an arrest", at: { controller: "top-right" } }];
@@ -1430,9 +1430,25 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(first.getByRole("button", { name: "Build this" })).toBeDisabled();
   expect(JSON.stringify(stubs.modelRequests[3]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
 
-  // Built: the plan's widgets, where it put them, as one change.
+  // Edited by hand, with no model: a widget left out and put back, the starters rewritten on the card.
+  const asked = stubs.modelRequests.length;
+  await second.getByRole("button", { name: "Leave out", exact: true }).nth(2).click();
+  await expect(second.getByText("Cases with an arrest · On the map, top right")).toHaveCount(0);
+  await expect(second.getByText("Left out", { exact: true })).toBeVisible();
+  await second.getByRole("button", { name: "Put back", exact: true }).click();
+  await expect(second.getByText("Cases with an arrest · On the map, top right")).toBeVisible();
+  await second.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(second.getByRole("textbox", { name: "Starter 1" })).toHaveValue("Which type of case is most common?");
+  await second.getByRole("textbox", { name: "Starter 2" }).fill("Where were most arrests made?");
+  await second.getByRole("button", { name: "Use these", exact: true }).click();
+  await expect(second.getByText("“Where were most arrests made?”")).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(asked);
+
+  // Built: the plan as the author left it, its widgets where it put them, as one change; the builder is told the edit.
   await second.getByRole("button", { name: "Build this" }).click();
   await expect(builder.getByText("Built from the plan.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[asked]!.body.input)).toContain("the author edited p3 into it by hand: rewrote the starters");
+  await expect(second.getByRole("button", { name: "Leave out", exact: true }).first()).toBeDisabled();
   const design = page.getByRole("region", { name: "Design", exact: true });
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
   await expect(page.getByRole("toolbar", { name: "Widgets, top right" }).getByRole("button")).toHaveCount(1);

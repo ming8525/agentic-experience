@@ -7,6 +7,7 @@
   "exports": {
     "./SurfaceView.js": "./src/SurfaceView.tsx",
     "./ChoiceRow.js": "./src/ChoiceRow.tsx",
+    "./TextInputView.js": "./src/TextInputView.tsx",
     "./IconButton.js": "./src/IconButton.tsx",
     "./DisplayComponents.js": "./src/DisplayComponents.tsx",
     "./VegaChart.js": "./src/VegaChart.tsx",

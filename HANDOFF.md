@@ -128,8 +128,9 @@ Slices, in order:
    changes.
 1. `askAuthor` and its card; the app card in place of the summary block.
 2. The build card and the loop: the checklist, the inner advice, the one outer round, Undo at the end.
-3. The plan card edited by hand: a widget ticked off, a place or a starter changed, written by the Host with no model
-   and `checkPlan`'s checks, as a new plan id the next turn is told. Build this, and any change of purpose, go to the
+3. The plan card edited by hand: a widget left out or put back, the starters rewritten, written by the Host with no model
+   and `checkPlan`'s checks, as a new plan id the next turn is told. Places are not edited on the card: they are arranged
+   in Design once built, or asked for in words. Build this, and any change of purpose, go to the
    builder as structured input.
 4. The plan's basis: the reads behind it, drawn briefly on the plan card.
 

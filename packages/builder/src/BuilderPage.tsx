@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import { choiceRow } from "@agentic-workspace/a2ui/ChoiceRow.js";
+import { textInput } from "@agentic-workspace/a2ui/TextInputView.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { actionCard, renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
@@ -137,7 +138,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const hasPreview = !!binding && !!intent.trim() && writtenFor === binding.itemId;
 
   const conversation = useMemo(() => {
-    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
+    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow, textInput]);
     const catalog = composed.catalog;
     const draft: BuilderDraft = { map: () => current.current.map, get: () => current.current.parts, update: write };
     // A surface's buttons answer through the runner they belong to.
@@ -167,7 +168,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [startersShown, setStartersShown] = useState(false);
   /** The app as it stands, the Host's card beside the conversation; its Put back and its starters' button are the page's, with no model. */
   const card = useMemo(() => {
-    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow]);
+    const composed = builderCatalog<ReactCatalogComponent>([...DISPLAY_COMPONENTS, actionCard, choiceRow, textInput]);
     const view = createAnswerSurface(composed.catalog, {
       onAction: ({ name, context }) => {
         if (name === PUT_BACK_ACTION && typeof context["key"] === "string") putBackRef.current(context["key"]);
