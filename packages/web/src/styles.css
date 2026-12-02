@@ -722,6 +722,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .a2ui-icon-button svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
 
+/* The Host's text input (a plan's starters): its label names its box. */
+.a2ui-text-input { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.a2ui-text-input > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
+.a2ui-text-input > input { box-sizing: border-box; width: 100%; padding: 6px 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-text-input > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-choice-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: start; padding: 10px 12px; text-align: start; font: inherit; color: var(--a2ui-color-on-surface); background: var(--a2ui-color-secondary); border: 1px solid transparent; border-radius: var(--a2ui-border-radius); cursor: pointer; overflow-wrap: anywhere; }
 .a2ui-choice-title { grid-column: 1; font-weight: 600; }
 .a2ui-choice-description { grid-column: 1; font-size: 12px; line-height: 1.5; white-space: pre-line; }

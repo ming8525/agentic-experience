@@ -7,6 +7,10 @@
  * with a Build this button, a Host event carrying the plan's id. A typed change goes through the chat as anything
  * else, and a changed plan is a new card; only the latest one builds. A new app is written only from the plan the
  * author built (`writeApp`'s check), its widgets the plan's by name.
+ *
+ * The author edits the latest card by hand, with no model: a widget left out or put back, the starters rewritten. Where
+ * a widget sits is arranged in Design once built, or asked for in words. Each edit is the plan proposed, revised (`revisePlan`) and held to `checkPlan` again, under a new
+ * id on the same card; the next turn is told the plan as it stands and what the author changed.
  */
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
@@ -41,6 +45,53 @@ export interface Plan {
   readonly widgets: readonly PlanWidget[];
   /** The layout it opens with, its widgets by name. */
   readonly layout: string;
+  /** The plan proposed that the author edited by hand into this one, and what they changed. */
+  readonly edited?: { readonly from: string; readonly changes: readonly string[] };
+}
+
+/** The card's buttons that edit a plan by hand: one event, what it does named by `edit`. */
+export const EDIT_PLAN_ACTION = "editPlan";
+
+/** What the author changed by hand on a proposed plan. */
+export interface PlanRevision {
+  /** Widgets left out, by name. */
+  readonly left: readonly string[];
+  readonly starters?: readonly string[];
+}
+
+export const NO_REVISION: PlanRevision = { left: [] };
+
+/** The widget an `at` places by, when it names one. */
+const placedBy = (at: Readonly<Record<string, unknown>> | undefined) =>
+  [at?.["of"], at?.["tabWith"]].find((name): name is string => typeof name === "string" && name !== "map");
+
+/**
+ * `proposed` as the author revised it, checked as `checkPlan` checks a proposal, under `id`. A widget placed by one left
+ * out takes that one's place. Throws what `checkPlan` refuses.
+ */
+export function revisePlan(proposed: Plan, revision: PlanRevision, id: string): Plan {
+  const kept = proposed.widgets.filter((widget) => !revision.left.includes(widget.name));
+  const original = new Map(proposed.widgets.map((widget) => [widget.name, widget.at]));
+  // Where a widget goes: its own place, or, while the one it was placed by is left out, that one's place.
+  const placeOfWidget = (name: string): Readonly<Record<string, unknown>> | undefined => {
+    let at = original.get(name);
+    for (let by = placedBy(at), seen = 0; by !== undefined && revision.left.includes(by) && seen < proposed.widgets.length; by = placedBy(at), seen += 1) {
+      at = original.get(by);
+    }
+    return at;
+  };
+  const plan = checkPlan({
+    intent: proposed.intent, starters: revision.starters ?? proposed.starters,
+    widgets: kept.map(({ name, shows }) => {
+      const at = placeOfWidget(name);
+      return { name, shows, ...(at ? { at } : {}) };
+    }),
+  }, id, proposed.mapId);
+  const changes = [
+    ...revision.left.map((name) => `left out ${quoted(name)}`),
+    ...(revision.starters ? ["rewrote the starters"] : []),
+  ];
+  return { ...plan, ...(changes.length > 0 ? { edited: { from: proposed.id, changes } } : {}) };
 }
 
 const quoted = (name: string) => `“${name}”`;
@@ -103,23 +154,39 @@ export function checkPlan(args: unknown, id: string, mapId: string): Plan {
 /** The plan as the next turns read it: what the author was shown. */
 export function planText(plan: Plan, built: boolean): string {
   return [
-    `Plan ${plan.id} (${built ? "the author clicked Build this" : `shown with a ${BUILD_PLAN_LABEL} button; not built`}): ${plan.intent}`,
+    `Plan ${plan.id} (${built ? "the author clicked Build this" : `shown with a ${BUILD_PLAN_LABEL} button; not built`}${plan.edited ? `; the author edited ${plan.edited.from} into it by hand: ${plan.edited.changes.join("; ")}` : ""}): ${plan.intent}`,
     `Opens with: ${plan.widgets.map((widget) => `${quoted(widget.name)} — ${widget.shows} (${widget.where}${widget.at ? `; at ${JSON.stringify(widget.at)}` : ""})`).join("; ")}.`,
     `Layout: ${plan.layout}. Starters: ${plan.starters.map((text) => JSON.stringify(text)).join(", ") || "none"}.`,
   ].join("\n");
 }
 
+const open = `{condition: $/edit/open, message: "This plan is built or replaced."}`;
+const edit = (what: string, more = "") => `action=Event("${EDIT_PLAN_ACTION}", {id: $/plan/id, edit: "${what}"${more}})`;
 const CARD = `label = Text("Plan", "caption")
 intent = Text($/plan/intent)
-widget = ListItem(title=$name, subtitle=formatString("${"$"}{shows} · ${"$"}{where}"))
 opensWith = Text("Opens with", "caption")
+leave = Button(Text("Leave out"), "borderless", checks=[${open}, {condition: $/edit/canLeave, message: "A plan opens with one widget at least."}], ${edit("leave", ", name: $name")})
+widget = ListItem(title=$name, subtitle=formatString("${"$"}{shows} · ${"$"}{where}"), trailing=leave)
 widgets = List(_template($/plan/widgets, widget))
+leftLabel = Text("Left out", "caption")
+putBack = Button(Text("Put back"), "borderless", checks=[${open}], ${edit("putBack", ", name: $name")})
+leftWidget = ListItem(title=$name, subtitle=$shows, trailing=putBack)
+left = List(_template($/plan/left, leftWidget))
 startersLabel = Text("Starters", "caption")
+editStarters = Button(Text("Edit"), "borderless", checks=[${open}], ${edit("starters")})
+startersHead = Row([startersLabel, editStarters], align="center")
 starter = Text($text)
 starters = List(_template($/plan/starters, starter))
+s0 = TextInput("Starter 1", $/edit/s0)
+s1 = TextInput("Starter 2", $/edit/s1)
+s2 = TextInput("Starter 3", $/edit/s2)
+cancelStarters = Button(Text("Cancel"), "borderless", ${edit("cancel")})
+useStarters = Button(Text("Use these"), checks=[${open}], ${edit("setStarters", ", s0: $/edit/s0, s1: $/edit/s1, s2: $/edit/s2")})
+startersActions = Row([cancelStarters, useStarters], justify="end")
+problem = Text($/edit/problem, "caption")
 build = Button(Text("${BUILD_PLAN_LABEL}"), checks=[{condition: $/build/fresh, message: "Built."}, {condition: $/build/latest, message: "A newer plan replaces this one."}, {condition: $/build/onMap, message: "Its map is not open."}, {condition: $/build/idle, message: "Wait for the builder to finish."}], action=Event("${BUILD_PLAN_ACTION}", {id: $/plan/id}))
 actions = Row([build], justify="end")
-body = Column([label, intent, opensWith, widgets, startersLabel, starters])
+body = Column([${["label", "intent", "opensWith", "widgets", "leftLabel", "left", "startersHead", "starters", "s0", "s1", "s2", "startersActions", "problem"].join(", ")}])
 root = ActionCard(body, actions)`;
 
 export interface PlanButton {
@@ -131,22 +198,73 @@ export interface PlanButton {
   readonly idle: boolean;
 }
 
-/** The card for `plan`, drawn on `surfaceId`. */
-export function planCard(catalog: ComposedCatalog<ComponentApi>, plan: Plan, surfaceId: string): AgentToRendererMessage[] {
-  const dataModel = {
-    plan: {
-      id: plan.id, intent: plan.intent, starters: plan.starters.map((text) => ({ text: `“${text}”` })),
-      widgets: plan.widgets.map(({ name, shows, where }) => ({ name, shows, where })),
-    },
-    build: { fresh: true, latest: true, onMap: true, idle: true } satisfies PlanButton,
-  };
-  return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
-    .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
+/** What the author is doing on a plan's card by hand, beside the plan it shows. */
+export interface PlanEditing {
+  /** The plan as proposed, which every edit revises. */
+  readonly proposed: Plan;
+  readonly revision: PlanRevision;
+  /** The starters are open to rewrite. */
+  readonly starters?: boolean;
+  /** Why the last edit was not taken, in the Host's words. */
+  readonly problem?: string;
 }
 
-/** What a card's button shows, as the plans, the map and the turn now stand. */
+/** The plan's data as the card shows it, and the parts it shows. */
+function planView(plan: Plan, editing: PlanEditing): { readonly data: Record<string, unknown>; readonly parts: readonly string[] } {
+  const left = editing.proposed.widgets.filter((widget) => editing.revision.left.includes(widget.name));
+  return {
+    data: {
+      id: plan.id, intent: plan.intent, starters: plan.starters.map((text) => ({ text: `“${text}”` })),
+      widgets: plan.widgets.map(({ name, shows, where }) => ({ name, shows, where })),
+      left: left.map(({ name, shows }) => ({ name, shows })),
+    },
+    parts: [
+      "label", "intent", "opensWith", "widgets",
+      ...(left.length > 0 ? ["leftLabel", "left"] : []),
+      "startersHead", ...(editing.starters ? ["s0", "s1", "s2", "startersActions"] : ["starters"]),
+      ...(editing.problem ? ["problem"] : []),
+    ],
+  };
+}
+
+/** The card for `plan`, drawn on `surfaceId`. */
+export function planCard(catalog: ComposedCatalog<ComponentApi>, plan: Plan, surfaceId: string): AgentToRendererMessage[] {
+  const editing: PlanEditing = { proposed: plan, revision: NO_REVISION };
+  const dataModel = {
+    plan: planView(plan, editing).data,
+    edit: { open: true, canLeave: plan.widgets.length > 1, problem: "", s0: "", s1: "", s2: "" },
+    build: { fresh: true, latest: true, onMap: true, idle: true } satisfies PlanButton,
+  };
+  return [
+    ...createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
+      .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message)),
+    shownParts(surfaceId, planView(plan, editing).parts),
+  ];
+}
+
+const shownParts = (surfaceId: string, parts: readonly string[]): AgentToRendererMessage =>
+  ({ version: "1.0", updateComponents: { surfaceId, components: [{ id: "body", component: "Column", children: [...parts] }] } });
+
+/**
+ * The card as the author's edit left it: the plan it shows now, and what is open. The starters' fields are filled
+ * only as they open, so a refresh never takes what the author is typing.
+ */
+export function planEdited(surfaceId: string, plan: Plan, editing: PlanEditing, opening: { readonly starters?: boolean } = {}): AgentToRendererMessage[] {
+  const view = planView(plan, editing);
+  const set = (path: string, value: unknown): AgentToRendererMessage => ({ version: "1.0", updateDataModel: { surfaceId, path, value } });
+  const fields = opening.starters ? [0, 1, 2].map((index) => set(`/edit/s${index}`, plan.starters[index] ?? "")) : [];
+  return [
+    set("/plan", view.data), set("/edit/canLeave", plan.widgets.length > 1),
+    set("/edit/problem", editing.problem ?? ""), ...fields, shownParts(surfaceId, view.parts),
+  ];
+}
+
+/** What a card's button shows, as the plans, the map and the turn now stand; a plan is edited only while it would build. */
 export function planState(surfaceId: string, button: PlanButton): AgentToRendererMessage[] {
-  return [{ version: "1.0", updateDataModel: { surfaceId, path: "/build", value: button } }];
+  return [
+    { version: "1.0", updateDataModel: { surfaceId, path: "/build", value: button } },
+    { version: "1.0", updateDataModel: { surfaceId, path: "/edit/open", value: button.fresh && button.latest && button.idle } },
+  ];
 }
 
 /**

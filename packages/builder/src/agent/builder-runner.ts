@@ -22,7 +22,9 @@
  * A new app's plan is drawn as a card with a Build this button the runner
  * answers (`builder-plan.ts`): the click marks the latest plan built and starts
  * the turn that writes it. Each turn is told the latest plan, and whether it
- * was built; only the latest one builds.
+ * was built; only the latest one builds. Until it builds, the author edits it on
+ * its card with no model: each edit a new plan, the card's, checked as one
+ * proposed.
  *
  * Widgets hold the layers of the map they were made on, by id: when the app
  * moves to another map, kept or rewritten, its widgets go, and its card says so.
@@ -49,7 +51,7 @@ import type { Widget } from "@agentic-workspace/definition/app-definition.js";
 import { widgetsKept } from "@agentic-workspace/definition/layout.js";
 import { createMapChanges, KEEP_FOR_MAP_ACTION, mapChangeCard, mapChangeState, mapDifferences, REWRITE_FOR_MAP_ACTION, REWRITE_REQUEST } from "./builder-map-change.js";
 import { builderCatalog, EXPLORE_IDEAS_ACTION, EXPLORE_IDEAS_LABEL } from "./builder-opening.js";
-import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, planState, planText, type Plan } from "./builder-plan.js";
+import { BUILD_PLAN_ACTION, BUILD_PLAN_LABEL, EDIT_PLAN_ACTION, NO_REVISION, planEdited, planState, planText, revisePlan, type Plan, type PlanEditing, type PlanRevision } from "./builder-plan.js";
 import { allChosen, ANSWER_OTHER_ACTION, answersText, CHOOSE_ANSWER_ACTION, questionsState, questionsText, SEND_ANSWERS_ACTION, type AuthorQuestions } from "./builder-ask.js";
 import type { BuilderMapContext } from "./builder-prompt.js";
 
@@ -104,8 +106,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   const surfaces = new Map<string, S>();
   // Only the opening can offer ideas. A row is the author choosing that direction, on its map only.
   let offer: { surfaceId: string; mapId: string; ideas: readonly AppIdea[] } | undefined;
-  // Plans drawn, by card; the latest is the one a turn is told of, and the only one that builds.
-  let plans: { readonly plan: Plan; readonly surfaceId: string }[] = [];
+  // Plans drawn, by card, each as the author's edits left it; the latest is the one a turn is told of, and the only one
+  // that builds.
+  let plans: { plan: Plan; readonly surfaceId: string; editing: PlanEditing; edits: number }[] = [];
   let built: string | undefined;
   // Question cards drawn, with the choice taken for each question; a card takes answers until the next turn starts.
   let asking: { readonly asked: AuthorQuestions; readonly surfaceId: string; readonly chosen: (number | undefined)[]; open: boolean }[] = [];
@@ -164,6 +167,44 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     }
   }
 
+  /** Built, a plan builds again, and is edited again, only once the app it wrote is undone. */
+  const planFresh = (plan: Plan) => built !== plan.id || (!draft.get().intent && draft.get().widgets.length === 0);
+
+  /** The author's edit on the latest plan's card, with no model: a new plan, or the card says why not. */
+  function editPlan(card: (typeof plans)[number], context: Readonly<Record<string, unknown>>): void {
+    const { edit, name } = context;
+    const { proposed, revision } = card.editing;
+    const named = typeof name === "string" && proposed.widgets.some((widget) => widget.name === name) ? name : undefined;
+    let next: PlanRevision | undefined;
+    // The starters being rewritten stay open while a widget is left out or put back.
+    const { problem: _, ...shown } = card.editing;
+    let editing: PlanEditing = shown;
+    if (edit === "starters") editing = { ...editing, starters: true };
+    else if (edit === "cancel") editing = { ...editing, starters: undefined };
+    else if (edit === "leave" && named && !revision.left.includes(named)) next = { ...revision, left: [...revision.left, named] };
+    else if (edit === "putBack" && named) next = { ...revision, left: revision.left.filter((each) => each !== named) };
+    else if (edit === "setStarters") {
+      const starters = ["s0", "s1", "s2"].map((field) => context[field]).filter((text): text is string => typeof text === "string" && text.trim() !== "").map((text) => text.trim());
+      next = { ...revision, starters };
+    } else if (edit !== "cancel") return;
+    let problem: string | undefined;
+    if (next) {
+      try {
+        const plan = revisePlan(proposed, next, `${proposed.id}.${card.edits + 1}`);
+        card.edits += 1;
+        card.plan = plan;
+        editing = { ...editing, revision: next, ...(edit === "setStarters" ? { starters: undefined } : {}) };
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        problem = edit === "setStarters" ? `Those starters were not taken: ${next.starters?.length ? reason : "give one at least."}`
+          : `That would leave a plan the app cannot open with, so it is unchanged: ${reason}`;
+      }
+    }
+    card.editing = { ...editing, ...(problem ? { problem } : {}) };
+    surfaces.get(card.surfaceId)?.ingest(planEdited(card.surfaceId, card.plan, card.editing, { starters: edit === "starters" }));
+    refreshCards();
+  }
+
   /** Every card's button, as the map, the draft and the turn now stand. */
   function refreshCards(): void {
     const idle = !transcript.getState().busy;
@@ -172,10 +213,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       surfaceId: offer.surfaceId, path: "/available", value: idle && draft.map()?.itemId === offer.mapId,
     } }]);
     for (const { plan, surfaceId } of plans) {
-      surfaces.get(surfaceId)?.ingest(planState(surfaceId, {
-        // Built, it builds again only once the app it wrote is undone.
-        fresh: built !== plan.id || (!draft.get().intent && draft.get().widgets.length === 0), latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle,
-      }));
+      surfaces.get(surfaceId)?.ingest(planState(surfaceId, { fresh: planFresh(plan), latest: latestPlan()?.plan.id === plan.id, onMap: draft.map()?.itemId === plan.mapId, idle }));
     }
     for (const { asked, surfaceId, chosen, open } of asking) {
       surfaces.get(surfaceId)?.ingest(questionsState(surfaceId, asked, chosen, open && idle));
@@ -303,8 +341,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
           asking = [...asking, { asked: outcome.questions, surfaceId, chosen: outcome.questions.questions.map(() => undefined), open: true }];
           surface = { id: surfaceId, view, dialogueText: questionsText(outcome.questions), foldable: false };
         } else if (outcome.plan) {
-          plans = [...plans, { plan: outcome.plan, surfaceId }];
-          surface = { id: surfaceId, view, dialogueText: planText(outcome.plan, false), foldable: false };
+          const card = { plan: outcome.plan, surfaceId, editing: { proposed: outcome.plan, revision: NO_REVISION }, edits: 0 };
+          plans = [...plans, card];
+          // The plan as the author's edits leave it.
+          surface = { id: surfaceId, view, get dialogueText() { return planText(card.plan, false); }, foldable: false };
         } else surface = { id: surfaceId, view };
       }
       // A turn's writes are one change: on its build card, when it made widgets; otherwise its own card, which goes with
@@ -361,6 +401,13 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const pageAction = options.opening?.actions?.[name];
       if (pageAction) {
         pageAction();
+        return;
+      }
+      if (name === EDIT_PLAN_ACTION) {
+        // Only the latest plan, while it would build and the builder is not at work.
+        const latest = latestPlan();
+        if (transcript.getState().busy || !latest || surfaceId !== latest.surfaceId || context["id"] !== latest.plan.id || !planFresh(latest.plan)) return;
+        editPlan(latest, context);
         return;
       }
       if (name === BUILD_PLAN_ACTION) {

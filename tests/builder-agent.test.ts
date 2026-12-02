@@ -15,6 +15,7 @@ import { buildCard, UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspa
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { checkQuestions, questionsCard } from "@agentic-workspace/builder/agent/builder-ask.js";
 import { appCard, appCardUpdate, appSummary, type AppCardState } from "@agentic-workspace/builder/agent/builder-app-card.js";
+import { EDIT_PLAN_ACTION } from "@agentic-workspace/builder/agent/builder-plan.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
@@ -324,6 +325,61 @@ test("a new app is written only from the plan the author built: its widgets the 
   await runner.ask("开场问题不提地区");
   const given = runner.getState().entries.at(-1);
   assert.deepEqual([state.starters, given?.kind === "assistant" ? given.text : undefined], [["哪种案件最多？"], "已改。"]);
+});
+
+test("the author edits the latest plan on its card with no model: each edit a new plan, checked as one proposed, which the next turn is told and Build this builds; a widget placed by one left out takes its place", async () => {
+  const PLANNED = [
+    { name: "类型", shows: "各类型案件数" }, { name: "逮捕", shows: "是否逮捕", at: { tabWith: "类型", pane: true } },
+    { name: "地区", shows: "各地区案件数", at: { edge: "left", collapsed: true } },
+  ];
+  const { runner, model, click, node, texts, surfaces, state } = builderRunning([
+    { calls: "getFieldValues", args: { layer: "crimes", field: "Primary_Ty" } },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型、逮捕和地区", starters: STARTERS, widgets: PLANNED, say: "?" } },
+    { says: "好。" },
+    { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: ["哪种案件最多？"], widgets: [{ name: "逮捕", instructions: "是否逮捕" }, { name: "地区", instructions: "各地区案件数" }] } },
+    widgetMade("crimes", "Arrest", "arrests"), widgetMade("crimes", "Primary_Ty", "types"),
+  ], { port: everyMap() });
+  await runner.ask("做一个辖区案件的 app");
+  const card = surfaces.length - 1;
+  const calls = model.calls;
+  const shown = () => texts(card).filter((text) => text.includes(" · "));
+
+  // Left out, a widget is listed to put back, in its place in the plan; the plan keeps one at least. One placed by a widget
+  // left out takes that one's place.
+  await click("leave", "/plan/widgets/0", card);
+  assert.deepEqual(shown(), ["是否逮捕 · Right of the map", "各地区案件数 · Left side pane, folded"]);
+  await click("leave", "/plan/widgets/0", card);
+  assert.deepEqual(shown(), ["各地区案件数 · Left side pane, folded"]);
+  assert.equal(node("leave", card)?.["isValid"], false, "the last one stays");
+  assert.deepEqual(texts(card).filter((text) => text === "类型" || text === "逮捕"), ["类型", "逮捕"], "left out, under Left out");
+  await click("putBack", "/plan/left/1", card);
+  assert.deepEqual(shown(), ["是否逮捕 · Right of the map", "各地区案件数 · Left side pane, folded"]);
+
+  // The starters, rewritten in the card's fields: none is refused and said; the fields keep what was typed.
+  await click("editStarters", undefined, card);
+  assert.deepEqual(["s0", "s1", "s2"].map((id) => node(id, card)?.["value"]), [...STARTERS, ""]);
+  const id = () => runner.getState().entries.flatMap((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-1" ? [entry.surface.dialogueText ?? ""] : [])[0]!.match(/^Plan (\S+)/)![1];
+  const edit = (context: Record<string, unknown>) => runner.click({ name: EDIT_PLAN_ACTION, surfaceId: "builder-1", context: { id: id(), edit: "setStarters", ...context } });
+  await edit({ s0: " ", s1: "", s2: "" });
+  assert.ok(texts(card).includes("Those starters were not taken: give one at least."));
+  assert.ok(node("s0", card), "still open to fix");
+  await edit({ s0: "", s1: "哪种案件最多？", s2: "" });
+  assert.ok(texts(card).includes("“哪种案件最多？”"));
+  assert.equal(node("s0", card), undefined);
+  assert.equal(model.calls, calls, "no edit asks the model");
+
+  // The next turn is told the plan as it stands, and what the author changed.
+  await runner.ask("看起来可以");
+  assert.match(model.seen.at(-1)!, /The latest plan: Plan p1\.\d+ \(shown with a Build this button; not built; the author edited p1 into it by hand: left out “类型”; rewrote the starters\): 辖区案件的类型、逮捕和地区\nOpens with: “逮捕” — 是否逮捕 \(Right of the map\); “地区” — 各地区案件数 \(Left side pane, folded; at \{"edge":"left","collapsed":true\}\)\.\nLayout: [^\n]*\. Starters: "哪种案件最多？"\./);
+
+  // Built, it is what builds, without the widget left out, and no longer edited.
+  const built = id();
+  await click("build", undefined, card);
+  assert.equal(describeLayout(state.layout), 'left edge pane("types"; showing "types"; collapsed) | row(map 60%, "arrests" 40%)');
+  assert.match(model.seen.join("\n"), new RegExp(`Plan ${built.replace(".", "\\.")} \\(the author clicked Build this`));
+  assert.equal(node("leave", card)?.["isValid"], false);
+  await click("leave", "/plan/widgets/0", card);
+  assert.equal(id(), built);
 });
 
 test("an app written again keeps the widgets it names by key, where the author arranged them, and makes the others; a key it does not have refuses the write, which changes nothing; a widget not made leaves the turn to the builder, the rest written", async () => {

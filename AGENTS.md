@@ -144,7 +144,9 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
 - A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
-  refused until the conversation has read the map's data. A planned widget not made holds back the intent and starters
+  refused until the conversation has read the map's data. Until it builds, the author edits the latest plan on its card with
+  no model (a widget left out, the starters rewritten): each edit is a new plan id held to `checkPlan`, and the next
+  turn is told what changed. A planned widget not made holds back the intent and starters
   written for it, so the app has no intent until they are given again; the Host tells the author which and why, and
   that Save waits while either is held back.
 - The widget-authoring agent drafts widgets on a still session, given only the definition and the

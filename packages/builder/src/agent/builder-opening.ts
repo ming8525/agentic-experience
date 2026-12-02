@@ -5,6 +5,7 @@ import { actionCardApi } from "@agentic-workspace/a2ui/action-card.js";
 import { choiceRowApi } from "@agentic-workspace/a2ui/choice-row.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { LAYOUT } from "@agentic-workspace/a2ui/parts.js";
+import { textInputApi } from "@agentic-workspace/a2ui/text-input.js";
 
 export const BUILDER_OPENING_ID = "builder-0";
 
@@ -27,7 +28,8 @@ export function builderCatalog<T extends ComponentApi = ComponentApi>(
   /** Implementations to draw with, each replacing the schema of its name. */
   implementations: readonly ComponentApi[] = [],
 ): ComposedCatalog<T> {
-  return composeCatalog<T>("builder", [...questionParts, { components: [actionCardApi] }].map(drawnWith(implementations)));
+  // The Host's own cards also take the author's words (a plan's starters); the model's questions do not.
+  return composeCatalog<T>("builder", [...questionParts, { components: [actionCardApi, textInputApi] }].map(drawnWith(implementations)));
 }
 
 const OPENING = `hint = Text($/map/hint)
