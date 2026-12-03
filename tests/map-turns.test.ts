@@ -444,9 +444,11 @@ test("a surface the model places goes to a workspace panel under its key while t
   // Pinning an earlier answer sets it out again under its key; pinning the one shown brings it forward.
   runner.pin("turn-1");
   assert.equal(workspace.getState().panels[0]!.from, "turn-1");
-  const focus = workspace.getState().focus!.seq;
+  const brought: unknown[] = [];
+  const unfocus = workspace.onFocus((focus) => brought.push(focus));
   runner.pin("turn-1");
-  assert.equal(workspace.getState().focus!.seq, focus + 1);
+  unfocus();
+  assert.deepEqual(brought, [{ key: "robberies", shown: true }]);
   assert.equal(workspace.getState().panels.length, 1);
 
   // Where the model asks: a part that is not open is refused naming what is; the reply is the arrangement it makes.

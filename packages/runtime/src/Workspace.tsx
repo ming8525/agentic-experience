@@ -227,14 +227,10 @@ function Controllers() {
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const [open, setOpen] = useState<string>();
   const controllers = controllersOf(state.layout);
-  const held = controllers.flatMap((controller) => controller.keys);
   // Placed or shown again by a turn, it opens; what was focused before this map was drawn does not.
-  const seen = useRef(state.focus?.seq ?? 0);
-  useEffect(() => {
-    if (!state.focus || state.focus.seq === seen.current) return;
-    seen.current = state.focus.seq;
-    if (held.includes(state.focus.key)) setOpen(state.focus.key);
-  }, [state.focus, held]);
+  useEffect(() => workspace.onFocus(({ key }) => {
+    if (controllersOf(workspace.getState().layout).some((controller) => controller.keys.includes(key))) setOpen(key);
+  }), [workspace]);
   if (controllers.length === 0) return null;
   return <div className="map-controllers">
     {controllers.map(({ corner, keys }) => {
@@ -335,11 +331,11 @@ function holdMap(api: DockviewApi): void {
 }
 
 /**
- * What `sync` has done, between calls: the focus brought forward, whether it is setting the layout out now, and the
+ * What `sync` has done, between calls: the panel to bring forward next, whether it is setting the layout out now, and the
  * last fitted layout it set out with what dockview drew of it, so a fitted drawing held to least sizes is not set out
  * again and again.
  */
-interface Synced { seq: number; arranging: boolean; readonly folds: Folds; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
+interface Synced { focus?: string; arranging: boolean; readonly folds: Folds; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined } }
 
 /** The arrangement dockview shows, every panel kept, with the controllers and edge panes the workspace has. */
 const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>, folds: Folds) =>
@@ -399,9 +395,9 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
     const shown = api.getPanel(panel.key);
     if (shown && shown.title !== panel.title) shown.api.setTitle(panel.title);
   }
-  if (state.focus && state.focus.seq !== synced.seq) {
-    synced.seq = state.focus.seq;
-    api.getPanel(state.focus.key)?.api.setActive();
+  if (synced.focus !== undefined) {
+    api.getPanel(synced.focus)?.api.setActive();
+    synced.focus = undefined;
   }
   // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled. A fold
   // is only how it is drawn: the layout is kept, and the drawing told beside it.
@@ -440,7 +436,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [folds] = useState(createFolds);
-  const synced = useRef<Synced>({ seq: 0, arranging: false, folds });
+  const synced = useRef<Synced>({ arranging: false, folds });
   const current = useRef({ workspace, arranged });
   current.current = { workspace, arranged };
   const element = useRef<HTMLDivElement>(null);
@@ -448,9 +444,11 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     if (!api) return;
     // Another stage's workspace counts afresh; what the last one set out goes, as it is not this one's.
     folds.clear();
-    synced.current = { seq: 0, arranging: false, folds };
+    synced.current = { arranging: false, folds };
     const room = workspace as Workspace<unknown>;
     sync(api, room, synced.current);
+    // Told before the state's listeners, so the sync that follows brings it forward once the layout is set out.
+    const unfocus = room.onFocus(({ key }) => { synced.current.focus = key; });
     const unsubscribe = room.subscribe(() => sync(api, room, synced.current));
     // Resized, it may no longer hold what it shows side by side; once a frame, after dockview has laid itself out.
     const box = element.current?.firstElementChild;
@@ -460,16 +458,14 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       frame = requestAnimationFrame(() => sync(api, room, synced.current));
     });
     if (box) resized.observe(box);
-    return () => { unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
+    return () => { unfocus(); unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
   }, [api, workspace, folds]);
 
   // A panel shown again is marked a moment, so asking for one already in view still answers.
   useEffect(() => {
-    let seen = workspace.getState().focus?.seq ?? 0, frame = 0;
-    const mark = () => {
-      const focus = workspace.getState().focus;
-      if (!focus?.shown || focus.seq === seen) return;
-      seen = focus.seq;
+    let frame = 0;
+    const unfocus = workspace.onFocus((focus) => {
+      if (!focus.shown) return;
       cancelAnimationFrame(frame);
       // Twice: once for dockview or the pane to bring it forward, once for React to draw it there.
       frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
@@ -481,9 +477,8 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
         shown.classList.add("workspace-panel-shown");
         shown.addEventListener("animationend", () => shown.classList.remove("workspace-panel-shown"), { once: true });
       }); });
-    };
-    const unsubscribe = workspace.subscribe(mark);
-    return () => { unsubscribe(); cancelAnimationFrame(frame); };
+    });
+    return () => { unfocus(); cancelAnimationFrame(frame); };
   }, [workspace]);
 
   // Read after the user's own hand — a drag, a resize, a close — never after the Host placed or arranged something.

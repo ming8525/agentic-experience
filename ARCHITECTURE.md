@@ -78,8 +78,9 @@ resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
 An answer in the chat never changes; a panel has a key, the key shows what was put there last, and each panel has its own surface. Where the panels sit is the
 workspace's layout (`WorkspaceState.layout`, the same `LayoutNode` an app stores), the one truth: dockview only draws it (`fromJSON`, reusing open panels and
-keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. Where a new panel goes is
-the Host's. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
+keeping each group's tab), and the user's drags, resizes and closes, and any size dockview could not keep, are read back into it. A panel the hand put
+where it is carries a mark (`Panel.byHand`, in the order the hand put them) that goes with it, closed or set out anew, until the model moves it. Where a new
+panel goes is the Host's, beside the panel last brought forward; bringing one forward is an event the view hears (`Workspace.onFocus`), never state. Panels and their layout belong to the current conversation and are cleared when it resets. A panel and the map have least sizes
 (`LEAST_PANEL`, `LEAST_MAP`), so a split never crushes one. A layout is kept in shares and drawn in pixels: where it cannot be drawn with every part at its least
 size, as in a narrow window, beside an opened chat or with many panels, it is drawn fitted, neighbouring panels made one tab group along the way it
 overflows (`fittedLayout`), again whenever the workspace is resized; what still cannot fit draws its least sizes smaller (`leastWithin`), so no part is pushed
