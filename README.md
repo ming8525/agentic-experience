@@ -138,7 +138,7 @@ The client ID (an App ID on the Portal) is built in: `DEFAULT_CLIENT_ID` in `con
 with `APP_CLIENT_ID` at build time; built with `APP_CLIENT_ID=` (empty), the sign-in page takes one and remembers it in the
 browser. Its app must have the exact callback
 registered — `http://127.0.0.1:5175/oauth-callback.html` (dev), `:4175` (preview), and
-`https://dev0027588.esri.com/agenticapp/oauth-callback.html` (deployed) — and support PKCE S256 with browser token exchange and CORS. A
+`https://dev0027588.esri.com/agentic-experience/oauth-callback.html` (deployed) — and support PKCE S256 with browser token exchange and CORS. A
 reload stays signed in (the conversation on the page is lost); closing the tab forgets it. On
 devext (checked 2026-11-09) the access token lasts 30 minutes and is refreshed; the refresh
 token is not rotated, so a session ends an hour after sign-in.
@@ -149,10 +149,10 @@ transport replays no reasoning.
 
 ## Deployment
 
-`deploy/deploy.sh` builds for `https://dev0027588.esri.com/agenticapp/` (`APP_BASE=/agenticapp/`) and publishes it
+`deploy/deploy.sh` builds for `https://dev0027588.esri.com/agentic-experience/` (`APP_BASE=/agentic-experience/`) and publishes it
 over ssh (an internal VM: no GitHub Actions). The VM's nginx site `apps.conf` is shared with other
 apps and edited by hand (its header says Jenkins installs it; the VM's owner says it does not); it holds the block in
-`deploy/nginx-agenticapp.conf`, which the script checks for. Hashed assets outlive a release for 30 days, so a page
+`deploy/nginx-agentic-experience.conf`, which the script checks for. Hashed assets outlive a release for 30 days, so a page
 opened before a deploy still loads its chunks.
 
 ## Verification
