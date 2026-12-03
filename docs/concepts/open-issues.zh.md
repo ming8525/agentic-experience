@@ -11,7 +11,7 @@
 | 3 | Bug：`canPlace` 为假（1024px 以下）时，放置的回答悄悄落进聊天，`watch` 丢失；而且这一轮完全不告诉模型有工作区。dock、sidebar、launcher 总能放下 | `chat-runner.ts`、`AppPage.tsx` |
 | 4 | `ask` 以纯文本发送，旧回答里的「定位它们」指向当前焦点；应附带句柄 | `askedText` |
 | 5 | 聊天里的 Filter 选项画成 `aria-pressed=false`，读作「都没选」；聊天里去掉 pressed 状态 | `FilterView.tsx` |
-| 6 | ~~同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词~~ 已于 2026-12-03 完成（#116）：统一为 `Surface` 加 `mode`，只改结构和命名。剩下的：聊天回答和面板的记录（`ConversationSurface`、`Panel`）各自复制 `ui`、`watch`、`shows`，而不是持有一个 `Surface` | `surface-panels.ts`、`ui/workspace.ts` |
+| 6 | ~~同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词~~ 已于 2026-12-03 完成（#116）：统一为 `Surface` 加 `mode`，只改结构和命名。剩下的记录复制也已于 #119 去掉：`ConversationSurface` 和 `Panel` 都持有它画的 `Surface` | `surface-panels.ts`、`ui/workspace.ts` |
 
 ## data model
 
@@ -30,6 +30,20 @@
 | 2 | 面板用三种形状说了三遍（`panels`、`closed`、`changeable`）；可合成一个 surface 列表 |
 | 3 | 之前的结果不带列，之前轮次的查询回复也不重放：绑定旧结果的列靠猜，多花一轮 |
 | 4 | 只有 surface 没有句子的回答，在历史里什么都不留 |
+
+## 工作区状态的简化（已实现：#118、#119，2026-12-03）
+
+来源：2026-12-03 的讨论。按[面板与布局](tech/05-panels-and-layout.zh.md)里字段的类别（事实、报告、来源、历史、命令）看：
+
+| # | 改动 | 理由 | 状态 |
+|---|---|---|---|
+| 1 | `moved` 改成面板上的标记 `byHand` | `moved` 是与 `panels` 平行的 key 列表，放置、移动、关闭、丢弃都要手动修剪；标记随面板一起消失。`byHand` 是序号，每轮按用户动手的顺序告诉模型。`folded` 按 sidebar 记，不能放进 `LayoutEdgePane`（那是保存格式，用户的手不保存），仍是一个小列表 | 已实现（#118） |
+| 2 | `closed` 保持单独的列表 | 不宜做成标记：关闭的面板 `view` 已销毁、不在 `layout` 里、不刷新；几乎所有代码只要打开的面板（布局检查、`offerChanges`、watch 刷新、渲染、图标去重），每处都要过滤，漏一处就是静默 bug。目前没有关闭按钮，只有 dockview 自己移除面板时才会进来 | 保持 |
+| 3 | `focus` 改成事件 `onFocus`，移出状态 | 原来的 `seq` 说明它是存成状态的事件，只为同一 key 放两次也能触发；模型不被告知 | 已实现（#118） |
+| 4 | 保留 `drawn` | 见[面板与布局](tech/05-panels-and-layout.zh.md)的「layout 和 drawn」 | 保持 |
+| 5 | 精简 `Panel` | 收益最大：`Panel` 原来复制它的回答（`mode`、`watching` 等）。现在持有它画的 `surface`，只留自己的东西；watch 由 `watchingOf` 从 surface 和 `shows` 算出 | 已实现（#119） |
+
+`describeWorkspace` 的文字没有变；每轮仍告诉模型哪些面板是用户的手放的，直到模型移动它们（`AGENTS.md` 的工作区一节）。
 
 ## 仍未决定
 

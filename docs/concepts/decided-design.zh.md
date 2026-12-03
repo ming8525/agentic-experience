@@ -88,4 +88,4 @@ author run  — definition + 指令，still session → live surface + key/title
 | `send_ui` 的 `widget` | `saved` |
 | `draftWidget`、`arrangeWidgets`、`removeWidget` | `draftSurface`、`arrangeSurfaces`、`removeSurface` |
 
-`ConversationSurface`（聊天回答的记录）和 `Panel`（面板记录）仍各自带着 `ui`、`watch`、`shows` 等字段，而不是持有一个 `Surface`：结构上是统一的类型名加 `mode`，记录本身还没有合并。
+记录也已合并（#119，2026-12-03）：聊天回答 `ConversationSurface` 就是它画的 `HeldSurface`（`surface` 加 `held`），面板 `Panel` 持有同一个 `surface`，都不再复制 `ui`、`watch`、`mode`；面板只留自己的东西（key、title、当前的 `shows`、`boundAt`、渲染器、图标、note）。

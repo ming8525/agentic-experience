@@ -53,3 +53,35 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 ### 【技术】`highlight`、`filter`、`spatial`、`findPlace`、`base`、`keepNone` 这些规则是做什么的？
 
 都是 answer agent 关于用地图的偏好，各自防止一类错误；必须成立的部分由代码强制或显示出来。见 [Map session 与结果句柄](tech/03-map-session.zh.md) 的六条地图规则。
+
+### 【技术】surface 渲染用的数据会整个发给模型吗？
+
+不会。列由模型调用 `queryFeatures` 的参数决定，查询由 Host 执行并保存最多 200 行。模型看到全部列名、总数和最多 10 行样本（合计最多 4,000 字符，长单元格截断）。surface 里只有路径，渲染器从 data model 取值，数据不经过模型。见 [Surface 与 data model](tech/04-surface-data-model.zh.md)。
+
+### 【技术】`/results/r3/rows` 是 map session 里的文件级变量吗？
+
+不是文件级，是 `createMapSession` 闭包里的结果存储，每个 session 一份，活一次对话。另外每个 surface 在被接受时复制一份它绑定的结果作为自己的 data model；保存的 app 只存查询，不存行。见 [Surface 与 data model](tech/04-surface-data-model.zh.md) 的「存在哪里，活多久」。
+
+### 【技术】工作区的最新状态是怎么给模型的？
+
+不是 JSON。每轮开始时 `describeWorkspace` 把 `WorkspaceState` 写成几段英文：打开的面板、布局树、挤压时实际画出的样子、用户手动改过的面板和 sidebar、关闭的面板。可修改的面板另由 `offerChanges` 给出查询和 Express。见[面板与布局](tech/05-panels-and-layout.zh.md)。
+
+### 【技术】给模型的面板信息里有 data model 和 Express 吗？
+
+Express 有，data model 没有。`describeWorkspace` 每个面板只有 key、title、显示的句柄和 watch；同一条消息里的 `offerChanges` 给出每个面板的查询和 Express 全文，供 `change` 修改。面板此刻显示的值从不发给模型。
+
+### 【技术】`layout` 是保存的布局，`drawn` 是实际的布局？
+
+接近。`layout` 是这次对话里面板应该在哪里：从 app 保存的布局开始，随模型和用户的手而变，不写回 app。`drawn` 只在屏幕放不下 `layout` 时存在，是挤压后的样子。
+
+### 【技术】为什么不把 `drawn` 直接写回 `layout`，以渲染结果为真相？
+
+挤压丢信息、不可逆，窗口宽度又一直在变，只合并不拆分的挤压会让布局越来越糟；它也不是用户的手，写进去会被当成用户的操作；模型的移动和检查需要不随窗口大小变化的参照。用户没有被挤压的拖动会读回 `layout`。见[面板与布局](tech/05-panels-and-layout.zh.md)的「layout 和 drawn」。
+
+### 【技术】有了 dock、sidebar、launcher，还会空间不足吗？
+
+会，少了而已。普通面板仍然允许，容器也有最小宽度（只有 launcher 不占空间），app 在大屏上写、在小屏上打开。所以 `drawn` 保留。
+
+### 【技术】`WorkspaceState` 能不能更简单？`closed` 能不能是一个标记？
+
+可以，已经简化（#118、#119）：`moved` 改成面板上的 `byHand` 标记，`focus` 改成事件，`Panel` 持有它画的 `Surface` 不再复制。`closed` 没有做成标记：几乎所有代码只要打开的面板，标记意味着每处都要过滤。见[待评估问题](open-issues.zh.md)的「工作区状态的简化」。

@@ -47,6 +47,39 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 
 之前轮次的结果，地图状态只给 `id, description, total, where`，不给列；绑定它们的列要靠猜，猜错由 `knownPaths` 拒绝并列出正确的列。
 
+## 模型看到多少数据
+
+列由模型调用 `queryFeatures` 时的参数决定，查询由 Host 执行。完整的行只在 Host 手里，模型只看到摘要（`sampleOf`，`session.ts`；常量在 `results.ts`）：
+
+| | 模型看到 | Host 保存 |
+|---|---|---|
+| 列名 | 全部 | 全部 |
+| 总数 | `total` | `total` |
+| 行 | 样本：最多 10 行（`SAMPLE_ROWS`），合计最多 4,000 字符（`SAMPLE_CHARACTERS`），行太长就少给并说明 | 最多 200 行（`MAX_RESULT_ROWS`） |
+| 单元格 | 超过 200 字符截断，以「…」标记（`SAMPLE_CELL_CHARACTERS`） | 完整值 |
+| 列类型、全部取值 | 不给 | — |
+
+模型写的 surface 只有路径，渲染器从 data model 取值，数据不经过模型。所以模型知道数据的形状，不知道全部内容。由此有两点：
+
+- 模型可以绑定没看过的行（如 `rows/150`），`knownPaths` 只检查在保留行之内（见[待评估问题](../open-issues.zh.md)）。
+- 总数和排名来自服务，不是模型数样本行；所以有 `top`、`groupByArea`，模型不需要翻页。
+
+查询回复只在产生它的那一轮内可见。之后的轮次只有地图状态里「Results earlier…」的一行（最近 8 个，无列）；用户回复的答案所指的结果例外，会带图层、保留行数和列。
+
+## 存在哪里，活多久
+
+| | 在哪里 | 生命周期 | 装什么 |
+|---|---|---|---|
+| 结果存储 | `createMapSession` 闭包里的 `createResultStore()`（`session.ts`、`results.ts`），每个 session 一份 | 一次对话（run）：新对话就是新 session，`r1` 重新编号 | 所有结果，完整：行、列、条件、总数、kept… |
+| surface 的 data model | 该 surface 的 `createSurface.dataModel`，由 `withResults` 复制（`chat-runner.ts`） | 该 surface | 只有它绑定的结果：本轮的，加上它绑定的之前的（`map-agent.ts`） |
+| 保存的 app | `surfaces[].data` | 持久 | 只有查询，没有行 |
+
+- 每个 surface 有自己的一份复制，所以聊天回答在之后的轮次里不会变。
+- live 面板重新查询得到新结果（如 `r9`），Host 用 `updateDataModel` 写到面板原来的路径（`surface-panels.ts`），绑定不变，下面的数据换了。
+- 所有这些都在浏览器内存里。打开 saved surface 时在新 session 上重新查询（`saved-surfaces.ts`），不需要模型。
+
+builder 有自己的 still session（`builder-agent.ts`），和 app 的不共享。
+
 ## send_ui 的检查
 
 `send_ui`（`createSendUi`，`a2ui/src/express.ts`）先编译 Express，再跑 catalog 和 app 的检查；失败就拒绝并说明原因，模型在同一轮修复。
