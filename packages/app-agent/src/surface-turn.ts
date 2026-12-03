@@ -15,6 +15,7 @@
  *   they have, and writes no data (`result-bindings.ts`);
  * - a button names an action something answers (`actions.ts`);
  * - a filter control's options are a breakdown's rows (`filter-control.ts`), which also gives it its actions;
+ * - a row's checkbox stands in a template over feature rows (`row-check.ts`), which also gives it its state and actions;
  * - an `arcade` value is a tone in a row, and gives one for every row it will draw (`arcade-check.ts`).
  */
 
@@ -30,7 +31,6 @@ import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-work
 import type { KeptCondition, MapResult, Replacing, ReplyScope } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { answerSendUi } from "./answer-checks.js";
-import { withFilterActions } from "./filter-control.js";
 import { surfaceTargets } from "./result-bindings.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
@@ -81,8 +81,8 @@ export interface SurfaceRun<T> {
 /** How a run went. */
 export interface PlayedRun<T> {
   readonly text: string;
-  /** The accepted call, its surface with the Host's filter actions, or null when the run answered in words. */
-  readonly made: (Made<T> & { readonly messages: AgentToRendererMessage[] }) | null;
+  /** The accepted call, its surface with what the app puts in (`SendUiOptions.complete`), or null when the run answered in words. */
+  readonly made: Made<T> | null;
   /** This run's results, in order. */
   readonly results: readonly MapResult[];
   /** The successful operations of the run. */
@@ -157,13 +157,12 @@ export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, u
           } catch (error) {
             return attempts.refuse(sendUi.name, error, error instanceof SurfaceRefusal ? error.advice : undefined);
           }
-          const shown = { ...accepted, messages: withFilterActions(accepted.messages, session.results) };
           const advice = advised ? undefined : run.advise?.(accepted);
           if (advice) {
-            advised = { advice, made: shown, said: sentenceOf(args) };
+            advised = { advice, made: accepted, said: sentenceOf(args) };
             return advice;
           }
-          made = shown;
+          made = accepted;
           said = sentenceOf(args);
           // The run ends here (`endWhen`): the sentence came with the surface.
           return run.acceptedReply(accepted);

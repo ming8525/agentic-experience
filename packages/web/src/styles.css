@@ -778,6 +778,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-heading.a2ui-tone-success, .a2ui-field-value.a2ui-tone-success, .a2ui-stat-value.a2ui-tone-success { color: var(--a2ui-tone-success); }
 .a2ui-heading.a2ui-tone-warning, .a2ui-field-value.a2ui-tone-warning, .a2ui-stat-value.a2ui-tone-warning { color: var(--a2ui-tone-warning); }
 .a2ui-heading.a2ui-tone-danger, .a2ui-field-value.a2ui-tone-danger, .a2ui-stat-value.a2ui-tone-danger { color: var(--a2ui-tone-danger); }
+/* Check (packages/a2ui): a row's checkbox, checked while its feature is selected. */
+.a2ui-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.a2ui-check input { margin: 0; width: 14px; height: 14px; accent-color: var(--a2ui-color-primary); cursor: pointer; }
 
 /* Reply targets the answer bubble; the Builder action below it targets the whole exchange. */
 .chat-exchange { margin: 0 -6px; padding: 6px; border-radius: 12px; }

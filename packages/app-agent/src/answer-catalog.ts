@@ -14,7 +14,8 @@
 import { arcadeFunction, type ArcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
 import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
-import { DISPLAY, TONE_PLACES, TONES } from "@agentic-workspace/a2ui/display.js";
+import { CHECK } from "@agentic-workspace/a2ui/check.js";
+import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
@@ -40,10 +41,9 @@ export interface AnswerCatalog<T extends ComponentApi = ComponentApi> extends Co
   readonly arcade?: ArcadeEngine;
 }
 
-const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a tone for each row of a List template, from the row:"
-  + ` $feature is the row, $feature.<column> its values. It stands only as a tone (${TONE_PLACES.join(", ")})`
-  + ` and returns one of ${TONES.join(", ")}: IIf($feature.<column> > <number>, '${TONES.at(-1)}', '${TONES[0]}'),`
-  + " or When(...) for several. Strings in it take single quotes.";
+const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a value for each row of a List template, from the row:"
+  + ` $feature is the row, $feature.<column> its values. It stands only as ${ARCADE_USES}.`
+  + " When(...) chooses among several. Strings in it take single quotes.";
 
 export function answerCatalog<T extends ComponentApi = ComponentApi>(
   catalogs: readonly AppCatalogName[] = [],
@@ -58,6 +58,7 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     DISPLAY,
     TABLE,
     FILTER,
+    CHECK,
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },

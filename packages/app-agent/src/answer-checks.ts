@@ -14,15 +14,21 @@ import type { Watch } from "@agentic-workspace/definition/app-definition.js";
 import { knownActions } from "./actions.js";
 import type { AnswerCatalog } from "./answer-catalog.js";
 import { arcadeCheck, compileArcade } from "./arcade-check.js";
-import { filterOptionChecks } from "./filter-control.js";
+import { filterOptionChecks, withFilterActions } from "./filter-control.js";
+import { rowCheckChecks, withRowChecks } from "./row-check.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
 
 /** The send tool's compiler, with every check a map app's surface is held to. */
 export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, store: ResultStore): SendUi {
   return createSendUi(catalog.catalog, {
     macros: catalog.macros,
-    checks: [...resultBindingChecks(store, catalog), ...catalog.checks, filterOptionChecks(store), knownActions, arcadeCheck(store, catalog, catalog.arcade)],
+    checks: [
+      ...resultBindingChecks(store, catalog), ...catalog.checks, filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), knownActions,
+      arcadeCheck(store, catalog, catalog.arcade),
+    ],
     prepare: (messages) => compileArcade(messages, catalog.arcade),
+    // What a filter's and a row's checkbox's clicks do, and what the checkbox shows, are the app's.
+    complete: (messages) => withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap),
   });
 }
 

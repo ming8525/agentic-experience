@@ -32,9 +32,9 @@ export interface SendUi {
   /** The Express contract and this catalog's signatures, for the system prompt. */
   readonly prompt: string;
   /**
-   * Compiles one call's argument into the messages for `surfaceId`. Throws an
-   * error whose message a model can act on: a `SurfaceRefusal` when a check
-   * refused it, with what to do.
+   * Compiles one call's argument into the messages for `surfaceId`, with what
+   * the app puts in (`SendUiOptions.complete`). Throws an error whose message a
+   * model can act on: a `SurfaceRefusal` when a check refused it, with what to do.
    */
   parse(args: unknown, surfaceId: string): AgentToRendererMessage[];
   /**
@@ -128,6 +128,11 @@ export interface SendUiOptions {
   readonly checks?: readonly SurfaceCheck[];
   /** What the checks need readied first, from the expanded surface (`SendUi.prepare`). */
   readonly prepare?: (messages: readonly AgentToRendererMessage[]) => Promise<void>;
+  /**
+   * What the app puts in once a surface passes the checks: what is the app's and never the model's, such as what a
+   * control's click does. `parse` returns the surface with it.
+   */
+  readonly complete?: (messages: readonly AgentToRendererMessage[]) => AgentToRendererMessage[];
 }
 
 /** The catalog as the model is told it: without what only a macro writes. */
@@ -166,7 +171,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
         const problem = check(expanded);
         if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
       }
-      return expanded;
+      return options.complete ? options.complete(expanded) : expanded;
     },
     async prepare(args) {
       if (!options.prepare) return;

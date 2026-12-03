@@ -629,6 +629,46 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
+test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, and a click on the map moves it", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      // Centres the view on a feature, so the test knows where it is on screen; it is selected.
+      { call: "zoomTo", args: { layer: LAYER_ID, objectIds: [2] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      {
+        call: "send_ui",
+        args: {
+          ui: "item = ListItem(leading=Check(), title=$Case_Numbe)\nroot = List(_template($/results/r1/rows, item))",
+          say: "The cases.",
+          place: { key: "cases", title: "Cases" },
+        },
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await ask(page, "Which cases are there?");
+  const boxes = page.locator('.workspace-panel[data-panel="cases"]').getByRole("checkbox");
+  await expect(boxes).toHaveCount(6);
+  const checked = () => boxes.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).checked));
+  // The model's zoom selected HY288269, the second row; its query left that as it was.
+  await expect.poll(checked).toEqual([false, true, false, false, false, false]);
+
+  // A click adds the row's feature to the selection, and on a checked box takes it out: the box shows what the map has.
+  await boxes.nth(0).click();
+  await expect.poll(checked).toEqual([true, true, false, false, false, false]);
+  await boxes.nth(1).click();
+  await expect.poll(checked).toEqual([true, false, false, false, false, false]);
+
+  // On the map: a click on nothing clears the selection; on the feature at the centre, it is the selection.
+  const view = page.getByTestId("map");
+  const box = (await view.boundingBox())!;
+  await view.click({ position: { x: box.width * 0.85, y: box.height * 0.3 } });
+  await expect.poll(checked).toEqual([false, false, false, false, false, false]);
+  await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect.poll(checked).toEqual([false, true, false, false, false, false]);
+  expect(stubs.modelRequests, "no click is a turn").toHaveLength(3);
+});
+
 test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [

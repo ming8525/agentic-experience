@@ -8,7 +8,7 @@
 import {
   arrowDown24, arrowUp24, calendar24, checkCircle24, chevronUp24, clock24, dashboard24, envelope24, exclamationMarkTriangle24, file24, filter24,
   flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, listNumber24, map24,
-  measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, search24, speechBubble24, star24, table24, tag24,
+  measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, search24, select24, speechBubble24, star24, table24, tag24,
   user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
 
@@ -20,6 +20,7 @@ import type { ClickableAction } from "./actions.js";
 
 export const MAP_ICONS = {
   locate: { meaning: "zoom to a feature", path: gpsOn24 },
+  select: { meaning: "select a feature or let it go", path: select24 },
   filter: { meaning: "set a filter", path: filter24 },
   clearFilter: { meaning: "clear a filter", path: x24 },
   showLayer: { meaning: "show or hide a layer", path: viewVisible24 },
@@ -29,6 +30,7 @@ export const MAP_ICONS = {
 /** The icon a button for each action shows. */
 const ACTION_ICONS = {
   zoomTo: "locate",
+  selectFeatures: "select",
   setLayerFilter: "filter",
   clearLayerFilter: "clearFilter",
   setLayerVisibility: "showLayer",

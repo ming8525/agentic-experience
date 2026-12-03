@@ -25,6 +25,8 @@ export const CLICKABLE_ACTIONS: readonly ClickableAction[] = [...MAP_ACTIONS, AS
 export const BUTTON_CONTEXTS: Readonly<Record<ClickableAction, string>> = {
   zoomTo: "{layer: \"<layer>\", objectId: $objectId} for a feature row, or {ref: $ref} for a statistics row, which stands for"
     + " the features the row counted; {result: \"<id>\"} stands for a whole result; {place: \"<id>\"} moves to a place findPlace found",
+  selectFeatures: "{how: \"add\" or \"remove\" (or \"replace\"), layer: \"<layer>\", objectId: $objectId} for a feature row, or the same {ref} or"
+    + " {result}: it changes the map's selection and moves no view. A row's Check() already does this, with no button",
   setLayerFilter: "the same {ref} or {result}, or {layer, where}",
   clearLayerFilter: "{layer}",
   setLayerVisibility: "{layers: [\"<layer>\"], visible: true} to show layers, false to hide them",
