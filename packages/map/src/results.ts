@@ -86,6 +86,11 @@ export interface MapResult {
    * it runs inside the view as it is then (`MapSession.requery`).
    */
   readonly view?: ViewExtent;
+  /**
+   * The map's selection it ran on, of one layer, when it asked for the selected features or features near them: asked
+   * again, it runs on the selection as it is then (`MapSession.requery`). Never changed by it.
+   */
+  readonly selection?: { readonly layerId: string; readonly objectIds: readonly number[] };
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */

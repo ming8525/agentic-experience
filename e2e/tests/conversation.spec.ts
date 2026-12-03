@@ -629,7 +629,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, and a click on the map moves it", async ({ page }) => {
+test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, a click on the map moves it, and back in the chat it has no box", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen; it is selected.
@@ -642,6 +642,11 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
           say: "The cases.",
           place: { key: "cases", title: "Cases" },
         },
+      },
+      // Another answer on its key: the first is back in the chat.
+      {
+        call: "send_ui",
+        args: { ui: "item = ListItem(title=$Case_Numbe)\nroot = List(_template($/results/r1/rows, item))", say: "The cases, listed.", place: { key: "cases", title: "Cases" } },
       },
     ],
   });
@@ -667,6 +672,51 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await expect.poll(checked).toEqual([false, true, false, false, false, false]);
   expect(stubs.modelRequests, "no click is a turn").toHaveLength(3);
+
+  // Back in the chat, where the selection is not followed, the answer has no box that could not show its click.
+  await ask(page, "List them without boxes.");
+  await expect(page.locator(".chat-assistant", { hasText: "The cases, listed." }).locator(".chat-placed")).toBeVisible();
+  const first = page.locator(".chat-assistant", { hasText: "The cases." }).first();
+  await expect(first.getByText("HY288269")).toBeVisible();
+  await expect(first.getByRole("checkbox")).toHaveCount(0);
+  await expect(boxes).toHaveCount(0);
+});
+
+test("a panel of what is selected follows the selection, without the model: a row's checkbox in another panel or a click on the map changes what it shows", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Case_Numbe)\nroot = List(_template($/results/r1/rows, item))", say: "The cases.", place: { key: "cases", title: "Cases" } } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Picked cases", outFields: ["Case_Numbe"], selection: true, zoom: false } },
+      {
+        call: "send_ui",
+        args: {
+          ui: "item = ListItem(title=$Case_Numbe)\nroot = Column([Text(\"Check a case to see it here.\"), List(_template($/results/r2/rows, item))])",
+          say: "What you pick.", place: { key: "picked", title: "Picked", watch: ["selection"] },
+        },
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await ask(page, "Which cases are there?");
+  const boxes = page.locator('.workspace-panel[data-panel="cases"]').getByRole("checkbox");
+  await expect(boxes).toHaveCount(6);
+  await ask(page, "Show me what I pick.");
+  const picked = page.locator('.workspace-panel[data-panel="picked"]');
+  await expect(picked.getByText("Check a case to see it here.")).toBeVisible();
+  const shown = picked.getByText(/^HY\d+$/);
+  await expect(shown).toHaveCount(0);
+
+  await boxes.nth(0).click();
+  await expect(shown).toHaveText(["HY290547"]);
+  await boxes.nth(1).click();
+  await expect(shown).toHaveText(["HY290547", "HY288269"]);
+  // A click on nothing on the map clears the selection, and the panel follows.
+  const view = page.getByTestId("map");
+  const box = (await view.boundingBox())!;
+  await view.click({ position: { x: box.width * 0.85, y: box.height * 0.3 } });
+  await expect(shown).toHaveCount(0);
+  expect(stubs.modelRequests, "no click is a turn").toHaveLength(4);
 });
 
 test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has", async ({ page }) => {

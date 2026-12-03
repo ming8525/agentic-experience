@@ -43,6 +43,8 @@ type Calculated = NonNullable<PortQuery["calculated"]>[number];
 interface Place {
   readonly condition: SpatialCondition;
   readonly text: string;
+  /** Its source was the map's selection of a layer: what it held then. */
+  readonly selection?: NonNullable<MapResult["selection"]>;
 }
 
 /** Features an action is aimed at, named by a result or a row of one rather than by retyped values. */
@@ -610,6 +612,11 @@ type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "openTool" | "select"
 /** What the service was sent, by the error it failed with: a rejected query is reported with it (`refusals.ts`). */
 const sentBy = new WeakMap<object, Record<string, unknown>>();
 
+/** Whether two lists hold the same ids, in any order. */
+function sameIds(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
+}
+
 function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promise<unknown>>): MapPort {
   const sending = <T>(sent: Record<string, unknown>, ask: () => Promise<T>): Promise<T> => ask().catch((error: unknown) => {
     if (error && typeof error === "object") sentBy.set(error, sent);
@@ -653,6 +660,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const places: FoundPlace[] = [];
   /** What each result was asked with, to ask it again. */
   const askedWith = new Map<string, Record<string, unknown>>();
+
+  /** The features of a layer the map's selection holds now. */
+  function selectedOf(layerId: string): readonly number[] {
+    return selection.find((entry) => entry.layerId === layerId)?.objectIds ?? [];
+  }
 
   /** What a selection holds, as a reply says it: `3 feature(s) of "Crimes"`, or `nothing`. */
   function selectionText(held: readonly LayerSelection[]): string {
@@ -833,17 +845,19 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   /**
    * The shape a query is restricted by, named by the model as features — of a
-   * layer, of an earlier result, or the view — and counted before it is used,
-   * so an empty or oversized source is refused with what to do instead.
+   * layer, of an earlier result, the map's selection, or the view — and counted
+   * before it is used, so an empty or oversized source is refused with what to
+   * do instead. `noneSelected`: a selection with nothing in it is a source that
+   * matches nothing rather than a refusal, for a query that follows the selection.
    */
-  async function spatialOf(value: unknown): Promise<Place | undefined> {
+  async function spatialOf(value: unknown, noneSelected = false): Promise<Place | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
-    const given = ["layer", "result", "ref", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    const given = ["layer", "result", "ref", "selection", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
     if (given.length !== 1) {
       throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
         + ' "result" (the id of an earlier feature result), "ref" (a statistics row: the features it counted),'
-        + ' "place" (a place findPlace found, with a distance), or "view": true');
+        + ' "selection" (a layer id: its features selected on the map), "place" (a place findPlace found, with a distance), or "view": true');
     }
     const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
     if (!SPATIAL_RELATIONS.includes(relation)) throw new Refusal(`spatial.relation must be one of ${quoteList(SPATIAL_RELATIONS)}`);
@@ -861,6 +875,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
     let source: GeometrySource;
     let what: string;
+    let chosen: Place["selection"];
     if (given[0] === "layer" || given[0] === "ref") {
       // A row stands for the features it counted: a condition on its layer, as a layer and where would be.
       const row = given[0] === "ref" ? handleOf({ ref: requiredString(spec, "ref") }, "spatial.ref") : undefined;
@@ -906,6 +921,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { point: place.candidate.point };
       what = placeText(place);
+    } else if (given[0] === "selection") {
+      const sourceLayer = layerNamed(requiredString(spec, "selection"));
+      const ids = selectedOf(sourceLayer.id);
+      if (ids.length === 0 && !noneSelected) {
+        throw new Refusal(`no feature of layer "${sourceLayer.id}" is selected on the map now (${selectionText(selection)} is)`);
+      }
+      source = { layerId: sourceLayer.id, objectIds: ids };
+      what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of "${sourceLayer.title}" selected on the map`;
+      chosen = { layerId: sourceLayer.id, objectIds: ids };
     } else {
       source = { extent: port.viewExtent() };
       what = "the map view as it was then";
@@ -913,6 +937,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return {
       condition: { source, relation, ...(distance ? { distance } : {}) },
       text: distance ? `within ${distance.value} ${distance.units} of ${what}` : `${RELATION_TEXT[relation]} ${what}`,
+      ...(chosen ? { selection: chosen } : {}),
     };
   }
 
@@ -1096,12 +1121,17 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (base && base.layer.id !== layer.id) throw new Refusal(`base ${base.from} is on layer "${base.layer.id}", not "${layer.id}"`);
     const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
     const filter = base ? null : port.filterOf(layer.id);
-    const askedPlace = await spatialOf(args["spatial"]);
+    const onSelection = optionalBoolean(args, "selection") ?? false;
+    const askedPlace = await spatialOf(args["spatial"], true);
+    if (onSelection && askedPlace?.selection) throw new Refusal('give "selection" or spatial "selection", not both');
     const scope = base
       ? onBase(base, asked, askedPlace)
       : ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
-    const { where } = scope;
-    const spatial = scope.place;
+    // On the selection, what it holds now; holding nothing, the query matches nothing, so it follows the selection still.
+    const ranOn = onSelection ? { layerId: layer.id, objectIds: selectedOf(layer.id) } : askedPlace?.selection;
+    const none = ranOn !== undefined && ranOn.objectIds.length === 0;
+    const where = none ? "1=0" : onSelection ? and(scope.where, `${layer.objectIdField} IN (${ranOn!.objectIds.join(", ")})`) : scope.where;
+    const spatial = none ? undefined : scope.place;
     if (args["groupByArea"] && spatial) {
       throw new Refusal(`"groupByArea" restricts each row to its area, and ${base ? `base ${base.from}` : "the layer's filter"} already keeps a place`
         + ` (${spatial.text}); ${base ? "drop base" : "use ignoreFilter, or clear the filter first"}`);
@@ -1118,7 +1148,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: groups?.calculated ?? [] };
     const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
-    const selecting = still || options.still ? "none" : optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
+    // What runs on the selection never changes it: it would be asked again on its own change.
+    const selecting = still || options.still || ranOn ? "none" : optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
     const zoom = !still && !options.still && (optionalBoolean(args, "zoom") ?? true);
     const limitValue = args["limit"];
     if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
@@ -1235,7 +1266,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const presented = present(layer, rows, dateColumns, features)
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
-    const unheld = presented.length === 0 && total === 0 ? await unseenValues(layer, asked) : [];
+    const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
     const result = results.add({
       layerId: layer.id,
       description,
@@ -1247,6 +1278,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(rowConditions ? { rowConditions } : {}),
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
+      ...(ranOn ? { selection: ranOn } : {}),
       total,
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
@@ -1273,6 +1305,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       + (rows.length < total ? `, of which the first ${rows.length} are kept.` : "."),
       ...(shape ? [shape] : []),
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
+      ...(ranOn ? [selectionNote(layer, ranOn, onSelection)] : []),
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
@@ -1289,6 +1322,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         : ["No rows.", ...unheld]),
     ].join("\n");
     return { text, focus: { id: result.id, text: description, layerId: layer.id } };
+  }
+
+  /** What a reply says of a query on the selection: what it held, and that the query follows it and never changes it. */
+  function selectionNote(layer: LayerInfo, ranOn: NonNullable<MapResult["selection"]>, own: boolean): string {
+    const title = port.layers.find((each) => each.id === ranOn.layerId)?.title ?? ranOn.layerId;
+    const held = ranOn.objectIds.length === 0
+      ? `Nothing of "${title}" is selected on the map now, so it has no rows.`
+      : own ? `Only the ${ranOn.objectIds.length} feature(s) of "${layer.title}" selected on the map now.` : `The selection held ${ranOn.objectIds.length} feature(s) of "${title}".`;
+    return `${held} It ran on the map's selection, so it left the selection as it was; a panel watching the selection (watch ["selection"]) is asked again whenever it changes.`;
   }
 
   /** A field's values across the whole layer, most common first, with how many features have each. */
@@ -1775,7 +1817,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     async requery(id) {
       const before = results.get(id);
       const args = askedWith.get(id);
-      if (!before || !args || (before.layerFilter === undefined && !before.view)) throw new Error(`${id} ran inside neither its layer's filter nor the view, so nothing new would change it`);
+      if (!before || !args || (before.layerFilter === undefined && !before.view && !before.selection)) {
+        throw new Error(`${id} ran inside neither its layer's filter, the view nor the selection, so nothing new would change it`);
+      }
       let found: MapResult | undefined;
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
       return found!;
@@ -1791,7 +1835,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (!result) return false;
       const filter = port.filterOf(result.layerId);
       return (result.layerFilter === undefined || result.layerFilter === (filter ? filterText(result.layerId, filter) : NO_FILTER))
-        && (!result.view || JSON.stringify(result.view) === JSON.stringify(port.viewExtent()));
+        && (!result.view || JSON.stringify(result.view) === JSON.stringify(port.viewExtent()))
+        && (!result.selection || sameIds(result.selection.objectIds, selectedOf(result.selection.layerId)));
     },
     selection: () => selection,
     chosenRows(id) {

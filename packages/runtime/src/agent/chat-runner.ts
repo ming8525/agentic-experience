@@ -234,8 +234,11 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       if (isMapAction(name)) {
         const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
         // A panel that watches the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
-        const stay = (panel && watchingOf(panel, layerOf)?.on.includes("view")) ?? false;
-        const outcome = await session.act(name, context, { stay });
+        // One that watches the selection would be on its selecting: it zooms, and the selection stays.
+        const watching = panel && watchingOf(panel, layerOf)?.on;
+        const stay = watching?.includes("view") ?? false;
+        const keep = name === "zoomTo" && watching?.includes("selection") ? { select: "none" } : {};
+        const outcome = await session.act(name, { ...context, ...keep }, { stay });
         // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
         // answers are about, so it is said there; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });

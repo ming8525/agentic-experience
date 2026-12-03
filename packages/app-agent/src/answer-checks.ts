@@ -7,6 +7,7 @@
 
 import type { ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
+import { checkApi } from "@agentic-workspace/a2ui/check.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ResultStore } from "@agentic-workspace/map/results.js";
@@ -59,6 +60,18 @@ export function watchProblem(
   if (still.length > 0) {
     return `${field}: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
       + ` cannot change it. Query with spatial {"view": true} for a panel that watches the view${kept ? `. ${kept}` : ', or leave "view" out.'}`;
+  }
+  const unselected = watch?.includes("selection") ? bound.filter((result) => result && !result.selection) : [];
+  if (unselected.length > 0) {
+    return `${field}: ${unselected.map((result) => result!.id).join(", ")} did not run on the map's selection, so selecting cannot change it.`
+      + ` Query with selection: true, or spatial {"selection": "<layer>"}, for a panel that watches the selection${kept ? `. ${kept}` : ', or leave "selection" out.'}`;
+  }
+  // Its own click would ask it again, and it would show only what was chosen.
+  if (watch?.includes("selection")
+    && (eventNames(components).includes("selectFeatures") || components.some((component) => component.component === checkApi.name))) {
+    return `${field}: the surface changes the map's selection (a Check or selectFeatures), so a panel asked again on the selection`
+      + " would be asked again on its own click. "
+      + (kept ? `Leave out what selects. ${kept}` : 'Leave "selection" out, or set what selects in another surface that does not watch it.');
   }
   return undefined;
 }

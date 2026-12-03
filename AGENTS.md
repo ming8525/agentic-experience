@@ -75,7 +75,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
   `a2ui/src/table.ts`, `a2ui/src/check.ts`).
 - A row's Check is the map's selection: it stands only in a template over a result's feature rows and only in a
-  workspace panel, as a chat answer never changes; it is checked while its row's feature is selected, whoever selected it,
+  workspace panel, as a chat answer never changes, and one the chat draws anyway (a panel's answer back there, a saved surface on a
+  narrow page) has no box; it is checked while its row's feature is selected, whoever selected it,
   and a click adds the feature or takes it out (`selectFeatures`) with no model. It is not A2UI's CheckBox, which would
   write the data model (`app-agent/src/row-check.ts`; also `e2e/tests/conversation.spec.ts`).
 - Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
@@ -98,7 +99,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`ConversationSurface` is the `HeldSurface` it draws, and its `Panel` holds that `Surface`, copying none of it); only a live panel
   is asked again, and a slice the user sets out stays as it was drawn. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
   (`captureSavedSurface`).
-  `watch` takes `"layerFilter"` and `"view"`, in a turn's `place.watch` as in a saved surface
+  `watch` takes `"layerFilter"`, `"view"` and `"selection"`, in a turn's `place.watch` as in a saved surface
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
 - A chat answer never changes and keeps its own surface and data model. A panel draws its own
   surface; a change to it is a new answer on its key (`tests/map-turns.test.ts`;
@@ -145,8 +146,12 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`e2e/tests/conversation.spec.ts`).
 - The map has one selection, whoever makes it: the user's click, a button, a row's Check, a model's tool all change it through the
   session's `select`, as asked (replace, add, remove, clear), and the reply says what it held before. The SDK's
-  `selectionManager` draws it; a table and a row's Check mark it. Asking a result again or opening a saved surface never changes it
-  (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
+  `selectionManager` draws it; a table and a row's Check mark it. Asking a result again, opening a saved surface or a query on
+  the selection never changes it (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
+- The selection is a source, never ids: a query asks for a layer's selected features (`selection`) or what is near them
+  (`spatial.selection`), holding nothing when nothing is, and a panel watching `"selection"` is asked again whenever it changes. Such a
+  panel holds only results asked on the selection and nothing that selects (Check, `selectFeatures`); its zoom leaves the selection as
+  it was (`answer-checks.ts`; `tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 
 ### Saved surfaces
 

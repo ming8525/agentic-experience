@@ -73,13 +73,14 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
   const SPATIAL = {
     type: "object",
     description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
-      + " filter does not apply), an earlier feature result, the features a statistics row counted, or the current view. For questions of in, through,"
-      + " near, bordering, or in view.",
+      + " filter does not apply), an earlier feature result, the features a statistics row counted, those selected on the map, or the"
+      + " current view. For questions of in, through, near, bordering, or in view.",
     properties: {
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
       ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area." },
+      selection: { type: "string", description: "Source: a layer id — its features selected on the map now, whoever selected them." },
       view: { type: "boolean", description: "Source: the current map view." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
       relation: {
@@ -200,6 +201,11 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             type: "boolean",
             description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
               + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
+          },
+          selection: {
+            type: "boolean",
+            description: "Only this layer's features selected on the map now, whoever selected them — for what the user picked, or a panel"
+              + ' of details that follows the selection (watch ["selection"]). Nothing selected: no rows. It never changes the selection.',
           },
           select: SELECT_FOUND_SCHEMA,
           zoom: { type: "boolean", description: "Feature queries move the view to their features unless this is false, e.g. when the user asked to keep the view." },

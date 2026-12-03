@@ -6,7 +6,9 @@
  * Its state and its clicks are the app's, as a table's `selected` and a
  * filter's clicks are: the model places it in a List template, and the app
  * gives it `selected` (the items selected, by position) and the actions a
- * click runs against its item (`select`, `unselect`). Schema here, React half
+ * click runs against its item (`select`, `unselect`). Where the app has not said
+ * which items are selected, it does not follow them there, so the check draws
+ * nothing rather than a box that cannot show its click. Schema here, React half
  * in `CheckView.tsx`.
  */
 
@@ -46,6 +48,11 @@ const appState: SurfaceCheck = (messages) => {
 function itemIndex(context: ComponentContext): number | undefined {
   const step = context.dataContext.path.split("/").at(-1);
   return step !== undefined && /^\d+$/.test(step) ? Number(step) : undefined;
+}
+
+/** Whether the app has said which items are selected, as it does only where it follows them: otherwise a check draws nothing. */
+export function followsSelection(selected: unknown): boolean {
+  return Array.isArray(selected);
 }
 
 /** Whether a check's item is among those selected. */

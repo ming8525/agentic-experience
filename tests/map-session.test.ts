@@ -337,7 +337,7 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   await call("queryFeatures", { layer: "crimes", description: "全部", ignoreFilter: true });
   for (const id of ["r3", "r4"]) {
     assert.equal(resultDataModel(session.results.get(id)!)["filter"], undefined);
-    await assert.rejects(session.requery(id), /ran inside neither its layer's filter nor the view/);
+    await assert.rejects(session.requery(id), /ran inside neither its layer's filter, the view nor the selection/);
   }
 
   // One in the view runs in the view as the user left it.
@@ -352,6 +352,29 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   const moved = await session.requery("r5");
   assert.deepEqual([methods(map), map.queries()[0]!.spatial], [["query", "count"], { source: { extent: panned }, relation: "intersects" }]);
   assert.deepEqual(moved.view, panned);
+
+  // One on the selection runs on what is selected then, and never changes it; with nothing selected, it has no rows.
+  await session.act("selectFeatures", { how: "clear" });
+  map.rows = [[]];
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "选中的", selection: true }), /Nothing of "ChicagoCr" is selected on the map now, so it has no rows/);
+  const chosen = session.results.list().at(-1)!.id;
+  assert.equal(map.queries().at(-1)!.where, "1=0");
+  await session.act("selectFeatures", { how: "replace", layer: "crimes", objectId: 4 });
+  assert.equal(session.isCurrent(chosen), false);
+  map.rows = [[{ FID: 4, Primary_Ty: "THEFT" }]];
+  map.calls.length = 0;
+  const picked = await session.requery(chosen);
+  assert.deepEqual([methods(map), map.queries()[0]!.where, picked.selection], [["query", "count"], "(Year = 2016) AND (FID IN (4))", { layerId: "crimes", objectIds: [4] }]);
+  assert.equal(session.isCurrent(picked.id), true);
+  // What is near it, the selection as its place; asked to select, it still leaves the selection as it was.
+  const near = await call("queryFeatures", {
+    layer: "crimes", description: "附近的", spatial: { selection: "crimes", distance: 1, units: "kilometers" }, ignoreFilter: true, select: "replace", zoom: false,
+  });
+  assert.deepEqual(map.queries().at(-1)!.spatial, { source: { layerId: "crimes", objectIds: [4] }, relation: "intersects", distance: { value: 1, units: "kilometers" } });
+  assert.match(near, /It ran on the map's selection, so it left the selection as it was/);
+  assert.deepEqual(session.selection().map((entry) => entry.objectIds), [[4]]);
+  await session.act("selectFeatures", { how: "clear" });
+  await assert.rejects(call("setLayerFilter", { layer: "crimes", spatial: { selection: "crimes" } }).then((text) => { throw new Error(text); }), /no feature of layer "crimes" is selected on the map now/);
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {
