@@ -51,6 +51,13 @@ export interface LayerInfo {
   readonly group?: string;
 }
 
+/** One entry of a layer's legend: what the map's author called a class of its symbols, and the symbol as an image. */
+export interface LegendEntry {
+  readonly label: string;
+  /** The symbol drawn as an image (`data:image/...`), made by the map, never a model; "" where it could not be drawn. */
+  readonly symbol: string;
+}
+
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
 
 export interface StatisticSpec {
@@ -173,6 +180,8 @@ export interface MapPort {
   isVisible(layerId: string): boolean;
   /** Shows the layer, and any group holding it that is hidden, or hides the layer alone. */
   setVisible(layerId: string, visible: boolean): void;
+  /** The layer's legend as the map draws it, read once when it opened: an entry per class of its renderer, none where it has none. */
+  legend(layerId: string): readonly LegendEntry[];
   /** Calls `listener` each time a layer, or a group holding one, is shown or hidden, whoever did it. */
   onVisibilityChange(listener: () => void): () => void;
   /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */

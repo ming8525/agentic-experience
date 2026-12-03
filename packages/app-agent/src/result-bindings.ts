@@ -12,10 +12,11 @@
 
 import type { ComposedCatalog, SurfaceCheck, SurfaceProblem } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { absolutePaths, componentsOf, dataWrites, eventsOf, templateScopes } from "@agentic-workspace/a2ui/tree.js";
+import { swatchApi } from "@agentic-workspace/a2ui/swatch.js";
+import { absolutePaths, componentsOf, dataWrites, eventsOf, itemArrays, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import {
-  LAYER_COLUMNS, layersPath, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
+  LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
   type ResultStore,
 } from "@agentic-workspace/map/results.js";
 
@@ -104,12 +105,14 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       const named = parseResultPath(reads.path);
       const result = named?.part === "rows" && named.row === undefined ? store.get(named.id) : undefined;
       if (!result) {
-        if (reads.path !== layersPath("rows")) continue;
+        const legend = isLegendPath(reads.path);
+        if (reads.path !== layersPath("rows") && !legend) continue;
+        const [columns, what] = legend ? [LEGEND_COLUMNS, "entry of a layer's legend"] : [LAYER_COLUMNS, "of the map's layers"];
         const reported = new Set<string>();
         for (const { componentId, name } of reads.bindings) {
-          if ((LAYER_COLUMNS as readonly string[]).includes(name) || reported.has(`${componentId}/${name}`)) continue;
+          if ((columns as readonly string[]).includes(name) || reported.has(`${componentId}/${name}`)) continue;
           reported.add(`${componentId}/${name}`);
-          problems.push(`component "${componentId}" reads "${name}" from each of the map's layers, which have: ${LAYER_COLUMNS.join(", ")}`);
+          problems.push(`component "${componentId}" reads "${name}" from each ${what}, which ${legend ? "has" : "have"}: ${columns.join(", ")}`);
         }
         continue;
       }
@@ -129,6 +132,8 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
         problems.push(`${path} names row "${layer.row}", but the map has layers 0 to ${layers.length - 1}`);
       } else if (layer?.column !== undefined && !(LAYER_COLUMNS as readonly string[]).includes(layer.column)) {
         problems.push(`${path} names "${layer.column}", which the map's layers do not have (they have: ${LAYER_COLUMNS.join(", ")})`);
+      } else if (layer?.entryColumn !== undefined && !(layer.column === "legend" && (LEGEND_COLUMNS as readonly string[]).includes(layer.entryColumn))) {
+        problems.push(`${path} names "${layer.entryColumn}", which ${layer.column === "legend" ? `a legend's entries do not have (they have: ${LEGEND_COLUMNS.join(", ")})` : `"${layer.column}" does not hold`}`);
       }
       const named = parseResultPath(path);
       const result = named && store.get(named.id);
@@ -152,5 +157,27 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       : undefined;
   };
 
-  return [noDataWrites, heldResults, knownPaths];
+  /** A swatch draws a symbol the map made: an entry's of a layer's legend, by a template over it or by its path. */
+  const legendSwatches: SurfaceCheck = (messages) => {
+    const components = componentsOf(messages);
+    const arrays = itemArrays(components, composed.catalog.componentRefMap);
+    const stray = components.filter((component) => {
+      if (component.component !== swatchApi.name) return false;
+      const path = (component["symbol"] as { "@path"?: unknown } | undefined)?.["@path"];
+      if (typeof path !== "string") return false;
+      const named = path.startsWith("/") ? parseLayersPath(path) : undefined;
+      return path.startsWith("/")
+        ? !(named?.column === "legend" && named.entryColumn === "symbol")
+        : !(path === "symbol" && isLegendPath(arrays.get(component.id) ?? ""));
+    });
+    return stray.length > 0
+      ? {
+        reason: `swatch ${stray.map((component) => `"${component.id}"`).join(", ")} binds something other than a symbol of a layer's legend`,
+        advice: `Put Swatch($symbol) in a template over a layer's legend: List(_template($legend, entry)) inside one over $${layersPath("rows")},`
+          + ` or over $${layersPath("rows", "<n>", "legend")}.`,
+      }
+      : undefined;
+  };
+
+  return [noDataWrites, heldResults, knownPaths, legendSwatches];
 }

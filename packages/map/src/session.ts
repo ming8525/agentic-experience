@@ -1834,7 +1834,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const ids = new Set(selection.find((entry) => entry.layerId === result.layerId)?.objectIds ?? []);
       return result.rows.flatMap((row, at) => (ids.has(row["objectId"] as number) ? [at] : []));
     },
-    layersData: (followed) => layersDataModel(port.layers, (layerId) => port.isVisible(layerId), followed),
+    layersData: (followed) => layersDataModel(port.layers, port, followed),
     onSelectionChange(listener) {
       selectionListeners.add(listener);
       return () => selectionListeners.delete(listener);

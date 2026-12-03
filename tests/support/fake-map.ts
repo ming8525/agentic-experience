@@ -7,7 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
-import type { Condition, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -42,6 +42,8 @@ export interface FakeMap extends MapPort {
   hidden: Set<string>;
   /** Groups hidden, each with the layers it holds. */
   hiddenGroups: Map<string, readonly string[]>;
+  /** Each layer's legend; none where a test gives none. */
+  legends: Map<string, readonly LegendEntry[]>;
   queries(): PortQuery[];
   /** The view comes to rest on `extent`, as a pan would leave it. */
   moveView(extent: ViewExtent): void;
@@ -80,6 +82,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     filters: new Map(),
     hidden: new Set(),
     hiddenGroups: new Map(),
+    legends: new Map(),
     queries: () => calls.filter((call) => call.method === "query").map((call) => call.args[1] as PortQuery),
     async query(layerId, query) {
       calls.push({ method: "query", args: [layerId, query] });
@@ -116,6 +119,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       }
       shownOrHidden();
     },
+    legend: (layerId) => fake.legends.get(layerId) ?? [],
     onVisibilityChange(listener) {
       visibilityListeners.add(listener);
       return () => visibilityListeners.delete(listener);

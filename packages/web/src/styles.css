@@ -781,6 +781,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* Check (packages/a2ui): a row's checkbox, checked while its feature is selected. */
 .a2ui-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .a2ui-check input { margin: 0; width: 14px; height: 14px; accent-color: var(--a2ui-color-primary); cursor: pointer; }
+/* A legend's symbol at the size the map's legend draws it, never stretched. */
+.a2ui-swatch { display: block; flex: none; max-width: 32px; max-height: 32px; object-fit: contain; }
 
 /* Reply targets the answer bubble; the Builder action below it targets the whole exchange. */
 .chat-exchange { margin: 0 -6px; padding: 6px; border-radius: 12px; }

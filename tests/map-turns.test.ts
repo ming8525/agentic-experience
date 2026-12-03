@@ -757,7 +757,7 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   const listed = (title: string): ScriptStep => ({ calls: "send_ui", args: { ui: ui(title), place: { key: "layers", title: "图层" } } });
   const { runner, map, model, session, surfaces } = setup([listed("$name"), listed("$title")], CONNECTION, catalog, undefined, { workspace, canPlace: () => true }, [CRIMES, SCHOOLS]);
   await runner.ask("列出图层");
-  assert.match(model.seen.join("\n"), /reads "name" from each of the map's layers, which have: layer, title, group, shown/);
+  assert.match(model.seen.join("\n"), /reads "name" from each of the map's layers, which have: layer, title, group, shown, legend/);
 
   const panel = surfaces.at(-1)!;
   const checked = () => panel.nodes().filter((node) => node["type"] === "Check").map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
@@ -795,6 +795,33 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   await opened.runner.ask("图层");
   const shown = opened.surfaces.at(-1)!.nodes().filter((node) => node["type"] === "Check").map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
   assert.deepEqual([shown, opened.map.queries().length], [[false, true], 0]);
+
+  // Each layer's legend: a template over it, inside one over the layers, draws the map's symbols, asking nothing. A swatch only
+  // binds a legend's symbol, and a Check has nothing to turn on there.
+  const RED = "data:image/svg+xml;charset=utf-8,%3Csvg%3Ered%3C%2Fsvg%3E";
+  const BLUE = "data:image/png;base64,Ymx1ZQ==";
+  const legend = (label: string) => `entry = Row([Swatch($symbol), Text(${label})])\nlayer = Column([Heading($title), List(_template($legend, entry))])`
+    + "\nroot = List(_template($/layers/rows, layer))";
+  const place = { key: "legend", title: "图例" };
+  const drawn = setup([
+    { calls: "send_ui", args: { ui: legend("$name"), place } },
+    { calls: "send_ui", args: { ui: `root = Swatch("${BLUE}")`, place } },
+    { calls: "send_ui", args: { ui: "item = ListItem(leading=Swatch($group), title=$title)\nroot = List(_template($/layers/rows, item))", place } },
+    { calls: "send_ui", args: { ui: legend("$label").replace("Text($label)", "Check(label=$label)"), place } },
+    { calls: "send_ui", args: { ui: legend("$label"), place } },
+  ], CONNECTION, catalog, undefined, { workspace: createWorkspace(), canPlace: () => true }, [CRIMES, SCHOOLS]);
+  drawn.map.legends.set("crimes", [{ label: "Robbery", symbol: RED }, { label: "Battery", symbol: BLUE }]);
+  await drawn.runner.ask("图例");
+  const refusals = drawn.model.seen.join("\n");
+  assert.match(refusals, /reads "name" from each entry of a layer's legend, which has: label, symbol/);
+  assert.match(refusals, /swatch "root" writes its symbol, which only the app gives/);
+  assert.match(refusals, /swatch "\w+" binds something other than a symbol of a layer's legend/);
+  assert.match(refusals, /check "\w+" is not in a template over a result's feature rows/);
+  const legendPanel = drawn.surfaces.at(-1)!.nodes();
+  assert.deepEqual(legendPanel.filter((node) => node["type"] === "Heading").map((node) => node["text"]), ["ChicagoCr", "Schools"]);
+  assert.deepEqual(legendPanel.filter((node) => node["type"] === "Swatch").map((node) => node["symbol"]), [RED, BLUE]);
+  assert.deepEqual(legendPanel.filter((node) => node["type"] === "Text").map((node) => node["text"]), ["Robbery", "Battery"]);
+  assert.equal(drawn.map.queries().length, 0);
 });
 
 test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own Check too, narrowing it; its own zoom leaving it as it was; one showing a result not on it is refused", async () => {

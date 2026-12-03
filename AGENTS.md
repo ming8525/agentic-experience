@@ -70,9 +70,12 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
-- The Host owns the data model, which holds only the session's results and the map's layers (`/layers`, a row each,
-  asked by no query); a surface that writes it, binds a result the conversation lacks or reads what the layers lack is
-  refused (also `tests/map-agent.test.ts`).
+- The Host owns the data model, which holds only the session's results and the map's layers (`/layers`, a row each with
+  its legend, asked by no query); a surface that writes it, binds a result the conversation lacks or reads what the layers
+  or a legend lack is refused (also `tests/map-agent.test.ts`).
+- A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
+  inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
+  nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
   `a2ui/src/table.ts`, `a2ui/src/check.ts`).

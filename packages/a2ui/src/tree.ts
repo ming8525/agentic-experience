@@ -126,7 +126,10 @@ export interface ItemReads {
 
 /**
  * The templates of a surface: the array each iterates, and the components it
- * draws for each item. A nested template's are its own, not its owner's.
+ * draws for each item. A nested template's are its own, not its owner's, and
+ * the array it iterates, relative to its owner's item, is given whole, with
+ * `*` for the item: `legend`, inside a template over `/layers/rows`, is that
+ * path, then `*`, then `legend`.
  */
 function templates(components: readonly SurfaceComponent[], refs: ComponentRefMap): { path: string; ids: string[] }[] {
   const byId = new Map(components.map((component) => [component.id, component]));
@@ -143,7 +146,7 @@ function templates(components: readonly SurfaceComponent[], refs: ComponentRefMa
     }
     return ids;
   };
-  const found: { path: string; ids: string[] }[] = [];
+  const found: { owner: string; path: string; ids: string[] }[] = [];
   for (const owner of components) {
     for (const property of refs[owner.component]?.listRefs ?? []) {
       const template = owner[property] as { componentId?: unknown; path?: unknown } | undefined;
@@ -156,10 +159,15 @@ function templates(components: readonly SurfaceComponent[], refs: ComponentRefMa
         childIds(component).forEach(walk);
       };
       walk(template.componentId);
-      found.push({ path: template.path, ids });
+      found.push({ owner: owner.id, path: template.path, ids });
     }
   }
-  return found;
+  const whole = (template: { owner: string; path: string }, seen: number): string => {
+    if (template.path.startsWith("/") || seen > found.length) return template.path;
+    const outer = found.find((other) => other.ids.includes(template.owner));
+    return outer ? `${whole(outer, seen + 1)}/*/${template.path}` : template.path;
+  };
+  return found.map((template) => ({ path: whole(template, 0), ids: template.ids }));
 }
 
 /**
