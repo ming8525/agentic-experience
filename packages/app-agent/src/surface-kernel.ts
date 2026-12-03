@@ -415,7 +415,8 @@ export function measureSurface(shown: readonly { readonly result: MapResult; rea
       };
     });
     const flags: SurfaceFlag[] = [];
-    if (result.total === 0 || rows.length === 0) flags.push("empty");
+    // What runs on the selection is empty while nothing is selected, which says nothing of the surface.
+    if ((result.total === 0 || rows.length === 0) && !result.selection) flags.push("empty");
     if ((grouped && result.total === 1) || (rows.length >= 2 && columns.some((column) => column.distinct === 1 && column.nullShare === 0))) flags.push("single");
     if (rows.length > 0 && columns.some((column) => column.nullShare > MOSTLY_NULL_SHARE)) flags.push("mostlyNull");
     return { id: result.id, kind: result.kind, total: result.total, rows: rows.length, whole: rows.length >= result.total, grouped, columns, flags };

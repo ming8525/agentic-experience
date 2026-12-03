@@ -23,7 +23,8 @@ import { surfaceAsHeld, type HeldSurface } from "./surface-kernel.js";
 const TURN_RULES = {
   select: "The map has one selection, the user's and yours: feature queries and zoomTo make what they find the selection and"
     + " zoom to it, so do not call zoomTo afterwards for the same features. Pass select \"add\" when the user wants it kept and"
-    + " added to (\"also\"), \"none\" when they want it left as it is; selectFeatures removes features or clears it.",
+    + " added to (\"also\"), \"none\" when they want it left as it is; selectFeatures removes features or clears it. For what is"
+    + " selected — \"the ones I picked\" — query with selection: true, or spatial selection for what is near it.",
   filter: "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
     + " asks to see a subset on the map, not to answer a question. To answer about features a filter hides, query with"
     + " ignoreFilter rather than clearing a filter the user set.",
@@ -58,7 +59,9 @@ const PANEL_RULES: readonly string[] = [
   "A panel about what the map draws — a breakdown or rows of a layer the user may filter — keeps up with the map with"
   + ' place.watch ["layerFilter"]; the app shows on it the filter it is under, so do not type the filter. When a filter such a panel'
   + " watches changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"
-  + ' view — keeps up with the user\'s panning with watch ["view"], or both.',
+  + ' view — keeps up with the user\'s panning with watch ["view"], or both. One of details of what the user picks — on the map,'
+  + " with a row's Check or a button — is queried with selection (or spatial selection for what is near it) and keeps up with"
+  + ' watch ["selection"]; what selects goes in another surface, and its words say what to do while nothing is selected.',
   "When the user wants to choose which group of a breakdown the map draws, and come back to it, answer with a Filter over"
   + ' the breakdown and place it in the workspace, without watch ["layerFilter"]; the app marks the group the filter is set to.',
   "When the user wants a variation of what a panel shows — only some of it, another grouping, another form — prefer changing"

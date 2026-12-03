@@ -30,7 +30,8 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   + " purpose and the surface's words in the language of the author's instructions.",
   "A surface about what the map draws — a breakdown or rows of a layer the user may filter — watches the layer's filter:"
   + ' watch ["layerFilter"]; the app shows on it the filter it is under, so do not type the filter. One about what is'
-  + ' in view, queried with spatial view, watches ["view"]. A surface with a Filter control or a button that sets a filter'
+  + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
+  + ' (or spatial selection), watches ["selection"], and its words say what to do while nothing is selected. A surface with a Filter control or a button that sets a filter'
   + " does not watch the filter: the app marks the group the filter is set to.",
   "The map, its filters and its view belong to the app's users: do not set a filter or zoom. Nobody answers questions"
   + " here: where the instructions leave something open, choose what fits what the app is for, and say in the sentence what"

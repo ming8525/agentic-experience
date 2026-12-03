@@ -120,7 +120,7 @@ never share a side of the map, as two rails there read as one (`checkSides`, run
 app, which loads as saved. A panel's icon is its saved surface's, from the Host's set (`SURFACE_ICONS`, drawn from `SURFACE_ICON_PATHS`), or the Host's pick from what it draws.
 Surfaces (`definition/app-definition.ts`, `app-agent/surface-kernel.ts`): a chat answer, a workspace panel and a saved surface are one `Surface`, how it
 is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, r1…rn in order), its Express (`ui`), what it is asked again
-on (`watch`: `"layerFilter"`, `"view"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it
+on (`watch`: `"layerFilter"`, `"view"`, `"selection"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it
 watches. A saved surface (`SavedSurface`) is a live one that needs nothing outside itself, with a key, a title, a purpose and an
 icon, stored with the app. In a conversation a drawn answer is a `ConversationSurface`: the live surface it draws, captured as it is drawn
 (`live` when placed or opened from a saved surface, else `slice`) with the session's result each of its data stands for (a `HeldSurface`), and the
@@ -183,6 +183,14 @@ While the map has a filter, the Host writes on the panel which filter its data i
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
 A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
+Panels that watch the selection: `watch: ["selection"]`; whenever the selection changes, whoever changed it, the results asked on it are asked again.
+A query is on the selection with `selection: true` (the queried layer's selected features: its where clause and `<id field> IN (…)` of what is selected then)
+or `spatial.selection: "<layer>"` (those features as the source's shape); the result keeps what the selection held (`MapResult.selection`), so `isCurrent`
+compares it, and with nothing selected the query is `1=0`, no rows, so the panel stays on the selection rather than failing. A query on the selection never
+changes it. Only results queried on it are accepted, and nothing in the surface may select (a Check or `selectFeatures`), or a click would refresh the panel
+on itself; a zoomTo clicked in it moves the view and leaves the selection. This is details of what is picked without a details component: a list with
+Checks or select buttons in one panel, the picked features in another, and the user's clicks on the map drive it the same way. A saved surface keeps the query,
+never ids, so it means the selection whenever it opens; the author's draft, made on a still session with nothing selected, is not flagged empty for it.
 Selection: the map has one, a set of features per layer (`MapSession.selection`), held by the session and drawn by the SDK's
 `view.selectionManager` through the port. Whoever changes it goes through the session's `select`: the user's click on a feature replaces it and
 a click on empty map clears it; a button's zoomTo replaces it; a row's Check adds its feature or takes it out; the model's `queryFeatures` and `zoomTo` replace it with what they found, or add
@@ -192,7 +200,8 @@ selection held before. A query asked again by the Host (a panel's refresh, a sav
 A row's checkbox (`Check()`, `a2ui/src/check.ts`) is that selection a row at a time: the model places it in a List template over a feature result's rows,
 and once the surface is accepted the Host gives it the same `selected` binding and its clicks, `selectFeatures` adding or removing the row's feature
 (`app-agent/src/row-check.ts`, through `send_ui`'s `complete`, which also gives a Filter its clicks). It is refused in an answer that stays in the chat,
-which never changes and so could not show a click. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
+which never changes and so could not show a click; where the chat draws one anyway (a panel's answer back once the panel shows another, a saved
+surface opened there on a narrow page), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.

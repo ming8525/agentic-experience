@@ -27,6 +27,7 @@ import { createWorkspace, watchingOf, type Workspace } from "@agentic-workspace/
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js";
+import { followsSelection } from "@agentic-workspace/a2ui/check.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
@@ -723,6 +724,9 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   const checks = () => panel.nodes().filter((node) => node["type"] === "Check");
   const checked = () => checks().map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
   assert.deepEqual(checked(), [false, false], "the query left the selection as it was");
+  // The chat draws the answer too, once the panel shows another: the selection is not followed there, so it has no box.
+  const inChat = surfaces.slice(0, -1).flatMap((surface) => surface.nodes()).filter((node) => node["type"] === "Check");
+  assert.deepEqual([inChat.length, inChat.some((node) => followsSelection(node["selected"])), checks().every((node) => followsSelection(node["selected"]))], [2, false, true]);
   // Selected on the map: the panel's box follows.
   map.click({ layerId: "crimes", objectId: 9 });
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -743,6 +747,54 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   assert.deepEqual([checked(), session.selection()[0]!.objectIds], [[true, false], [4]]);
   assert.equal(model.calls, calls, "a click is not a turn");
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the click; the chat is not told it");
+});
+
+test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own zoom leaving it as it was; one that would change it itself, or shows a result not on it, is refused", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const detail = (result: string, extra = ""): ScriptStep => ({
+    calls: "send_ui",
+    args: {
+      ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))${extra}`,
+      place: { key: "picked", title: "选中的案件", watch: ["selection"] },
+    },
+  });
+  const { runner, map, model, session, surfaces } = setup([
+    { calls: "queryFeatures", args: { ...(ROBBERIES as { readonly args: Record<string, unknown> }).args, select: "none" } },
+    { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r1/rows, item))", place: { key: "robberies", title: "抢劫案" } } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "选中的案件", selection: true } },
+    detail("r1"),
+    { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r2/rows, item))", place: { key: "picked", title: "选中的案件", watch: ["selection"] } } },
+    detail("r2"),
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  await runner.ask("2015 年的抢劫案");
+  map.rows = [[], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  map.counts["FID IN (4)"] = 1;
+  await runner.ask("选中的详情");
+  assert.match(model.seen[4]!, /place\.watch: r1 did not run on the map's selection/);
+  assert.match(model.seen[5]!, /place\.watch: the surface changes the map's selection \(a Check or selectFeatures\)/);
+  const picked = surfaces.at(-1)!;
+  const rows = () => (picked.nodes().find((node) => node["type"] === "Table")!["rows"] as { objectId: number }[]).map((row) => row.objectId);
+  assert.deepEqual(rows(), [], "nothing is selected yet");
+
+  // A row's Check in the other panel selects its feature: the panel of what is selected is asked again, with no model.
+  // Drawn in order: the first answer in the chat, then in its panel.
+  const list = surfaces[1]!;
+  const calls = model.calls;
+  const check = list.nodes().find((node) => node["type"] === "Check")!;
+  await list.clickCheck(String(check["componentId"]), String(check["dataPath"]));
+  const selecting = list.actions.at(-1)!;
+  await runner.click(selecting.name, selecting.context, selecting.surfaceId);
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([rows(), map.queries().at(-1)!.where], [[4], "FID IN (4)"]);
+  assert.deepEqual(workspace.getState().panels.find((panel) => panel.key === "picked")!.shows, ["r3"]);
+
+  // Its own zoom moves the view and leaves the selection, or it would be asked again on it.
+  await picked.clickRow("root", 0);
+  const zoom = picked.actions.at(-1)!;
+  map.calls.length = 0;
+  await runner.click(zoom.name, zoom.context, zoom.surfaceId);
+  assert.deepEqual([map.calls.map((call) => call.method), session.selection().map((entry) => entry.objectIds)], [["goTo"], [[4]]]);
+  assert.equal(model.calls, calls, "no click is a turn");
 });
 
 test("a filter control chooses which group of a breakdown the map draws, by what the app gives it, and in a panel marks the group the filter is set to or all, whoever set it", async () => {
@@ -808,6 +860,7 @@ test("a surface is made by the author agent in one call, its queries asked with 
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))";
+  const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
     surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
@@ -825,6 +878,8 @@ test("a surface is made by the author agent in one call, its queries asked with 
     // Another run: a value guessed in a where clause.
     surface("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
+    // Another: what the user selects, which follows the selection.
+    { calls: "send_ui", args: { data: [{ query: PICKED }], ui: LIST, key: "picked", title: "选中的案件", purpose: "选中的案件", watch: ["selection"] } },
   ]);
   const charted = answerCatalog(["chart"]);
   const author = createAuthorAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
@@ -854,6 +909,10 @@ test("a surface is made by the author agent in one call, its queries asked with 
   const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
   assert.equal(guessed.saved, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
+  // On the selection: no ids kept, only that it asks for what is selected; empty while drafting, as nothing is, which is no flag.
+  map.rows = [[]];
+  const picked = await author.generate({ instructions: "用户选中的案件", schema: "", mapState: "", surfaceId: "w3", have: [outcome.saved] });
+  assert.deepEqual([picked.saved?.data, picked.saved?.watch, picked.measure?.flags], [[{ id: "r1", query: PICKED }], ["selection"], []]);
 
   // Opening: made again with no model and nothing moved on the map; a surface whose query fails is left out, and said.
   const gone: SavedSurface = { key: "gone", title: "旧组件", purpose: "已删除的图层", mode: "live", data: [{ id: "r1", query: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };

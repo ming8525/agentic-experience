@@ -109,6 +109,8 @@ const PLACE_PARAMETER = {
       description: "layerFilter: the panel asks its results again whenever their layer's filter changes, by you or the user,"
         + " so it shows what the map draws — only for results queried inside the layer's filter (no base, no ignoreFilter)."
         + " view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
+        + " selection: again whenever the map's selection changes, whoever changed it — only for results queried with selection"
+        + " or spatial selection; the surface itself may not change the selection (no Check, no selectFeatures)."
         + " The chat's answer keeps what it showed.",
     },
   },

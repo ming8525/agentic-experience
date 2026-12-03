@@ -160,9 +160,9 @@ export function distinctIcons(icons: readonly (SurfaceIcon | undefined)[], fallb
 export const NEW_PANE = "a dock holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
   + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a dock with it.";
 
-/** What a surface may be asked again on: its layers' filters, the map's view. */
-export type Watch = "layerFilter" | "view";
-export const WATCH: readonly Watch[] = ["layerFilter", "view"];
+/** What a surface may be asked again on: its layers' filters, the map's view, the map's selection. */
+export type Watch = "layerFilter" | "view" | "selection";
+export const WATCH: readonly Watch[] = ["layerFilter", "view", "selection"];
 /** A panel's key: what it is for, as a short slug. */
 export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_PANEL_TITLE = 60;

@@ -40,7 +40,9 @@ const NAMED_PARAMETERS = {
     type: "array",
     items: { type: "string", enum: [...WATCH] },
     description: "layerFilter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
-      + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
+      + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
+      + " selection: again whenever the map's selection changes — only for results queried with selection or spatial selection; the"
+      + " surface itself may not change the selection (no Check, no selectFeatures).",
   },
   icon: { type: "string", enum: [...SURFACE_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
 };

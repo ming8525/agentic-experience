@@ -4,8 +4,9 @@
  *
  * A panel gets a surface of its own, given the answer's messages; the chat's
  * surface is what it was answered with. A panel placed with `watch` asks
- * its results again whenever their layer's filter changes or the view comes to
- * rest, whoever moved it, one refresh at a time per panel, the latest pending.
+ * its results again whenever their layer's filter changes, the view comes to
+ * rest or the selection changes, whoever moved it, one refresh at a time per
+ * panel, the latest pending.
  * A panel's tables mark the rows whose features are selected — the map has one
  * selection, whether the user's click, a button or the model's tools made it —
  * and its filter controls the option the layer's filter is set to
@@ -139,8 +140,8 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
-   * Asks again the results a panel shows that ran under another filter or view
-   * than the map's now, each as a new result, and puts each where the surface
+   * Asks again the results a panel shows that ran under another filter, view or
+   * selection than the map's now, each as a new result, and puts each where the surface
    * binds the one it replaces: the surface is the answer's, its data the map's.
    */
   async function refreshPanel(key: string): Promise<void> {
@@ -148,7 +149,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     if (!workspace || !panel || !watchingOf(panel, layerOf) || !answers.has(panel.from)) return;
     const stale = panel.shows.flatMap((id, index) => {
       const result = session.results.get(id);
-      return result && (result.layerFilter !== undefined || result.view) && !session.isCurrent(id) ? [index] : [];
+      return result && (result.layerFilter !== undefined || result.view || result.selection) && !session.isCurrent(id) ? [index] : [];
     });
     if (stale.length === 0) return;
     const shows = [...panel.shows];
@@ -237,7 +238,10 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       if (watchingOf(panel, layerOf)?.on.includes("view")) refresh(panel.key);
     }
   }), session.onSelectionChange(() => {
-    for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
+    for (const panel of workspace?.getState().panels ?? []) {
+      markSelection(panel.key);
+      if (watchingOf(panel, layerOf)?.on.includes("selection")) refresh(panel.key);
+    }
   })];
 
   return {
