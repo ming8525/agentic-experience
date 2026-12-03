@@ -149,10 +149,6 @@ export interface PortQuery {
 
 export type Row = Readonly<Record<string, unknown>>;
 
-/** The map's own tools in its corner: its legend, and the list where layers are shown and hidden. */
-export const MAP_CORNER_TOOLS = ["legend", "layers"] as const;
-export type MapCornerTool = (typeof MAP_CORNER_TOOLS)[number];
-
 /** The current view, in WGS84, rounded for a prompt rather than for geometry. */
 export interface ViewState {
   readonly extent: readonly [xmin: number, ymin: number, xmax: number, ymax: number];
@@ -169,16 +165,12 @@ export interface MapPort {
   /** The filter this conversation set. The web map's own expression is the layer's scope, not a filter. */
   filterOf(layerId: string): Condition | null;
   /**
-   * Whether the layer is shown: it, or a group holding it, may be hidden in the
-   * map's layer list or by a tool. A hidden layer is still queried; nothing of it is drawn.
+   * Whether the layer is shown: it, or a group holding it, may be hidden by a
+   * tool or a click. A hidden layer is still queried; nothing of it is drawn.
    */
   isVisible(layerId: string): boolean;
   /** Shows the layer, and any group holding it that is hidden, or hides the layer alone. */
   setVisible(layerId: string, visible: boolean): void;
-  /** The map's own tool open in its corner, if one is. */
-  openedTool(): MapCornerTool | null;
-  /** Opens one of the map's own tools in its corner, closing any other, or closes it (null). */
-  openTool(tool: MapCornerTool | null): void;
   /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */
   onFilterChange(listener: (layerId: string) => void): () => void;
   /**

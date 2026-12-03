@@ -25,8 +25,7 @@
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import {
-  MAP_CORNER_TOOLS,
-  type Condition, type DistanceUnit, type FieldInfo, type GeometrySource, type LayerInfo, type MapCornerTool, type MapPort, type PlaceCandidate, type PortQuery, type Row,
+  type Condition, type DistanceUnit, type FieldInfo, type GeometrySource, type LayerInfo, type MapPort, type PlaceCandidate, type PortQuery, type Row,
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
@@ -103,7 +102,6 @@ export function isMapAction(name: string): name is MapActionName {
 }
 
 /** The map's own tools, as a reply names them. */
-const CORNER_TOOL_TEXT: Record<MapCornerTool, string> = { legend: "legend", layers: "layer list" };
 
 const RELATION_TEXT: Record<SpatialRelation, string> = {
   intersects: "intersecting",
@@ -603,7 +601,7 @@ const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) =
 };
 
 /** What a session may do to the map. */
-type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "openTool" | "select" | "goTo" | "showPlace">;
+type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "select" | "goTo" | "showPlace">;
 
 /**
  * The map as a session moves it: once the session is let go (`stopped`), what it would still do is dropped, and what it
@@ -631,7 +629,6 @@ function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promis
   const moves: MapMoves = {
     setFilter: (layerId, filter) => track(() => port.setFilter(layerId, filter)),
     setVisible: (layerId, visible) => { if (!stopped()) port.setVisible(layerId, visible); },
-    openTool: (tool) => { if (!stopped()) port.openTool(tool); },
     select: (selection) => track(() => port.select(selection)),
     goTo: (layerId, target) => track(() => port.goTo(layerId, target)),
     showPlace: (place) => track(() => port.showPlace(place)),
@@ -1610,23 +1607,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     };
   }
 
-  /** Opens or closes one of the map's own tools in its corner. */
-  async function openMapTool(args: Record<string, unknown>): Promise<Outcome> {
-    const tool = requiredString(args, "tool");
-    if (!(MAP_CORNER_TOOLS as readonly string[]).includes(tool)) throw new Refusal(`there is no map tool "${tool}"; there are: ${quoteList([...MAP_CORNER_TOOLS])}`);
-    const open = optionalBoolean(args, "open") ?? true;
-    const name = CORNER_TOOL_TEXT[tool as MapCornerTool];
-    const was = port.openedTool();
-    if (!open) {
-      if (was !== tool) return { text: `The ${name} was not open.` };
-      port.openTool(null);
-      return { text: `Closed the ${name}.` };
-    }
-    if (was === tool) return { text: `The ${name} was already open in the map's corner.` };
-    port.openTool(tool as MapCornerTool);
-    return { text: `Opened the ${name} in the map's corner${was ? `, closing the ${CORNER_TOOL_TEXT[was]}` : ""}.` };
-  }
-
   /** `stay`: the features are selected and the view does not move, for a click from what watches the view. */
   async function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
     const placeId = optionalString(args, "place");
@@ -1801,7 +1781,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         zoomTo: action("zoomTo"),
         selectFeatures: action("selectFeatures"),
         setLayerVisibility: action("setLayerVisibility"),
-        openMapTool,
         findPlace,
       };
       return toolContracts(port.geocode !== undefined, describeFirst.size > 0)
@@ -1886,8 +1865,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (hidden.length > 0) {
         lines.push(`Hidden, so nothing of them is drawn; they are still queried and filtered: ${hidden.map((layer) => `"${layer.id}"`).join(", ")}.`);
       }
-      const tool = port.openedTool();
-      if (tool) lines.push(`Open in the map's corner: its ${CORNER_TOOL_TEXT[tool]}.`);
       for (const { layerId, objectIds, from } of selection) {
         lines.push(`Selected: ${objectIds.length} feature(s) of layer "${layerId}"${from ? ` (${from})` : ""}.`);
       }

@@ -318,14 +318,14 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
 /** Loads a web map into a container and returns the port over its feature layers. */
 export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
   const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
-  const corner = addMapTools(view);
+  addMapTools(view);
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   /** Each layer's scope, as the web map came: its author's definition expression. */
   const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
   const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
-  /** Which layers the web map shows, as it came; the user may change it in the layer list. */
+  /** Which layers the web map shows, as it came. */
   const shownAtStart = new Map(map.allLayers.toArray().map((layer) => [layer, layer.visible]));
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
   const filters = new Map<string, Condition>();
@@ -494,7 +494,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.removeAll();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
       for (const [layer, visible] of shownAtStart) layer.visible = visible;
-      corner.open(null);
       await view.goTo(start);
     },
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
@@ -543,8 +542,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       // Shown, it is drawn only once every group holding it is shown too.
       if (visible) for (let at = layer.parent as { visible?: boolean; parent?: unknown } | undefined; at && "visible" in at; at = at.parent as typeof at) at.visible = true;
     },
-    openedTool: () => corner.opened(),
-    openTool: (tool) => corner.open(tool),
     filterOf(layerId) {
       layerOf(layerId);
       return filters.get(layerId) ?? null;

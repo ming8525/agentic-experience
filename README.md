@@ -39,8 +39,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   never a URL). Services on any other server load anonymously.
 - **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
   call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
-  `clearLayerFilter`, `zoomTo`, `setLayerVisibility` (show, hide, or show only some layers),
-  `openMapTool` (the legend or the layer list), and `findPlace` where the portal has a geocoder. A query can
+  `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
+  and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), count per area of another layer (`groupByArea`), look past a filter
   (`ignoreFilter`), or run within an earlier result (`base`) or the features a statistics row counted
@@ -371,6 +371,11 @@ weak widget has not yet been seen live.
 - **Follow-ups** (11-23): after "the recent situation", "where needs most attention" made the
   model ask which period to compare rather than keep the last one; "and battery?" after 2015
   robberies kept 2015, and the answer said so under it (`Kept from an earlier question`).
+- **Picking and details** (12-03, `3a295c6`, one run): "list the 2015 robberies in a panel where I can tick the ones I
+  want" gave a panel of 3 with a `Check()` and a locate button per row, its query leaving the selection as it was;
+  "show the details of the ones I tick in another panel" gave a panel queried with `selection` within that list (`base`),
+  `watch: ["selection"]`, a count and words for while nothing is ticked. Ticking two and unticking one showed 1, 2 and 1
+  cases there with no model call.
 
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.

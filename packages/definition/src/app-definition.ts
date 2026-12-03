@@ -122,8 +122,7 @@ export interface SavedSurface extends Surface {
 }
 
 /**
- * The icons a surface may be drawn as, the Host's own set, by what each stands for; the Host draws them. None looks like
- * the map's own Legend and Layers buttons, which share a corner with a controller.
+ * The icons a surface may be drawn as, the Host's own set, by what each stands for; the Host draws them.
  */
 export const SURFACE_ICONS = [
   "chart", "trend", "share", "table", "list", "stat", "gauge", "dashboard", "map", "filter", "place",

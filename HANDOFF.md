@@ -85,10 +85,10 @@ keeps by key where the author put them — as one change with an Undo, and Save 
 A purpose changed is the app written again, keeping the widgets that still serve. A catalog a widget
 draws with (`catalogsDrawn`, a function in a formatString template included) is refused away, by
 `setCatalogs` or a `writeApp` that keeps the widget; `send_ui` refuses a template's function its catalog lacks.
-The map's own tools by chat: `setLayerVisibility` (a click action too; `only` for "show only"; a hidden
-group shown names what shows with it) and `openMapTool` (legend, layer list); a draw on a hidden layer
-says it shows nothing. Not covered: basemaps, tile or imagery layers, measuring, adding layers. An open
-tool never takes the keyboard from the chat. A query may run within the features a statistics row
+Layers by chat: `setLayerVisibility` (a click action too; `only` for "show only"; a hidden
+group shown names what shows with it); a draw on a hidden layer says it shows nothing. The map draws only
+its zoom and Home; a layer list and a legend are to come as A2UI (layers first, composed by the model).
+Not covered: basemaps, tile or imagery layers, measuring, adding layers. A query may run within the features a statistics row
 counted (`spatial.ref`), for an area of another layer.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
