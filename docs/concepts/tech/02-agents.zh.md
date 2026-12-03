@@ -1,23 +1,23 @@
 # Agents
 
-一共三个模型 agent：运行中的 app 只有 answer agent（即 map agent）；widget agent 和 builder agent 只在 builder 里运行。Map session 不是 agent，它没有模型。
+一共三个模型 agent：运行中的 app 只有 answer agent（即 map agent）；author agent 和 builder agent 只在 builder 里运行。Map session 不是 agent，它没有模型。
 
 ## 三个 agent
 
 | Agent | 文件 | 何时运行 | Session | 做什么 |
 |---|---|---|---|---|
 | answer agent（map agent） | `app-agent/src/map-agent.ts` | runtime 里用户的每个问题 | live：工具会改变地图 | 调地图工具，用一句话或一个 surface（`send_ui`）回答；放置、修改、打开面板，`arrangePanels` 移动面板 |
-| widget agent | `app-agent/src/widget-agent.ts` | builder 的 `draftWidget`，每个 widget 一次 | still：没有改变地图的工具 | 一次 `send_ui` 带上查询、Express 和 `{key, title, purpose, follows, icon}`；通过 `captureWidget` 才被接受 |
-| builder agent | `builder/src/agent/builder-agent.ts` | builder 对话的每一轮 | — | 写 app：`proposePlan`、`writeApp`、`draftWidget`、`arrangeWidgets`、`askAuthor` 等；自己从不写 surface |
+| author agent | `app-agent/src/author-agent.ts` | builder 的 `draftSurface`，每个 saved surface 一次 | still：没有改变地图的工具 | 一次 `send_ui` 平铺地带上 `data`、Express 和 `key, title, purpose, watch, icon`；通过 `captureSavedSurface` 才被接受 |
+| builder agent | `builder/src/agent/builder-agent.ts` | builder 对话的每一轮 | — | 写 app：`proposePlan`、`writeApp`、`draftSurface`、`arrangeSurfaces`、`removeSurface`、`askAuthor` 等；自己从不写 surface |
 
 ## 谁调用谁
 
 - runtime 只创建 answer agent：`AppPage.tsx` 的 `createMapAgent`，每个会话一个，换模型时才重建（`chat-runner.ts` 的 `agentFor`）。
-- widget agent 只由 builder 调用：`draftWidget` → `makeWidget` → `createWidgetAgent`。每个 widget 一次，各用一个独立的 still session，可以并行；它只拿到 app definition 和 builder 写的指令，看不到 builder 对话。
+- author agent 只由 builder 调用：`draftSurface` → `makeSurface` → `createAuthorAgent`。每个 saved surface 一次，各用一个独立的 still session，可以并行；它只拿到 app definition 和 builder 写的指令，看不到 builder 对话。
 - 两个 app agent 共用 harness `surface-turn.ts`（`createSurfaceAgent`）：LangChain 循环、session 工具、`send_ui` 的编译与检查、同一轮内的修复。两者只在上下文、session 和 `accept` 上不同。
-- 打开 widget 不需要模型：`openSource`（`source.ts`）重跑保存的查询，再让保存的 Express 通过 `send_ui` 的检查。
+- 打开 saved surface 不需要模型：`openSurface`（`surface-kernel.ts`）重跑保存的查询，再让保存的 Express 通过 `send_ui` 的检查。
 
-## 为什么 runtime 不用 widget agent
+## 为什么 runtime 不用 author agent
 
 1. **缺上下文**：没有对话、reply 句柄、当前过滤和焦点、布局。
 2. **结果不是这次对话的**：它在自己的 still session 上查询，结果不在对话的 `r1…` 里，按钮和后续 `base` 都用不了，也不会动地图。
@@ -47,9 +47,9 @@
 | 7 | Shapes | catalog 的示例（`answer-shapes.ts`）和 `SHAPE_NOTES` |
 | 8 | How to write a surface | `SendUi.prompt`：Express 语法和 catalog 中组件、函数的签名 |
 
-widget agent 同一骨架：role 是「为作者做一个 widget」，5 条通用规则，没有 `PANEL_RULES`，多一节 Widgets（任何一天都成立、`key/title/purpose`、`follows`、不动地图）。
+author agent 同一骨架：role 是「为作者做一个 saved surface」，5 条通用规则，没有 `PANEL_RULES`，多一节自己的规则（任何一天都成立、`key/title/purpose`、`watch`、不动地图）。
 
-工具定义（名字、描述、JSON Schema）不在系统提示词里，但每次请求都会带上；`place.at`、`refreshOn` 等不少规则写在那里。
+工具定义（名字、描述、JSON Schema）不在系统提示词里，但每次请求都会带上；`place.at`、`place.watch` 等不少规则写在那里。
 
 ## 每轮消息：agent 知道的 app 状态
 
@@ -73,8 +73,8 @@ TurnMessage = {
     layout, drawn?, movedByUser, foldedByUser,
     closed: { key, title, shows }[],               // 最多 5 个
   },
-  changeable?: { key, follows?, queries: { [handle]: args }, ui: Express }[],
-  widgets?: { key, title, purpose, note? }[],
+  changeable?: { key, watch?, data: { [handle]: query }, ui: Express }[],
+  saved?: { key, title, purpose, note? }[],        // app 的 saved surfaces
   reply?: { quote: { question, answer }, handles: string[] },
   userText,
 }
@@ -87,4 +87,4 @@ TurnMessage = {
 - 渲染出来的 UI 和面板里的行值，只知道结果 id 和描述。
 - Filter 选中了哪组、哪些行被选中；只能从地图状态的 filter 和 highlight 间接看到。
 - 之前聊天里的 surface：历史只留句子；没有句子的 surface 回答在历史里完全消失。
-- 第 9 个及更早的结果；未打开的 widget 的内部内容。
+- 第 9 个及更早的结果；未打开的 saved surface 的内部内容。
