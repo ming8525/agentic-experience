@@ -13,6 +13,11 @@ import { checkPanelAt, checkSides, controllerKeys, mapSideOf, gridKeys, movedPan
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeWorkspace, type Panel } from "@agentic-workspace/runtime/ui/workspace.js";
 
+/** A panel's surface, where what it draws does not matter: live, and watching nothing. */
+const STILL = { data: [], ui: "", mode: "live" } as const;
+/** A workspace's panels show no results here, so none is on a layer. */
+const noLayer = () => undefined;
+
 test("a layout is set out with the surfaces that opened, fitted to the workspace's pixels, read back as the app's surfaces only in whole percents, and changed with no screen", () => {
   const layout: LayoutNode = { split: "row", parts: [
     { map: true, share: 60 },
@@ -49,14 +54,14 @@ test("a layout is set out with the surfaces that opened, fitted to the workspace
   // A fold is only how it is drawn: the workspace keeps its layout, tells a turn both, and, once there is room, draws it
   // as it is again and tells only it.
   const room = createWorkspace<{ dispose(): void }>();
-  room.open(["b1", "b2", "r"].map((key) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>), crowded);
+  room.open(["b1", "b2", "r"].map((key) => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] }) as Panel<{ dispose(): void }>), crowded);
   room.drew(fittedLayout(crowded, narrow));
   assert.equal(describeLayout(room.getState().layout), describeLayout(crowded));
   assert.deepEqual(foldedKeys(room.getState().layout, room.getState().drawn), ["b1", "b2"]);
-  assert.match(describeWorkspace(room.getState()), /Drawn now, as the screen has too little room for it: row\(column\(map 60%, tabs\("b1", "b2"\) 40%\) 65%, "r" 35%\)\. The arrangement above is kept/);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Drawn now, as the screen has too little room for it: row\(column\(map 60%, tabs\("b1", "b2"\) 40%\) 65%, "r" 35%\)\. The arrangement above is kept/);
   room.drew(fittedLayout(crowded, { width: 1100, height: 700 }));
   assert.equal(room.getState().drawn, undefined, "drawn as it is: nothing told beside it");
-  assert.doesNotMatch(describeWorkspace(room.getState()), /Drawn now/);
+  assert.doesNotMatch(describeWorkspace(room.getState(), noLayer), /Drawn now/);
 
   // Narrower than the map and one panel: nothing left to fold, so the least sizes give way to the workspace.
   const tiny = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), { width: 400, height: 700 })!;
@@ -123,7 +128,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.throws(() => resizedPanel({ split: "column", parts: [{ map: true, share: 65 }, { tabs: ["a"], share: 35 }] }, "a", { width: 30 }), /"a" already takes the workspace's whole width: no row sets it beside another part\./);
 
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string, edge?: "bottom") => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [], ...(edge ? { edge } : {}) }) as Panel<{ dispose(): void }>;
+  const panel = (key: string, edge?: "bottom") => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [], ...(edge ? { edge } : {}) }) as Panel<{ dispose(): void }>;
   room.place(panel("a"));
   room.place(panel("b"));
   room.place(panel("t", "bottom"));
@@ -131,7 +136,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
     { split: "column", share: 60, parts: [{ map: true, share: 65 }, { tabs: ["t"], share: 35 }] },
     { split: "column", share: 40, parts: [{ tabs: ["a"], share: 50 }, { tabs: ["b"], share: 50 }] },
   ] }, "beside the map, then splitting the panel there; something wide below the map");
-  assert.match(describeWorkspace(room.getState()), /Arranged around the map: row\(column\(map 65%, "t" 35%\) 60%, column\("a" 50%, "b" 50%\) 40%\)\. A row sets its parts side by side, left to right/);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Arranged around the map: row\(column\(map 65%, "t" 35%\) 60%, column\("a" 50%, "b" 50%\) 40%\)\. A row sets its parts side by side, left to right/);
   // Split while both halves keep a quarter of the height, then a tab beside the panel last placed.
   for (const key of ["c", "d", "e"]) room.place(panel(key));
   assert.equal(describeLayout(room.getState().layout), 'row(column(map 65%, "t" 35%) 60%, column("a" 25%, "c" 25%, "b" 25%, tabs("d", "e") 25%) 40%)');
@@ -157,16 +162,16 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   // A drag puts only what it moved; the panel beside it, shifted, was not put anywhere. A sash puts what it resized.
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 30 }, { map: true, share: 70 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand", ["f", "b"]);
   // Told in the order the hand put them, not the panels' ("a", "b", "f").
-  assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b"\./);
   const read = room.getState();
   room.arranged(room.getState().layout, "hand", ["f"]);
   assert.equal(room.getState(), read, "a drag told after its layout was read");
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 40 }, { map: true, share: 60 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand");
-  assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b", "a"\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b", "a"\./);
   room.arrange([{ panel: "a", height: 40 }]);
-  assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b"\./);
   room.place(panel("b"), { side: "right", of: "map", share: 30 });
-  assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f"\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f"\./);
   // The mark is the panel's: placed again where it is, with no at, it keeps it.
   room.place(panel("f"));
   assert.deepEqual(byHand(), ["f"]);
@@ -177,7 +182,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.equal(describeLayout(room.getState().layout), 'row(map 49%, "b" 21%, "f" 30%)');
   // Closed, its mark goes with it: set out anew, it is not where the hand put it.
   room.close("f");
-  assert.doesNotMatch(describeWorkspace(room.getState()), /by the user's hand/);
+  assert.doesNotMatch(describeWorkspace(room.getState(), noLayer), /by the user's hand/);
   room.place(panel("f"));
   assert.deepEqual(byHand(), []);
 
@@ -232,10 +237,10 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   // Named to a turn, with what each is.
   assert.equal(describeLayout(layout), 'row(map 65% with launcher top-left("d", "e"), dock("a", "b", "c"; showing "b") 35%)');
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>;
+  const panel = (key: string) => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] }) as Panel<{ dispose(): void }>;
   room.open(["a", "b", "c", "d", "e"].map(panel), layout);
   assert.deepEqual(room.getState().layout, layout, "a controller's surfaces open with the app");
-  assert.match(describeWorkspace(room.getState()), /dock\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map\. A launcher is a row of icons on a corner of the map or at its bottom center, taking no room/);
+  assert.match(describeWorkspace(room.getState(), noLayer), /dock\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map\. A launcher is a row of icons on a corner of the map or at its bottom center, taking no room/);
 
   // Dockview draws the parts that take room: a pane as a group with no tabs showing its shown key; no controller panel.
   const laid = dockviewLayout(layout, new Map(["a", "b", "c"].map((key) => [key, key])), { width: 1000, height: 600 })!;
@@ -352,7 +357,7 @@ test("an edge pane runs the app's full height, one a side, and may hold one pane
   assert.throws(() => checkSides(shared), /^Error: layout has a dock \("c", "d"\) right of the map and the right sidebar \("b"\): one set of icons a side\. Put them in one sidebar \(\{edge: "right"\}\), or the dock on the left of the map or below it, or the sidebar on the left \(\{edge: "left"\}\)\.$/);
   assert.deepEqual(checkLayout(shared, surfaces), shared);
   const sides = createWorkspace<{ dispose(): void }>();
-  sides.open(["a", "b", "c", "d"].map((key) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>), withPanel(docked("right"), "b", { side: "bottom", of: "map", share: 30 })!);
+  sides.open(["a", "b", "c", "d"].map((key) => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] }) as Panel<{ dispose(): void }>), withPanel(docked("right"), "b", { side: "bottom", of: "map", share: 30 })!);
   const before = sides.getState().layout;
   assert.throws(() => sides.arrange([{ panel: "a", at: { edge: "right" } }]), /The arrangement has a dock \("c", "d"\) right of the map and the right sidebar \("a"\)/);
   assert.equal(sides.getState().layout, before, "all or none");
@@ -360,18 +365,18 @@ test("an edge pane runs the app's full height, one a side, and may hold one pane
   // In a conversation: the user's hand on a rail shows another panel, or collapses or expands the pane; what it folds is
   // told to the next turn until the model places into or opens that pane.
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>;
+  const panel = (key: string) => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] }) as Panel<{ dispose(): void }>;
   room.open(["a", "b", "c", "d"].map(panel), both!);
   room.edge("left", { shown: "a" });
   assert.match(describeLayout(room.getState().layout), /^left sidebar\("a", "b"; showing "a"; expanded\)/, "a click on another icon shows it, expanding the pane");
   room.edge("right", { collapsed: true });
-  assert.match(describeWorkspace(room.getState()), /right sidebar\("c"; showing "c"; collapsed\)/);
-  assert.match(describeWorkspace(room.getState()), /Collapsed or expanded by the user's hand, as the arrangement says: the left and right sidebars\./);
-  assert.match(describeWorkspace(room.getState()), /a sidebar is full height on the app's left or right edge/);
+  assert.match(describeWorkspace(room.getState(), noLayer), /right sidebar\("c"; showing "c"; collapsed\)/);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Collapsed or expanded by the user's hand, as the arrangement says: the left and right sidebars\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /a sidebar is full height on the app's left or right edge/);
   room.arrange([{ panel: "c", at: { edge: "right", collapsed: false } }]);
-  assert.match(describeWorkspace(room.getState()), /Collapsed or expanded by the user's hand, as the arrangement says: the left sidebar\./);
+  assert.match(describeWorkspace(room.getState(), noLayer), /Collapsed or expanded by the user's hand, as the arrangement says: the left sidebar\./);
   room.place(panel("x"), { edge: "left", collapsed: true });
-  assert.doesNotMatch(describeWorkspace(room.getState()), /by the user's hand/);
+  assert.doesNotMatch(describeWorkspace(room.getState(), noLayer), /by the user's hand/);
   assert.match(describeLayout(room.getState().layout), /^left sidebar\("a", "b", "x"; showing "x"; collapsed\)/);
   // Shown again by a turn, a panel in an edge pane is the one it shows, expanded.
   room.show("a");

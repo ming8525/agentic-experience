@@ -23,7 +23,7 @@ import { APP_CATALOGS, type LayoutNode, type SavedSurface } from "@agentic-works
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
-import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
+import { createWorkspace, watchingOf, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
@@ -521,7 +521,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   // An answer not placed is a slice: set out by the user, it stays as it was drawn while the live panel is asked again.
   await runner.ask("列出来");
   runner.pin("turn-3");
-  const modes = () => workspace.getState().panels.map(({ key, mode, shows, watching }) => ({ key, mode, shows, watches: watching !== undefined }));
+  const modes = () => workspace.getState().panels.map((panel) => ({ key: panel.key, mode: panel.surface.mode, shows: panel.shows, watches: watchingOf(panel, () => "crimes") !== undefined }));
   assert.deepEqual(modes(), [
     { key: "types", mode: "live", shows: ["r3"], watches: true },
     { key: "turn-3", mode: "slice", shows: ["r3"], watches: false },

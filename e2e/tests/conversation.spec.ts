@@ -887,7 +887,7 @@ test("what the author arranges in Design is the app's layout and is saved; a sur
   // What the author's hand does in the preview is not the app's: dragged to the map's left edge, nothing changes to save.
   const mapBox = (await map.boundingBox())!;
   await pane.locator(".dv-tab", { hasText: "Types again" }).dragTo(map, { targetPosition: { x: 8, y: mapBox.height / 2 } });
-  await expect.poll(async () => (await panelOf("again").boundingBox())!.x).toBeLessThan((await map.boundingBox())!.x);
+  await expect.poll(async () => (await panelOf("again").boundingBox())!.x - (await map.boundingBox())!.x).toBeLessThan(0);
   await expect(save).toHaveAccessibleName("Save (Saved)");
   await expect(save).toBeDisabled();
 

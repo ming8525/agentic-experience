@@ -23,13 +23,14 @@ import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
-import type { SurfaceIcon, SurfaceMode } from "@agentic-workspace/definition/app-definition.js";
+import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
-import { capturePanel } from "@agentic-workspace/app-agent/surface-kernel.js";
-import type { Watch, Workspace, Panel } from "../ui/workspace.js";
+import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
+import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface SurfaceRenderer {
@@ -38,26 +39,25 @@ export interface SurfaceRenderer {
 }
 
 /**
- * A surface the conversation drew, in the chat or set out as a panel: what it was given, so it can be drawn again in a
- * panel. With `ui` and `shows`, how it was made (`capturePanel`).
+ * A surface the conversation drew, in the chat or set out as a panel: the live surface it draws, held with the session's
+ * result each of its data stands for as it was drawn, and the messages it was drawn with, so it can be drawn again in a
+ * panel. Its surface is `live` when it was made to be set out, placed by the model or opened from a saved surface: a panel
+ * showing it is asked again on what it watches. It is a `slice` otherwise: shown in a panel, set out by the user, it stays
+ * as it was drawn.
  */
-export interface ConversationSurface {
+export interface ConversationSurface extends HeldSurface {
   readonly messages: readonly AgentToRendererMessage[];
   readonly title: string;
-  readonly shows: readonly string[];
   readonly key: string;
-  /**
-   * `live` when it was made to be set out, placed by the model or opened from a saved surface: a panel showing it is asked
-   * again on what it watches. `slice` otherwise: shown in a panel, set out by the user, it stays as it was drawn.
-   */
-  readonly mode: SurfaceMode;
-  readonly watch?: readonly Watch[];
-  /** The Express it was accepted from: with `shows`, how it was made. */
-  readonly ui?: string;
   /** The key of the app's saved surface it was opened from. */
   readonly saved?: string;
   /** The icon its saved surface was given, if any. */
   readonly icon?: SurfaceIcon;
+}
+
+/** The results an answer binds, in the order its surface binds them. */
+export function showsOf(answer: Pick<ConversationSurface, "messages">): string[] {
+  return boundResults(answer.messages);
 }
 
 export interface SurfacePanels<S extends SurfaceRenderer> {
@@ -84,6 +84,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   createSurface(): S;
 }): SurfacePanels<S> {
   const { session, workspace, answers } = options;
+  const layerOf = (result: string) => session.results.get(result)?.layerId;
 
   /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
   function filterNote(shows: readonly string[]): string {
@@ -111,12 +112,12 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** Marks in a panel's tables and filter controls the rows the map has chosen now. */
   function markSelection(key: string): void {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
-    const answer = panel && answers.get(panel.drawn);
+    const answer = panel && answers.get(panel.from);
     if (!panel || !answer) return;
-    const indices = [...new Set(selectable(answer.messages, answer.shows).map((table) => table.index))];
+    const indices = [...new Set(selectable(answer.messages, showsOf(answer)).map((table) => table.index))];
     panel.view.ingest(indices.flatMap((index) => {
       const layerId = session.results.get(panel.shows[index]!)?.layerId;
-      const at = (part: string, value: unknown) => ({ version: "1.0" as const, updateDataModel: { surfaceId: panel.surfaceId, path: resultPath(answer.shows[index]!, part), value } });
+      const at = (part: string, value: unknown) => ({ version: "1.0" as const, updateDataModel: { surfaceId: panel.surfaceId, path: resultPath(panel.boundAt[index]!, part), value } });
       return [at("selected", session.chosenRows(panel.shows[index]!)), at("unfiltered", layerId !== undefined && session.port.filterOf(layerId) === null)];
     }));
   }
@@ -141,8 +142,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
    */
   async function refreshPanel(key: string): Promise<void> {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
-    const answer = panel && answers.get(panel.drawn);
-    if (!workspace || !panel?.watching || !answer) return;
+    if (!workspace || !panel || !watchingOf(panel, layerOf) || !answers.has(panel.from)) return;
     const stale = panel.shows.flatMap((id, index) => {
       const result = session.results.get(id);
       return result && (result.layerFilter !== undefined || result.view) && !session.isCurrent(id) ? [index] : [];
@@ -165,19 +165,17 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     markSelection(key);
   }
 
-  /** Puts results into a panel's view where the answer it was drawn from binds the one at each index. */
+  /** Puts results into a panel's view where it holds the data of the one at each index. */
   function putResults(panel: Panel<S>, results: readonly (readonly [index: number, id: string])[]): void {
-    const drawn = answers.get(panel.drawn)!;
     panel.view.ingest(results.map(([index, id]) => ({
       version: "1.0",
-      updateDataModel: { surfaceId: panel.surfaceId, path: resultPath(drawn.shows[index]!), value: resultDataModel(session.results.get(id)!) },
+      updateDataModel: { surfaceId: panel.surfaceId, path: resultPath(panel.boundAt[index]!), value: resultDataModel(session.results.get(id)!) },
     })));
   }
 
-  /** What a panel showing an answer is told of the map: what it watches, on which layers, and the filter they are under. */
-  function watching(answer: ConversationSurface): Pick<Panel<S>, "watching" | "note"> {
-    const layers = [...new Set(answer.shows.flatMap((id) => session.results.get(id)?.layerId ?? []))];
-    return answer.mode === "live" && answer.watch ? { watching: { on: answer.watch, layers }, note: filterNote(answer.shows) } : {};
+  /** What the Host says on a panel showing `shows` of `surface`: the filter they are under, when it watches the map. */
+  function noted(surface: Surface, shows: readonly string[]): Pick<Panel<S>, "note"> {
+    return watchingOf({ surface, shows }, layerOf) ? { note: filterNote(shows) } : {};
   }
 
   let drawnCount = 0;
@@ -186,51 +184,54 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const answer = answers.get(surfaceId);
     if (!workspace || !answer) return undefined;
     const view = options.createSurface();
-    const surface = `panel-${++drawnCount}`;
+    const own = `panel-${++drawnCount}`;
+    const shows = showsOf(answer);
     // Its own copy, on a surface of its own: a renderer keeps the data model it is given, and a panel's may be asked again.
-    const messages = structuredClone(answer.messages).map((message) => onSurface(message, surface));
+    const messages = structuredClone(answer.messages).map((message) => onSurface(message, own));
     // Its tables and filter controls show what the map has chosen, where the Host puts it.
-    for (const { component, index } of selectable(messages, answer.shows)) {
-      component["selected"] = { "@path": resultPath(answer.shows[index]!, "selected") };
-      if (component.component === filterApi.name) component["unfiltered"] = { "@path": resultPath(answer.shows[index]!, "unfiltered") };
+    for (const { component, index } of selectable(messages, shows)) {
+      component["selected"] = { "@path": resultPath(shows[index]!, "selected") };
+      if (component.component === filterApi.name) component["unfiltered"] = { "@path": resultPath(shows[index]!, "unfiltered") };
     }
     view.ingest(messages);
     const edge = edgeOf(answer.messages);
     return {
-      key: answer.key, title: answer.title, mode: answer.mode, view, from: surfaceId, surfaceId: surface, drawn: surfaceId, shows: answer.shows,
-      icon: answer.icon ?? iconOf(answer.messages), ...(edge ? { edge } : {}), ...watching(answer),
+      key: answer.key, title: answer.title, surface: answer.surface, view, from: surfaceId, surfaceId: own, boundAt: shows, shows,
+      icon: answer.icon ?? iconOf(answer.messages), ...(edge ? { edge } : {}), ...noted(answer.surface, shows),
     };
   }
 
   /**
    * The key's panel given an answer that is only new data for the one it shows: the same view, the new results put
-   * where the drawn answer binds the old ones. Undefined when the panel no longer shows that one, or the two do not
-   * bind as many results.
+   * where it holds the old ones' data. Undefined when the panel no longer shows that one, or the two do not bind as many
+   * results.
    */
   function inPlace(surfaceId: string, dataOf: string): Panel<S> | undefined {
     const answer = answers.get(surfaceId);
     const panel = answer && workspace?.getState().panels.find((each) => each.key === answer.key);
-    if (!answer || !panel || panel.from !== dataOf || answers.get(panel.drawn)?.shows.length !== answer.shows.length) return undefined;
-    const { watching: _watching, note: _note, ...kept } = panel;
-    const next: Panel<S> = { ...kept, from: surfaceId, title: answer.title, mode: answer.mode, shows: answer.shows, ...watching(answer) };
-    putResults(next, answer.shows.map((id, index) => [index, id]));
+    const shows = answer && showsOf(answer);
+    if (!answer || !shows || !panel || panel.from !== dataOf || panel.boundAt.length !== shows.length) return undefined;
+    const { note: _note, ...kept } = panel;
+    const next: Panel<S> = { ...kept, from: surfaceId, title: answer.title, surface: answer.surface, shows, ...noted(answer.surface, shows) };
+    putResults(next, shows.map((id, index) => [index, id]));
     return next;
   }
 
   function settle(panel: Panel<S>): void {
     markSelection(panel.key);
-    if (panel.watching) refresh(panel.key);
+    if (watchingOf(panel, layerOf)) refresh(panel.key);
   }
 
   // A layer's filter changed, or the view, whoever changed it: the panels asked again on it are.
   const unfollow = [session.port.onFilterChange((layerId) => {
     for (const panel of workspace?.getState().panels ?? []) {
       markSelection(panel.key);
-      if (panel.watching?.on.includes("layerFilter") && panel.watching.layers.includes(layerId)) refresh(panel.key);
+      const watching = watchingOf(panel, layerOf);
+      if (watching?.on.includes("layerFilter") && watching.layers.includes(layerId)) refresh(panel.key);
     }
   }), session.port.onViewChange(() => {
     for (const panel of workspace?.getState().panels ?? []) {
-      if (panel.watching?.on.includes("view")) refresh(panel.key);
+      if (watchingOf(panel, layerOf)?.on.includes("view")) refresh(panel.key);
     }
   }), session.onHighlightChange(() => {
     for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
@@ -247,8 +248,8 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     },
     surfaces: () => (workspace?.getState().panels ?? []).flatMap((panel) => {
       const answer = answers.get(panel.from);
-      if (!answer?.ui) return [];
-      const captured = capturePanel({ ui: answer.ui, shows: answer.shows }, panel.shows, session, answer.watch);
+      if (!answer) return [];
+      const captured = capturePanel(answer, showsOf(answer), panel.shows, session);
       return "problems" in captured ? [] : [{ key: panel.key, title: panel.title, from: panel.from, ...captured }];
     }),
     settle,

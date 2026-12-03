@@ -86,8 +86,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 - Answers, panels and saved surfaces are one `Surface`, `{data: [{id, query}], ui, watch?, mode}`
   (`definition/app-definition.ts`): a chat answer is a `slice`, one placed or opened from a saved surface `live`
-  (`ConversationSurface.mode`, carried to its `Panel`); only a live panel is asked again, and a slice the user sets out stays as it was
-  drawn. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
+  (`ConversationSurface` is the `HeldSurface` it draws, and its `Panel` holds that `Surface`, copying none of it); only a live panel
+  is asked again, and a slice the user sets out stays as it was drawn. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
   (`captureSavedSurface`).
   `watch` takes `"layerFilter"` and `"view"`, in a turn's `place.watch` as in a saved surface
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).

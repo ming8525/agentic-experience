@@ -221,14 +221,16 @@ export function captureSurface(
 }
 
 /**
- * The surface of what a panel shows now, live: the answer it shows, whose Express
- * binds the results it was answered with, and `now`, the results in their
- * place since the panel was asked again on the map, in the same order.
+ * The surface of what a panel shows now, live: the answer it shows, held as it
+ * was drawn and binding `shows`, the results it was answered with; and `now`,
+ * the results in their place since the panel was asked again on the map, in
+ * the same order.
  */
 export function capturePanel(
-  answer: Pick<DrawnSurface, "ui" | "shows">, now: readonly string[], session: MapSession, watch?: Surface["watch"],
+  answer: HeldSurface, shows: readonly string[], now: readonly string[], session: MapSession,
 ): HeldSurface | { readonly problems: readonly string[] } {
-  const ui = renamedResultsIn(answer.ui, new Map(answer.shows.map((id, index) => [id, now[index] ?? id])));
+  const ui = renamedResultsIn(surfaceAsHeld(answer).ui, new Map(shows.map((id, index) => [id, now[index] ?? id])));
+  const { watch } = answer.surface;
   return captureSurface({ ui, shows: now }, session, { mode: "live", ...(watch ? { watch } : {}) });
 }
 
