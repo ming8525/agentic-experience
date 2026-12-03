@@ -6,12 +6,12 @@
 
 | # | 问题 | 位置 |
 |---|---|---|
-| 1 | 冻结检查按类型混在一起，只在 `captureWidget` 运行；应拆成 live 组和持久化组，live 组在 `send_ui`（有 `place`/`watch`）和保留 Express 的 `change` 上运行 | `source.ts` 的 `frozenProblems`、`deriveSource` |
-| 2 | 待移除的转移：pin（`canPin`/`pin`）；关闭或被替换的面板回到聊天 | `chat-runner.ts` |
-| 3 | Bug：`canPlace` 为假（1024px 以下）时，放置的回答悄悄落进聊天，`refreshOn` 丢失；而且这一轮完全不告诉模型有工作区。dock、sidebar、launcher 总能放下 | `chat-runner.ts`、`AppPage.tsx` |
+| 1 | 冻结检查按类型混在一起，只在 `captureSavedSurface` 运行；应拆成 live 组和持久化组，live 组在 `send_ui`（有 `place`/`watch`）和保留 Express 的 `change` 上运行 | `surface-kernel.ts` 的 `savedSurfaceProblems`、`deriveSurface` |
+| 2 | 待移除的转移：pin（`canPin`/`pin`），pin 进工作区的回答是 `slice`，不随地图更新；关闭或被替换的面板回到聊天 | `chat-runner.ts` |
+| 3 | Bug：`canPlace` 为假（1024px 以下）时，放置的回答悄悄落进聊天，`watch` 丢失；而且这一轮完全不告诉模型有工作区。dock、sidebar、launcher 总能放下 | `chat-runner.ts`、`AppPage.tsx` |
 | 4 | `ask` 以纯文本发送，旧回答里的「定位它们」指向当前焦点；应附带句柄 | `askedText` |
 | 5 | 聊天里的 Filter 选项画成 `aria-pressed=false`，读作「都没选」；聊天里去掉 pressed 状态 | `FilterView.tsx` |
-| 6 | ~~同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词~~ 已于 2026-12-03 完成：统一为 `Surface`，只改结构和命名 | 多处 |
+| 6 | ~~同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词~~ 已于 2026-12-03 完成（#116）：统一为 `Surface` 加 `mode`，只改结构和命名。剩下的：聊天回答和面板的记录（`ConversationSurface`、`Panel`）各自复制 `ui`、`watch`、`shows`，而不是持有一个 `Surface` | `surface-panels.ts`、`ui/workspace.ts` |
 
 ## data model
 
@@ -26,7 +26,7 @@
 
 | # | 问题 |
 |---|---|
-| 1 | 每个打开面板的查询和完整 Express 每轮、每个 round 都重发；每面板一行，`change` 点名时再给 source 即可 |
+| 1 | 每个打开面板的查询和完整 Express 每轮、每个 round 都重发；每面板一行，`change` 点名时再给 surface 即可 |
 | 2 | 面板用三种形状说了三遍（`panels`、`closed`、`changeable`）；可合成一个 surface 列表 |
 | 3 | 之前的结果不带列，之前轮次的查询回复也不重放：绑定旧结果的列靠猜，多花一轮 |
 | 4 | 只有 surface 没有句子的回答，在历史里什么都不留 |

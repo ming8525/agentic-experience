@@ -7,6 +7,8 @@
 
 规则和不变量以 `AGENTS.md` 为准，结构以 `ARCHITECTURE.md` 为准；这里是讲解，不是规范。
 
+在浏览器里读：`pnpm concepts`，把所有页面打包成 `index.html` 并打开。
+
 ## 产品
 
 | 页 | 内容 |
@@ -23,17 +25,17 @@
 | [Agents](tech/02-agents.zh.md) | 三个 agent；一轮的流程；系统提示词；每轮消息 |
 | [Map session 与结果句柄](tech/03-map-session.zh.md) | 工具；`r1`…；句柄→条件；六条地图规则 |
 | [Surface 与 data model](tech/04-surface-data-model.zh.md) | Host 映射；列；绑定；`send_ui` 检查；例子 |
-| [面板与布局](tech/05-panels-and-layout.zh.md) | `place`、`change`、`refreshOn`、`arrangePanels`；布局是唯一真相 |
-| [Widget 与 source kernel](tech/06-widget-source.zh.md) | widget 的组成；打开；widget agent；度量建议 |
+| [面板与布局](tech/05-panels-and-layout.zh.md) | `place`、`change`、`watch`、`arrangePanels`；slice 与 live；布局是唯一真相 |
+| [Surface 与 surface kernel](tech/06-surface-kernel.zh.md) | Surface 与 saved surface 的组成；打开；author agent；度量建议 |
 
 ## 设计讨论
 
 | 页 | 内容 |
 |---|---|
-| [已决定的设计（尚未实现）](decided-design.zh.md) | 统一的 Surface、聊天与工作区、句柄语法、列映射；分产品与技术两节 |
+| [已决定的设计](decided-design.zh.md) | 统一的 Surface（已实现）、聊天与工作区、句柄语法、列映射；每项标明是否已实现 |
 | [问答](faq.zh.md) | 讨论中值得保留的问题，每条标明产品或技术 |
 | [待评估问题](open-issues.zh.md) | 代码与已决定设计之间的差距 |
 
 术语对照：Host = 我们的代码（页面、session、检查）；模型 = LLM；dock / sidebar / launcher 是产品名，代码与存储格式里仍叫 `pane` / `edges` / `controllers`。
 
-2026-12-03 起，回答、面板和 widget 统一为 `Surface`：widget 改称 saved surface（`SavedSurface`，存于 `surfaces`），source 改称 surface，`queries`/`args` 改为 `data`/`query`，`follows` 和 `place.refreshOn` 改为 `watch`，`"filter"` 改为 `"layerFilter"`，source kernel 改称 surface kernel（`surface-kernel.ts`），widget agent 改称 author agent。技术各页仍用改名前的名字。
+2026-12-03 起（#116），回答、面板和 widget 统一为 `Surface`，各页已用新名字。旧名对照：widget → saved surface（`SavedSurface`，存于 `surfaces`）；source → surface；`queries`/`args` → `data`/`query`；`follows`、`place.refreshOn` → `watch`；`"filter"` → `"layerFilter"`；source kernel（`source.ts`）→ surface kernel（`surface-kernel.ts`）；widget agent → author agent；`send_ui` 的 `widget` → `saved`；`draftWidget`/`arrangeWidgets`/`removeWidget` → `draftSurface`/`arrangeSurfaces`/`removeSurface`；`Answer` → `ConversationSurface`，`WorkspacePanel` → `Panel`，`TurnSurface` → `SurfaceRenderer`。

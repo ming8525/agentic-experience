@@ -1,6 +1,6 @@
 # 问答
 
-设计评审中值得保留的问题。每条标明【产品】或【技术】。
+设计评审中值得保留的问题。每条标明【产品】或【技术】。问题按当时的说法保留，答案用 2026-12-03 改名后的名字（widget → saved surface，widget agent → author agent，refreshOn → watch）。
 
 ### 【技术】surface 的 data model 只能引用地图数据吗？
 
@@ -20,11 +20,11 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【产品】【技术】绑定查询的 surface 和 widget 有本质区别吗？
 
-没有。两者都是「查询 + Express」，区别只在：是否会重新计算（slice / live），以及是否通过持久化关卡。所以统一成一个 Surface 加 `mode`，持久化是模型输出之外的关卡。
+没有。两者都是「查询 + Express」，区别只在：是否会重新计算（slice / live），以及是否通过持久化关卡。所以统一成一个 Surface 加 `mode`，持久化是模型输出之外的关卡。已实现（#116）：widget 现在是 `SavedSurface`。
 
-### 【技术】live 和 refreshOn 是一回事吗？
+### 【技术】live 和 refreshOn（现在的 `watch`）是一回事吗？
 
-不是。live 是「会被重新计算」（watch 触发、模型修改、重新打开都会）；refreshOn（决定后叫 `watch`）只是其中一种触发方式。
+不是。live 是「会被重新计算」（watch 触发、模型修改、重新打开都会）；`watch` 只是其中一种触发方式。
 
 ### 【产品】聊天里能有可操作的控件吗？
 
@@ -32,11 +32,11 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【技术】app 里只有一个 map agent 吗？它会调用 widget agent 吗？
 
-运行时只有 answer agent（即 map agent），不调用 widget agent。widget agent 只由 builder 的 `draftWidget` 调用。打开 widget 不需要模型。原因见 [Agents](tech/02-agents.zh.md)。
+运行时只有 answer agent（即 map agent），不调用 author agent（原 widget agent）。author agent 只由 builder 的 `draftSurface` 调用。打开 saved surface 不需要模型。原因见 [Agents](tech/02-agents.zh.md)。
 
 ### 【技术】按最新的 Surface 定义，还需要 widget agent 吗？
 
-需要它做的事（隔离上下文、still session、为持久化关卡而写），但不需要它作为独立概念：它是 app agent 的 author run。
+需要它做的事（隔离上下文、still session、为持久化关卡而写），但不需要它作为独立概念：它是 app agent 的 author run。目前只改了名（author agent），还是独立的 agent。
 
 ### 【技术】用户每问一句，agent 知道的所有状态都发给模型吗？
 

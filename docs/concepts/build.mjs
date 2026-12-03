@@ -1,7 +1,8 @@
 // Builds index.html: every page of this directory in one file that opens from disk, with no server and no network.
 // The Markdown is inlined and rendered in the page by `marked`, inlined from node_modules (a dependency of @arcgis/core).
-// Run after editing a page: node docs/concepts/build.mjs
+// Run after editing a page: node docs/concepts/build.mjs; `pnpm concepts` builds it and opens it in the browser (--open).
 
+import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +18,7 @@ const GROUPS = [
     title: "技术",
     pages: [
       "tech/01-architecture.zh.md", "tech/02-agents.zh.md", "tech/03-map-session.zh.md", "tech/04-surface-data-model.zh.md",
-      "tech/05-panels-and-layout.zh.md", "tech/06-widget-source.zh.md",
+      "tech/05-panels-and-layout.zh.md", "tech/06-surface-kernel.zh.md",
     ],
   },
   { title: "设计讨论", pages: ["decided-design.zh.md", "faq.zh.md", "open-issues.zh.md"] },
@@ -109,5 +110,16 @@ const html = `<!doctype html>
 </html>
 `;
 
-writeFileSync(join(here, "index.html"), html);
+const out = join(here, "index.html");
+writeFileSync(out, html);
 console.log(`docs/concepts/index.html: ${Object.keys(pages).length} pages`);
+
+/** The command that opens a file in the default browser, on this platform. */
+const OPENER = { darwin: ["open", [out]], win32: ["cmd", ["/c", "start", "", out]] }[process.platform] ?? ["xdg-open", [out]];
+
+if (process.argv.includes("--open")) {
+  const [command, args] = OPENER;
+  spawn(command, args, { detached: true, stdio: "ignore" })
+    .on("error", () => console.log(`Could not open a browser: open ${out} by hand.`))
+    .unref();
+}

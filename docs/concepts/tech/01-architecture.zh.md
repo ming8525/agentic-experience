@@ -8,9 +8,9 @@ Host（我们的代码）持有数据、状态和规则；模型只决定调哪�
 |---|---|
 | `map` | 地图能力：`port.ts` 地图接口；`session.ts` 工具、点击动作、结果库、每轮的地图状态；`arcgis/` 是唯一使用 SDK 的地方 |
 | `a2ui` | 官方 A2UI v1.0 的唯一入口：catalog、`send_ui`（Express 编译与检查）、surface、图表、Table、Filter |
-| `app-agent` | 两个 app agent（`map-agent.ts`、`widget-agent.ts`）、提示词、共享 harness `surface-turn.ts`、source kernel `source.ts`、检查；没有页面 |
-| `runtime` | 运行中的 app：`chat-runner`、`answer-panels`、`conversation-widgets`、`design-view`、工作区 |
-| `builder` | builder 页面与 builder agent（`writeApp`、`draftWidget` 等工具） |
+| `app-agent` | 两个 app agent（`map-agent.ts`、`author-agent.ts`）、提示词、共享 harness `surface-turn.ts`、surface kernel `surface-kernel.ts`、检查；没有页面 |
+| `runtime` | 运行中的 app：`chat-runner`、`surface-panels`、`saved-surfaces`、`design-view`、工作区 |
+| `builder` | builder 页面与 builder agent（`writeApp`、`draftSurface` 等工具） |
 | `definition` | app definition 的类型、校验（`parseDefinition`、`checkLayout`）、存储 |
 | `chat` | transcript 与 `ChatView`，app 和 builder 共用 |
 | `core` | 模型传输、tool loop（`createTurnAgent`）、用量统计 |
@@ -20,12 +20,12 @@ Host（我们的代码）持有数据、状态和规则；模型只决定调哪�
 
 ```
 builder ─→ runtime ─→ app-agent ─→ definition ─→ map, web ─→ core
-builder ─→ app-agent（生成 widgets）；app-agent ─→ a2ui, chat
+builder ─→ app-agent（生成 saved surfaces）；app-agent ─→ a2ui, chat
 ```
 
 - 只有 `map/src/arcgis/` 引用 `@arcgis/core`；只有 `a2ui` 引用 `@a2ui/*`。
 - runtime 从不引用 builder；builder 只从 runtime 取 app 的页面。
-- 只有 `source.ts` 重新执行保存的查询、读取结果是怎么问的、重新编号查询、生成 `Widget`。
+- 只有 `surface-kernel.ts` 重新执行保存的查询、读取结果是怎么问的、重新编号查询、生成 `SavedSurface`。
 
 ## Host 与模型的分工
 
@@ -34,7 +34,7 @@ builder ─→ app-agent（生成 widgets）；app-agent ─→ a2ui, chat
 | 调哪个地图工具、用什么参数 | 结果的 id（`r1`…）、列、data model 的内容 |
 | Express UI：组件树、标题、标签、一句解读 | 检查并拒绝不合格的 surface，说明原因让模型修复 |
 | 放进聊天还是面板（`place`）、key、title | 句柄解析成的条件；点击动作直接执行 |
-| 用句子回答 | 布局；打开 widget；选中标记与 Filter 状态；「保留条件」说明 |
+| 用句子回答 | 布局；打开 saved surface；选中标记与 Filter 状态；「保留条件」说明 |
 
 ## 核心原则（`AGENTS.md`）
 
