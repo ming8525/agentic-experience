@@ -19,6 +19,7 @@
  */
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { checkApi } from "@agentic-workspace/a2ui/check.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
@@ -96,20 +97,22 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
-   * The tables and filter controls of an answer that show a result's rows, by the
-   * index of the result among those it binds: each marks the rows the map has
-   * chosen (`MapSession.chosenRows`).
+   * The tables, filter controls and row checkboxes of an answer that show a result's rows, by the index of the result
+   * among those it binds: each marks the rows the map has chosen (`MapSession.chosenRows`). A checkbox is given its
+   * result's selection when its surface is accepted (`row-check.ts`).
    */
   function selectable(messages: readonly AgentToRendererMessage[], shows: readonly string[]) {
     return componentsOf(messages).flatMap((component) => {
-      const property = component.component === tableApi.name ? "rows" : component.component === filterApi.name ? "options" : undefined;
+      const [property, part] = component.component === tableApi.name ? ["rows", "rows"]
+        : component.component === filterApi.name ? ["options", "rows"]
+        : component.component === checkApi.name ? ["selected", "selected"] : [];
       const path = property && boundPath(component, property);
-      const index = path ? shows.findIndex((id) => path === resultPath(id, "rows")) : -1;
+      const index = path ? shows.findIndex((id) => path === resultPath(id, part!)) : -1;
       return index >= 0 ? [{ component, index }] : [];
     });
   }
 
-  /** Marks in a panel's tables and filter controls the rows the map has chosen now. */
+  /** Marks in a panel's tables, filter controls and row checkboxes the rows the map has chosen now. */
   function markSelection(key: string): void {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     const answer = panel && answers.get(panel.from);

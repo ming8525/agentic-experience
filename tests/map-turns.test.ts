@@ -151,7 +151,7 @@ test("binding a result the conversation does not hold, or anything but results, 
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
   assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
-  assert.match(model.seen[3]!, /Use one of zoomTo, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
+  assert.match(model.seen[3]!, /Use one of zoomTo, selectFeatures, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
   assert.equal(surfaces.length, 1);
   assert.ok(surfaces[0]!.nodes().some((node) => node["text"] === "2015 年的抢劫案"));
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
@@ -696,6 +696,53 @@ test("a table panel placed to refresh on the view asks again when the view comes
   assert.deepEqual(selected(panel!), [0], "feature 4 is still the one selected");
   assert.deepEqual(workspace.getState().panels[0]!.shows, ["r4"]);
   assert.equal((table(chat!)["rows"] as unknown[]).length, 2, "the chat's answer is what it was answered with");
+});
+
+test("a row's checkbox is the map's selection: checked while the row's feature is selected, whoever selected it; a click adds the feature or takes it out, with no model; one in the chat, outside a template over feature rows or given what the app sets is refused", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const list = (check: string, place = true): ScriptStep => ({
+    calls: "send_ui",
+    args: {
+      ui: `item = ListItem(leading=${check}, title=$Primary_Ty)\nroot = List(_template($/results/r1/rows, item))`,
+      ...(place ? { place: { key: "robberies", title: "抢劫案" } } : {}),
+    },
+  });
+  const { runner, map, model, session, surfaces } = setup([
+    { calls: "queryFeatures", args: { ...(ROBBERIES as { readonly args: Record<string, unknown> }).args, select: "none" } },
+    list("Check()", false),
+    list("Check(selected=[0])"),
+    list("Check()"),
+  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  await runner.ask("2015 年的抢劫案");
+  // An answer in the chat never changes, so it could not show a click.
+  assert.match(model.seen[2]!, /Check\(\) shows the map's selection, which only a workspace panel follows: give place \{key, title\}/);
+  assert.match(model.seen[3]!, /a check sets selected, which the app sets/);
+  assert.throws(() => answerSendUi(catalog, session.results).parse({ ui: "root = Column([Check()])" }, "check"), /is not in a template over a result's feature rows/);
+
+  const panel = surfaces.at(-1)!;
+  const checks = () => panel.nodes().filter((node) => node["type"] === "Check");
+  const checked = () => checks().map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
+  assert.deepEqual(checked(), [false, false], "the query left the selection as it was");
+  // Selected on the map: the panel's box follows.
+  map.click({ layerId: "crimes", objectId: 9 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(checked(), [false, true]);
+
+  // A click adds its row's feature to the selection, with no model; on a checked box it takes it out.
+  const calls = model.calls;
+  const click = async (index: number) => {
+    const node = checks()[index]!;
+    await panel.clickCheck(String(node["componentId"]), String(node["dataPath"]));
+    const action = panel.actions.at(-1)!;
+    await runner.click(action.name, action.context, action.surfaceId);
+    return [action.name, action.context];
+  };
+  assert.deepEqual(await click(0), ["selectFeatures", { how: "add", layer: "crimes", objectId: 4 }]);
+  assert.deepEqual([checked(), session.selection()[0]!.objectIds], [[true, true], [9, 4]]);
+  assert.deepEqual(await click(1), ["selectFeatures", { how: "remove", layer: "crimes", objectId: 9 }]);
+  assert.deepEqual([checked(), session.selection()[0]!.objectIds], [[true, false], [4]]);
+  assert.equal(model.calls, calls, "a click is not a turn");
+  assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the click; the chat is not told it");
 });
 
 test("a filter control chooses which group of a breakdown the map draws, by what the app gives it, and in a panel marks the group the filter is set to or all, whoever set it", async () => {

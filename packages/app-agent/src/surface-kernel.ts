@@ -36,7 +36,6 @@ import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface,
 import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
-import { withFilterActions } from "./filter-control.js";
 import { boundResults } from "./result-bindings.js";
 
 export type { Surface, SurfaceData };
@@ -295,7 +294,7 @@ export async function openSurface(surface: Surface, { session, sendUi, surfaceId
   if (stray) throw new Error(`the surface binds ${stray}, which none of its data makes: bind ${ids.join(", ")}, its data in order`);
   const unrefreshable = watchProblem(surface.watch, messages, session.results, "watch", watchKept);
   if (unrefreshable) throw new Error(unrefreshable);
-  return { ui, messages: withFilterActions(messages, session.results), shows: boundResults(messages) };
+  return { ui, messages, shows: boundResults(messages) };
 }
 
 /** A change to a surface: new queries for some of its data, new Express, or both; naming its data by their ids, or by the handles it is held under. */

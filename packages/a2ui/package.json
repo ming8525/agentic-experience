@@ -13,6 +13,7 @@
     "./VegaChart.js": "./src/VegaChart.tsx",
     "./TableView.js": "./src/TableView.tsx",
     "./FilterView.js": "./src/FilterView.tsx",
+    "./CheckView.js": "./src/CheckView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

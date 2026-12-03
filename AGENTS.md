@@ -72,7 +72,12 @@ Checked by `tests/map-turns.test.ts` unless named.
 - The Host owns the data model, which holds only the session's results; a surface that writes it or
   binds a result the conversation lacks is refused (also `tests/map-agent.test.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
-  `unfiltered`, or `Table.selected`, is refused (`a2ui/src/filter.ts`, `a2ui/src/table.ts`).
+  `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
+  `a2ui/src/table.ts`, `a2ui/src/check.ts`).
+- A row's Check is the map's selection: it stands only in a template over a result's feature rows and only in a
+  workspace panel, as a chat answer never changes; it is checked while its row's feature is selected, whoever selected it,
+  and a click adds the feature or takes it out (`selectFeatures`) with no model. It is not A2UI's CheckBox, which would
+  write the data model (`app-agent/src/row-check.ts`; also `e2e/tests/conversation.spec.ts`).
 - Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
   put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
   `tests/builder-agent.test.ts`; others no check yet).
@@ -130,7 +135,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 ### The map
 
-- In a conversation the map changes only through tools, the four click actions (`zoomTo`,
+- In a conversation the map changes only through tools, the click actions (`MAP_ACTIONS`: `zoomTo`, `selectFeatures`,
   `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's
   hand; the model learns of changes only from tool replies and each turn's map state. The Host
   resets it between conversations (`runtime/src/app-stage.ts`); an ended turn changes nothing more
@@ -138,9 +143,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   yet).
 - A layer's web-map definition expression scopes every query and is never cleared
   (`e2e/tests/conversation.spec.ts`).
-- The map has one selection, whoever makes it: the user's click, a button, a model's tool all change it through the
+- The map has one selection, whoever makes it: the user's click, a button, a row's Check, a model's tool all change it through the
   session's `select`, as asked (replace, add, remove, clear), and the reply says what it held before. The SDK's
-  `selectionManager` draws it; a table marks it. Asking a result again or opening a saved surface never changes it
+  `selectionManager` draws it; a table and a row's Check mark it. Asking a result again or opening a saved surface never changes it
   (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
 
 ### Saved surfaces

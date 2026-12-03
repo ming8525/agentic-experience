@@ -16,6 +16,7 @@
 import { ComponentContext, getValue, NodeResolver, type Catalog, type ComponentApi, type ComponentNode } from "@a2ui/web_core/v1_0";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type ActionPayload, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
+import { clickCheck, isChecked } from "@agentic-workspace/a2ui/check.js";
 import { clickAll } from "@agentic-workspace/a2ui/filter.js";
 import { clickRow } from "@agentic-workspace/a2ui/table.js";
 
@@ -34,6 +35,8 @@ export interface HeadlessSurface {
   clickRow(componentId: string, index: number, property?: string, action?: string): Promise<void>;
   /** Clicks a filter's option for every group. */
   clickAll(componentId: string): Promise<void>;
+  /** Clicks the row checkbox whose component id and data scope match, as the page does: checked, it unselects. */
+  clickCheck(componentId: string, dataPath: string): Promise<void>;
   dispose(): void;
 }
 
@@ -112,6 +115,14 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
       const surface = answer.surface;
       if (!surface) throw new Error("no surface");
       return clickAll(new ComponentContext(surface, componentId));
+    },
+    clickCheck(componentId, dataPath) {
+      return withTree(async (root) => {
+        const match = flatten(root).find((node) => node.componentId === componentId && node.dataPath === dataPath);
+        if (!match || !answer.surface) throw new Error(`no node ${componentId} at ${dataPath}`);
+        const context = new ComponentContext(answer.surface, componentId, dataPath);
+        await clickCheck(context, isChecked(context, describe(match)["selected"]));
+      });
     },
     dispose: () => answer.dispose(),
   };

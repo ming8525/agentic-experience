@@ -93,7 +93,7 @@ interface Outcome {
 }
 
 /** The actions a generated button may run without asking the model. */
-export const MAP_ACTIONS = ["zoomTo", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
+export const MAP_ACTIONS = ["zoomTo", "selectFeatures", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
 export type MapActionName = (typeof MAP_ACTIONS)[number];
 
 export function isMapAction(name: string): name is MapActionName {
@@ -1702,6 +1702,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   const ACTIONS: Record<MapActionName, (args: Record<string, unknown>) => Promise<Outcome>> = {
     zoomTo,
+    selectFeatures,
     setLayerFilter: setFilter,
     clearLayerFilter: clearFilter,
     setLayerVisibility: setVisibility,
@@ -1756,7 +1757,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         setLayerFilter: (args) => setFilter(args, earlier),
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),
-        selectFeatures,
+        selectFeatures: action("selectFeatures"),
         setLayerVisibility: action("setLayerVisibility"),
         openMapTool,
         findPlace,

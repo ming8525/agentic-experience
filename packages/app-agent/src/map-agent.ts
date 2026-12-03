@@ -32,6 +32,7 @@ import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-
 import { watchProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSurface, type TurnLayout } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
+import { drawsCheck } from "./row-check.js";
 import { deriveSurface, openSurface } from "./surface-kernel.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
@@ -314,8 +315,15 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       // Only while the page has a workspace to show the change in.
       const panels = turn.workspace !== undefined ? turn.panels ?? [] : [];
       // Words and choices stay in the chat, and so does everything while the page has no workspace.
-      const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) =>
-        place && turn.workspace !== undefined && boundResults(messages).length > 0 ? { place } : {};
+      const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) => {
+        if (place && turn.workspace !== undefined && boundResults(messages).length > 0) return { place };
+        // A row's checkbox shows the map's selection, which only a panel follows: an answer in the chat never changes.
+        if (drawsCheck(messages)) {
+          throw new Error(turn.workspace === undefined ? "Check() shows the map's selection, which only a workspace panel follows, and this page has none: leave Check out"
+            : "Check() shows the map's selection, which only a workspace panel follows: give place {key, title} to set the surface out as a panel, or leave Check out");
+        }
+        return {};
+      };
 
       /** An answer: the surface the call writes, and the panel it asks for. */
       async function answered(args: unknown) {

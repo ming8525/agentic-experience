@@ -7,6 +7,7 @@
 
 import { arcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
 import { inLocale } from "@agentic-workspace/a2ui/catalog.js";
+import { check } from "@agentic-workspace/a2ui/CheckView.js";
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { filter } from "@agentic-workspace/a2ui/FilterView.js";
@@ -22,6 +23,6 @@ import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 const ARCADE = arcadeEngine(compileArcade);
 
 export function pageCatalog(catalogs: readonly AppCatalogName[] = []) {
-  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, iconButton(MAP_ICONS), vegaChart], ARCADE);
+  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, check, iconButton(MAP_ICONS), vegaChart], ARCADE);
   return { catalog, drawn: inLocale(catalog.catalog, navigator.language) };
 }

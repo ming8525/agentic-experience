@@ -33,6 +33,17 @@ export type CompiledArcade =
   }
   | { readonly error: string };
 
+/** What a property set by `arcade(...)` takes: told to the model, and held to on each row. */
+export interface ArcadeValue {
+  /** What it sets, as the model is told: "a tone". */
+  readonly sets: string;
+  /** The values it takes, as a refusal names them. */
+  readonly takes: string;
+  /** An expression giving one, its column and number left to the model. */
+  readonly example: string;
+  accepts(value: unknown): boolean;
+}
+
 export interface ArcadeEngine {
   /** Compiles an expression, once: a later call gets the same. */
   compile(expression: string): Promise<CompiledArcade>;

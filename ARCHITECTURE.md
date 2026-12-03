@@ -65,7 +65,7 @@ One turn:
 5. The runner makes this turn's surface: the model's components, with the results they bind (this turn's or earlier ones) as the data model, written as one message.
 
 Clicking a button in a surface:
-- `zoomTo`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
+- `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
   These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, focus).
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.
@@ -185,10 +185,14 @@ only results queried with `spatial.view` are accepted. A panel has one refresh a
 A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
 Selection: the map has one, a set of features per layer (`MapSession.selection`), held by the session and drawn by the SDK's
 `view.selectionManager` through the port. Whoever changes it goes through the session's `select`: the user's click on a feature replaces it and
-a click on empty map clears it; a button's zoomTo replaces it; the model's `queryFeatures` and `zoomTo` replace it with what they found, or add
+a click on empty map clears it; a button's zoomTo replaces it; a row's Check adds its feature or takes it out; the model's `queryFeatures` and `zoomTo` replace it with what they found, or add
 to it or leave it (`select`), and `selectFeatures` replaces, adds, removes or clears by object ids, a row or a result. Each reply says what the
 selection held before. A query asked again by the Host (a panel's refresh, a saved surface opening) never changes it. When a panel is set out, the Host gives its tables and Filter controls that bind a result's rows a `selected` binding
 (`/results/<id>/selected`, never written by the model) and marks the matching rows when the selection or the filter changes (a table also scrolls them into view); the chat's answers do not change.
+A row's checkbox (`Check()`, `a2ui/src/check.ts`) is that selection a row at a time: the model places it in a List template over a feature result's rows,
+and once the surface is accepted the Host gives it the same `selected` binding and its clicks, `selectFeatures` adding or removing the row's feature
+(`app-agent/src/row-check.ts`, through `send_ui`'s `complete`, which also gives a Filter its clicks). It is refused in an answer that stays in the chat,
+which never changes and so could not show a click. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.

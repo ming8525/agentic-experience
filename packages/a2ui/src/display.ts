@@ -6,7 +6,7 @@
  * Markdown, which a page may not render (ours does not: nothing a model
  * writes becomes HTML). With Text alone an answer can only stack lines, so a
  * label and its value end up one string ("Case: HY288269") and a heading is
- * one more line of body text. These four keep a label apart from its value
+ * one more line of body text. These keep a label apart from its value
  * and give an answer a hierarchy, and they compose like any component —
  * in a Row, a Column, a List template.
  *
@@ -14,6 +14,7 @@
  * draws (`DisplayComponents.tsx`). Every look is the page's, through `--a2ui-*`.
  */
 
+import type { ArcadeValue } from "./arcade.js";
 import type { CatalogPart } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
 import { listItem, listItemApi } from "./list-item.js";
@@ -62,16 +63,35 @@ export const badgeApi = {
 
 export const DISPLAY_APIS = [headingApi, fieldApi, statApi, badgeApi];
 
-/** The properties that take a tone, by component, as a surface is once its macros are expanded. */
-export const TONED: Readonly<Record<string, readonly string[]>> = Object.fromEntries(DISPLAY_APIS.map((api) => [api.name, ["tone"]]));
+/** A tone, as `arcade(...)` gives one. */
+export const TONE: ArcadeValue = {
+  sets: "a tone",
+  takes: `one of ${TONES.join(", ")}`,
+  example: `IIf($feature.<column> > <number>, '${TONES.at(-1)}', '${TONES[0]}')`,
+  accepts: (value) => (TONES as readonly unknown[]).includes(value),
+};
 
-/** Where a tone is set, as the model writes it: each component with one, and each of ListItem's that becomes one. */
-export const TONE_PLACES: readonly string[] = [
-  ...DISPLAY_APIS.map((api) => api.name),
-  ...Object.keys(listItemApi.schema.shape).filter((key) => key.endsWith("Tone")).map((key) => `ListItem's ${key}`),
-];
+/** The properties `arcade(...)` may set, by component, as a surface is once its macros are expanded, and what each takes. */
+export const ARCADE_VALUES: Readonly<Record<string, Readonly<Record<string, ArcadeValue>>>> = {
+  ...Object.fromEntries(DISPLAY_APIS.map((api) => [api.name, { tone: TONE }])),
+};
 
-/** The four and the macros built on them, as a part any app's catalog may add (`composeCatalog`). */
+/** Where `arcade(...)` stands, as the model writes it, for each value it gives: each component's property, and ListItem's tones. */
+export const ARCADE_PLACES: readonly { readonly value: ArcadeValue; readonly places: readonly string[] }[] = [TONE].map((value) => ({
+  value,
+  places: [
+    ...Object.entries(ARCADE_VALUES).flatMap(([component, properties]) => Object.entries(properties)
+      .flatMap(([property, takes]) => (takes === value ? [`${component}'s ${property}`] : []))),
+    ...(value === TONE ? Object.keys(listItemApi.schema.shape).filter((key) => key.endsWith("Tone")).map((key) => `ListItem's ${key}`) : []),
+  ],
+}));
+
+/** What `arcade(...)` may set, each where it stands, with what it gives and an expression that does. */
+export const ARCADE_USES = ARCADE_PLACES
+  .map(({ value, places }) => `${value.sets} (${places.join(", ")}), giving ${value.takes}, as in ${value.example}`)
+  .join("; or ");
+
+/** These and the macros built on them, as a part any app's catalog may add (`composeCatalog`). */
 export const DISPLAY: CatalogPart = {
   components: DISPLAY_APIS,
   macros: [listItem],
