@@ -62,7 +62,7 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   // The map's tools and the send tool, and nothing the harness adds. Forcing the send tool would end composition: a second query whose
   // argument comes out of the first could never be made.
   assert.deepEqual([...model.boundTools].sort(), [
-    "clearLayerFilter", "getFieldValues", "openMapTool", "queryFeatures", "selectFeatures", "send_ui", "setLayerFilter", "setLayerVisibility", "zoomTo",
+    "clearLayerFilter", "getFieldValues", "queryFeatures", "selectFeatures", "send_ui", "setLayerFilter", "setLayerVisibility", "zoomTo",
   ]);
   assert.deepEqual(model.toolChoices.filter((choice) => choice !== undefined), []);
   // Our system prompt, every round, and nothing the harness adds to it.

@@ -7,7 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
-import type { Condition, LayerInfo, MapCornerTool, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, LayerInfo, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -38,11 +38,10 @@ export interface FakeMap extends MapPort {
   /** Thrown by the next query, once. */
   failNext: Error | null;
   filters: Map<string, Condition>;
-  /** Layers hidden in the layer list. */
+  /** Layers hidden. */
   hidden: Set<string>;
-  /** Groups hidden in the layer list, each with the layers it holds. */
+  /** Groups hidden, each with the layers it holds. */
   hiddenGroups: Map<string, readonly string[]>;
-  tool: MapCornerTool | null;
   queries(): PortQuery[];
   /** The view comes to rest on `extent`, as a pan would leave it. */
   moveView(extent: ViewExtent): void;
@@ -79,7 +78,6 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     filters: new Map(),
     hidden: new Set(),
     hiddenGroups: new Map(),
-    tool: null,
     queries: () => calls.filter((call) => call.method === "query").map((call) => call.args[1] as PortQuery),
     async query(layerId, query) {
       calls.push({ method: "query", args: [layerId, query] });
@@ -114,10 +112,6 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       }
       fake.hidden.delete(layerId);
       for (const [group, held] of fake.hiddenGroups) if (held.includes(layerId)) fake.hiddenGroups.delete(group);
-    },
-    openedTool: () => fake.tool,
-    openTool(tool) {
-      fake.tool = tool;
     },
     onFeatureClick(listener) {
       clickListeners.add(listener);
@@ -157,7 +151,6 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       fake.filters.clear();
       fake.hidden.clear();
       fake.hiddenGroups.clear();
-      fake.tool = null;
       extent = VIEW_EXTENT;
     },
   };

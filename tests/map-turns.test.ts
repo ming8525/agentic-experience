@@ -886,7 +886,7 @@ test("a surface is made by the author agent in one call, its queries asked with 
   const outcome = await author.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
-  assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"].includes(name)), false);
+  assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "findPlace"].includes(name)), false);
   assert.equal(map.calls.some((call) => call.method === "goTo" || call.method === "select"), false);
   // What would be true only today is refused, each with what to do, and repaired in the run.
   const told = model.seen.join("\n");

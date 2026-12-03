@@ -750,53 +750,46 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a layer is hidden by the user's hand, by a tool or by an answer's button without the model, the next turn told so; a tool opens the map's legend, within the map; one open leaves the keyboard to the chat", async ({ page }) => {
+test("a layer is hidden by a tool or by an answer's button without the model, the next turn told so; Home brings the map back to where it opened, without the model", async ({ page }) => {
   const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
   const stubs = await openMap(page, { model: [
-    { say: "It is hidden." },
-    { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: true } }, { call: "openMapTool", args: { tool: "legend" } }, HIDE,
+    { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: false } }, { say: "It is hidden." },
+    { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: true } }, HIDE,
     { say: "Hidden again." },
-    { call: "openMapTool", args: { tool: "layers" } }, { say: "The layer list is open." },
-    { say: "Sent with Enter." },
+    { say: "Back home." },
   ] });
-  await page.getByRole("button", { name: "Layers" }).click();
-  await page.getByRole("button", { name: "Hide ChicagoCr" }).click();
-  expect(stubs.modelRequests).toHaveLength(0);
-  await ask(page, "Where did the cases go?");
-  await expect(page.getByText("It is hidden.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Hidden, so nothing of them is drawn");
+  // The map draws only its zoom and Home: its corners are the workspace's.
+  await expect(page.locator(".esri-ui arcgis-home")).toHaveCount(1);
+  await expect(page.locator("arcgis-expand, arcgis-legend, arcgis-layer-list")).toHaveCount(0);
+  await expect(page.getByText("Powered by Esri")).toBeVisible();
 
-  await page.setViewportSize({ width: 640, height: 420 });
-  await ask(page, "Show them, and the legend.");
+  await ask(page, "Hide the cases.");
+  await expect(page.getByText("It is hidden.")).toBeVisible();
+  await ask(page, "Show them.");
   await expect(page.getByText("It is shown.")).toBeVisible();
-  expect(stubs.modelRequests[2]!.body.input.some((item) => item["type"] === "function_call_output" && String(item["output"]).includes('Shown: "ChicagoCr".'))).toBe(true);
-  await expect(page.locator("arcgis-expand[expanded] arcgis-legend")).toHaveCount(1);
-  // It opens within the map, not over the page beside it.
-  const [legend, map] = await Promise.all([page.locator("arcgis-legend").boundingBox(), page.locator(".esri-view").first().boundingBox()]);
-  expect(legend!.x >= map!.x && legend!.y >= map!.y && legend!.x + legend!.width <= map!.x + map!.width && legend!.y + legend!.height <= map!.y + map!.height).toBe(true);
+  expect(stubs.modelRequests[3]!.body.input.some((item) => item["type"] === "function_call_output" && String(item["output"]).includes('Shown: "ChicagoCr".'))).toBe(true);
   const requests = stubs.modelRequests.length;
   await page.getByRole("button", { name: "Hide the cases" }).click();
-  await expect(page.getByText('Hidden: "ChicagoCr".')).toBeVisible();
+  await expect(page.locator(".chat-note", { hasText: 'Hidden: "ChicagoCr".' })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(requests);
 
   await ask(page, "And now?");
   await expect(page.getByText("Hidden again.")).toBeVisible();
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
   expect(told).toContain("Hidden, so nothing of them is drawn");
-  expect(told).toContain("Open in the map's corner: its legend.");
 
-  // A tool the model opens does not take the keyboard: the next question is typed and sent with Enter.
-  const opened = page.evaluate(() => new Promise((resolve) => document.addEventListener("calcitePopoverOpen", resolve, { once: true })));
-  await ask(page, "And the layer list?");
-  await expect(page.getByText("The layer list is open.")).toBeVisible();
-  // A trapping tool takes the focus ~0.1 s after it opens; give it the time to.
-  await opened;
-  await page.waitForTimeout(500);
-  const box = page.getByRole("textbox", { name: "Ask about this map" });
-  await box.fill("Is it open?");
-  await box.press("Enter");
-  await expect(page.getByText("Sent with Enter.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests.at(-1)!.body.input)).toContain("Open in the map's corner: its layer list.");
+  const viewOf = (input: unknown) => /Map view: extent \[[^\]]+\]/.exec(JSON.stringify(input))?.[0];
+  const opened = viewOf(stubs.modelRequests[0]!.body.input);
+  expect(opened).toBeTruthy();
+  await page.locator(".esri-ui").getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => page.evaluate(() => document.querySelector(".esri-view")?.getAttribute("aria-busy") ?? "")).not.toBe("true");
+  await page.locator("arcgis-home").getByRole("button").click();
+  await page.waitForTimeout(1000);
+  const before = stubs.modelRequests.length;
+  await ask(page, "Where is the map?");
+  await expect(page.getByText("Back home.")).toBeVisible();
+  expect(before, "Home asks no model").toBe(requests + 1);
+  expect(viewOf(stubs.modelRequests.at(-1)!.body.input)).toBe(opened);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {
@@ -1162,10 +1155,6 @@ test("a pane shares its area among its panels, always showing one, switched by i
   const before = (await map.boundingBox())!;
   await controller.getByRole("button", { name: "Types on the map" }).hover();
   await expect(page.getByRole("tooltip", { name: "Types on the map" })).toBeVisible();
-  // Clear of the map's own buttons, which it does not look like.
-  const mapButton = (await page.locator("arcgis-expand").first().boundingBox())!;
-  const bar = (await controller.boundingBox())!;
-  expect(mapButton.x - (bar.x + bar.width), "a clear gap before the map's buttons").toBeGreaterThanOrEqual(24);
   await controller.getByRole("button", { name: "Types on the map" }).click();
   await expect(over).toHaveCount(1);
   await expect(over).toHaveAccessibleName("Types on the map");
@@ -1284,7 +1273,7 @@ test("edge panes run the app's full height, the left at its far left and the rig
   // Clear of the map's own controls and of the edge panes.
   const overlaps = (one: { x: number; y: number; width: number; height: number }, other: typeof one) =>
     one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
-  const own = await page.locator(".esri-ui .esri-component, arcgis-expand").evaluateAll((nodes) => nodes
+  const own = await page.locator(".esri-ui .esri-component").evaluateAll((nodes) => nodes
     .map((node) => node.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0)
     .map(({ x, y, width, height }) => ({ x, y, width, height })));
   expect(own.length).toBeGreaterThan(0);

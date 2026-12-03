@@ -5,7 +5,7 @@
  * No text here names a map (`tests/no-map-names.test.ts`).
  */
 
-import { MAP_CORNER_TOOLS, type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
+import { type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
 import { MAX_RESULT_ROWS } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
@@ -33,7 +33,7 @@ const SELECT_FOUND_SCHEMA = {
     + " features found the selection; add keeps what was selected and adds them; none leaves it as it is.",
 };
 
-export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "selectFeatures" | "setLayerVisibility" | "openMapTool" | "findPlace";
+export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "selectFeatures" | "setLayerVisibility" | "findPlace";
 
 /**
  * Whether a still session (`MapSessionOptions.still`) offers a tool: only what leaves the map as it is and needs
@@ -48,7 +48,6 @@ export const OFFERED_STILL: Readonly<Record<MapToolName, boolean>> = {
   zoomTo: false,
   selectFeatures: false,
   setLayerVisibility: false,
-  openMapTool: false,
   // A place found is the session's own: nothing asked later finds it again.
   findPlace: false,
 };
@@ -271,19 +270,6 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
           only: { type: "boolean", description: "With visible true: show these and hide every other layer, for \"show only …\"." },
         },
         required: ["layers", "visible"],
-      },
-    ),
-    contract(
-      "openMapTool",
-      "Open or close one of the map's own tools in its corner: its legend (what each symbol means) or its layer list"
-      + " (where the user shows and hides layers themselves). One is open at a time.",
-      {
-        type: "object",
-        properties: {
-          tool: { type: "string", enum: [...MAP_CORNER_TOOLS] },
-          open: { type: "boolean", description: "false closes it. Default true." },
-        },
-        required: ["tool"],
       },
     ),
     // Offered only where the portal names a geocoder.
