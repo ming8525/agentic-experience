@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Build the app for https://dev0027588.esri.com/agenticapp/ and publish it.
+# Build the app for https://dev0027588.esri.com/agentic-experience/ and publish it.
 #
-# Each upload is its own release; /var/www/apps/agenticapp, where nginx serves
+# Each upload is its own release; /var/www/apps/agentic-experience, where nginx serves
 # it from, is switched to it in one step, so a page never loads half of two builds.
 # Hashed assets are kept across releases: a page opened before a deploy loads
 # its chunks later (the map, a page first shown), and must still find them.
-# The nginx block (deploy/nginx-agenticapp.conf) lives in the VM's shared apps.conf, edited by hand;
+# The nginx block (deploy/nginx-agentic-experience.conf) lives in the VM's shared apps.conf, edited by hand;
 # this checks it is still there.
 #
 # DEPLOY_HOST is an ssh destination (default `dev0027588`, a ~/.ssh/config alias).
 set -euo pipefail
 
 HOST="${DEPLOY_HOST:-dev0027588}"
-BASE=/agenticapp/
+BASE=/agentic-experience/
 # The Portal app users sign in through (devext "AgenticAppClientID"); its redirect URIs must hold this site's callback.
 CLIENT_ID="${APP_CLIENT_ID:-FF4YSXkAZ7kenbyC}"
-RELEASES=/var/www/agenticapp/releases
-ASSETS=/var/www/agenticapp/assets
+RELEASES=/var/www/agentic-experience/releases
+ASSETS=/var/www/agentic-experience/assets
 ASSET_DAYS=30
-LIVE=/var/www/apps/agenticapp
+LIVE=/var/www/apps/agentic-experience
 KEEP=5
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASE="$(date +%Y%m%d-%H%M%S)-$(git -C "$REPO" rev-parse --short HEAD)"
@@ -42,8 +42,8 @@ find $ASSETS -type f -mtime +$ASSET_DAYS -delete
 cp -al $ASSETS $RELEASES/$RELEASE/assets
 ln -sfn $RELEASES/$RELEASE $LIVE.tmp && mv -T $LIVE.tmp $LIVE
 ls -1dt $RELEASES/* | tail -n +$((KEEP + 1)) | xargs -r rm -rf
-grep -q "location /agenticapp/ " /etc/nginx/sites-available/apps.conf \
-  || echo "WARNING: apps.conf has no /agenticapp/ block add deploy/nginx-agenticapp.conf to its HTTPS server, or reloading a page gives 404." >&2
+grep -q "location /agentic-experience/ " /etc/nginx/sites-available/apps.conf \
+  || echo "WARNING: apps.conf has no /agentic-experience/ block add deploy/nginx-agentic-experience.conf to its HTTPS server, or reloading a page gives 404." >&2
 EOF
 
 echo "Deployed $RELEASE to https://dev0027588.esri.com$BASE"

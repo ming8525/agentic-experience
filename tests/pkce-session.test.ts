@@ -131,11 +131,11 @@ test("the authorize URL is exact S256 PKCE, the token request is browser-direct,
   assert.ok(publicSnapshots.every(Object.isFrozen));
 
   // Served under a sub-path, the callback and every app path carry it; at the root, nothing changes.
-  assert.equal(withBase("/oauth-callback.html", "/agenticapp/"), "/agenticapp/oauth-callback.html");
-  assert.equal(withBase("/?app=x", "/agenticapp/"), "/agenticapp/?app=x");
+  assert.equal(withBase("/oauth-callback.html", "/agentic-experience/"), "/agentic-experience/oauth-callback.html");
+  assert.equal(withBase("/?app=x", "/agentic-experience/"), "/agentic-experience/?app=x");
   assert.equal(withBase("/build", "/"), "/build");
-  for (const [address, path] of [["/agenticapp/build", "/build"], ["/agenticapp/", "/"], ["/agenticapp", "/"], ["/agenticappx", "/agenticappx"]]) {
-    assert.equal(withoutBase(address, "/agenticapp/"), path, address);
+  for (const [address, path] of [["/agentic-experience/build", "/build"], ["/agentic-experience/", "/"], ["/agentic-experience", "/"], ["/agentic-experiencex", "/agentic-experiencex"]]) {
+    assert.equal(withoutBase(address, "/agentic-experience/"), path, address);
   }
   assert.equal(withoutBase("/build", "/"), "/build");
 });
