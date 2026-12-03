@@ -181,7 +181,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
       const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
-        const messages = withResults(outcome.surface, outcome.results);
+        const messages = withResults(outcome.surface, outcome.results, session.layersData());
         const view = options.createSurface();
         view.ingest(messages);
         surface = { id: surfaceId, view };

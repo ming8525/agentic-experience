@@ -79,7 +79,14 @@ have and reach for no data. Drawn, it runs again when its row changes. The theme
 
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
-them (`setLayerVisibility`, a tool and a click action). Between conversations (a new Live run, leaving Live) the Host
+them (`setLayerVisibility`, a tool and a click action, or a layer list's box).
+
+A layer list is composed, never a component: the map's layers sit in the data model at `/layers/rows` (`results.ts`), a row each with
+`layer`, `title`, `group` and `shown`, read from the port and asked by no query, so a saved surface keeps no query for them. The model
+writes a List over them with `Check()` in its template; once accepted, the Host gives that Check the layers shown and
+`setLayerVisibility` clicks (`row-check.ts`), as it gives one over feature rows the selection. A panel binding them is given them again
+whenever a layer or a group is shown or hidden, whoever did it (`MapPort.onVisibilityChange`, `surface-panels.ts`); a surface drawn once,
+as in the chat, is given the rows without which are shown, so its checks draw no box. Between conversations (a new Live run, leaving Live) the Host
 resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
 
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).
@@ -187,8 +194,8 @@ Panels that watch the selection: `watch: ["selection"]`; whenever the selection 
 A query is on the selection with `selection: true` (the queried layer's selected features: its where clause and `<id field> IN (…)` of what is selected then)
 or `spatial.selection: "<layer>"` (those features as the source's shape); the result keeps what the selection held (`MapResult.selection`), so `isCurrent`
 compares it, and with nothing selected the query is `1=0`, no rows, so the panel stays on the selection rather than failing. A query on the selection never
-changes it. Only results queried on it are accepted, and nothing in the surface may select (a Check or `selectFeatures`), or a click would refresh the panel
-on itself; a zoomTo clicked in it moves the view and leaves the selection. This is details of what is picked without a details component: a list with
+changes it. Only results queried on it are accepted. What selects in it (a Check, `selectFeatures`) refreshes it as any selection does, so it narrows
+to what is selected; a zoomTo clicked in it moves the view and leaves the selection. This is details of what is picked without a details component: a list with
 Checks or select buttons in one panel, the picked features in another, and the user's clicks on the map drive it the same way. A saved surface keeps the query,
 never ids, so it means the selection whenever it opens; the author's draft, made on a still session with nothing selected, is not flagged empty for it.
 Selection: the map has one, a set of features per layer (`MapSession.selection`), held by the session and drawn by the SDK's

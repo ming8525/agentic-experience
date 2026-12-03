@@ -10,7 +10,8 @@
  * A panel's tables mark the rows whose features are selected — the map has one
  * selection, whether the user's click, a button or the model's tools made it —
  * and its filter controls the option the layer's filter is set to
- * (`MapSession.chosenRows`).
+ * (`MapSession.chosenRows`). One that binds the map's layers is given them as
+ * the map has them whenever one is shown or hidden, whoever did it.
  *
  * A panel's view draws a surface of its own id, never the chat's, so nothing
  * done to a panel reaches an answer in the chat. An answer placed on a key as
@@ -26,11 +27,11 @@ import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
-import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
+import { layersPath, NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
-import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
+import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
 
@@ -124,6 +125,14 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       const at = (part: string, value: unknown) => ({ version: "1.0" as const, updateDataModel: { surfaceId: panel.surfaceId, path: resultPath(panel.boundAt[index]!, part), value } });
       return [at("selected", session.chosenRows(panel.shows[index]!)), at("unfiltered", layerId !== undefined && session.port.filterOf(layerId) === null)];
     }));
+  }
+
+  /** Gives a panel that binds the map's layers them as the map has them now. */
+  function markLayers(key: string): void {
+    const panel = workspace?.getState().panels.find((each) => each.key === key);
+    const answer = panel && answers.get(panel.from);
+    if (!panel || !answer || !bindsLayerRows(answer.messages)) return;
+    panel.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: panel.surfaceId, path: layersPath(), value: session.layersData(true) } }]);
   }
 
   /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
@@ -223,6 +232,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
 
   function settle(panel: Panel<S>): void {
     markSelection(panel.key);
+    markLayers(panel.key);
     if (watchingOf(panel, layerOf)) refresh(panel.key);
   }
 
@@ -237,6 +247,8 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     for (const panel of workspace?.getState().panels ?? []) {
       if (watchingOf(panel, layerOf)?.on.includes("view")) refresh(panel.key);
     }
+  }), session.port.onVisibilityChange(() => {
+    for (const panel of workspace?.getState().panels ?? []) markLayers(panel.key);
   }), session.onSelectionChange(() => {
     for (const panel of workspace?.getState().panels ?? []) {
       markSelection(panel.key);

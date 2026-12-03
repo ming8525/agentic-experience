@@ -66,6 +66,8 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
   const calls: { method: string; args: unknown[] }[] = [];
   const filterListeners = new Set<(layerId: string) => void>();
   const viewListeners = new Set<() => void>();
+  const visibilityListeners = new Set<() => void>();
+  const shownOrHidden = () => { for (const listener of visibilityListeners) listener(); };
   const clickListeners = new Set<(hit: { readonly layerId: string; readonly objectId: number } | null) => void>();
   let extent = VIEW_EXTENT;
   const view: ViewState = { extent: [-87.94, 41.64, -87.52, 42.02], scale: 144_448 };
@@ -108,10 +110,15 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "setVisible", args: [layerId, visible] });
       if (!visible) {
         fake.hidden.add(layerId);
-        return;
+      } else {
+        fake.hidden.delete(layerId);
+        for (const [group, held] of fake.hiddenGroups) if (held.includes(layerId)) fake.hiddenGroups.delete(group);
       }
-      fake.hidden.delete(layerId);
-      for (const [group, held] of fake.hiddenGroups) if (held.includes(layerId)) fake.hiddenGroups.delete(group);
+      shownOrHidden();
+    },
+    onVisibilityChange(listener) {
+      visibilityListeners.add(listener);
+      return () => visibilityListeners.delete(listener);
     },
     onFeatureClick(listener) {
       clickListeners.add(listener);
@@ -151,6 +158,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       fake.filters.clear();
       fake.hidden.clear();
       fake.hiddenGroups.clear();
+      shownOrHidden();
       extent = VIEW_EXTENT;
     },
   };

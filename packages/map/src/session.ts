@@ -29,7 +29,7 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
@@ -211,6 +211,8 @@ export interface MapSession {
    * whose features are exactly what its layer's filter keeps.
    */
   chosenRows(id: string): number[];
+  /** The map's layers as a surface binds them at `/layers`, shown or hidden as they are now; `followed`, for a panel (`layersDataModel`). */
+  layersData(followed?: boolean): Record<string, unknown>;
   /**
    * Lets go of the map, at once: the session's conversation is over, and the map goes on to another. It stops
    * following the user's clicks, and whatever a tool still running would do to the map is dropped.
@@ -1832,6 +1834,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const ids = new Set(selection.find((entry) => entry.layerId === result.layerId)?.objectIds ?? []);
       return result.rows.flatMap((row, at) => (ids.has(row["objectId"] as number) ? [at] : []));
     },
+    layersData: (followed) => layersDataModel(port.layers, (layerId) => port.isVisible(layerId), followed),
     onSelectionChange(listener) {
       selectionListeners.add(listener);
       return () => selectionListeners.delete(listener);

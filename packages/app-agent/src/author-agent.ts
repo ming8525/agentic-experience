@@ -23,7 +23,7 @@ import { SEND_UI_TOOL, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import {
   MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
-import { resultId } from "@agentic-workspace/map/results.js";
+import { bindsLayers, resultId } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { captureSavedSurface, measureDrawn, MOSTLY_NULL_SHARE, openSurface } from "./surface-kernel.js";
 import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
@@ -41,8 +41,7 @@ const NAMED_PARAMETERS = {
     items: { type: "string", enum: [...WATCH] },
     description: "layerFilter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
       + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
-      + " selection: again whenever the map's selection changes — only for results queried with selection or spatial selection; the"
-      + " surface itself may not change the selection (no Check, no selectFeatures).",
+      + " selection: again whenever the map's selection changes — only for results queried with selection or spatial selection.",
   },
   icon: { type: "string", enum: [...SURFACE_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
 };
@@ -50,7 +49,6 @@ const NAMED_PARAMETERS = {
 /** The data a saved surface binds, asked with it, as the stored surface will be. */
 const DATA_PARAMETER = {
   type: "array",
-  minItems: 1,
   maxItems: MAX_SURFACE_DATA,
   items: {
     type: "object",
@@ -62,7 +60,8 @@ const DATA_PARAMETER = {
     additionalProperties: false,
   },
   description: "The surface's data, in order: their results are r1, r2… in the ui, and a later query may name an earlier one"
-    + " (base). Each query is asked as a queryFeatures call would be, before the surface is checked.",
+    + " (base). Each query is asked as a queryFeatures call would be, before the surface is checked. Empty only for a surface"
+    + " that binds nothing but the map's layers.",
 };
 
 /** `send_ui`'s parameters for a saved surface: its ui, its data and what names it. */
@@ -74,11 +73,13 @@ export function authorSendParameters(sendUi: SendUi): object {
   };
 }
 
-/** The data a call gives, as a saved surface keeps it; throws what to fix when it is missing or malformed. */
+/** The data a call gives, as a saved surface keeps it; throws what to fix when it is missing or malformed. Its ui decides whether none will do. */
 function dataOf(args: unknown): SavedSurface["data"] {
-  const data = (args as { data?: unknown } | null)?.data;
-  if (!Array.isArray(data) || data.length === 0 || data.length > MAX_SURFACE_DATA) {
-    throw new Error(`data is missing: give the surface's 1 to ${MAX_SURFACE_DATA} queries, each {query: queryFeatures' arguments}, in order, with the ui binding them as r1, r2…`);
+  const { data, ui } = (args ?? {}) as { data?: unknown; ui?: unknown };
+  const least = typeof ui === "string" && bindsLayers(ui) ? 0 : 1;
+  if (!Array.isArray(data) || data.length < least || data.length > MAX_SURFACE_DATA) {
+    throw new Error(`data is missing: give the surface's 1 to ${MAX_SURFACE_DATA} queries, each {query: queryFeatures' arguments}, in order, with the ui binding them as r1, r2…`
+      + " (none only for a surface that binds nothing but the map's layers)");
   }
   return data.map((entry: unknown, index) => {
     const id = resultId(index + 1);

@@ -87,7 +87,7 @@ draws with (`catalogsDrawn`, a function in a formatString template included) is 
 `setCatalogs` or a `writeApp` that keeps the widget; `send_ui` refuses a template's function its catalog lacks.
 Layers by chat: `setLayerVisibility` (a click action too; `only` for "show only"; a hidden
 group shown names what shows with it); a draw on a hidden layer says it shows nothing. The map draws only
-its zoom and Home; a layer list and a legend are to come as A2UI (layers first, composed by the model).
+its zoom and Home. A layer list is composed by the model over `/layers/rows` with a Check; a legend is to come.
 Not covered: basemaps, tile or imagery layers, measuring, adding layers. A query may run within the features a statistics row
 counted (`spatial.ref`), for an area of another layer.
 

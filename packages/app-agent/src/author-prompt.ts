@@ -57,7 +57,7 @@ export function buildAuthorSystemPrompt({ intent, guidance, sendTool, uiContract
       + ` queries as your own calls would be, and the run ends when the surface is accepted. If ${sendTool} refuses, read what`
       + " it says, fix that, and call it again.",
     rules: [RULES.fromData, RULES.language, RULES.fieldValues, RULES.spatial, RULES.summary],
-    surfaces: [SURFACE_RULES.when, BINDS, SURFACE_RULES.rows, SURFACE_RULES.bound, SURFACE_RULES.numbers, SURFACE_RULES.buttons, SURFACE_RULES.short],
+    surfaces: [SURFACE_RULES.when, BINDS, SURFACE_RULES.rows, SURFACE_RULES.layers, SURFACE_RULES.bound, SURFACE_RULES.numbers, SURFACE_RULES.buttons, SURFACE_RULES.short],
     more: { title: "Saved surfaces", rules: SAVED_RULES(sendTool) },
   });
 }

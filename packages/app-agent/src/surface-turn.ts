@@ -102,7 +102,7 @@ export interface SurfaceAgent {
 /** The harness both agents run on, for `what` ("a map agent") as a missing connection names it, its turns labelled `usage`. */
 export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, usage: UsageLabel): SurfaceAgent {
   const { session } = options;
-  const sendUi = answerSendUi(options.catalog, session.results);
+  const sendUi = answerSendUi(options.catalog, session);
   const model = modelFor(options.model, options.connection, what);
 
   return {

@@ -376,6 +376,11 @@ weak widget has not yet been seen live.
   "show the details of the ones I tick in another panel" gave a panel queried with `selection` within that list (`base`),
   `watch: ["selection"]`, a count and words for while nothing is ticked. Ticking two and unticking one showed 1, 2 and 1
   cases there with no model call.
+- **Narrowing to the selection** (12-03, on `8e2f025`, uncommitted, one run): "select the 5 most recent incidents", then
+  "a panel listing whatever incidents are selected, with a checkbox on each so I can drop one" gave a panel queried with
+  `selection`, `watch: ["selection"]`, a `Check()` per row. Unticking one left 4 rows with no model call; the model then
+  counted 4 on the selection, and "clear the selection" left the panel empty (its words stayed the instructions, saying
+  nothing of an empty selection).
 
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.
@@ -451,6 +456,12 @@ then "cities in the sub-region in the first row": the model asked within that ro
 665, as REST counts cities intersecting those nine states (681 by state code: 16 coastal Florida towns
 lie outside the generalized outlines). It asked the breakdown again for the row rather than use the
 one shown. No 429 in the run.
+
+(12-03, on `8e2f025`, uncommitted, one run) "a list of the map's layers beside the map, where I can tick each one on or off"
+gave one `send_ui`, `List(_template($/layers/rows, ListItem(leading=Check(), title=$title)))` in a panel, with no query and
+no `watch`, both boxes ticked; it bound no `group`. Unticking the cities hid them with no model call; "which layers are
+hidden" named the cities; "show all the layers again" and "hide the states" (`setLayerVisibility`) ticked and unticked
+the panel's boxes.
 
 ## Dependencies
 

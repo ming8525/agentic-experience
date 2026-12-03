@@ -31,7 +31,7 @@ import { checkPanelAt, checkSides, describeLayout, LEAST_MAP, LEAST_PANEL, layou
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSurface, type TurnLayout } from "./map-prompt.js";
-import { boundResults, surfaceTargets } from "./result-bindings.js";
+import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { deriveSurface, openSurface } from "./surface-kernel.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
@@ -110,7 +110,7 @@ const PLACE_PARAMETER = {
         + " so it shows what the map draws — only for results queried inside the layer's filter (no base, no ignoreFilter)."
         + " view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
         + " selection: again whenever the map's selection changes, whoever changed it — only for results queried with selection"
-        + " or spatial selection; the surface itself may not change the selection (no Check, no selectFeatures)."
+        + " or spatial selection."
         + " The chat's answer keeps what it showed.",
     },
   },
@@ -318,11 +318,11 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       const panels = turn.workspace !== undefined ? turn.panels ?? [] : [];
       // Words and choices stay in the chat, and so does everything while the page has no workspace.
       const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) => {
-        if (place && turn.workspace !== undefined && boundResults(messages).length > 0) return { place };
-        // A row's checkbox shows the map's selection, which only a panel follows: an answer in the chat never changes.
+        if (place && turn.workspace !== undefined && (boundResults(messages).length > 0 || bindsLayerRows(messages))) return { place };
+        // A row's checkbox shows the map's selection or its layers, which only a panel follows: an answer in the chat never changes.
         if (drawsCheck(messages)) {
-          throw new Error(turn.workspace === undefined ? "Check() shows the map's selection, which only a workspace panel follows, and this page has none: leave Check out"
-            : "Check() shows the map's selection, which only a workspace panel follows: give place {key, title} to set the surface out as a panel, or leave Check out");
+          throw new Error(turn.workspace === undefined ? "Check() shows the map's selection or its layers, which only a workspace panel follows, and this page has none: leave Check out"
+            : "Check() shows the map's selection or its layers, which only a workspace panel follows: give place {key, title} to set the surface out as a panel, or leave Check out");
         }
         return {};
       };

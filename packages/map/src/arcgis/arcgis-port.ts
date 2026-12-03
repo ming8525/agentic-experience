@@ -168,6 +168,7 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, labels)),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
     ...(scope ? { scope } : {}),
+    ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),
   };
 }
 
@@ -331,6 +332,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const filters = new Map<string, Condition>();
   const filterListeners = new Set<(layerId: string) => void>();
   const viewListeners = new Set<() => void>();
+  const visibilityListeners = new Set<() => void>();
   const clickListeners = new Set<(hit: { readonly layerId: string; readonly objectId: number } | null) => void>();
 
   // Once a pan or zoom ends, and only when it ends somewhere else: a view at rest is what a panel asks about.
@@ -342,6 +344,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     if (extent === restedAt) return;
     restedAt = extent;
     for (const listener of viewListeners) listener();
+  });
+  // Whoever shows or hides a layer or a group: what each layer draws follows from them all.
+  reactiveUtils.watch(() => map.allLayers.map((layer) => layer.visible).join(), () => {
+    for (const listener of visibilityListeners) listener();
   });
   // The topmost feature of a layer the session knows, or nothing; a pan's drag is not a click.
   view.on("click", (event) => {
@@ -524,6 +530,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     onFilterChange(listener) {
       filterListeners.add(listener);
       return () => filterListeners.delete(listener);
+    },
+    onVisibilityChange(listener) {
+      visibilityListeners.add(listener);
+      return () => visibilityListeners.delete(listener);
     },
     onFeatureClick(listener) {
       clickListeners.add(listener);
