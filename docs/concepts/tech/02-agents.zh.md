@@ -69,8 +69,8 @@ TurnMessage = {
     results: { id, description, total, where }[],  // 最近 8 个，不含列
   },
   workspace?: {                                    // describeWorkspace；没有工作区时整段缺失
-    panels: { key, title, shows: resultId[], refresh? }[],
-    layout, drawn?, movedByUser, foldedByUser,
+    panels: { key, title, shows: resultId[], watch? }[],
+    layout, drawn?, byHand（按顺序）, folded,
     closed: { key, title, shows }[],               // 最多 5 个
   },
   changeable?: { key, watch?, data: { [handle]: query }, ui: Express }[],

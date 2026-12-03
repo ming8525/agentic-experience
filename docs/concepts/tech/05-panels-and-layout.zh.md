@@ -34,6 +34,127 @@
 - 目前所有面板都没有关闭按钮（`AGENTS.md`）；手动移除的方式待定。
 - sidebar 展开或收起由 `at`、`arrangeSurfaces`、`writeApp` 决定并保存；用户的手动操作不保存，但下一轮会被告知。
 
+## 工作区状态 `WorkspaceState`
+
+Host 在内存里的真相（`runtime/src/ui/workspace.ts`）。字段不是同一类东西：
+
+| 字段 | 是什么 | 类别 | 告诉模型 |
+|---|---|---|---|
+| `panels` | 打开了什么（见下面的 `Panel`） | 事实（内容） | 是 |
+| `layout` | 放在哪里：分割、占比，以及容器（dock = `tabs`+`pane`，sidebar = `edges`，launcher = `controllers`） | 事实（位置） | 是 |
+| `drawn` | 窗口不够大时实际画出的样子 | 视图的报告 | 与 `layout` 不同时 |
+| `folded` | 哪些 sidebar 是用户的手折叠或展开的 | 来源 | 是 |
+| `closed` | 用户关闭的面板（key、title、shows），最新在前 | 历史 | 是，最多 5 个 |
+
+一个 `Panel` 持有它画的 `surface`（`{data, ui, watch?, mode}`，就是它回答的那个，不复制），其余是面板自己的：
+
+| 字段 | 是什么 |
+|---|---|
+| `key`、`title` | 面板的身份和标签上的名字 |
+| `surface` | 它画的 Surface：怎么做出来、watch 什么、`mode` |
+| `shows` | 它此刻显示的结果；刷新会变（`r3` → `r9`） |
+| `boundAt` | 它的渲染器在哪些路径上持有数据；刷新后新结果仍写到这里，绑定不变 |
+| `view`、`surfaceId`、`from` | 它自己的渲染器、渲染器的 surface id、它显示的聊天回答 |
+| `icon`、`note`、`edge` | 图标、Host 写在面板上的过滤器说明、Host 第一次放它的边 |
+| `byHand` | 用户的手把它放在现在的位置时记一个序号，直到模型移动它；随面板一起消失，每轮按这个顺序告诉模型 |
+
+`surface` 的数据按它自己的 `r1`…`rn` 编号；聊天回答（`ConversationSurface`，即 `HeldSurface` 加上 messages、title、key）另有 `held`，把这些编号对到会话的句柄（例子里 by-month 的 `r1` 是会话的 `r3`）。它在 watch 什么（`watchingOf`）由 `surface.watch` 和 `shows` 的图层算出，不另存。把面板带到前面不是状态，是视图订阅的事件（`onFocus`），不告诉模型。这些是 2026-12-03 的 #118、#119 简化后的样子。
+
+`panels` 不是容器信息：容器在 `layout` 里。一个面板的 key 出现在两处：`panels` 说它是什么，`layout` 在它所在的位置写出它。
+
+## 例子
+
+地图在左，右上角一个 launcher 放「Summary」；右边一个 dock 放两个面板：
+
+```
+┌──────────────────────────┬────────────────┐
+│ map              [Σ]     │ ▣ by-month     │  ← dock，显示 "by-month"
+│                          │ ▢ top-areas    │    （图标栏切换）
+└──────────────────────────┴────────────────┘
+          60%                     40%
+```
+
+状态：
+
+```ts
+{
+  panels: [
+    { key: "by-month",  title: "Incidents by month", shows: ["r3"], view, …,
+      surface: { data: [{ id: "r1", query: {…} }], ui: "…", watch: ["layerFilter"], mode: "live" } },
+    { key: "top-areas", title: "Top areas", shows: ["r5"], view, …, byHand: 1,   // 用户把它拖进了 dock
+      surface: { data: [{ id: "r1", query: {…} }], ui: "…", mode: "slice" } },
+    { key: "summary",   title: "Summary",   shows: ["r2"], view, …,
+      surface: { data: [{ id: "r1", query: {…} }], ui: "…", mode: "live" } },
+  ],
+  layout: {
+    split: "row",
+    parts: [
+      { map: true, share: 60, controllers: [{ corner: "top-right", keys: ["summary"] }] },  // launcher
+      { tabs: ["by-month", "top-areas"], pane: { shown: "by-month" }, share: 40 },          // dock
+    ],
+  },
+  closed: [],
+  // 没有 drawn（空间够），没有 folded（没有 sidebar）
+}
+```
+
+模型读到的（`describeWorkspace`）：
+
+```
+Workspace panels beside the map, which the user sees while the chat goes on:
+- key "by-month": "Incidents by month", showing r3, asked again when the filter of layer "L1" changes
+- key "top-areas": "Top areas", showing r5
+- key "summary": "Summary", showing r2
+Arranged around the map: row(map 60% with launcher top-right("summary"), dock("by-month", "top-areas"; showing "by-month") 40%). A row sets … dock(...) is one area … A launcher is …
+Put where they are by the user's hand: "top-areas".
+```
+
+布局的写法由 `describeLayout`（`definition/src/layout.ts`）给出：`row(...)`、`column(...)`、`N%`、`tabs(...)`、`dock(...; showing …)`、`left sidebar(...; collapsed)`、`map with launcher top-right(...)`；`describeContainers` 只为出现的容器加一句定义。如果模型之后用 `arrangePanels` 移动「top-areas」，它的 `byHand` 就去掉：放置由模型接管。
+
 ## 每轮告诉模型什么
 
-`describeWorkspace`（`runtime/src/ui/workspace.ts`）：打开的面板（key、title、显示的结果、刷新条件）、布局树、窄屏下实际画出的布局、用户手动移动过的面板、用户折叠过的 sidebar、用户关闭的面板（最多 5 个）。可修改的面板另外列出它们的数据（按句柄的查询）和完整 Express（`offerChanges`）。没有工作区时（`canPlace` 为假）这些整段缺失。
+一个面板在一条轮次消息里：
+
+| 内容 | 给吗 | 在哪里 |
+|---|---|---|
+| key、title、`showing r3`、watch | 给 | `describeWorkspace` |
+| 位置 | 给 | `describeWorkspace`（`Arranged around the map: …`） |
+| 数据：每个结果按句柄的**查询** | 给 | `offerChanges`（`map-prompt.ts`） |
+| **Express ui** 全文 | 给 | `offerChanges` |
+| 结果摘要（描述、总数、where） | 给 | 地图状态「Results earlier…」（最近 8 个） |
+| **data model**（`/results/r3/rows` 的值） | **不给** | 留在面板的渲染器（`Panel.view`）里 |
+
+- 模型知道每个面板怎么做出来（查询 + Express）和放在哪里，不知道它此刻显示的值。
+- 给查询和 Express 是因为修改面板是它 key 上的一个新 surface（`change {panel, data, ui}`），模型要在原来的基础上改。代价是每轮、每个 round 都重发。
+- `offerChanges` 只列出能被 `capturePanel` 读回的面板（`surface-panels.ts`）；读不回的在工作区几行里出现，但不能修改。
+- 这是轮次开始时的快照。轮内的变化只从工具回复得知：`arrangePanels` 和 `place.at` 经 `TurnLayout.arrange`（`chat-runner.ts`），回复新布局或列出可用面板的拒绝。
+- 没有工作区时（`canPlace` 为假）整段换成「There is no workspace on this screen」。
+
+## layout 和 drawn
+
+`layout` 是这次对话里面板**应该**在哪里；`drawn` 是屏幕放不下时**实际**画出的挤压版本。
+
+- `layout` 不是保存的布局：它从 app 保存的布局开始，对话中随模型的移动（`place.at`、`arrangePanels`）和用户的手而变，对话结束就丢弃。Live 从不写回 app。
+- `drawn` 只在屏幕与 `layout` 不同时存在；没有它，屏幕上就是 `layout`。
+- 用户自己的视图选择（dock 显示哪个、launcher 打开哪个）两者都不记。
+
+**例子。** 模型把三者并排：`row(map 50%, "chart" 25%, "table" 25%)`。用户把浏览器变窄，每部分有最小宽度，放不下了。`fittedLayout`（`layout.ts`）把不含地图的两个相邻部分合成一个标签组：`drawn = row(map 50%, tabs("chart", "table") 50%)`。窗口变宽后，按原来的 `layout` 重画。
+
+**为什么不把 drawn 写回 layout，以渲染结果为真相：**
+
+1. **挤压丢信息。** `fittedLayout(layout, size)` 只能单向算。`tabs("chart", "table")` 可能来自 row 也可能来自 column、任意占比；覆盖后窗口变宽时无法拆回去。
+2. **只会越来越糟。** 窗口宽度一直在变（调整大小、打开 devtools、展开 sidebar）。挤压只合并不拆分；以它为真相，每次短暂变窄都会永久合并更多面板。
+3. **会记错人。** `layout` 的变化只有两个来源：模型，或用户的手（记成面板的 `byHand` 并告诉模型）。挤压两者都不是；写进 `layout` 会被当成用户的操作。放在 `drawn` 里就是「屏幕做的」。
+4. **模型的移动和检查需要稳定的参照。** `place.at`、`arrangePanels`（`{side: "right", of: "table"}`）、`checkSides` 和 dock 规则都对照 `layout`；它们的结果不能随用户窗口大小而变，否则同一个移动在显示器上成功、在笔记本上被拒绝。
+
+**屏幕什么时候被读回为真相：** 不是挤压的时候。用户拖动或调整面板而没有挤压，`Workspace.tsx` 把画出的样子读回 `layout`（`arranged(drawn, "page")`）；挤压时只记成 `drawn`。规则是：**用户做的更新 `layout`，Host 挤的记进 `drawn`**。就像窗口变窄时不会改写页面的 CSS：样式表是意图，某个宽度下看到的是由它算出来的。
+
+模型两者都会被告知（「Drawn now, as the screen has too little room for it: … The arrangement above is kept」），所以它不会对用户说「chart 在 table 左边」，也不会去「修」已经在正确位置的面板。
+
+**有了 dock、sidebar、launcher，空间不足还会发生吗？** 会，只是少了：
+
+- 容器是选择，不是强制。普通面板（`{side, of}`）仍然允许，`CONTAINER_USES` 说「no place comes first」。
+- 容器也占空间。最小宽度（`layout.ts`）：地图 280px（`LEAST_MAP`），普通面板 220px（`LEAST_PANEL`），dock 220 + 44（`PANE_RAIL`），launcher 0；展开的 sidebar 在网格之外，但缩小网格可用的宽度。地图 + dock + 一个普通面板至少 764px。
+- app 在一块屏幕上写、在另一块上打开：1920px 显示器上合适的，到 1280px 笔记本上可能放不下。工作区从 1024px 起出现（`WORKSPACE_MEDIA`），1024px 到「足够宽」之间正是挤压起作用的地方。
+
+容器改变的是：溢出更少（dock 把 N 个面板放在一处，launcher 不占空间），挤压的兜底（相邻合成 `tabs(...)`）本身就像自动 dock。要去掉 `drawn`，只能要求网格里每部分都是容器，或在创建时拒绝会溢出的布局；而溢出的是用户的屏幕，创建时不知道。所以保留 `drawn`。
