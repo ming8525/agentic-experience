@@ -12,10 +12,10 @@
  * Design view shows the app, and Undo takes it back. Save is the author's one
  * confirmation.
  *
- * A turn that makes widgets draws its card as they start (`buildCard`): one row per widget, how its making stands,
+ * A turn that makes surfaces draws its card as they start (`buildCard`): one row per surface, how its making stands,
  * kept by the Host from what each one's making returned, never a model's word. Its Undo waits for the turn, and its
- * parts come in when the turn ends (`builtChange`): the same card, now the change. A row of a widget made shows it in
- * the Design view, with no model. A widget still flagged when the turn ended is listed with Try again, a turn in the
+ * parts come in when the turn ends (`builtChange`): the same card, now the change. A row of a surface made shows it in
+ * the Design view, with no model. A surface still flagged when the turn ended is listed with Try again, a turn in the
  * Host's words, and Remove, a change of its own with no model, while the app holds it as it was made (`buildFixes`).
  *
  * Undo holds only while the app is still as that change left it: undoing over
@@ -26,33 +26,33 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, placeOf, resizedKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
-import type { SourceFlag } from "@agentic-workspace/core/model/widget-measures.js";
+import type { AppCatalogName, LayoutNode, SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import { layoutKeys, placeOf, resizedKeys, type SurfacesAndLayout } from "@agentic-workspace/definition/layout.js";
+import type { SurfaceFlag } from "@agentic-workspace/core/model/surface-measures.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
-/** A build row: the page shows that widget in the Design view. */
-export const SHOW_WIDGET_ACTION = "showWidget";
-/** A widget still flagged when its turn ended: the builder is asked to try it again, in the Host's words. */
-export const TRY_AGAIN_ACTION = "tryWidgetAgain";
-/** A widget still flagged when its turn ended: the runner takes it away, with no model, as a change of its own. */
-export const REMOVE_FLAGGED_ACTION = "removeFlaggedWidget";
+/** A build row: the page shows that surface in the Design view. */
+export const SHOW_SURFACE_ACTION = "showSurface";
+/** A surface still flagged when its turn ended: the builder is asked to try it again, in the Host's words. */
+export const TRY_AGAIN_ACTION = "trySurfaceAgain";
+/** A surface still flagged when its turn ended: the runner takes it away, with no model, as a change of its own. */
+export const REMOVE_FLAGGED_ACTION = "removeFlaggedSurface";
 
-/** How one widget's making stands, on the build card. */
+/** How one surface's making stands, on the build card. */
 export type BuildRowState =
   | { readonly state: "making" }
   | { readonly state: "made"; readonly key: string; readonly opens: boolean }
   /** Advised on its flags and sent again: those it no longer has, and those it still has. */
-  | { readonly state: "flagged" | "fixed"; readonly key: string; readonly opens: boolean; readonly fixed: readonly SourceFlag[]; readonly flags: readonly SourceFlag[] }
+  | { readonly state: "flagged" | "fixed"; readonly key: string; readonly opens: boolean; readonly fixed: readonly SurfaceFlag[]; readonly flags: readonly SurfaceFlag[] }
   | { readonly state: "notMade"; readonly problem: string };
 
 export type BuildRow = BuildRowState & { readonly name: string };
 
-const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = { empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty" };
-export const flagWords = (flags: readonly SourceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
+const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = { empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty" };
+export const flagWords = (flags: readonly SurfaceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
 
-/** A row as the card shows it; `place`, where its widget sits once the turn ended. */
+/** A row as the card shows it; `place`, where its surface sits once the turn ended. */
 function shownRow(row: BuildRow, place?: (key: string) => string) {
   const where = !("opens" in row) ? "" : place ? place(row.key) : row.opens ? "opens with the app" : "on demand";
   const parts = row.state === "making" ? ["Making…"]
@@ -77,9 +77,9 @@ export interface DraftParts {
   readonly guidance: string;
   readonly catalogs: readonly AppCatalogName[];
   readonly starters: readonly string[];
-  /** What the app can show without generating, drafted in this conversation (`draftWidget`). */
-  readonly widgets: readonly Widget[];
-  /** Where the widgets it opens with go, as the author arranged them in the Design view. */
+  /** What the app can show without generating, drafted in this conversation (`draftSurface`). */
+  readonly surfaces: readonly SavedSurface[];
+  /** Where the surfaces it opens with go, as the author arranged them in the Design view. */
   readonly layout: LayoutNode | undefined;
   readonly writtenFor: string | null;
 }
@@ -87,13 +87,13 @@ export interface DraftParts {
 /** The draft, as a change reads and restores it. */
 export interface ChangeTarget {
   get(): DraftParts;
-  /** Writes the parts given and leaves the rest; widgets and layout go together, as a layout names only widgets the app has. */
-  update(next: Partial<Omit<DraftParts, "widgets" | "layout">> & ({ readonly widgets?: never; readonly layout?: never } | WidgetsAndLayout)): void;
+  /** Writes the parts given and leaves the rest; surfaces and layout go together, as a layout names only surfaces the app has. */
+  update(next: Partial<Omit<DraftParts, "surfaces" | "layout">> & ({ readonly surfaces?: never; readonly layout?: never } | SurfacesAndLayout)): void;
 }
 
 const same = (a: DraftParts, b: DraftParts) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Each part as the author reads it; the widgets and where they sit are rows of their own (`widgetChanges`). */
+/** Each part as the author reads it; the surfaces and where they sit are rows of their own (`surfaceChanges`). */
 function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS, string>> {
   return {
     title: parts.title,
@@ -106,21 +106,21 @@ function shownParts(parts: DraftParts): Readonly<Record<keyof typeof PART_LABELS
 
 const PART_LABELS = { title: "Title", intent: "What it is for", guidance: "Guidance", catalogs: "Answers can also use", starters: "Starters" } as const;
 
-/** Where `key` sits in `parts`, the other widgets named by title. */
-export function placeIn(parts: Pick<DraftParts, "widgets" | "layout">, key: string): string {
-  return placeOf(parts.layout, key, (other) => `“${parts.widgets.find((widget) => widget.key === other)?.title ?? other}”`);
+/** Where `key` sits in `parts`, the other surfaces named by title. */
+export function placeIn(parts: Pick<DraftParts, "surfaces" | "layout">, key: string): string {
+  return placeOf(parts.layout, key, (other) => `“${parts.surfaces.find((surface) => surface.key === other)?.title ?? other}”`);
 }
 
 /**
- * A row per widget a change moved, in the Host's words: added and where, removed, made again, moved and where to,
+ * A row per surface a change moved, in the Host's words: added and where, removed, made again, moved and where to,
  * taken out to on demand or put back, or resized. One `skip` names is the build card's row already.
  */
-export function widgetChanges(before: DraftParts, after: DraftParts, skip: ReadonlySet<string> = new Set()): { readonly title: string; readonly detail: string }[] {
-  const keys = [...after.widgets.map((widget) => widget.key), ...before.widgets.map((widget) => widget.key).filter((key) => !after.widgets.some((widget) => widget.key === key))];
+export function surfaceChanges(before: DraftParts, after: DraftParts, skip: ReadonlySet<string> = new Set()): { readonly title: string; readonly detail: string }[] {
+  const keys = [...after.surfaces.map((surface) => surface.key), ...before.surfaces.map((surface) => surface.key).filter((key) => !after.surfaces.some((surface) => surface.key === key))];
   const resized = resizedKeys(before.layout, after.layout);
   return keys.filter((key) => !skip.has(key)).flatMap((key) => {
-    const was = before.widgets.find((widget) => widget.key === key);
-    const now = after.widgets.find((widget) => widget.key === key);
+    const was = before.surfaces.find((surface) => surface.key === key);
+    const now = after.surfaces.find((surface) => surface.key === key);
     if (!was) return [{ title: now!.title, detail: `Added · ${placeIn(after, key)}` }];
     if (!now) return [{ title: was.title, detail: "Removed" }];
     const from = placeIn(before, key), to = placeIn(after, key);
@@ -176,13 +176,13 @@ export function createChanges(): Changes {
 
 const CARD = `label = Text($/change/label, "caption")
 build = Column(_template($/build, buildRow))
-buildRow = ChoiceRow($label, $lines, $shows, Event("${SHOW_WIDGET_ACTION}", {key: $key}))
+buildRow = ChoiceRow($label, $lines, $shows, Event("${SHOW_SURFACE_ACTION}", {key: $key}))
 part = Column([partValue, partWas])
 partValue = Field($label, $value)
 partWas = Text($was, "caption")
 parts = Column(_template($/parts, part))
-widget = ListItem(title=$title, subtitle=$detail)
-widgets = Column(_template($/widgets, widget))
+surface = ListItem(title=$title, subtitle=$detail)
+surfaces = Column(_template($/surfaces, surface))
 fix = Row([fixLabel, tryAgain, remove])
 fixLabel = Text($label, "caption")
 tryAgain = Button(Text("Try again"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${TRY_AGAIN_ACTION}", {key: $key}))
@@ -190,7 +190,7 @@ remove = Button(Text("Remove"), checks=[{condition: $idle, message: "Wait for th
 fixes = Column(_template($/fixes, fix))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-body = Column([label, build, fixes, widgets, parts])
+body = Column([label, build, fixes, surfaces, parts])
 root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
@@ -220,16 +220,16 @@ function changedParts(before: DraftParts, after: DraftParts) {
 /** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. Undo stays in sight when the parts fold. */
 export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
   const parts = changedParts(before, after);
-  const dataModel = { change: { id, label }, build: [], fixes: [], widgets: widgetChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
+  const dataModel = { change: { id, label }, build: [], fixes: [], surfaces: surfaceChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
 
-const BUILDING = "Making the widgets";
+const BUILDING = "Making the surfaces";
 
-/** The card for a turn's widgets as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
+/** The card for a turn's surfaces as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
 export function buildCard(catalog: ComposedCatalog<ComponentApi>, rows: readonly BuildRow[], surfaceId: string): AgentToRendererMessage[] {
-  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), fixes: [], widgets: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
+  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), fixes: [], surfaces: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -241,7 +241,7 @@ export function buildRows(surfaceId: string, rows: readonly BuildRow[], place?: 
 }
 
 /**
- * A build card once its turn ended: change `id`, its rows saying where each widget sits, the other widgets it moved,
+ * A build card once its turn ended: change `id`, its rows saying where each surface sits, the other surfaces it moved,
  * and each part it changed and what it was.
  */
 export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard, rows: readonly BuildRow[]): AgentToRendererMessage[] {
@@ -249,7 +249,7 @@ export function builtChange(surfaceId: string, id: string, { label, before, afte
   return [
     ...buildRows(surfaceId, rows, (key) => placeIn(after, key)),
     { version: "1.0", updateDataModel: { surfaceId, path: "/change", value: { id, label } } },
-    { version: "1.0", updateDataModel: { surfaceId, path: "/widgets", value: widgetChanges(before, after, own) } },
+    { version: "1.0", updateDataModel: { surfaceId, path: "/surfaces", value: surfaceChanges(before, after, own) } },
     { version: "1.0", updateDataModel: { surfaceId, path: "/parts", value: changedParts(before, after) } },
   ];
 }
@@ -262,22 +262,22 @@ export function builtNothing(surfaceId: string): AgentToRendererMessage[] {
   ];
 }
 
-/** A widget still flagged when its turn ended, as the app holds it now. */
-export interface FlaggedWidget {
+/** A surface still flagged when its turn ended, as the app holds it now. */
+export interface FlaggedSurface {
   readonly key: string;
   readonly title: string;
-  readonly flags: readonly SourceFlag[];
+  readonly flags: readonly SurfaceFlag[];
 }
 
-/** A build card's widgets still flagged, each with Try again and Remove, while the app holds them as made. */
-export function buildFixes(surfaceId: string, flagged: readonly FlaggedWidget[], idle: boolean): AgentToRendererMessage[] {
+/** A build card's surfaces still flagged, each with Try again and Remove, while the app holds them as made. */
+export function buildFixes(surfaceId: string, flagged: readonly FlaggedSurface[], idle: boolean): AgentToRendererMessage[] {
   return [{ version: "1.0", updateDataModel: {
     surfaceId, path: "/fixes", value: flagged.map(({ key, title, flags }) => ({ key, idle, label: `“${title}” may show little: ${flagWords(flags)}.` })),
   } }];
 }
 
-/** What the author asks with a flagged widget's Try again, in the Host's words. */
-export function tryAgainText({ key, title, flags }: FlaggedWidget): string {
+/** What the author asks with a flagged surface's Try again, in the Host's words. */
+export function tryAgainText({ key, title, flags }: FlaggedSurface): string {
   return `Try “${title}” (${key}) again: it may show little (${flagWords(flags)}).`;
 }
 

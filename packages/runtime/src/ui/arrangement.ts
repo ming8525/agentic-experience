@@ -1,13 +1,13 @@
 /**
  * A layout (`LayoutNode`) as dockview lays it out, and back: how an app opens
- * its widgets around the map, and what the author arranged in the Design view.
+ * its surfaces around the map, and what the author arranged in the Design view.
  *
  * Only dockview's serialized form is touched here, never a live one, so both
  * directions are plain data. A layout is kept in shares and drawn in pixels:
  * what cannot be drawn with every part at its least size is drawn fitted
  * (`fittedLayout`: neighbouring panels become one tab group), and the least
  * sizes never ask for more than the workspace has (`leastWithin`). Read back, a layout keeps only the map and the
- * app's widgets: anything else is not the app's, and its room goes to its
+ * app's surfaces: anything else is not the app's, and its room goes to its
  * neighbours.
  *
  * Dockview draws only the parts that take room: a pane is a group with no tabs, whose panels draw its icon rail
@@ -33,8 +33,8 @@ const ROW = "HORIZONTAL" as unknown as Orientation;
 const COLUMN = "VERTICAL" as unknown as Orientation;
 
 /**
- * `layout` with the widgets open (key → title), fitted to and laid out over
- * `size`, for `fromJSON`; null when none of its widgets is open.
+ * `layout` with the surfaces open (key → title), fitted to and laid out over
+ * `size`, for `fromJSON`; null when none of its surfaces is open.
  */
 export function dockviewLayout(
   layout: LayoutNode | undefined, open: ReadonlyMap<string, string>, size: { readonly width: number; readonly height: number },
@@ -72,10 +72,10 @@ export function dockviewLayout(
 }
 
 /**
- * The parts of the layout dockview shows, keeping the widgets `isWidget` names; none when no widget is out beside the
+ * The parts of the layout dockview shows, keeping the surfaces `isSurface` names; none when no surface is out beside the
  * map. A group with no tabs is a pane, showing what it shows now; the controllers are not dockview's to say.
  */
-export function layoutOf(serialized: SerializedDockview, isWidget: (key: string) => boolean): LayoutNode | undefined {
+export function layoutOf(serialized: SerializedDockview, isSurface: (key: string) => boolean): LayoutNode | undefined {
   const read = (node: GridNode, split: "row" | "column"): LayoutNode => {
     if (node.type === "branch") {
       const across = split === "row" ? "column" : "row";
@@ -85,5 +85,5 @@ export function layoutOf(serialized: SerializedDockview, isWidget: (key: string)
     if (views.includes(MAP_PANEL)) return { map: true, share: node.size ?? 1 };
     return { tabs: views, ...(hideHeader ? { pane: { shown: activeView && views.includes(activeView) ? activeView : views[0]! } } : {}), share: node.size ?? 1 };
   };
-  return normalLayout(read(serialized.grid.root, serialized.grid.orientation === ROW ? "row" : "column"), isWidget);
+  return normalLayout(read(serialized.grid.root, serialized.grid.orientation === ROW ? "row" : "column"), isSurface);
 }

@@ -15,7 +15,7 @@
  * a rewrite. Otherwise the card lists what is not here. Values the starters
  * name are not checked: that would be a query per value, for a guess.
  *
- * Widgets name the layers of the map they were made on, by id, so they do not
+ * Surfaces name the layers of the map they were made on, by id, so they do not
  * move with the app: kept or rewritten, it is written without them, and the
  * card says so.
  *
@@ -137,7 +137,7 @@ const keepState = ({ here, pending, kept }: Omit<MapChangeState, "surfaceId">, i
  * nothing could be compared (`differences` null: the map before was not open
  * here, such as an app whose map no longer opens).
  */
-export function mapChangeCard(catalog: ComposedCatalog<ComponentApi>, id: string, differences: readonly string[] | null, surfaceId: string, widgets = 0): AgentToRendererMessage[] {
+export function mapChangeCard(catalog: ComposedCatalog<ComponentApi>, id: string, differences: readonly string[] | null, surfaceId: string, surfaces = 0): AgentToRendererMessage[] {
   const said = differences === null
     ? "The map the app was written for is not open here, so the two could not be compared."
     : differences.length === 0
@@ -147,7 +147,7 @@ export function mapChangeCard(catalog: ComposedCatalog<ComponentApi>, id: string
     differences?.length === 0
       ? "Values the opening questions name are not checked; try them in the preview."
       : "Keep it if it still fits this map; otherwise rewrite it. It is saved for this map once you choose.",
-    ...(widgets > 0 ? [`Its ${widgets === 1 ? "widget was" : `${widgets} widgets were`} made from the other map's layers, so ${differences?.length === 0 ? "it is" : "kept or rewritten, it is"} written without ${widgets === 1 ? "it" : "them"}: ask for ${widgets === 1 ? "it" : "them"} again here.`] : []),
+    ...(surfaces > 0 ? [`Its ${surfaces === 1 ? "surface was" : `${surfaces} surfaces were`} made from the other map's layers, so ${differences?.length === 0 ? "it is" : "kept or rewritten, it is"} written without ${surfaces === 1 ? "it" : "them"}: ask for ${surfaces === 1 ? "it" : "them"} again here.`] : []),
   ].join(" ");
   const dataModel = {
     change: { id, said, hint, differences: (differences ?? []).map((text) => ({ text })) },

@@ -18,7 +18,7 @@
  * page chrome. `definition` is what an app is, the contract the builder writes
  * and the runtime reads; `chat` is a conversation as a transcript and on
  * screen, shared by both. `app-agent` is an app's model at work on a map, with
- * no page in it: the app runs its turns, and the builder drafts widgets with
+ * no page in it: the app runs its turns, and the builder drafts surfaces with
  * it, held to the same checks. `runtime` is the app. `builder` binds an app to a
  * map and previews it with the runtime's own page, and takes nothing else from
  * it; the runtime never imports the builder, so an app can be deployed without
@@ -200,13 +200,13 @@ test("only packages/a2ui touches the official A2UI packages", () => {
   assert.deepEqual(violations, []);
 });
 
-test("only the source kernel opens or captures a source", () => {
+test("only the surface kernel opens or captures a surface", () => {
   // Opening asks a kept query again (`replay`) and renumbers it; capturing reads how a result was asked (`askedOf`),
-  // renumbers it and makes it a widget (`checkWidget`). A second path doing any of these would skip the kernel's checks.
-  const KERNEL = "packages/app-agent/src/source.ts";
+  // renumbers it and makes it a saved surface (`checkSavedSurface`). A second path doing any of these would skip the kernel's checks.
+  const KERNEL = "packages/app-agent/src/surface-kernel.ts";
   /** Where each is defined, and so may name it. */
   const DEFINED = ["packages/map/src/session.ts", "packages/map/src/results.ts", "packages/definition/src/app-definition.ts"];
-  const OPERATIONS = /\.replay\(|\.askedOf\(|\brenamedHandles\b|\brenamedResultsIn\b|\bcheckWidget\(/;
+  const OPERATIONS = /\.replay\(|\.askedOf\(|\brenamedHandles\b|\brenamedResultsIn\b|\bcheckSavedSurface\(/;
   const violations: string[] = [];
   for (const layer of LAYERS) {
     for (const file of sourceFiles(path.join(ROOT, "packages", layer))) {

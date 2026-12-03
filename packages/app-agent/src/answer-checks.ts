@@ -1,7 +1,7 @@
 /**
  * What a surface is held to before anything draws it, whoever sent it: a
- * turn's `send_ui`, or a widget made again as it opens
- * (`source.ts`). Kept apart from the agent, so an app opens its
+ * turn's `send_ui`, or a surface made again as it opens
+ * (`surface-kernel.ts`). Kept apart from the agent, so an app opens its
  * panels without loading the model's code.
  */
 
@@ -10,7 +10,7 @@ import { createSendUi, type AgentToRendererMessage, type SendUi } from "@agentic
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ResultStore } from "@agentic-workspace/map/results.js";
-import type { RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+import type { Watch } from "@agentic-workspace/definition/app-definition.js";
 import { knownActions } from "./actions.js";
 import { filterOptionChecks } from "./filter-control.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
@@ -24,32 +24,32 @@ export function answerSendUi(catalog: ComposedCatalog<ComponentApi>, store: Resu
 }
 
 /**
- * Why a panel cannot be asked again on `refreshOn`, or undefined when it can: it would show nothing the change changes.
+ * Why a surface cannot be asked again on what it watches, or undefined when it can: it would show nothing the change changes.
  * `field` is what the model wrote it as. `kept`: said instead of leaving `field` out, where the model cannot.
  */
-export function refreshProblem(
-  refreshOn: readonly RefreshOn[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore, field = "place.refreshOn",
+export function watchProblem(
+  watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore, field = "place.watch",
   kept?: string,
 ): string | undefined {
   const bound = boundResults(messages).map((id) => store.get(id));
-  const fixed = refreshOn?.includes("filter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
+  const fixed = watch?.includes("layerFilter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
   if (fixed.length > 0) {
     return `${field}: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
       + ` ask it again. Bind results queried inside the layer's filter${kept ? `. ${kept}` : `, or leave ${field} out.`}`;
   }
   // Its own click would ask it again, and it would show only what was chosen.
   const components = componentsOf(messages);
-  if (refreshOn?.includes("filter")
+  if (watch?.includes("layerFilter")
     && (eventNames(components).includes("setLayerFilter") || components.some((component) => component.component === filterApi.name))) {
     return `${field}: the surface sets a layer's filter`
       + ", so a panel asked again on the filter would be asked again"
       + " on its own click and show only what was chosen. "
-      + (kept ? `Leave out what sets the filter. ${kept}` : 'Leave "filter" out: the panel marks what the filter is set to.');
+      + (kept ? `Leave out what sets the filter. ${kept}` : 'Leave "layerFilter" out: the panel marks what the filter is set to.');
   }
-  const still = refreshOn?.includes("view") ? bound.filter((result) => result && !result.view) : [];
+  const still = watch?.includes("view") ? bound.filter((result) => result && !result.view) : [];
   if (still.length > 0) {
     return `${field}: ${still.map((result) => result!.id).join(", ")} did not run inside the view (spatial view), so moving the view`
-      + ` cannot change it. Query with spatial {"view": true} for a panel that follows the view${kept ? `. ${kept}` : ', or leave "view" out.'}`;
+      + ` cannot change it. Query with spatial {"view": true} for a panel that watches the view${kept ? `. ${kept}` : ', or leave "view" out.'}`;
   }
   return undefined;
 }

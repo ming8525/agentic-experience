@@ -9,19 +9,19 @@
  * takes the first idea). A question card is answered with its recommended
  * choices, and a turn that writes no app gets one fixed follow-up, so every run
  * ends written or says it did not. The app is read from the builder's app card. What is recorded is the process,
- * not quality: widgets set out and on demand and what each draws, the edge
+ * not quality: surfaces set out and on demand and what each draws, the edge
  * panes (each side's and how it opens), grid panes and controllers (by
  * place) they are in (`containers`), the map's width share as it opens and
  * with its edge panes expanded and collapsed, the ones
- * that did not open, those the widget agent made none of (`notMade`, with
+ * that did not open, those the author agent made none of (`notMade`, with
  * why), the builder's tool calls, time, the model usage the dev
  * build keeps (`window.modelUsage`, numbers only), what the checks refused,
  * with the Host's reasons (`.refusals`), so a repaired run is told from one that
  * read the map first, and apart, the queries the service rejected, with what
  * each was sent, and the tool replies over the long-reply bound (`.longReplies`),
- * and each widget left in the app measured on the results it was made with
+ * and each surface left in the app measured on the results it was made with
  * (`.measures`: rows, distinct values, nulls, and the flags `empty`, `single`
- * and `mostlyNull`, advice the widget agent is given once; `fixed` counts those
+ * and `mostlyNull`, advice the author agent is given once; `fixed` counts those
  * it sent again without the flag). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
@@ -93,7 +93,7 @@ interface LongReply { readonly agent?: string; readonly tool: string; readonly c
 
 interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly advised?: readonly string[]; readonly results: readonly unknown[] }
 
-/** Each widget's last measure, as it was last made: a widget changed later is measured again. */
+/** Each surface's last measure, as it was last made: a surface changed later is measured again. */
 async function measures(page: Page): Promise<Map<string, Measured>> {
   const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
@@ -102,7 +102,7 @@ async function measures(page: Page): Promise<Map<string, Measured>> {
   return new Map(all.map((each) => [each.key, each]));
 }
 
-/** What the checks refused, and apart, the widgets asked for that were not made and the queries the service rejected. */
+/** What the checks refused, and apart, the surfaces asked for that were not made and the queries the service rejected. */
 async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[]; readonly rejected: Refused[] }> {
   const all = await page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { refusals?: Refused[] } }).modelUsage;
@@ -162,7 +162,7 @@ async function failure(page: Page, run: string, step: string, error: unknown) {
   };
 }
 
-/** One case, from a fresh builder to its widgets set out. */
+/** One case, from a fresh builder to its surfaces set out. */
 async function runCase(page: Page, each: EvalCase, repeat: number, progress: { step: string }) {
   progress.step = "open the builder";
   await page.goto("/build");
@@ -203,14 +203,14 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
     if (await first.count() > 0) await turn(() => first.click());
   }
-  // The app card: shown once the app has an intent, each part and widget a labelled value.
+  // The app card: shown once the app has an intent, each part and surface a labelled value.
   const card = builder.locator('[data-surface="builder-app"]');
   const written = () => card.count().then((count) => count > 0);
   const cardFields = () => card.locator(".a2ui-field").evaluateAll((nodes) => nodes.map((node) => ({
     label: node.querySelector(".a2ui-field-label")?.textContent ?? "", value: node.querySelector(".a2ui-field-value")?.textContent ?? "",
   })));
-  /** The widgets on the card, each with how it opens. */
-  const widgetRows = async () => (await cardFields()).filter(({ value }) => /^(Opens with the app|Did not open|On demand)/.test(value));
+  /** The surfaces on the card, each with how it opens. */
+  const surfaceRows = async () => (await cardFields()).filter(({ value }) => /^(Opens with the app|Did not open|On demand)/.test(value));
   // The latest question card, by its Other… row: answered with every recommended choice.
   const questionCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Other…" }) });
   const asked = { cards: 0, questions: 0, texts: [] as string[] };
@@ -218,7 +218,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
   let changed: string | undefined;
-  let plannedWidgets: number | undefined;
+  let plannedSurfaces: number | undefined;
   for (let round = 0; round < 6 && !(await written()); round += 1) {
     const questions = questionCards.last();
     const recommended = questions.getByRole("button", { name: /\(recommended\)$/ });
@@ -238,15 +238,15 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     const plan = planCards.last();
     const build = plan.getByRole("button", { name: "Build this" });
     if (await planCards.count() > 0 && await build.isEnabled()) {
-      // Its widgets are its fields but the intent, the layout and the starters.
-      const widgetsIn = async () => await plan.locator(".a2ui-field").count() - 3;
+      // Its surfaces are its fields but the intent, the layout and the starters.
+      const surfacesIn = async () => await plan.locator(".a2ui-field").count() - 3;
       if ((FULL ? repeat === 2 : each.changesPlan) && changed === undefined) {
-        changed = (await widgetsIn()) >= 3 ? CHANGES.drop : CHANGES.add;
+        changed = (await surfacesIn()) >= 3 ? CHANGES.drop : CHANGES.add;
         progress.step = "the builder's turn on the change to the plan";
         await send(changed);
         continue;
       }
-      plannedWidgets = await widgetsIn();
+      plannedSurfaces = await surfacesIn();
       progress.step = "the builder's turn on Build this";
       await turn(() => build.click());
     } else if (!followedUp) {
@@ -261,17 +261,17 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   // The grid's panels: in the workspace's frame, in no edge pane or controller. Dockview draws the grid with classes of
   // its own, and none of ours on its root.
   const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.edge-pane *, .map-controller *)";
-  progress.step = "wait for the widgets to be made";
-  // Design draws the map first and the widgets once it has loaded, and says it is making them only once it has mounted:
-  // so the widgets the draft lists are waited for, each drawn somewhere (a pane and an edge pane show one at a time, by
+  progress.step = "wait for the surfaces to be made";
+  // Design draws the map first and the surfaces once it has loaded, and says it is making them only once it has mounted:
+  // so the surfaces the draft lists are waited for, each drawn somewhere (a pane and an edge pane show one at a time, by
   // their rails), set on demand, or said not to open.
   const placed = () => page.locator([
     `.builder-preview ${GRID}:not(.workspace-pane *)`,
     ".builder-preview .workspace-pane-rail button", ".builder-preview .edge-pane-rail button", ".builder-preview .map-controller-icons button",
   ].join(", ")).count();
   await expect(async () => {
-    expect(await builder.getByText("Making the widgets…").count()).toBe(0);
-    const rows = await widgetRows();
+    expect(await builder.getByText("Making the surfaces…").count()).toBe(0);
+    const rows = await surfaceRows();
     expect(rows.some(({ value }) => value.includes("checking that it opens"))).toBe(false);
     const elsewhere = rows.filter(({ value }) => !value.startsWith("Opens with the app")).length;
     expect(await placed() + elsewhere).toBeGreaterThanOrEqual(rows.length);
@@ -296,10 +296,10 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   // The grid's panels: those dockview draws around the map, plain or in a grid pane.
   const grid = await drawn(pane, GRID);
   const inGridPanes = await pane.locator(".workspace-pane .workspace-panel[data-panel]").count();
-  // Edge panes as they open: the side, how many widgets, collapsed or expanded. Each member is shown in turn to read what
+  // Edge panes as they open: the side, how many surfaces, collapsed or expanded. Each member is shown in turn to read what
   // it draws, then the pane is left as it opened: in Design the hand changes nothing saved.
   const edgePanes = pane.locator(".edge-pane");
-  const edges: { side: string; widgets: number; collapsed: boolean; panels: Drawn[] }[] = [];
+  const edges: { side: string; surfaces: number; collapsed: boolean; panels: Drawn[] }[] = [];
   for (const edge of await edgePanes.all()) {
     const side = (await edge.getAttribute("data-side"))!;
     const collapsed = (await edge.getAttribute("data-collapsed")) !== null;
@@ -319,10 +319,10 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
     // Back as it opened: showing what it showed, collapsed if it was.
     if (await icons.nth(shownAt).getAttribute("aria-current") !== "true") await icons.nth(shownAt).click();
     if (collapsed) await icons.nth(shownAt).click();
-    edges.push({ side, widgets: await icons.count(), collapsed, panels });
+    edges.push({ side, surfaces: await icons.count(), collapsed, panels });
   }
-  // Controllers by their place, each widget opened in turn to read what it draws, then folded.
-  const controllers: { position: string; widgets: number; panels: Drawn[] }[] = [];
+  // Controllers by their place, each surface opened in turn to read what it draws, then folded.
+  const controllers: { position: string; surfaces: number; panels: Drawn[] }[] = [];
   for (const controller of await pane.locator(".map-controller").all()) {
     const position = (await controller.getAttribute("data-corner"))!;
     const icons = controller.locator(".map-controller-icons button");
@@ -333,16 +333,16 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       panels.push(...await drawn(controller));
       await icons.nth(index).click();
     }
-    controllers.push({ position, widgets: await icons.count(), panels });
+    controllers.push({ position, surfaces: await icons.count(), panels });
   }
   const panels = [...grid, ...edges.flatMap((edge) => edge.panels), ...controllers.flatMap((controller) => controller.panels)];
   const containers = {
     gridPanes: await pane.locator(".workspace-pane-rail").filter({ visible: true }).count(),
     inGridPanes,
-    edges: edges.map(({ side, widgets, collapsed }) => ({ side, widgets, collapsed })),
-    inEdges: edges.reduce((sum, edge) => sum + edge.widgets, 0),
-    controllers: controllers.map(({ position, widgets }) => ({ position, widgets })),
-    inControllers: controllers.reduce((sum, controller) => sum + controller.widgets, 0),
+    edges: edges.map(({ side, surfaces, collapsed }) => ({ side, surfaces, collapsed })),
+    inEdges: edges.reduce((sum, edge) => sum + edge.surfaces, 0),
+    controllers: controllers.map(({ position, surfaces }) => ({ position, surfaces })),
+    inControllers: controllers.reduce((sum, controller) => sum + controller.surfaces, 0),
   };
   // Plain panels: drawn in the grid beside the map, in no pane.
   const plain = grid.length - inGridPanes;
@@ -374,8 +374,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       if (!edge.collapsed) await element.locator('.edge-pane-rail button[aria-current="true"]').click();
     }
   }
-  const rows = await widgetRows();
-  // On demand and not opened, by title: the card names widgets as the author reads them.
+  const rows = await surfaceRows();
+  // On demand and not opened, by title: the card names surfaces as the author reads them.
   const onDemand = rows.filter(({ value }) => value.startsWith("On demand")).map(({ label }) => label);
   const failed = rows.filter(({ value }) => value.startsWith("Did not open")).map(({ label, value }) => `“${label}”: ${value}`);
   // Folded steps have no inner text: read their text content.
@@ -387,7 +387,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const entries = await usage(page);
   const { refused, notMade, rejected } = await refusals(page);
   const long = await longReplies(page);
-  // The widgets the app holds, each measured as it was last made; one made but dropped since is not counted.
+  // The surfaces the app holds, each measured as it was last made; one made but dropped since is not counted.
   const made = await measures(page);
   const byTitle = new Map([...made.values()].map((each) => [each.title, each]));
   const measured = [
@@ -407,9 +407,9 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       title: (await card.locator(".a2ui-heading").allInnerTexts()).join("\n") || null,
       intent: field("What it is for"),
       catalogs: field("Answers can also use"),
-      startersAndWidgets: [field("Starters"), rows.length ? `Widgets: ${rows.map(({ label }) => `“${label}”`).join(" · ")}` : null].filter(Boolean).join("\n") || null,
+      startersAndSurfaces: [field("Starters"), rows.length ? `Surfaces: ${rows.map(({ label }) => `“${label}”`).join(" · ")}` : null].filter(Boolean).join("\n") || null,
     },
-    widgets: {
+    surfaces: {
       open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandTitles: onDemand, failures: failed, notMadeReasons: notMade,
@@ -418,16 +418,16 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       measures: measured,
     },
     asked,
-    tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftWidget: tools.filter((name) => name === "draftWidget").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
+    tools: { calls: tools, writeApp: tools.filter((name) => name === "writeApp").length, draftSurface: tools.filter((name) => name === "draftSurface").length, proposePlan: tools.filter((name) => name === "proposePlan").length },
     plan: {
-      plans: tools.filter((name) => name === "proposePlan").length, changed: changed ?? null, plannedWidgets: plannedWidgets ?? null,
+      plans: tools.filter((name) => name === "proposePlan").length, changed: changed ?? null, plannedSurfaces: plannedSurfaces ?? null,
       // Plans asked before the conversation read the map's data: each refused, so none is shown.
       beforeRead: tools.slice(0, tools.includes("getFieldValues") ? tools.indexOf("getFieldValues") : tools.length).filter((name) => name === "proposePlan").length,
       unreadRefused: refused.filter((each) => each.tool === "proposePlan" && /has not read it yet/.test(each.reason)).length,
-      // A planned widget not made holds the intent and starters back until the builder gives them again.
+      // A planned surface not made holds the intent and starters back until the builder gives them again.
       heldBack: notMade.some((each) => each.tool === "writeApp"),
-      // Written from the plan built, every widget it named made: writeApp refuses names that differ, so the count tells.
-      matched: plannedWidgets !== undefined && grid.length + containers.inEdges + containers.inControllers + onDemand.length === plannedWidgets && notMade.length === 0,
+      // Written from the plan built, every surface it named made: writeApp refuses names that differ, so the count tells.
+      matched: plannedSurfaces !== undefined && grid.length + containers.inEdges + containers.inControllers + onDemand.length === plannedSurfaces && notMade.length === 0,
     },
     errors,
     ms: { turn: turnMs, settled: settledMs },
@@ -452,31 +452,31 @@ function summarise(runs: readonly unknown[]) {
   const total = (run: Run, key: "requests" | "input" | "output") => Object.values(run.usage).reduce((sum, row) => sum + row[key], 0);
   return Object.fromEntries([...by].map(([id, list]) => [id, {
     runs: list.length,
-    open: mean(list, (run) => run.widgets.open),
-    failed: mean(list, (run) => run.widgets.failed),
-    notMade: mean(list, (run) => run.widgets.notMade),
-    widgets: mean(list, (run) => run.widgets.open + run.widgets.onDemand),
-    left: mean(list, (run) => (run.widgets.containers.edges.some((edge) => edge.side === "left") ? 1 : 0)),
-    right: mean(list, (run) => (run.widgets.containers.edges.some((edge) => edge.side === "right") ? 1 : 0)),
-    inEdges: mean(list, (run) => run.widgets.containers.inEdges),
-    gridPanes: mean(list, (run) => run.widgets.containers.gridPanes),
-    controllers: mean(list, (run) => run.widgets.containers.controllers.length),
-    inControllers: mean(list, (run) => run.widgets.containers.inControllers),
-    plain: mean(list, (run) => run.widgets.containers.plain),
-    mainInControllers: mean(list, (run) => (run.widgets.mainAllInControllers ? 1 : 0)),
-    mapShare: mean(list, (run) => run.widgets.mapShare),
-    expandedShare: mean(list, (run) => run.widgets.expandedShare),
-    collapsedShare: mean(list, (run) => run.widgets.collapsedShare),
-    mapHeightShare: mean(list, (run) => run.widgets.mapHeightShare),
-    charts: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.chart > 0).length),
-    lists: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.list > 0).length),
-    filters: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.filter > 0).length),
-    stats: mean(list, (run) => run.widgets.panels.filter((panel) => panel.draws.stat > 0).length),
-    empty: mean(list, (run) => run.widgets.weak.empty),
-    single: mean(list, (run) => run.widgets.weak.single),
-    mostlyNull: mean(list, (run) => run.widgets.weak.mostlyNull),
-    clear: mean(list, (run) => run.widgets.weak.clear),
-    fixed: mean(list, (run) => run.widgets.weak.fixed ?? 0),
+    open: mean(list, (run) => run.surfaces.open),
+    failed: mean(list, (run) => run.surfaces.failed),
+    notMade: mean(list, (run) => run.surfaces.notMade),
+    surfaces: mean(list, (run) => run.surfaces.open + run.surfaces.onDemand),
+    left: mean(list, (run) => (run.surfaces.containers.edges.some((edge) => edge.side === "left") ? 1 : 0)),
+    right: mean(list, (run) => (run.surfaces.containers.edges.some((edge) => edge.side === "right") ? 1 : 0)),
+    inEdges: mean(list, (run) => run.surfaces.containers.inEdges),
+    gridPanes: mean(list, (run) => run.surfaces.containers.gridPanes),
+    controllers: mean(list, (run) => run.surfaces.containers.controllers.length),
+    inControllers: mean(list, (run) => run.surfaces.containers.inControllers),
+    plain: mean(list, (run) => run.surfaces.containers.plain),
+    mainInControllers: mean(list, (run) => (run.surfaces.mainAllInControllers ? 1 : 0)),
+    mapShare: mean(list, (run) => run.surfaces.mapShare),
+    expandedShare: mean(list, (run) => run.surfaces.expandedShare),
+    collapsedShare: mean(list, (run) => run.surfaces.collapsedShare),
+    mapHeightShare: mean(list, (run) => run.surfaces.mapHeightShare),
+    charts: mean(list, (run) => run.surfaces.panels.filter((panel) => panel.draws.chart > 0).length),
+    lists: mean(list, (run) => run.surfaces.panels.filter((panel) => panel.draws.list > 0).length),
+    filters: mean(list, (run) => run.surfaces.panels.filter((panel) => panel.draws.filter > 0).length),
+    stats: mean(list, (run) => run.surfaces.panels.filter((panel) => panel.draws.stat > 0).length),
+    empty: mean(list, (run) => run.surfaces.weak.empty),
+    single: mean(list, (run) => run.surfaces.weak.single),
+    mostlyNull: mean(list, (run) => run.surfaces.weak.mostlyNull),
+    clear: mean(list, (run) => run.surfaces.weak.clear),
+    fixed: mean(list, (run) => run.surfaces.weak.fixed ?? 0),
     questionCards: mean(list, (run) => run.asked.cards),
     questions: mean(list, (run) => run.asked.questions),
     writeApp: mean(list, (run) => run.tools.writeApp),
@@ -486,10 +486,10 @@ function summarise(runs: readonly unknown[]) {
     beforeRead: mean(list, (run) => run.plan.beforeRead),
     heldBack: mean(list, (run) => (run.plan.heldBack ? 1 : 0)),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
-    widgetRequests: mean(list, (run) => run.usage["widget"]?.requests ?? 0),
-    widgetInputK: mean(list, (run) => (run.usage["widget"]?.input ?? 0) / 1000),
-    widgetOutputK: mean(list, (run) => (run.usage["widget"]?.output ?? 0) / 1000),
-    widgetRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "widget").length),
+    authorRequests: mean(list, (run) => run.usage["author"]?.requests ?? 0),
+    authorInputK: mean(list, (run) => (run.usage["author"]?.input ?? 0) / 1000),
+    authorOutputK: mean(list, (run) => (run.usage["author"]?.output ?? 0) / 1000),
+    authorRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "author").length),
     rejected: mean(list, (run) => run.rejected.length),
     longReplies: mean(list, (run) => run.longReplies.length),
     requests: mean(list, (run) => total(run, "requests")),

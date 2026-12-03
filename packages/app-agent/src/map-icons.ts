@@ -12,7 +12,7 @@ import {
   user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
 
-import type { WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
+import type { SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 
 import type { GlyphSet } from "@agentic-workspace/a2ui/glyph.js";
 import type { IconSet } from "@agentic-workspace/a2ui/icon-button.js";
@@ -79,8 +79,8 @@ export const GLYPHS: GlyphSet = {
 export const GLYPH_INSTRUCTIONS = "Glyph is a small icon before a value — a date, a place, a state — as a hint, the way a form marks its"
   + " fields: a few in an answer, not one on every row, and never instead of words.";
 
-/** What each of a widget's icons (`WIDGET_ICONS`) draws, where it shows as one: a pane's rail, a controller. */
-export const WIDGET_ICON_PATHS = {
+/** What each of a surface's icons (`SURFACE_ICONS`) draws, where it shows as one: a pane's rail, a controller. */
+export const SURFACE_ICON_PATHS = {
   chart: graphBar24,
   trend: graphTimeSeries24,
   share: pieChart24,
@@ -99,7 +99,7 @@ export const WIDGET_ICON_PATHS = {
   warning: exclamationMarkTriangle24,
   star: star24,
   search: search24,
-} as const satisfies Record<WidgetIcon, string>;
+} as const satisfies Record<SurfaceIcon, string>;
 
 /** The button of a pane's or a controller's panel: fold it back to its icon. Panes only arrange: none closes. */
 export const CONTAINER_ICON_PATHS = { fold: chevronUp24 } as const;

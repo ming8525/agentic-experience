@@ -14,7 +14,7 @@
   text-rendering: optimizeLegibility;
   --ink: #122e45;
   --muted: #49627b;
-  /* The apps' accent: what an app draws, its answers and widgets included (`.a2ui-light`). */
+  /* The apps' accent: what an app draws, its answers and surfaces included (`.a2ui-light`). */
   --app-accent: #087f8c;
   --accent: var(--app-accent);
   /*
@@ -663,8 +663,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app-chat[hidden] { display: none; }
 .builder-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .builder-preview > .map-app-body, .builder-preview > .map-app-map { flex: 1; min-height: 0; }
-/* The Design view: its notes and the widgets on demand, beside the workspace where the chat would be, never over the map; a
-   widget's buttons answer nothing here, and look it. */
+/* The Design view: its notes and the surfaces on demand, beside the workspace where the chat would be, never over the map; a
+   surface's buttons answer nothing here, and look it. */
 .is-design .workspace-panel :is(button, .a2ui-table[data-clickable] tbody tr) { pointer-events: none; cursor: default; opacity: 0.55; }
 
 /*

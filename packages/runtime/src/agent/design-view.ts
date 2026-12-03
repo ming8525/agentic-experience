@@ -1,15 +1,15 @@
 /**
- * The builder's Design view: the draft's widgets set out as the app opens them
+ * The builder's Design view: the draft's surfaces set out as the app opens them
  * — made again from their queries with no model, through the session's and
- * `send_ui`'s checks (`conversation-widgets.ts`) — for the author to arrange.
- * There is no conversation: a widget that does not open is left out and said
+ * `send_ui`'s checks (`saved-surfaces.ts`) — for the author to arrange.
+ * There is no conversation: a surface that does not open is left out and said
  * here, and its buttons answer nothing.
  *
- * A widget outside the layout is on demand: still the app's, opened when a turn
+ * A surface outside the layout is on demand: still the app's, opened when a turn
  * opens it by key. It is listed rather than set out, and made the same way, to
  * see that it still opens (`onDemand`); the author puts it back in the layout by
  * hand. A check that passed is remembered past this view (`checks`), so entering
- * Design again checks such a widget only when it, or the map, changed since; a
+ * Design again checks such a surface only when it, or the map, changed since; a
  * failure may have been passing (the network), so it is checked again.
  *
  * Shown again as the builder writes, what is open and unchanged stays as it
@@ -18,20 +18,20 @@
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
-import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { Workspace } from "../ui/workspace.js";
-import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
-import { makeWidgets, type WidgetFailure } from "./conversation-widgets.js";
+import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
+import { makeSurfaces, type SurfaceFailure } from "./saved-surfaces.js";
 
-export interface DesignWidgets {
-  readonly widgets: readonly Widget[];
+export interface DesignSurfaces {
+  readonly surfaces: readonly SavedSurface[];
   readonly layout?: LayoutNode;
 }
 
-/** A widget outside the layout, and whether it still opens as a turn would open it. */
-export interface OnDemandWidget {
+/** A surface outside the layout, and whether it still opens as a turn would open it. */
+export interface OnDemandSurface {
   readonly key: string;
   readonly title: string;
   /** Unknown while it is being made. */
@@ -39,25 +39,25 @@ export interface OnDemandWidget {
   readonly reason?: string;
 }
 
-/** The widgets that opened when checked, by the widget as written: kept for one map, past any one Design view. */
-export type OnDemandChecks = Map<string, Pick<OnDemandWidget, "opens" | "reason">>;
+/** The surfaces that opened when checked, by the surface as written: kept for one map, past any one Design view. */
+export type OnDemandChecks = Map<string, Pick<OnDemandSurface, "opens" | "reason">>;
 
 export interface DesignView {
-  /** The draft's widgets and layout, set out; settles once they are. */
-  show(next: DesignWidgets): Promise<void>;
+  /** The draft's surfaces and layout, set out; settles once they are. */
+  show(next: DesignSurfaces): Promise<void>;
   /** The layout the author's hand just set out, which the workspace already shows. */
   arranged(layout: LayoutNode | undefined): void;
-  /** The widgets of the layout that did not open, and why. */
-  failed(): readonly WidgetFailure[];
-  /** The widgets outside the layout, in the app's order. */
-  onDemand(): readonly OnDemandWidget[];
-  /** Whether widgets are being made now. */
+  /** The surfaces of the layout that did not open, and why. */
+  failed(): readonly SurfaceFailure[];
+  /** The surfaces outside the layout, in the app's order. */
+  onDemand(): readonly OnDemandSurface[];
+  /** Whether surfaces are being made now. */
   busy(): boolean;
   subscribe(listener: () => void): () => void;
   dispose(): void;
 }
 
-export function createDesignView<S extends TurnSurface>(options: {
+export function createDesignView<S extends SurfaceRenderer>(options: {
   readonly session: MapSession;
   readonly workspace: Workspace<S>;
   readonly sendUi: SendUi;
@@ -66,12 +66,12 @@ export function createDesignView<S extends TurnSurface>(options: {
   readonly checks?: OnDemandChecks;
 }): DesignView {
   const { session, workspace, sendUi, checks = new Map() } = options;
-  const answers = new Map<string, Answer>();
-  const panels = createAnswerPanels({ session, workspace, answers, createSurface: () => options.createSurface() });
+  const answers = new Map<string, ConversationSurface>();
+  const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** What is shown, or being set out: by value, as the draft is written anew each time. */
-  let shown: { readonly widgets: string; readonly layout: string; readonly made: readonly Widget[] } = { widgets: "[]", layout: "null", made: [] };
-  let failed: readonly WidgetFailure[] = [];
-  let onDemand: readonly OnDemandWidget[] = [];
+  let shown: { readonly surfaces: string; readonly layout: string; readonly made: readonly SavedSurface[] } = { surfaces: "[]", layout: "null", made: [] };
+  let failed: readonly SurfaceFailure[] = [];
+  let onDemand: readonly OnDemandSurface[] = [];
   let making = 0;
   let disposed = false;
   let opened = 0;
@@ -79,21 +79,21 @@ export function createDesignView<S extends TurnSurface>(options: {
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((listener) => listener());
 
-  async function setOut(next: DesignWidgets, before: readonly Widget[], relayout: boolean): Promise<void> {
+  async function setOut(next: DesignSurfaces, before: readonly SavedSurface[], relayout: boolean): Promise<void> {
     const keys = layoutKeys(next.layout);
-    const widgetOf = (list: readonly Widget[], key: string) => list.find((widget) => widget.key === key);
+    const savedOf = (list: readonly SavedSurface[], key: string) => list.find((surface) => surface.key === key);
     const unchanged = (key: string) => {
-      const was = widgetOf(before, key), now = widgetOf(next.widgets, key);
+      const was = savedOf(before, key), now = savedOf(next.surfaces, key);
       return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
     };
     const kept = workspace.getState().panels.filter((panel) => keys.includes(panel.key) && unchanged(panel.key)).map((panel) => panel.key);
     // One that did not open, unchanged, would not open now either.
     const stillFailed = failed.filter(({ key }) => keys.includes(key) && unchanged(key));
     const making = keys.flatMap((key) => {
-      const widget = widgetOf(next.widgets, key);
-      return widget && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [widget] : [];
+      const surface = savedOf(next.surfaces, key);
+      return surface && !kept.includes(key) && !stillFailed.some((each) => each.key === key) ? [surface] : [];
     });
-    const outcome = await makeWidgets(making, { session, sendUi, answers, next: () => `design-${++opened}` });
+    const outcome = await makeSurfaces(making, { session, sendUi, answers, next: () => `design-${++opened}` });
     if (disposed) return;
     failed = [...stillFailed, ...outcome.failed];
     const remade = new Set(outcome.made.map((surfaceId) => answers.get(surfaceId)!.key));
@@ -101,24 +101,24 @@ export function createDesignView<S extends TurnSurface>(options: {
     const set = outcome.made.flatMap((surfaceId) => panels.panelOf(surfaceId) ?? []);
     if (next.layout && (set.length > 0 || relayout)) workspace.open(set, next.layout);
     set.forEach(panels.settle);
-    await check(next.widgets.filter((widget) => !keys.includes(widget.key)), unchanged);
+    await check(next.surfaces.filter((surface) => !keys.includes(surface.key)), unchanged);
   }
 
   /**
-   * The widgets outside the layout, each made as a turn would open it, unless it was checked as it is now here, or passed on
+   * The surfaces outside the layout, each made as a turn would open it, unless it was checked as it is now here, or passed on
    * this map before; never set out.
    */
-  async function check(demand: readonly Widget[], unchanged: (key: string) => boolean): Promise<void> {
+  async function check(demand: readonly SavedSurface[], unchanged: (key: string) => boolean): Promise<void> {
     const known = new Map(onDemand.filter(({ key }) => unchanged(key)).map((each) => [each.key, each]));
-    const found = (widget: Widget) => checks.get(JSON.stringify(widget));
-    onDemand = demand.map((widget) => known.get(widget.key) ?? { key: widget.key, title: widget.title, ...found(widget) });
+    const found = (surface: SavedSurface) => checks.get(JSON.stringify(surface));
+    onDemand = demand.map((surface) => known.get(surface.key) ?? { key: surface.key, title: surface.title, ...found(surface) });
     changed();
-    for (const widget of demand.filter((each) => !known.has(each.key) && !found(each))) {
-      const { failed: [failure] } = await makeWidgets([widget], { session, sendUi, answers: new Map(), next: () => `design-${++opened}` });
+    for (const surface of demand.filter((each) => !known.has(each.key) && !found(each))) {
+      const { failed: [failure] } = await makeSurfaces([surface], { session, sendUi, answers: new Map(), next: () => `design-${++opened}` });
       if (disposed) return;
       const result = { opens: !failure, ...(failure ? { reason: failure.reason } : {}) };
-      if (!failure) checks.set(JSON.stringify(widget), result);
-      onDemand = onDemand.map((each) => (each.key === widget.key ? { ...each, ...result } : each));
+      if (!failure) checks.set(JSON.stringify(surface), result);
+      onDemand = onDemand.map((each) => (each.key === surface.key ? { ...each, ...result } : each));
       changed();
     }
   }
@@ -136,22 +136,22 @@ export function createDesignView<S extends TurnSurface>(options: {
 
   return {
     show(next) {
-      const widgets = JSON.stringify(next.widgets), layout = JSON.stringify(next.layout ?? null);
-      if (widgets === shown.widgets && layout === shown.layout) return queue;
+      const surfaces = JSON.stringify(next.surfaces), layout = JSON.stringify(next.layout ?? null);
+      if (surfaces === shown.surfaces && layout === shown.layout) return queue;
       const before = shown.made;
       const relayout = layout !== shown.layout;
-      shown = { widgets, layout, made: next.widgets };
+      shown = { surfaces, layout, made: next.surfaces };
       return inTurn(() => setOut(next, before, relayout));
     },
     arranged(layout) {
       const was = layoutKeys(JSON.parse(shown.layout) as LayoutNode | null ?? undefined);
       shown = { ...shown, layout: JSON.stringify(layout ?? null) };
-      // A widget the author's hand closed is on demand now; a drag changes nothing of that.
+      // A surface the author's hand closed is on demand now; a drag changes nothing of that.
       const keys = layoutKeys(layout), made = shown.made;
       if (was.length === keys.length && was.every((key) => keys.includes(key))) return;
       void inTurn(async () => {
         failed = failed.filter(({ key }) => keys.includes(key));
-        await check(made.filter((widget) => !keys.includes(widget.key)), () => true);
+        await check(made.filter((surface) => !keys.includes(surface.key)), () => true);
       });
     },
     failed: () => failed,

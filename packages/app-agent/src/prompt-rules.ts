@@ -1,6 +1,6 @@
 /**
  * What both of an app's agents are told, written once: the answer agent's
- * (`map-prompt.ts`) and the widget-authoring agent's (`widget-prompt.ts`).
+ * (`map-prompt.ts`) and the author agent's (`author-prompt.ts`).
  * Each prompt names the rules it takes, in its own order, and adds its own; a
  * rule that is the same for both lives here, so the two cannot drift apart.
  *
@@ -10,7 +10,7 @@
  */
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
-import type { Widget } from "@agentic-workspace/definition/app-definition.js";
+import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { resultPath } from "@agentic-workspace/map/results.js";
 import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
@@ -113,10 +113,10 @@ export function systemPromptOf({ role, intent, guidance, run, rules, surfaces, m
   ].join("\n");
 }
 
-/** The app's widgets as a run is told them: what each is and answers, and what is noted of it. */
-export function describeWidgets(widgets: readonly Widget[], notes: Readonly<Record<string, string>> = {}): string {
-  return widgets.length
-    ? ["The app's widgets:", ...widgets.map((widget) =>
-      `- key "${widget.key}": ${JSON.stringify(widget.title)} — ${widget.purpose}${notes[widget.key] ? ` (${notes[widget.key]})` : ""}`)].join("\n")
-    : "The app has no widgets yet.";
+/** The app's saved surfaces as a run is told them: what each is and answers, and what is noted of it. */
+export function describeSurfaces(surfaces: readonly SavedSurface[], notes: Readonly<Record<string, string>> = {}): string {
+  return surfaces.length
+    ? ["The app's saved surfaces:", ...surfaces.map((surface) =>
+      `- key "${surface.key}": ${JSON.stringify(surface.title)} — ${surface.purpose}${notes[surface.key] ? ` (${notes[surface.key]})` : ""}`)].join("\n")
+    : "The app has no saved surfaces yet.";
 }

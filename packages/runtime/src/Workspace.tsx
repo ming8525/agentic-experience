@@ -40,11 +40,11 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { DockviewDefaultTab, DockviewReact, themeLight, type DockviewApi, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 
-import { distinctIcons, type EdgeSide, type LayoutNode, type LayoutTabs, type WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
+import { distinctIcons, type EdgeSide, type LayoutNode, type LayoutTabs, type SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import { controllersOf, edgesOf, fittedLayout, mapSideOf, normalLayout, offGridKeys, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
-import { CONTAINER_ICON_PATHS, WIDGET_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
+import { CONTAINER_ICON_PATHS, SURFACE_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
-import type { Workspace, WorkspacePanel } from "./ui/workspace.js";
+import type { Workspace, Panel } from "./ui/workspace.js";
 
 const MIN_BOTTOM_HEIGHT = 120;
 
@@ -127,8 +127,8 @@ function MapPanel() {
 }
 
 /** A panel's icon, from the Host's set: among those drawn with it, one none of the others has (`distinctIcons`). */
-function PanelIcon({ icon }: { readonly icon: WidgetIcon }) {
-  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={WIDGET_ICON_PATHS[icon]} /></svg>;
+function PanelIcon({ icon }: { readonly icon: SurfaceIcon }) {
+  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={SURFACE_ICON_PATHS[icon]} /></svg>;
 }
 
 function Glyph16({ path }: { readonly path: string }) {
@@ -146,7 +146,7 @@ function IconButton({ label, children, ...rest }: { readonly label: string; read
  * What a panel draws: the Host's note on it, and its surface. A panel with room of its own lets its one chart or table
  * fill it; one over the map (`fill` false) is as tall as what it holds.
  */
-function PanelBody({ panel, fill = true }: { readonly panel: WorkspacePanel<unknown>; readonly fill?: boolean }) {
+function PanelBody({ panel, fill = true }: { readonly panel: Panel<unknown>; readonly fill?: boolean }) {
   const { renderPanel } = useContext(SlotsContext)!;
   return <div className="workspace-panel" data-panel={panel.key} {...(fill ? { "data-fill-height": "" } : {})}>
     {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
@@ -425,8 +425,8 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
 export interface Arranged {
   /** The layout as the app has it now: what a change is told from. */
   readonly layout: LayoutNode | undefined;
-  /** The app's widgets, by key: what a layout keeps of the panels open. */
-  readonly isWidget: (key: string) => boolean;
+  /** The app's surfaces, by key: what a layout keeps of the panels open. */
+  readonly isSurface: (key: string) => boolean;
   /** The layout as it is, each time the user's hand changed it. */
   readonly onChange: (layout: LayoutNode | undefined) => void;
 }
@@ -498,9 +498,9 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       if (folded && dragged.length === 0 && sameLayout(shownLayout(api, room, folds), fitted)) return;
       room.arranged(shownLayout(api, room, folds), "hand", dragged);
       if (!watching) return;
-      const layout = withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), watching.isWidget), watching.layout);
+      const layout = withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), watching.isSurface), watching.layout);
       const size = { width: api.width, height: api.height };
-      if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isWidget), size))) watching.onChange(layout);
+      if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isSurface), size))) watching.onChange(layout);
     });
     // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes. An edge
     // pane's rail tells the workspace itself.

@@ -76,19 +76,24 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, starters: [] }, /0 questions; an app opens with 1 to 3/);
   refused({ ...CHICAGO, starters: ["哪里最多？", " "] }, /starters\[1\] is not a question/);
   refused({ ...CHICAGO, starters: ["哪里最多？", "哪里最多？ "] }, /more than once/);
-  const query = { id: "r1", args: { layer: "crimes", description: "各类型" } };
-  const widget = { key: "types", title: "各类型", purpose: "哪种案件最多", queries: [query], ui: "root = List(_template($/results/r1/rows, row))" };
-  refused({ ...CHICAGO, widgets: [{ ...widget, queries: [{ ...query, id: "r2" }] }] }, /widgets\[0\]\.queries\[0\] must have id "r1"/);
-  refused({ ...CHICAGO, widgets: [{ ...widget, queries: [{ ...query, args: { ...query.args, base: "r2" } }, { id: "r2", args: {} }] }] }, /names r2, which is not an earlier query/);
-  refused({ ...CHICAGO, widgets: [{ ...widget, ui: "root = List(_template($/results/r2/rows, row))" }] }, /binds r2, which its queries do not make/);
-  refused({ ...CHICAGO, widgets: [{ ...widget, purpose: " " }] }, /purpose must say/);
-  refused({ ...CHICAGO, widgets: [widget, widget] }, /the key "types" more than once/);
-  const beside = (...parts: unknown[]) => ({ ...CHICAGO, widgets: [widget], layout: { split: "row", parts } });
-  refused(beside({ map: true, share: 60 }, { tabs: ["other"], share: 40 }), /layout names "other", which is not one of the app's widgets/);
+  const entry = { id: "r1", query: { layer: "crimes", description: "各类型" } };
+  const surface = { key: "types", title: "各类型", purpose: "哪种案件最多", mode: "live", data: [entry], ui: "root = List(_template($/results/r1/rows, row))" };
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "r2" }] }] }, /surfaces\[0\]\.data\[0\] must have id "r1"/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, base: "r2" } }, { id: "r2", query: {} }] }] }, /names r2, which is not an earlier query/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/r2/rows, row))" }] }, /binds r2, which its data does not make/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, mode: "slice" }] }, /mode must be "live"/);
+  // The format before surfaces is not read, nor dropped: no versioning in development.
+  refused({ ...CHICAGO, widgets: [{ ...surface, mode: undefined }] }, /widgets is not read/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, mode: undefined }] }, /mode must be "live"/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: undefined, queries: [{ id: "r1", args: entry.query }] }] }, /data must be a list/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, purpose: " " }] }, /purpose must say/);
+  refused({ ...CHICAGO, surfaces: [surface, surface] }, /the key "types" more than once/);
+  const beside = (...parts: unknown[]) => ({ ...CHICAGO, surfaces: [surface], layout: { split: "row", parts } });
+  refused(beside({ map: true, share: 60 }, { tabs: ["other"], share: 40 }), /layout names "other", which is not one of the app's surfaces/);
   refused(beside({ map: true, share: 60 }, { tabs: ["types"], share: 30 }), /layout's shares add up to 90, not 100/);
   refused(beside({ map: true, share: 50 }, { map: true, share: 50 }), /the map once; it has it 2 times/);
   refused(beside({ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["types"], share: 50 }, { map: true, share: 50 }] }), /a row inside a row/);
-  refused({ ...CHICAGO, widgets: [widget], layout: ["types"] }, /layout is not a map, a tab group, a dock or a split/);
+  refused({ ...CHICAGO, surfaces: [surface], layout: ["types"] }, /layout is not a map, a tab group, a dock or a split/);
   assert.deepEqual(createAppStore(memoryStorage()).list(), []);
 
   // A trailing slash, an upper-case id, surrounding space.

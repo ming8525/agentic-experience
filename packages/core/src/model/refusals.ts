@@ -9,7 +9,7 @@
  * the credential or what the model wrote. It is how an evaluation counts which
  * checks a run had to repair.
  *
- * A widget the builder asked for and the widget agent made none of is reported
+ * A surface the builder asked for and the author agent made none of is reported
  * the same way, as `notMade`: not a refusal the model could repair in its turn,
  * but what the run ended without.
  *
@@ -25,7 +25,7 @@ export interface Refusal extends Partial<UsageLabel> {
   readonly tool: string;
   /** What is wrong, its lines joined, at most `REASON_CHARACTERS` long. */
   readonly reason: string;
-  /** Not a submission refused: a widget asked for that was not made, and why. */
+  /** Not a submission refused: a surface asked for that was not made, and why. */
   readonly notMade?: true;
   /** Not a submission refused: what the service was sent when it rejected a query, as JSON, at most `SENT_CHARACTERS` long. */
   readonly rejected?: string;

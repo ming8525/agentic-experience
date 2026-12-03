@@ -1,7 +1,7 @@
 # AGENTS.md
 
-An app is a web map, an intent (its system prompt) and the widgets the intent calls for. The model
-answers a user through map tools, the app's widgets and A2UI; an author writes the app in a second
+An app is a web map, an intent (its system prompt) and the saved surfaces the intent calls for. The model
+answers a user through map tools, the app's saved surfaces and A2UI; an author writes the app in a second
 conversation, the builder.
 
 This file holds only what a change must not break. How it works: `ARCHITECTURE.md`; running it and
@@ -22,9 +22,9 @@ pnpm dev                      # :5175, needs a human sign-in
   names).
 - **Use the service's own query language** where the layer advertises it, rather than computing in
   the session.
-- **An app stores** its map (`portal` + `itemId`), intent, the author's other text, and its widgets
-  as how each is made (queries and Express, never what it showed), with the opening layout. Layers,
-  fields and values are read at runtime. A map change drops the widgets.
+- **An app stores** its map (`portal` + `itemId`), intent, the author's other text, and its surfaces
+  as how each is made (data and Express, never what it showed), with the opening layout. Layers,
+  fields and values are read at runtime. A map change drops the surfaces.
 - **For a new map tool**, borrow mechanisms, not structure, from Experience Builder's data-source
   agent (`ExperienceBuilder/client/jimu-ai`).
 
@@ -37,11 +37,11 @@ Each names its check; `(no check yet)` marks one without.
 - Only `packages/map/src/arcgis/` imports `@arcgis/core`; decisions live in `map/src/session.ts`,
   tested against `tests/support/fake-map.ts`.
 - Only `packages/a2ui` imports `@a2ui/*`.
-- `packages/app-agent` holds both app agents (`map-agent.ts` answers, `widget-agent.ts` authors
-  widgets), their prompts, the source kernel, checks and catalog, and no page. The runtime never
+- `packages/app-agent` holds both app agents (`map-agent.ts` answers, `author-agent.ts` authors
+  saved surfaces), their prompts, the surface kernel, checks and catalog, and no page. The runtime never
   imports the builder; the builder takes only the app's page from the runtime.
-- Only the source kernel (`app-agent/src/source.ts`) re-asks a kept query, reads how a result was
-  asked, renumbers queries or makes a `Widget`.
+- Only the surface kernel (`app-agent/src/surface-kernel.ts`) re-asks a kept query, reads how a result was
+  asked, renumbers data or makes a `SavedSurface`.
 
 ### Sign-in
 
@@ -60,7 +60,8 @@ Each names its check; `(no check yet)` marks one without.
 ### Stored apps
 
 - Read back only through `parseDefinition`, which refuses rather than guesses
-  (`tests/app-store.test.ts`).
+  (`tests/app-store.test.ts`). It reads one format, with no versions in development: `surfaces`, each
+  `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`; an app saved as `widgets` is refused.
 
 ### Surfaces
 
@@ -83,6 +84,13 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 ### Answers and results
 
+- Answers, panels and saved surfaces are one `Surface`, `{data: [{id, query}], ui, watch?, mode}`
+  (`definition/app-definition.ts`): a chat answer is a `slice`, one placed or opened from a saved surface `live`
+  (`ConversationSurface.mode`, carried to its `Panel`); only a live panel is asked again, and a slice the user sets out stays as it was
+  drawn. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
+  (`captureSavedSurface`).
+  `watch` takes `"layerFilter"` and `"view"`, in a turn's `place.watch` as in a saved surface
+  (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
 - A chat answer never changes and keeps its own surface and data model. A panel draws its own
   surface; a change to it is a new answer on its key (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
@@ -99,7 +107,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`tests/layout.test.ts`).
 - The model moves panels only through `place.at` and `arrangePanels`, into and out of docks and launchers too,
   checked against what is open, all or none; a refusal names the open panels, the docks and the launchers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
-  conversation. The builder arranges the app's widgets through `draftWidget`'s `at` and `arrangeWidgets`, held to
+  conversation. The builder arranges the app's surfaces through `draftSurface`'s `at` and `arrangeSurfaces`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
 - No panel has a close button, wherever it sits: a tab only shows and drags it (`e2e/tests/conversation.spec.ts`); a way to remove
   one by hand is still to come. Docks, sidebars and launchers only arrange. A dock holds two panels or more: a lone one is refused,
@@ -107,12 +115,12 @@ Checked by `tests/map-turns.test.ts` unless named.
   the left at the app's far left and the right between the map with its panels and the chat, never right of it. A dock and
   a sidebar never share a side of the map (`checkSides`): a placement or arrangement that would is refused, naming both;
   a saved app that has them still loads. A dock's rail is on its side away from the map. How a sidebar
-  opens, expanded or collapsed, is set by `at`, `arrangeWidgets` and `writeApp` and saved; the user's hand on its rail
+  opens, expanded or collapsed, is set by `at`, `arrangeSurfaces` and `writeApp` and saved; the user's hand on its rail
   is never saved, and the next turn is told it. Which panel a dock shows after opening, whether it is collapsed to its rail, and which
   launcher panel is open, is the user's and never saved; a launcher, on a corner of the map or its bottom center, takes no room, so
   nothing goes beside it and it has no size, as nothing does beside a sidebar's panels (`tests/layout.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A widget's icon is a name from the Host's set (`WIDGET_ICONS`), refused otherwise with the set; the Host draws it,
+- A saved surface's icon is a name from the Host's set (`SURFACE_ICONS`), refused otherwise with the set; the Host draws it,
   picks one when none is given, and draws no two of one dock, sidebar or launcher alike (`distinctIcons`; `tests/layout.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 
@@ -127,12 +135,12 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A layer's web-map definition expression scopes every query and is never cleared
   (`e2e/tests/conversation.spec.ts`).
 
-### Widgets
+### Saved surfaces
 
-- A widget opens with no model, through the session's and `send_ui`'s checks; one that fails is left
+- A saved surface opens with no model, through the session's and `send_ui`'s checks; one that fails is left
   out and the user and next turn are told (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A widget refuses what is true only the day it was made: a number its queries do not ask, a fixed
+- A saved surface refuses what is true only the day it was made: a number its queries do not ask, a fixed
   date, features or rows by id, a found place (`tests/map-turns.test.ts`).
 
 ### Builder
@@ -140,23 +148,23 @@ Checked by `tests/map-turns.test.ts` unless named.
 Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - Write tools share the save-time checks, so the draft never holds what Save would refuse.
-- An app opens with at most `MAX_OPEN_WIDGETS` widgets (`checkLayout`), refused naming the limit before any is made;
+- An app opens with at most `MAX_OPEN_SURFACES` surfaces (`checkLayout`), refused naming the limit before any is made;
   how many it needs is the builder's preference, from the intent.
-- Each turn's writes are one change with a model-free Undo; Save is the one confirmation. A turn that makes widgets
+- Each turn's writes are one change with a model-free Undo; Save is the one confirmation. A turn that makes surfaces
   draws its build card as they start, one row each, set by the Host from what each making returned, never a model's
   word; when the turn ends it is the change's card.
-- A widget's measure is advice, never a refusal: the widget agent is told its flags once and may send again or keep it
+- A surface's measure is advice, never a refusal: the author agent is told its flags once and may send again or keep it
   (`tests/map-turns.test.ts`); one still flagged gives the builder one more round, once a turn, and what is still flagged
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
-- A new app (no intent, no widgets) is written only from the latest plan the author built with its card's Build this, a
-  Host event; `writeApp`'s widgets are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
-  refused until the conversation has read the map's data; each planned widget's basis names fields the conversation
+- A new app (no intent, no surfaces) is written only from the latest plan the author built with its card's Build this, a
+  Host event; `writeApp`'s surfaces are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
+  refused until the conversation has read the map's data; each planned surface's basis names fields the conversation
   read, refused otherwise, and the card draws their values under it from the Host's read, never a model's word. Until it builds, the author edits the latest plan on its card with
-  no model (a widget left out, the starters rewritten): each edit is a new plan id held to `checkPlan`, and the next
-  turn is told what changed. A planned widget not made holds back the intent and starters
+  no model (a surface left out, the starters rewritten): each edit is a new plan id held to `checkPlan`, and the next
+  turn is told what changed. A planned surface not made holds back the intent and starters
   written for it, so the app has no intent until they are given again; the Host tells the author which and why, and
   that Save waits while either is held back.
-- The widget-authoring agent drafts widgets on a still session, given only the definition and the
+- The author agent drafts saved surfaces on a still session, given only the definition and the
   author's instructions (also `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Live reaches the draft
   or a model, except an answer the author explicitly references.
@@ -187,7 +195,7 @@ A reply must let the model repair a mistake and never let it believe something f
   reply on a hidden layer says it is not drawn; no tool shows a layer it was not asked to.
 - No answer silently keeps an earlier question's condition: what a query or filter keeps by handle,
   place or retyped where clause is told to the model and drawn under the answer (`MapResult.kept`;
-  `tests/map-turns.test.ts`). A widget's opening query is no one's question and its own condition is
+  `tests/map-turns.test.ts`). A saved surface's opening query is no one's question and its own condition is
   kept from nothing; what the app showed, named by handle, is said as the app's.
 
 ## Decisions that can be revisited
@@ -201,7 +209,7 @@ A reply must let the model repair a mistake and never let it believe something f
   `core/src/model/arcgis-responses-model.ts`), so tool results must carry what the next round needs.
   An unmerged opt-in replay prototype exists; ask the author.
 - **An accepted surface ends the turn** (`endWhen`): another round would add only latency.
-- **An app's dependence on its map is not checked on load**; a widget that no longer opens is left
+- **An app's dependence on its map is not checked on load**; a saved surface that no longer opens is left
   out and said. Add a check once maps change under apps and one answers wrong silently.
 
 ## Gotchas

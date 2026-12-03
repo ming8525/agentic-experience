@@ -1,6 +1,6 @@
 /**
- * The source kernel's `deriveSource`: a new source from a panel's current one
- * and a change, opened as any source is. A turn offers it through `send_ui`'s
+ * The surface kernel's `deriveSurface`: a new surface from a panel's current one
+ * and a change, opened as any surface is. A turn offers it through `send_ui`'s
  * `change` (`tests/map-turns.test.ts`).
  */
 
@@ -10,7 +10,7 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSource, deriveSource, measureSource, type Source } from "@agentic-workspace/app-agent/source.js";
+import { captureSurface, deriveSurface, measureSurface, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";
@@ -18,50 +18,56 @@ import { createFakeMap } from "./support/fake-map.js";
 const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
 const LIST = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
 
-/** A conversation's answer, as a turn leaves it: its query asked by the model, its surface accepted; and its source. */
+/** A conversation's answer, as a turn leaves it: its query asked by the model, its surface accepted; and what it is made from, live. */
 async function answered() {
   const map = createFakeMap();
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }]];
   const session = createMapSession(map);
   const sendUi = answerSendUi(answerCatalog([]), session.results);
-  // Two questions before it, so the session's ids are not the source's.
+  // Two questions before it, so the session's ids are not the surface's.
   for (const description of ["一", "二"]) await session.replay({ ...BY_TYPE, description });
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ ...BY_TYPE });
   const ui = LIST.replace("r1", "r3");
   const messages = sendUi.parse({ ui }, "turn-1");
-  const captured = captureSource({ ui, shows: boundResults(messages) }, session);
-  assert.ok("source" in captured);
-  return { map, session, sendUi, current: captured.source };
+  const captured = captureSurface({ ui, shows: boundResults(messages) }, session, { mode: "live" });
+  assert.ok("surface" in captured);
+  return { map, session, sendUi, current: captured.surface };
 }
 
-test("a change to a source's query arguments alone keeps its Express, and asks the query again as a new result", async () => {
+test("a change to a surface's query alone keeps its Express, and asks the query again as a new result", async () => {
   const { map, session, sendUi, current } = await answered();
-  assert.deepEqual(current, { queries: [{ id: "r1", args: BY_TYPE }], ui: LIST }, "any panel's source, numbered from r1");
+  assert.deepEqual(current, { data: [{ id: "r1", query: BY_TYPE }], ui: LIST, mode: "live" }, "any panel's surface, numbered from r1");
   const arrested = { ...BY_TYPE, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 4 }]];
-  const derived = await deriveSource(current, { queries: { r1: arrested } }, { session, sendUi, surfaceId: "derived" });
-  assert.ok("source" in derived, JSON.stringify(derived));
-  assert.deepEqual(derived.source, { queries: [{ id: "r1", args: arrested }], ui: LIST } satisfies Source);
-  assert.deepEqual(derived.opened.shows, ["r4"], "a new result, not the one it came from");
+  const derived = await deriveSurface(current, { data: [{ id: "r1", query: arrested }] }, { session, sendUi, surfaceId: "derived" });
+  assert.ok("surface" in derived, JSON.stringify(derived));
+  assert.deepEqual(derived.surface, { data: [{ id: "r1", query: arrested }], ui: LIST, mode: "live" } satisfies Surface);
+  assert.deepEqual(derived.drawn.shows, ["r4"], "a new result, not the one it came from");
   assert.equal(session.results.get("r4")?.rows[0]?.["count"], 4);
 });
 
-test("a change whose query no longer gives the columns the Express binds is refused, naming what it binds and what the query now gives, in the source's ids", async () => {
+test("a change whose query no longer gives the columns the Express binds is refused, naming what it binds and what the query now gives, in the surface's ids; one giving a piece of data two queries is refused", async () => {
   const { session, sendUi, current } = await answered();
   const byArrest = { ...BY_TYPE, description: "各逮捕情况的案件数", groupBy: ["Arrest"] };
-  const derived = await deriveSource(current, { queries: { r1: byArrest } }, { session, sendUi, surfaceId: "derived" });
+  const derived = await deriveSurface(current, { data: [{ id: "r1", query: byArrest }] }, { session, sendUi, surfaceId: "derived" });
   assert.ok("problems" in derived);
   assert.match(derived.problems.join("\n"), /reads "Primary_Ty" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: ref, Arrest, count\)/);
+  // One piece of data given two new queries is refused before either is asked.
+  const asked = session.results.list().length;
+  const twice = await deriveSurface(current, { data: [{ id: "r1", query: byArrest }, { id: "r1", query: BY_TYPE }] }, { session, sendUi, surfaceId: "twice" });
+  assert.ok("problems" in twice);
+  assert.match(twice.problems.join("\n"), /it changes r1 more than once: give each of its data one new query/);
+  assert.equal(session.results.list().length, asked);
 });
 
-test("a change to a source's Express alone keeps its queries, asked again as new results", async () => {
+test("a change to a surface's Express alone keeps its data, asked again as new results", async () => {
   const { session, sendUi, current } = await answered();
   const chart = "row = Text($count)\nroot = Column([Text($/results/r1/description), List(_template($/results/r1/rows, row))])";
-  const derived = await deriveSource(current, { ui: chart }, { session, sendUi, surfaceId: "derived" });
-  assert.ok("source" in derived, JSON.stringify(derived));
-  assert.deepEqual(derived.source.queries, current.queries);
-  assert.equal(derived.source.ui, chart);
-  assert.deepEqual(derived.opened.shows, ["r4"]);
+  const derived = await deriveSurface(current, { ui: chart }, { session, sendUi, surfaceId: "derived" });
+  assert.ok("surface" in derived, JSON.stringify(derived));
+  assert.deepEqual(derived.surface.data, current.data);
+  assert.equal(derived.surface.ui, chart);
+  assert.deepEqual(derived.drawn.shows, ["r4"]);
 });
 
 /** A result as a session would hold it, for measuring. */
@@ -69,9 +75,9 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
   return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
 }
 
-test("a source's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {
+test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {
   const grouped = { groupBy: ["Type"] };
-  const measured = (result: MapResult, asked?: Record<string, unknown>) => measureSource([{ result, ...(asked ? { asked } : {}) }]).flags;
+  const measured = (result: MapResult, asked?: Record<string, unknown>) => measureSurface([{ result, ...(asked ? { asked } : {}) }]).flags;
 
   assert.deepEqual(measured(held("features", ["objectId", "Type"], [], 0)), ["empty"]);
   assert.deepEqual(measured(held("statistics", ["ref", "Type", "count"], [{ ref: "r1/1", Type: "A", count: 3 }]), grouped), ["single"], "a breakdown of one group");
@@ -81,7 +87,7 @@ test("a source's results are measured, and what is likely weak flagged as advice
     { ref: "r1/1", Type: "A", count: 3 }, { ref: "r1/2", Type: NO_VALUE, count: 4 }, { ref: "r1/3", Type: null, count: 5 },
   ]), grouped), ["mostlyNull"], "a group with no value counts as null");
 
-  const clear = measureSource([{ result: held("features", ["objectId", "Type", "n"], [{ objectId: 1, Type: "A", n: 1 }, { objectId: 2, Type: "B", n: null }], 9) }]);
+  const clear = measureSurface([{ result: held("features", ["objectId", "Type", "n"], [{ objectId: 1, Type: "A", n: 1 }, { objectId: 2, Type: "B", n: null }], 9) }]);
   assert.deepEqual(clear.flags, []);
   assert.deepEqual(clear.results[0], {
     id: "r1", kind: "features", total: 9, rows: 2, whole: false, grouped: false,
