@@ -108,7 +108,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   const { catalog, drawn } = pageCatalog(definition.catalogs);
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
-  const sendUi = answerSendUi(catalog, session.results);
+  const sendUi = answerSendUi(catalog, session);
   if (design) {
     // No conversation: a surface's buttons answer nothing here.
     const view = createDesignView({

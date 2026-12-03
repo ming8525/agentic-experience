@@ -23,7 +23,7 @@ async function answered() {
   const map = createFakeMap();
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }]];
   const session = createMapSession(map);
-  const sendUi = answerSendUi(answerCatalog([]), session.results);
+  const sendUi = answerSendUi(answerCatalog([]), session);
   // Two questions before it, so the session's ids are not the surface's.
   for (const description of ["一", "二"]) await session.replay({ ...BY_TYPE, description });
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ ...BY_TYPE });

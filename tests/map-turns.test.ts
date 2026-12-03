@@ -13,13 +13,14 @@ import test from "node:test";
 
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
+import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { createAuthorAgent } from "@agentic-workspace/app-agent/author-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { APP_CATALOGS, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import { APP_CATALOGS, checkSavedSurface, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
@@ -64,8 +65,8 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   room?: {
     readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
     readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
-  }) {
-  const map = createFakeMap();
+  }, layers: readonly LayerInfo[] = [CRIMES]) {
+  const map = createFakeMap(layers);
   map.rows = [[
     { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
     { FID: 9, Date: Date.UTC(2015, 4, 2), Primary_Ty: "ROBBERY" },
@@ -92,7 +93,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
     ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
-    ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session.results) } } : {}),
+    ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session) } } : {}),
   });
   return { map, session, model, runner, surfaces, ingested, built };
 }
@@ -716,9 +717,9 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   await runner.ask("2015 年的抢劫案");
   // An answer in the chat never changes, so it could not show a click.
-  assert.match(model.seen[2]!, /Check\(\) shows the map's selection, which only a workspace panel follows: give place \{key, title\}/);
+  assert.match(model.seen[2]!, /Check\(\) shows the map's selection or its layers, which only a workspace panel follows: give place \{key, title\}/);
   assert.match(model.seen[3]!, /a check sets selected, which the app sets/);
-  assert.throws(() => answerSendUi(catalog, session.results).parse({ ui: "root = Column([Check()])" }, "check"), /is not in a template over a result's feature rows/);
+  assert.throws(() => answerSendUi(catalog, session).parse({ ui: "root = Column([Check()])" }, "check"), /is not in a template over a result's feature rows/);
 
   const panel = surfaces.at(-1)!;
   const checks = () => panel.nodes().filter((node) => node["type"] === "Check");
@@ -749,7 +750,54 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the click; the chat is not told it");
 });
 
-test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own zoom leaving it as it was; one that would change it itself, or shows a result not on it, is refused", async () => {
+test("the map's layers are a source: a layer list's Check shows and hides its layer with no model, and follows whoever shows or hides one; one reading what the layers lack is refused; saved, it asks no query", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const SCHOOLS: LayerInfo = { ...CRIMES, id: "schools", title: "Schools", group: "Places" };
+  const ui = (title: string) => `item = ListItem(leading=Check(), title=${title}, subtitle=$group)\nroot = List(_template($/layers/rows, item))`;
+  const listed = (title: string): ScriptStep => ({ calls: "send_ui", args: { ui: ui(title), place: { key: "layers", title: "图层" } } });
+  const { runner, map, model, session, surfaces } = setup([listed("$name"), listed("$title")], CONNECTION, catalog, undefined, { workspace, canPlace: () => true }, [CRIMES, SCHOOLS]);
+  await runner.ask("列出图层");
+  assert.match(model.seen.join("\n"), /reads "name" from each of the map's layers, which have: layer, title, group, shown/);
+
+  const panel = surfaces.at(-1)!;
+  const checked = () => panel.nodes().filter((node) => node["type"] === "Check").map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
+  const words = panel.nodes().filter((node) => node["type"] === "Heading" || node["type"] === "Text").map((node) => node["text"]);
+  assert.deepEqual(words, ["ChicagoCr", "", "Schools", "Places"]);
+  assert.deepEqual(checked(), [true, true]);
+  // The chat draws the answer too, with the layers as they were, but its checks do not follow them, so they have no box.
+  const chat = surfaces[0]!;
+  assert.deepEqual(chat.nodes().filter((node) => node["type"] === "Heading").map((node) => node["text"]), ["ChicagoCr", "Schools"]);
+  assert.equal(chat.nodes().filter((node) => node["type"] === "Check").some((node) => followsSelection(node["selected"])), false);
+
+  // A click hides or shows its row's layer, with no model; whoever hides one, the list follows.
+  const calls = model.calls;
+  const click = async (index: number) => {
+    const node = panel.nodes().filter((each) => each["type"] === "Check")[index]!;
+    await panel.clickCheck(String(node["componentId"]), String(node["dataPath"]));
+    const action = panel.actions.at(-1)!;
+    await runner.click(action.name, action.context, action.surfaceId);
+    return [action.name, action.context];
+  };
+  assert.deepEqual(await click(0), ["setLayerVisibility", { layers: ["crimes"], visible: false }]);
+  assert.deepEqual([checked(), map.isVisible("crimes")], [[false, true], false]);
+  await session.act("setLayerVisibility", { layers: ["schools"], visible: false });
+  assert.deepEqual(checked(), [false, false]);
+  assert.deepEqual(await click(1), ["setLayerVisibility", { layers: ["schools"], visible: true }]);
+  assert.deepEqual(checked(), [false, true]);
+  assert.equal(model.calls, calls, "a click is not a turn");
+
+  // Saved, it asks nothing: the layers are the map's, read as it opens. A surface binding neither data nor layers shows nothing.
+  const saved = checkSavedSurface({ key: "layers", title: "图层", purpose: "显示或隐藏图层", mode: "live", data: [], ui: ui("$title") });
+  assert.throws(() => checkSavedSurface({ ...saved, ui: 'root = Text("图层")' }), /a surface shows what it asks, or the map's layers/);
+  const opened = setup([{ calls: "send_ui", args: { saved: "layers", say: "图层。" } }], CONNECTION, catalog, undefined,
+    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } }, [CRIMES, SCHOOLS]);
+  opened.map.hidden.add("crimes");
+  await opened.runner.ask("图层");
+  const shown = opened.surfaces.at(-1)!.nodes().filter((node) => node["type"] === "Check").map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
+  assert.deepEqual([shown, opened.map.queries().length], [[false, true], 0]);
+});
+
+test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own Check too, narrowing it; its own zoom leaving it as it was; one showing a result not on it is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const detail = (result: string, extra = ""): ScriptStep => ({
     calls: "send_ui",
@@ -763,15 +811,14 @@ test("a panel of what is selected watches the selection: asked again whenever it
     { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r1/rows, item))", place: { key: "robberies", title: "抢劫案" } } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "选中的案件", selection: true } },
     detail("r1"),
-    { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r2/rows, item))", place: { key: "picked", title: "选中的案件", watch: ["selection"] } } },
     detail("r2"),
+    { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r3/rows, item))", place: { key: "picked", title: "选中的案件", watch: ["selection"] } } },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   await runner.ask("2015 年的抢劫案");
   map.rows = [[], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
   map.counts["FID IN (4)"] = 1;
   await runner.ask("选中的详情");
   assert.match(model.seen[4]!, /place\.watch: r1 did not run on the map's selection/);
-  assert.match(model.seen[5]!, /place\.watch: the surface changes the map's selection \(a Check or selectFeatures\)/);
   const picked = surfaces.at(-1)!;
   const rows = () => (picked.nodes().find((node) => node["type"] === "Table")!["rows"] as { objectId: number }[]).map((row) => row.objectId);
   assert.deepEqual(rows(), [], "nothing is selected yet");
@@ -795,6 +842,18 @@ test("a panel of what is selected watches the selection: asked again whenever it
   await runner.click(zoom.name, zoom.context, zoom.surfaceId);
   assert.deepEqual([map.calls.map((call) => call.method), session.selection().map((entry) => entry.objectIds)], [["goTo"], [[4]]]);
   assert.equal(model.calls, calls, "no click is a turn");
+
+  // What selects may sit in it too: its own Check, unticked, takes the feature out of the selection, and the panel narrows with it.
+  await runner.ask("在这里取消勾选");
+  const own = surfaces.at(-1)!;
+  const boxes = () => own.nodes().filter((node) => node["type"] === "Check");
+  assert.deepEqual(boxes().map((node) => node["selected"]), [[0]]);
+  map.rows = [[]];
+  await own.clickCheck(String(boxes()[0]!["componentId"]), String(boxes()[0]!["dataPath"]));
+  const unselect = own.actions.at(-1)!;
+  await runner.click(unselect.name, unselect.context, unselect.surfaceId);
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([unselect.context, session.selection(), boxes().length], [{ how: "remove", layer: "crimes", objectId: 4 }, [], 0]);
 });
 
 test("a filter control chooses which group of a breakdown the map draws, by what the app gives it, and in a panel marks the group the filter is set to or all, whoever set it", async () => {
@@ -1021,7 +1080,7 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   const map = createFakeMap();
   const session = createMapSession(map);
   const room = createWorkspace<Room>();
-  const view = createDesignView({ session, workspace: room, sendUi: answerSendUi(catalog, session.results), createSurface: () => createHeadlessSurface(catalog.catalog) });
+  const view = createDesignView({ session, workspace: room, sendUi: answerSendUi(catalog, session), createSurface: () => createHeadlessSurface(catalog.catalog) });
   const queries = () => map.calls.filter((call) => call.method === "query").length;
   const open = () => room.getState().panels.map(({ key, from }) => ({ key, from }));
 
@@ -1065,7 +1124,7 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   const checks: OnDemandChecks = new Map();
   const enter = async (surfaces: readonly SavedSurface[]) => {
     const entered = createMapSession(map);
-    const design = createDesignView({ session: entered, workspace: createWorkspace<Room>(), sendUi: answerSendUi(catalog, entered.results), createSurface: () => createHeadlessSurface(catalog.catalog), checks });
+    const design = createDesignView({ session: entered, workspace: createWorkspace<Room>(), sendUi: answerSendUi(catalog, entered), createSurface: () => createHeadlessSurface(catalog.catalog), checks });
     const before = queries();
     await design.show({ surfaces, layout: byHand });
     design.dispose();
@@ -1100,7 +1159,7 @@ test("a tone is set for each row by an Arcade expression, run on the rows it is 
   data.set("/results/r1/rows/0", { objectId: 9 });
   assert.equal(getValue(tone), "danger");
 
-  const sendUi = answerSendUi(toned, session.results);
+  const sendUi = answerSendUi(toned, session);
   const refusal = async (ui: string) => {
     await sendUi.prepare({ ui });
     try {
@@ -1125,7 +1184,7 @@ test("a tone is set for each row by an Arcade expression, run on the rows it is 
   assert.equal(await refusal(titled("${Primary_Ty} near an arcade (indoor)")), "accepted");
   assert.equal(await refusal(list(LATER)), "accepted");
   // Where nothing can run it, it is refused rather than drawn as nothing.
-  const plain = answerSendUi(answerCatalog(), session.results);
+  const plain = answerSendUi(answerCatalog(), session);
   assert.throws(() => plain.parse({ ui: list(LATER) }, "check"), /arcade\(\.\.\.\) cannot be run here/);
 
   // Saved, its threshold is the author's rule for a tone, not a number the surface saw.

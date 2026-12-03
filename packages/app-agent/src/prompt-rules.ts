@@ -11,7 +11,7 @@
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { resultPath } from "@agentic-workspace/map/results.js";
+import { LAYER_COLUMNS, layersPath, resultPath } from "@agentic-workspace/map/results.js";
 import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
 export const RESULT = `$${resultPath("<id>")}`;
@@ -42,6 +42,10 @@ export const SURFACE_RULES = {
   rows: `To show rows, repeat one template over the rows array: row = Row([...]) and List(_template(${RESULT}/rows, row)).`
     + " Inside the template, paths are relative to the row: $Year, $objectId. One row's value is"
     + ` ${RESULT}/rows/<n>/<column>, e.g. a single statistic: $${resultPath("r2", "rows", 0, "count")}.`,
+  layers: `The map's layers are at $${layersPath("rows")}, bound as a result's rows are but asked by no query: a row each, with`
+    + ` ${LAYER_COLUMNS.join(", ")} (its id, its title, the group layer holding it or "", whether it is drawn). A list of them with`
+    + " Check() in its template is a layer list: the Check shows and hides its layer, with no action to write, and the list keeps"
+    + " up with the map by itself, without watch.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath("r1", "total")}} cases"). This app's data model is written by the app, not by you:`

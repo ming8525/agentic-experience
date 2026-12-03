@@ -18,7 +18,7 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { handlesOf, parseHandle, resultId, resultsBoundIn } from "@agentic-workspace/map/results.js";
+import { bindsLayers, handlesOf, parseHandle, resultId, resultsBoundIn } from "@agentic-workspace/map/results.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -289,8 +289,9 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
   if (mode !== "live") throw new AppDefinitionError(`${at}.mode must be "live": a saved surface is made again from its data each time it opens.`);
   const watch = checkWatch(value["watch"], `${at}.watch`);
   const icon = checkIcon(value["icon"], `${at}.icon`);
-  if (!Array.isArray(data) || data.length === 0 || data.length > MAX_SURFACE_DATA) {
-    throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries: a surface shows what it asks.`);
+  // A surface shows what it asks, or the map's layers, which are never asked.
+  if (!Array.isArray(data) || data.length < (typeof ui === "string" && bindsLayers(ui) ? 0 : 1) || data.length > MAX_SURFACE_DATA) {
+    throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries: a surface shows what it asks, or the map's layers.`);
   }
   const checkedData = data.map((entry, index): SurfaceData => {
     const id = resultId(index + 1);

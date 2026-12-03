@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, Row, ViewExtent } from "./port.js";
+import type { Condition, LayerInfo, Row, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -198,6 +198,43 @@ export function resultDataModel(result: MapResult): Record<string, unknown> {
     rows: result.rows,
     ...(result.layerFilter !== undefined ? { filter: result.layerFilter === NO_FILTER ? "" : result.layerFilter } : {}),
   };
+}
+
+/**
+ * The map's layers, beside the results: each surface that binds them is given
+ * them as the map has them, and a panel keeps them so, whoever shows or hides
+ * one. Not a query, so nothing about them is ever asked again or saved.
+ */
+const LAYERS = "/layers";
+
+/** What each row of the map's layers has: its id, its title, the group holding it ("" when none), whether it is drawn. */
+export const LAYER_COLUMNS = ["layer", "title", "group", "shown"] as const;
+
+/** Where the map's layers sit in a surface's data model, or a part of them: `layersPath("rows")`. */
+export function layersPath(...parts: readonly (string | number)[]): string {
+  return [LAYERS, ...parts].join("/");
+}
+
+/** A data-model path read back, when it names the map's layers: the part, row and column it names. */
+export function parseLayersPath(path: string): { readonly part?: string; readonly row?: string; readonly column?: string } | undefined {
+  if (path !== LAYERS && !path.startsWith(`${LAYERS}/`)) return undefined;
+  const [part, row, column] = path.slice(LAYERS.length + 1).split("/");
+  return { ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
+}
+
+/** Whether a surface's source binds the map's layers. */
+export function bindsLayers(ui: string): boolean {
+  return /\$\/layers(?![\w])/.test(ui);
+}
+
+/**
+ * The map's layers as a surface binds them: a row each. `followed`, where a panel keeps them as the map has them, also
+ * which rows are shown (`selected`, by position, as a Check reads it); a surface drawn once, as in the chat, is not told,
+ * so its checks draw no box.
+ */
+export function layersDataModel(layers: readonly LayerInfo[], isVisible: (layerId: string) => boolean, followed = false): Record<string, unknown> {
+  const rows = layers.map((layer) => ({ layer: layer.id, title: layer.title, group: layer.group ?? "", shown: isVisible(layer.id) }));
+  return { rows, ...(followed ? { selected: rows.flatMap((row, at) => (row.shown ? [at] : [])) } : {}) };
 }
 
 export interface ResultStore {

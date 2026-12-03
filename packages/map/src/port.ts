@@ -47,6 +47,8 @@ export interface LayerInfo {
    * count and filter is within them, and nothing in a conversation clears it.
    */
   readonly scope?: string;
+  /** The title of the group layer holding it in the web map, when one does. */
+  readonly group?: string;
 }
 
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
@@ -171,6 +173,8 @@ export interface MapPort {
   isVisible(layerId: string): boolean;
   /** Shows the layer, and any group holding it that is hidden, or hides the layer alone. */
   setVisible(layerId: string, visible: boolean): void;
+  /** Calls `listener` each time a layer, or a group holding one, is shown or hidden, whoever did it. */
+  onVisibilityChange(listener: () => void): () => void;
   /** Calls `listener` with a layer's id each time its filter is set or cleared, whoever did it. */
   onFilterChange(listener: (layerId: string) => void): () => void;
   /**

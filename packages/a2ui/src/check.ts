@@ -1,6 +1,6 @@
 /**
- * A checkbox for the item of a list it is drawn in: checked while that item is
- * selected, and a click selects it or lets it go. It is not A2UI's CheckBox,
+ * A checkbox for the item of a list it is drawn in: checked while the app has
+ * that item on, and a click turns it on or off; what "on" is, the app says. It is not A2UI's CheckBox,
  * whose click writes its value into the data model, which is the Host's.
  *
  * Its state and its clicks are the app's, as a table's `selected` and a
@@ -28,7 +28,7 @@ export const checkApi = {
     selected: CommonSchemas.DynamicValue.describe(SET_BY_THE_APP).optional(),
     select: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
     unselect: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
-  }).strict().describe("A checkbox for the item of a List template it is in: checked while the item is selected; a click selects it or lets it go."),
+  }).strict().describe("A checkbox for the item of a List template it is in: checked while the app has the item on; a click turns it on or off."),
 };
 
 /** The properties the app gives a check; a model that writes one is told to leave it out. */
@@ -74,5 +74,6 @@ export const CHECK: CatalogPart = {
   components: [checkApi],
   checks: [appState],
   instructions: "Check() is a checkbox for the item of a List template it is in, most often its ListItem's leading: checked while"
-    + " the item is selected, and a click selects it or lets it go, with no action to write. It is shown only in a workspace panel.",
+    + " the app has the item on, and a click turns it on or off, with no action to write; what on is depends on the rows the"
+    + " template is over, as the app says. It is shown only in a workspace panel.",
 };

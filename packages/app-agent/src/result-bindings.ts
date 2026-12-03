@@ -1,7 +1,7 @@
 /**
  * An answer's data model is the Host's: the query results its surface binds,
- * each at `/results/<id>` (`results.ts`), put in by the Host. The model writes
- * none of it. These are the checks that keep a surface to that, and the one
+ * each at `/results/<id>`, and the map's layers at `/layers` when it binds
+ * them (`results.ts`), put in by the Host. The model writes none of it. These are the checks that keep a surface to that, and the one
  * place that fills it.
  *
  * What a binding may name is read from the results the session holds, so a
@@ -13,7 +13,11 @@
 import type { ComposedCatalog, SurfaceCheck, SurfaceProblem } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { absolutePaths, componentsOf, dataWrites, eventsOf, templateScopes } from "@agentic-workspace/a2ui/tree.js";
-import { noSuchColumn, parseHandle, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import type { LayerInfo } from "@agentic-workspace/map/port.js";
+import {
+  LAYER_COLUMNS, layersPath, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
+  type ResultStore,
+} from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {
@@ -42,9 +46,14 @@ export function surfaceTargets(messages: readonly AgentToRendererMessage[], stor
   return [...new Set([...bindings, ...actions])];
 }
 
-/** The surface with its results as its data model. */
-export function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[]): AgentToRendererMessage[] {
-  const dataModel = resultsDataModel(results);
+/** Whether a surface binds the map's layers. */
+export function bindsLayerRows(messages: readonly AgentToRendererMessage[]): boolean {
+  return absolutePaths(componentsOf(messages)).some((path) => parseLayersPath(path) !== undefined);
+}
+
+/** The surface with its results as its data model, and the map's layers (`MapSession.layersData`) when it binds them. */
+export function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[], layers?: Record<string, unknown>): AgentToRendererMessage[] {
+  const dataModel = { ...resultsDataModel(results), ...(layers && bindsLayerRows(surface) ? { layers } : {}) };
   return surface.map((message) => ("createSurface" in message
     ? { ...message, createSurface: { ...message.createSurface, dataModel } }
     : message));
@@ -63,16 +72,16 @@ const noDataWrites: SurfaceCheck = (messages) => {
     : undefined;
 };
 
-/** The checks on a surface's bindings, against the results `store` holds. */
-export function resultBindingChecks(store: ResultStore, composed: ComposedCatalog): SurfaceCheck[] {
+/** The checks on a surface's bindings, against the results `store` holds and the map's `layers`. */
+export function resultBindingChecks(store: ResultStore, composed: ComposedCatalog, layers: readonly LayerInfo[]): SurfaceCheck[] {
   const heldResults: SurfaceCheck = (messages) => {
     const paths = absolutePaths(componentsOf(messages));
-    const outside = paths.filter((path) => parseResultPath(path) === undefined);
+    const outside = paths.filter((path) => parseResultPath(path) === undefined && parseLayersPath(path) === undefined);
     const held = store.list().map((result) => result.id);
     const stale = boundResults(messages).filter((id) => !held.includes(id));
     if (outside.length === 0 && stale.length === 0) return undefined;
     const reasons = [
-      ...(outside.length > 0 ? [`it binds ${outside.join(", ")}, which the data model does not have: it holds only results, at ${resultPath("<id>")}`] : []),
+      ...(outside.length > 0 ? [`it binds ${outside.join(", ")}, which the data model does not have: it holds only results, at ${resultPath("<id>")}, and the map's layers, at ${layersPath("rows")}`] : []),
       ...(stale.length > 0 ? [`it binds ${stale.map((id) => resultPath(id)).join(", ")}, which this conversation has no result for`] : []),
     ];
     return {
@@ -94,7 +103,16 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
     for (const reads of [...templateScopes(components, composed.catalog.componentRefMap), ...composed.reads(components)]) {
       const named = parseResultPath(reads.path);
       const result = named?.part === "rows" && named.row === undefined ? store.get(named.id) : undefined;
-      if (!result) continue;
+      if (!result) {
+        if (reads.path !== layersPath("rows")) continue;
+        const reported = new Set<string>();
+        for (const { componentId, name } of reads.bindings) {
+          if ((LAYER_COLUMNS as readonly string[]).includes(name) || reported.has(`${componentId}/${name}`)) continue;
+          reported.add(`${componentId}/${name}`);
+          problems.push(`component "${componentId}" reads "${name}" from each of the map's layers, which have: ${LAYER_COLUMNS.join(", ")}`);
+        }
+        continue;
+      }
       const reported = new Set<string>();
       for (const { componentId, name } of reads.bindings) {
         if (result.columns.includes(name) || reported.has(`${componentId}/${name}`)) continue;
@@ -104,6 +122,14 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       }
     }
     for (const path of absolutePaths(components)) {
+      const layer = parseLayersPath(path);
+      if (layer && layer.part !== "rows") {
+        problems.push(`${path} names ${layer.part ? `"${layer.part}"` : "the layers whole"}; the map's layers are bound at ${layersPath("rows")}`);
+      } else if (layer?.row !== undefined && !(/^\d+$/.test(layer.row) && Number(layer.row) < layers.length)) {
+        problems.push(`${path} names row "${layer.row}", but the map has layers 0 to ${layers.length - 1}`);
+      } else if (layer?.column !== undefined && !(LAYER_COLUMNS as readonly string[]).includes(layer.column)) {
+        problems.push(`${path} names "${layer.column}", which the map's layers do not have (they have: ${LAYER_COLUMNS.join(", ")})`);
+      }
       const named = parseResultPath(path);
       const result = named && store.get(named.id);
       if (!named || !result || named.part === undefined) continue;

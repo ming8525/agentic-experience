@@ -54,7 +54,7 @@ export async function makeSurfaces(list: readonly SavedSurface[], options: {
       // The live surface it draws, as the session holds the results it was just made with.
       const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
       if ("problems" in held) throw new Error(held.problems.join("; "));
-      const messages = withResults(surfaceMade.messages, results);
+      const messages = withResults(surfaceMade.messages, results, session.layersData());
       answers.set(surfaceId, {
         ...held, messages, title: surface.title, key: surface.key, saved: surface.key, ...(surface.icon ? { icon: surface.icon } : {}),
       });

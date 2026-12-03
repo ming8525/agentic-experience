@@ -750,9 +750,11 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a layer is hidden by a tool or by an answer's button without the model, the next turn told so; Home brings the map back to where it opened, without the model", async ({ page }) => {
+test("a layer list the model composes shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {
   const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
+  const LIST = { call: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$title)\nroot = List(_template($/layers/rows, item))", say: "The layers.", place: { key: "layers", title: "Layers" } } } as const;
   const stubs = await openMap(page, { model: [
+    LIST,
     { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: false } }, { say: "It is hidden." },
     { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: true } }, HIDE,
     { say: "Hidden again." },
@@ -763,14 +765,27 @@ test("a layer is hidden by a tool or by an answer's button without the model, th
   await expect(page.locator("arcgis-expand, arcgis-legend, arcgis-layer-list")).toHaveCount(0);
   await expect(page.getByText("Powered by Esri")).toBeVisible();
 
+  await ask(page, "List the layers.");
+  const list = page.locator('.workspace-panel[data-panel="layers"]');
+  await expect(list).toContainText("ChicagoCr");
+  const box = list.getByRole("checkbox");
+  await expect(box).toBeChecked();
   await ask(page, "Hide the cases.");
   await expect(page.getByText("It is hidden.")).toBeVisible();
+  await expect(box).not.toBeChecked();
   await ask(page, "Show them.");
   await expect(page.getByText("It is shown.")).toBeVisible();
-  expect(stubs.modelRequests[3]!.body.input.some((item) => item["type"] === "function_call_output" && String(item["output"]).includes('Shown: "ChicagoCr".'))).toBe(true);
+  await expect(box).toBeChecked();
+  expect(stubs.modelRequests.some((request) => request.body.input.some((item) => item["type"] === "function_call_output" && String(item["output"]).includes('Shown: "ChicagoCr".')))).toBe(true);
   const requests = stubs.modelRequests.length;
   await page.getByRole("button", { name: "Hide the cases" }).click();
   await expect(page.locator(".chat-note", { hasText: 'Hidden: "ChicagoCr".' })).toBeVisible();
+  await expect(box).not.toBeChecked();
+  // The list's own box shows and hides the layer, as the button does.
+  await box.click();
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(box).not.toBeChecked();
   expect(stubs.modelRequests).toHaveLength(requests);
 
   await ask(page, "And now?");
@@ -779,7 +794,8 @@ test("a layer is hidden by a tool or by an answer's button without the model, th
   expect(told).toContain("Hidden, so nothing of them is drawn");
 
   const viewOf = (input: unknown) => /Map view: extent \[[^\]]+\]/.exec(JSON.stringify(input))?.[0];
-  const opened = viewOf(stubs.modelRequests[0]!.body.input);
+  // As it opened, in the room the layer list leaves it.
+  const opened = viewOf(stubs.modelRequests.at(-1)!.body.input);
   expect(opened).toBeTruthy();
   await page.locator(".esri-ui").getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(async () => page.evaluate(() => document.querySelector(".esri-view")?.getAttribute("aria-busy") ?? "")).not.toBe("true");

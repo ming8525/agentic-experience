@@ -61,7 +61,8 @@ Each names its check; `(no check yet)` marks one without.
 
 - Read back only through `parseDefinition`, which refuses rather than guesses
   (`tests/app-store.test.ts`). It reads one format, with no versions in development: `surfaces`, each
-  `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`; an app saved as `widgets` is refused.
+  `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`, data empty only where the ui binds the
+  map's layers; an app saved as `widgets` is refused.
 
 ### Surfaces
 
@@ -69,16 +70,19 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
-- The Host owns the data model, which holds only the session's results; a surface that writes it or
-  binds a result the conversation lacks is refused (also `tests/map-agent.test.ts`).
+- The Host owns the data model, which holds only the session's results and the map's layers (`/layers`, a row each,
+  asked by no query); a surface that writes it, binds a result the conversation lacks or reads what the layers lack is
+  refused (also `tests/map-agent.test.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
   `a2ui/src/table.ts`, `a2ui/src/check.ts`).
-- A row's Check is the map's selection: it stands only in a template over a result's feature rows and only in a
-  workspace panel, as a chat answer never changes, and one the chat draws anyway (a panel's answer back there, a saved surface on a
-  narrow page) has no box; it is checked while its row's feature is selected, whoever selected it,
-  and a click adds the feature or takes it out (`selectFeatures`) with no model. It is not A2UI's CheckBox, which would
-  write the data model (`app-agent/src/row-check.ts`; also `e2e/tests/conversation.spec.ts`).
+- A row's Check is the map's, by the rows its template is over, and nowhere else: over a result's feature rows it is the
+  selection, checked while its row's feature is selected, whoever selected it, a click adding the feature or taking it out
+  (`selectFeatures`); over the map's layers it is what the map draws, checked while the layer is shown, whoever showed it, a
+  click showing or hiding it (`setLayerVisibility`); either with no model. It stands only in a workspace panel, as a chat
+  answer never changes, and one the chat draws anyway (a panel's answer back there, a saved surface on a narrow page) has
+  no box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
+  `e2e/tests/conversation.spec.ts`).
 - Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
   put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
   `tests/builder-agent.test.ts`; others no check yet).
@@ -150,8 +154,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   the selection never changes it (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
 - The selection is a source, never ids: a query asks for a layer's selected features (`selection`) or what is near them
   (`spatial.selection`), holding nothing when nothing is, and a panel watching `"selection"` is asked again whenever it changes. Such a
-  panel holds only results asked on the selection and nothing that selects (Check, `selectFeatures`); its zoom leaves the selection as
-  it was (`answer-checks.ts`; `tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
+  panel holds only results asked on the selection; what selects in it narrows it to what is selected, and its zoom leaves the
+  selection as it was (`answer-checks.ts`; `tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 
 ### Saved surfaces
 
