@@ -1,12 +1,12 @@
 /**
- * The app's widgets in one conversation (`app-agent/source.ts`), with no model.
+ * The app's widgets in one conversation (`app-agent/surface-kernel.ts`), with no model.
  *
  * The widgets its layout names are made again from their queries as the
  * conversation starts, set out together as the layout says, and then the
  * conversation's like any other panel. The others are on demand: a turn opens
  * one by key when it answers what the user asks (`send_ui`'s `widget`), and so
  * does one the user closed and asks for again. Each is opened from its source
- * by the kernel (`app-agent/source.ts`). An answer set out on a widget's key is
+ * by the kernel (`app-agent/surface-kernel.ts`). An answer set out on a widget's key is
  * that panel's latest, as on any other key.
  */
 
@@ -16,9 +16,9 @@ import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-defin
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { openSource } from "@agentic-workspace/app-agent/source.js";
+import { openSource } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { Workspace } from "../ui/workspace.js";
-import type { Answer, AnswerPanels, TurnSurface } from "./answer-panels.js";
+import type { Answer, AnswerPanels, TurnSurface } from "./surface-panels.js";
 
 export interface AppWidgets {
   readonly widgets: readonly Widget[];

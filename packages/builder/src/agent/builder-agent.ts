@@ -22,7 +22,7 @@
  * confirmation.
  *
  * Widgets are made by the app's own assistant, not by this one: `draftWidget`
- * runs the app's widget-authoring agent, once per widget asked and all at once, (`app-agent/widget-agent.ts`) on a session
+ * runs the app's widget-authoring agent, once per widget asked and all at once, (`app-agent/author-agent.ts`) on a session
  * of the open map that leaves it still, given the definition and the
  * instructions only, never this conversation. What it accepts is held to what
  * a widget must be — nothing true only today — and is written to the draft at
@@ -50,10 +50,10 @@ import { sentenceOf, type AgentToRendererMessage } from "@agentic-workspace/a2ui
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
-import type { SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
+import type { SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { createWidgetAgent, measureLines } from "@agentic-workspace/app-agent/widget-agent.js";
+import { createWidgetAgent, measureLines } from "@agentic-workspace/app-agent/author-agent.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_WIDGETS, MAX_WIDGETS, tooManyOpen, type AppCatalogName, type LayoutNode, type Widget,

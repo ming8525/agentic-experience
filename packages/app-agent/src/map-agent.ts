@@ -32,7 +32,7 @@ import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-
 import { refreshProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSource, type TurnLayout } from "./map-prompt.js";
 import { boundResults, surfaceTargets } from "./result-bindings.js";
-import { deriveSource, openSource } from "./source.js";
+import { deriveSource, openSource } from "./surface-kernel.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 

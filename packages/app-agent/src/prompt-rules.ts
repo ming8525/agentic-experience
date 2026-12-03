@@ -1,6 +1,6 @@
 /**
  * What both of an app's agents are told, written once: the answer agent's
- * (`map-prompt.ts`) and the widget-authoring agent's (`widget-prompt.ts`).
+ * (`map-prompt.ts`) and the widget-authoring agent's (`author-prompt.ts`).
  * Each prompt names the rules it takes, in its own order, and adds its own; a
  * rule that is the same for both lives here, so the two cannot drift apart.
  *

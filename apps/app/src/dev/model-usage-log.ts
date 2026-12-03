@@ -15,13 +15,13 @@
  * `LONG_REPLY_CHARACTERS` (its tool and length only), a console warning each:
  * a bound the map session missed. And on `.measures`, each widget the widget
  * agent made, measured on the results it opened with
- * (`core/model/widget-measures.ts`): rows, distinct values, nulls and flags, a
+ * (`core/model/surface-measures.ts`): rows, distinct values, nulls and flags, a
  * console line each when flagged. `.clear()` empties all four.
  */
 
 import { LONG_REPLY_CHARACTERS, watchLongReplies, watchModelUsage, type LongReply, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { watchWidgetMeasures, type WidgetMeasured } from "@agentic-workspace/core/model/widget-measures.js";
+import { watchWidgetMeasures, type WidgetMeasured } from "@agentic-workspace/core/model/surface-measures.js";
 
 /** Entries kept: enough for a long session, bounded so it never grows without end. */
 const KEPT = 2_000;

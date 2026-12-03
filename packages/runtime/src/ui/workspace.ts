@@ -9,7 +9,7 @@
  *
  * Panels belong to one conversation and live as long as it does: nothing here
  * is stored with the app, whose widgets are made again as they open
- * (`app-agent/source.ts`).
+ * (`app-agent/surface-kernel.ts`).
  *
  * Where each panel sits is a layout (`LayoutNode`) held here, the one truth of
  * the arrangement: the page draws it and reads the user's hand back into it
@@ -38,7 +38,7 @@ export interface WorkspacePanel<S> {
   readonly surface: string;
   /**
    * The answer its view was drawn from, whose Express it draws and at whose results' paths it holds data: `from`, or an
-   * earlier answer on its key with the same Express when only the data changed since (`answer-panels.ts`).
+   * earlier answer on its key with the same Express when only the data changed since (`surface-panels.ts`).
    */
   readonly drawn: string;
   /** The results it shows now, in the order its surface binds them. */

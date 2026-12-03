@@ -17,7 +17,7 @@ import type { AnswerQuote, DialogueMessage } from "@agentic-workspace/chat/trans
 import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
 import { CONTAINER_USES } from "@agentic-workspace/definition/layout.js";
 import { describeWidgets, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
-import { sourceAsHeld, type HeldSource } from "./source.js";
+import { sourceAsHeld, type HeldSource } from "./surface-kernel.js";
 
 /** Rules about a conversation's tools and turns. */
 const TURN_RULES = {

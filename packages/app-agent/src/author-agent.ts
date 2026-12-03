@@ -15,7 +15,7 @@
  * may send the widget again, or answer in a sentence to keep it, as a thin
  * widget may be true only today. The widget made comes back with its measure and
  * the flags it was advised on, and is reported only while someone listens
- * (`core/model/widget-measures.ts`).
+ * (`core/model/surface-measures.ts`).
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
@@ -23,10 +23,10 @@ import {
   MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, WIDGET_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
 } from "@agentic-workspace/definition/app-definition.js";
 import { resultId } from "@agentic-workspace/map/results.js";
-import { reportWidgetMeasure, widgetMeasuresWatched, type SourceFlag, type SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
-import { captureWidget, measureOpened, MOSTLY_NULL_SHARE, openSource } from "./source.js";
+import { reportWidgetMeasure, widgetMeasuresWatched, type SourceFlag, type SourceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
+import { captureWidget, measureOpened, MOSTLY_NULL_SHARE, openSource } from "./surface-kernel.js";
 import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
-import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./widget-prompt.js";
+import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./author-prompt.js";
 
 export type { WidgetRequest };
 

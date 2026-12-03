@@ -1,7 +1,7 @@
 /**
  * The builder's Design view: the draft's widgets set out as the app opens them
  * — made again from their queries with no model, through the session's and
- * `send_ui`'s checks (`conversation-widgets.ts`) — for the author to arrange.
+ * `send_ui`'s checks (`saved-surfaces.ts`) — for the author to arrange.
  * There is no conversation: a widget that does not open is left out and said
  * here, and its buttons answer nothing.
  *
@@ -22,8 +22,8 @@ import type { LayoutNode, Widget } from "@agentic-workspace/definition/app-defin
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { Workspace } from "../ui/workspace.js";
-import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
-import { makeWidgets, type WidgetFailure } from "./conversation-widgets.js";
+import { createAnswerPanels, type Answer, type TurnSurface } from "./surface-panels.js";
+import { makeWidgets, type WidgetFailure } from "./saved-surfaces.js";
 
 export interface DesignWidgets {
   readonly widgets: readonly Widget[];

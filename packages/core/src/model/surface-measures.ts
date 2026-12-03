@@ -1,6 +1,6 @@
 /**
  * Each widget the widget agent made, measured on the results it opened with
- * (`measureSource`, `app-agent/src/source.ts`), for whoever is watching in
+ * (`measureSource`, `app-agent/src/surface-kernel.ts`), for whoever is watching in
  * development: how much it holds, and flags for what is likely weak. Advice,
  * never a refusal: the widget agent is told it once, and may send again.
  *

@@ -21,8 +21,8 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type PanelSource } from "@agentic-workspace/app-agent/map-prompt.js";
 import { answerSendParameters } from "@agentic-workspace/app-agent/map-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { widgetSendParameters } from "@agentic-workspace/app-agent/widget-agent.js";
-import { buildWidgetSystemPrompt, buildWidgetTurnMessage } from "@agentic-workspace/app-agent/widget-prompt.js";
+import { widgetSendParameters } from "@agentic-workspace/app-agent/author-agent.js";
+import { buildWidgetSystemPrompt, buildWidgetTurnMessage } from "@agentic-workspace/app-agent/author-prompt.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [

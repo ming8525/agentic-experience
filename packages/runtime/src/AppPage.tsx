@@ -34,7 +34,7 @@ import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandWidget } from "./agent/design-view.js";
-import type { WidgetFailure } from "./agent/conversation-widgets.js";
+import type { WidgetFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import type { Workspace } from "./ui/workspace.js";

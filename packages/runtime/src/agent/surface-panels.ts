@@ -27,7 +27,7 @@ import { NO_FILTER, resultDataModel, resultPath } from "@agentic-workspace/map/r
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSource } from "@agentic-workspace/app-agent/map-prompt.js";
-import { capturePanel } from "@agentic-workspace/app-agent/source.js";
+import { capturePanel } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { RefreshOn, Workspace, WorkspacePanel } from "../ui/workspace.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */

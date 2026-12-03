@@ -17,7 +17,7 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
-import { createWidgetAgent } from "@agentic-workspace/app-agent/widget-agent.js";
+import { createWidgetAgent } from "@agentic-workspace/app-agent/author-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";

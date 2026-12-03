@@ -17,9 +17,9 @@
  * trip would only make a map that responds in seconds instead of at once.
  *
  * An answer may also be set out in the workspace: where the model asked for a
- * panel and the page has room, or where the user pins it (`answer-panels.ts`);
+ * panel and the page has room, or where the user pins it (`surface-panels.ts`);
  * the page shows the answer in one place at a time. An app opens with the
- * widgets its layout names; the others are on demand (`conversation-widgets.ts`).
+ * widgets its layout names; the others are on demand (`saved-surfaces.ts`).
  * Each turn is told the panels and the widgets, and the model opens a widget by
  * key when one answers.
  */
@@ -34,9 +34,9 @@ import { describeWorkspace, type Workspace } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { createAnswerPanels, type Answer, type TurnSurface } from "./answer-panels.js";
+import { createAnswerPanels, type Answer, type TurnSurface } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
-import { createConversationWidgets, type AppWidgets } from "./conversation-widgets.js";
+import { createConversationWidgets, type AppWidgets } from "./saved-surfaces.js";
 
 export type { TurnSurface };
 

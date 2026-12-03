@@ -203,7 +203,7 @@ test("only packages/a2ui touches the official A2UI packages", () => {
 test("only the source kernel opens or captures a source", () => {
   // Opening asks a kept query again (`replay`) and renumbers it; capturing reads how a result was asked (`askedOf`),
   // renumbers it and makes it a widget (`checkWidget`). A second path doing any of these would skip the kernel's checks.
-  const KERNEL = "packages/app-agent/src/source.ts";
+  const KERNEL = "packages/app-agent/src/surface-kernel.ts";
   /** Where each is defined, and so may name it. */
   const DEFINED = ["packages/map/src/session.ts", "packages/map/src/results.ts", "packages/definition/src/app-definition.ts"];
   const OPERATIONS = /\.replay\(|\.askedOf\(|\brenamedHandles\b|\brenamedResultsIn\b|\bcheckWidget\(/;

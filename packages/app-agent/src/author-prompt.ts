@@ -1,5 +1,5 @@
 /**
- * What the widget-authoring agent (`widget-agent.ts`) is told: once per
+ * What the widget-authoring agent (`author-agent.ts`) is told: once per
  * widget, the same for every widget of an app so it is cached, and once per
  * run, the instructions. The rules it shares with the answer agent are
  * `prompt-rules.ts`'s; these are its own.

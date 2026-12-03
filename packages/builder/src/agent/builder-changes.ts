@@ -28,7 +28,7 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, Widget } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys, placeOf, resizedKeys, type WidgetsAndLayout } from "@agentic-workspace/definition/layout.js";
-import type { SourceFlag } from "@agentic-workspace/core/model/widget-measures.js";
+import type { SourceFlag } from "@agentic-workspace/core/model/surface-measures.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";

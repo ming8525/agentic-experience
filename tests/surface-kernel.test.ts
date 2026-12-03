@@ -10,7 +10,7 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSource, deriveSource, measureSource, type Source } from "@agentic-workspace/app-agent/source.js";
+import { captureSource, deriveSource, measureSource, type Source } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";

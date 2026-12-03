@@ -29,7 +29,7 @@
 
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
-import type { ColumnMeasure, ResultMeasure, SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/widget-measures.js";
+import type { ColumnMeasure, ResultMeasure, SourceFlag, SourceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkWidget, type Widget } from "@agentic-workspace/definition/app-definition.js";
 import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
