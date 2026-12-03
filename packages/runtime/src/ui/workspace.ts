@@ -57,6 +57,20 @@ export interface Panel<S> {
   readonly icon?: SurfaceIcon;
   /** Which edge of the map it first goes to, as the Host chose for what it shows (wide things below). Right when absent. */
   readonly edge?: "bottom";
+  /**
+   * Put where it is by the user's hand in this conversation, until a turn's model moves it: when, among the panels the
+   * hand put, so a turn is told them in that order. It goes with the panel: closed, dropped or set out anew, it is gone.
+   */
+  readonly byHand?: number;
+}
+
+/**
+ * A panel brought forward, placed or shown again. `shown` when it was open already and shown again, so the page marks
+ * it: one in view would otherwise not seem to answer.
+ */
+export interface PanelFocus {
+  readonly key: string;
+  readonly shown?: true;
 }
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
@@ -66,15 +80,8 @@ export interface WorkspaceState<S> {
   readonly panels: readonly Panel<S>[];
   /** Closed by the user since last placed, latest first. */
   readonly closed: readonly ClosedPanel[];
-  /**
-   * The panel last placed, to bring forward; `seq` tells a second placing of the same key from the first. `shown` when
-   * it was open already and shown again, so the page marks it: one in view would otherwise not seem to answer.
-   */
-  readonly focus?: { readonly key: string; readonly seq: number; readonly shown?: true };
   /** Where the open panels sit around the map, each once; none while only the map is out. */
   readonly layout?: LayoutNode;
-  /** Panels the user's hand moved or resized in this conversation, until a turn's model moves them. */
-  readonly moved: readonly string[];
   /** Edge panes the user's hand collapsed or expanded in this conversation, until a turn's model places into or opens them. */
   readonly folded?: readonly EdgeSide[];
   /**
@@ -91,6 +98,11 @@ export type PanelMove = { readonly panel: string } & ({ readonly at: PanelAt } |
 export interface Workspace<S> {
   getState(): WorkspaceState<S>;
   subscribe(listener: () => void): () => void;
+  /**
+   * Tells `listener` each panel brought forward, the same key twice as often as it is: after the state has the change
+   * and before `subscribe`'s listeners hear of it, so the drawing that follows brings it forward. Not state: no turn is told it.
+   */
+  onFocus(listener: (focus: PanelFocus) => void): () => void;
   /** Shows `panel` under its key, replacing what the key showed: where `at` says, or a new one where the Host puts it. */
   place(panel: Panel<S>, at?: PanelAt): void;
   /** Moves open panels, in order; throws what to fix, naming what is open, and moves none then. */
@@ -126,13 +138,13 @@ function placedNew(layout: LayoutNode | undefined, key: string, edge: Panel<unkn
 }
 
 /** `layout` with a panel on `key` where `at` says, moved there when it is open; else, when new, where the Host puts it. */
-function placedAt(state: WorkspaceState<unknown>, key: string, edge: Panel<unknown>["edge"], at: PanelAt | undefined): LayoutNode | undefined {
+function placedAt(state: WorkspaceState<unknown>, key: string, edge: Panel<unknown>["edge"], at: PanelAt | undefined, focused: string | undefined): LayoutNode | undefined {
   const open = layoutKeys(state.layout).includes(key);
   // A part `at` names that closed meanwhile places it as any new panel.
   const usable = usableAt(state.layout, at, key);
   if (open) return usable ? movedPanel(state.layout, key, usable) : state.layout;
   const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as Panel<unknown>];
-  return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, state.focus?.key);
+  return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, focused);
 }
 
 /** The sides a turn's model has now placed into or opened, no longer as the user's hand left them. */
@@ -145,22 +157,26 @@ function unfolded(folded: readonly EdgeSide[] | undefined, sides: readonly (Edge
 const edgeAt = (at: unknown): EdgeSide | undefined => (at && typeof at === "object" && "edge" in at ? (at as { edge: EdgeSide }).edge : undefined);
 
 export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
-  let state: WorkspaceState<S> = { panels: [], closed: [], moved: [] };
-  let seq = 0;
+  let state: WorkspaceState<S> = { panels: [], closed: [] };
+  /** The panel last brought forward, while it is open: a new panel goes beside it. */
+  let focused: string | undefined;
+  /** How many times the hand has put a panel where it is: the latest's `byHand`. */
+  let hands = 0;
   const listeners = new Set<() => void>();
-  function update(next: WorkspaceState<S>): void {
+  const focusListeners = new Set<(focus: PanelFocus) => void>();
+  function update(next: WorkspaceState<S>, focus?: PanelFocus): void {
     state = next;
+    if (focus) {
+      focused = focus.key;
+      for (const listener of focusListeners) listener(focus);
+    }
     for (const listener of listeners) listener();
   }
-  const focusOn = (key: string) => ({ key, seq: ++seq });
-  /** The layout keeping only what is still open, and what the user moved of it. */
+  /** The layout keeping only what is still open. */
   const without = (keys: readonly string[]) => {
     const layout = normalLayout(state.layout, (key) => !keys.includes(key));
     const sides = edgesOf(layout).map((pane) => pane.side);
-    return {
-      ...(layout ? { layout } : {}), moved: state.moved.filter((key) => !keys.includes(key)),
-      ...unfolded(state.folded?.filter((side) => sides.includes(side)), []),
-    };
+    return { ...(layout ? { layout } : {}), ...unfolded(state.folded?.filter((side) => sides.includes(side)), []) };
   };
 
   return {
@@ -169,24 +185,27 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    place(panel, at) {
-      const before = state.panels.find((each) => each.key === panel.key);
-      if (before && before.view !== panel.view) before.view.dispose();
+    onFocus(listener) {
+      focusListeners.add(listener);
+      return () => focusListeners.delete(listener);
+    },
+    place(given, at) {
+      const before = state.panels.find((each) => each.key === given.key);
+      if (before && before.view !== given.view) before.view.dispose();
+      // Put somewhere by the model, it is no longer where the user's hand put it; placed again where it is, it still is.
+      const { byHand: _, ...own } = given;
+      const panel: Panel<S> = before?.byHand !== undefined && !at ? { ...own, byHand: before.byHand } : own;
       const panels = before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel];
-      const placed = placedAt(state, panel.key, panel.edge, at);
+      const placed = placedAt(state, panel.key, panel.edge, at, focused);
       // Placed again where it is, in an edge pane, it is the one the pane shows.
       const held = edgeOf(placed, panel.key);
       const layout = held && !at ? withEdgeState(placed, held.side, { shown: panel.key }) : placed;
-      // Put somewhere by the model, it is no longer where the user's hand put it.
-      const moved = before && at ? state.moved.filter((key) => key !== panel.key) : state.moved;
       update({
         ...unfolded(state.folded, [edgeAt(at)]),
         panels,
         closed: state.closed.filter((each) => each.key !== panel.key),
-        focus: focusOn(panel.key),
         ...(layout ? { layout } : {}),
-        moved,
-      });
+      }, { key: panel.key });
     },
     open(panels, layout) {
       const keys = new Set(panels.map((panel) => panel.key));
@@ -198,9 +217,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       update({
         panels: open,
         closed: state.closed.filter((each) => !keys.has(each.key)),
-        ...(state.focus ? { focus: state.focus } : {}),
         ...(next ? { layout: next } : {}),
-        moved: state.moved.filter((key) => !keys.has(key)),
       });
     },
     arrange(moves) {
@@ -221,11 +238,11 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       checkPanes(next, "The arrangement");
       // What the model moved is no longer where the user's hand put it.
       const asked = moves.map((move) => (move as { panel: string }).panel);
-      const moved = state.moved.filter((key) => !asked.includes(key));
+      const panels = state.panels.map((each) => (each.byHand !== undefined && asked.includes(each.key) ? unmarked(each) : each));
       const folded = unfolded(state.folded, moves.map((move) => edgeAt((move as { at?: unknown }).at)));
-      if (!sameLayout(next, state.layout) || moved.length !== state.moved.length || (folded.folded?.length ?? 0) !== (state.folded?.length ?? 0)) {
+      if (!sameLayout(next, state.layout) || panels.some((each, index) => each !== state.panels[index]) || (folded.folded?.length ?? 0) !== (state.folded?.length ?? 0)) {
         const { folded: _, ...rest } = state;
-        update({ ...rest, ...folded, ...(next ? { layout: next } : {}), moved });
+        update({ ...rest, ...folded, ...(next ? { layout: next } : {}), panels });
       }
       return state.layout;
     },
@@ -233,11 +250,16 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const next = normalLayout(layout, (key) => state.panels.some((panel) => panel.key === key));
       // A neighbour a drag reshaped, or the panels of a split the hand resized as a whole, were not put anywhere by it.
       const hand = by === "hand" ? [...dragged.filter((key) => layoutKeys(next).includes(key)), ...resizedKeys(state.layout, next)] : [];
-      const moved = [...new Set([...state.moved, ...hand])];
+      // Marked in the order the hand put them; one put already keeps its place.
+      const marks = new Map<string, number>();
+      for (const key of hand) {
+        if (!marks.has(key) && state.panels.some((each) => each.key === key && each.byHand === undefined)) marks.set(key, ++hands);
+      }
       // The drag may be told after the layout it made was read.
-      if (sameLayout(next, state.layout) && moved.length === state.moved.length) return;
+      if (sameLayout(next, state.layout) && marks.size === 0) return;
+      const panels = marks.size ? state.panels.map((each) => (marks.has(each.key) ? { ...each, byHand: marks.get(each.key)! } : each)) : state.panels;
       const { layout: _, ...rest } = state;
-      update({ ...rest, ...(next ? { layout: next } : {}), moved });
+      update({ ...rest, ...(next ? { layout: next } : {}), panels });
     },
     drew(layout) {
       const drawn = layout && !sameLayout(layout, state.layout) ? normalLayout(layout) : undefined;
@@ -250,7 +272,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const held = edgeOf(state.layout, key);
       const layout = held ? withEdgeState(state.layout, held.side, { shown: key, collapsed: false }) : state.layout;
       const { folded: _, layout: __, ...rest } = state;
-      update({ ...rest, ...unfolded(state.folded, [held?.side]), ...(layout ? { layout } : {}), focus: { ...focusOn(key), shown: true } });
+      update({ ...rest, ...unfolded(state.folded, [held?.side]), ...(layout ? { layout } : {}) }, { key, shown: true });
     },
     edge(side, change) {
       const pane = edgesOf(state.layout).find((each) => each.side === side);
@@ -269,11 +291,11 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const panel = state.panels.find((each) => each.key === key);
       if (!panel) return;
       panel.view.dispose();
+      if (focused === key) focused = undefined;
       const { title, shows } = panel;
       update({
         panels: state.panels.filter((each) => each !== panel),
         closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
-        ...(state.focus?.key === key ? {} : state.focus ? { focus: state.focus } : {}),
         ...without([key]),
       });
     },
@@ -281,19 +303,25 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const gone = state.panels.filter((each) => keys.includes(each.key));
       if (gone.length === 0) return;
       for (const panel of gone) panel.view.dispose();
+      if (focused !== undefined && keys.includes(focused)) focused = undefined;
       update({
         panels: state.panels.filter((each) => !gone.includes(each)),
         closed: state.closed,
-        ...(state.focus && !keys.includes(state.focus.key) ? { focus: state.focus } : {}),
         ...without(keys),
       });
     },
     clear() {
       if (state.panels.length === 0 && state.closed.length === 0) return;
       for (const panel of state.panels) panel.view.dispose();
-      update({ panels: [], closed: [], moved: [] });
+      focused = undefined;
+      update({ panels: [], closed: [] });
     },
   };
+}
+
+/** A panel no longer where the user's hand put it. */
+function unmarked<S>({ byHand: _, ...panel }: Panel<S>): Panel<S> {
+  return panel;
 }
 
 /** How many closed panels a turn is told of. */
@@ -301,6 +329,7 @@ const CLOSED_TOLD = 5;
 
 /** The workspace as a turn is told it: what each panel is and shows, where it sits, and what the user moved. */
 export function describeWorkspace(state: WorkspaceState<unknown>): string {
+  const byHand = state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
   const line = (panel: ClosedPanel & Pick<Panel<unknown>, "watching">) =>
     `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
     + (panel.watching?.on.includes("layerFilter") ? `, asked again when the filter of ${panel.watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
@@ -317,8 +346,8 @@ export function describeWorkspace(state: WorkspaceState<unknown>): string {
     ...(state.panels.length && state.drawn
       ? [`Drawn now, as the screen has too little room for it: ${describeLayout(state.drawn)}. The arrangement above is kept, and drawn as it is once there is room.`]
       : []),
-    ...(state.moved.length
-      ? [`Put where they are by the user's hand: ${state.moved.map((key) => `"${key}"`).join(", ")}.`]
+    ...(byHand.length
+      ? [`Put where they are by the user's hand: ${byHand.map((panel) => `"${panel.key}"`).join(", ")}.`]
       : []),
     ...(state.folded?.length
       ? [`Collapsed or expanded by the user's hand, as the arrangement says: the ${state.folded.join(" and ")} sidebar${state.folded.length > 1 ? "s" : ""}.`]

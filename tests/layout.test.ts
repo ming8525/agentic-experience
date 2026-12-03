@@ -151,24 +151,50 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.equal(describeLayout(room.arrange([{ panel: "a", at: { side: "top", of: "map" } }, { panel: "f", width: 30 }])), 'row(tabs("f", "b") 30%, column("a" 35%, map 65%) 70%)');
 
   // What the page fitted is not the user's hand; what the hand put somewhere is told each turn, until the model moves it.
+  const byHand = () => room.getState().panels.flatMap((each) => (each.byHand !== undefined ? [each.key] : []));
   room.arranged({ split: "row", parts: [{ tabs: ["f", "b"], share: 30 }, { split: "column", share: 70, parts: [{ tabs: ["a"], share: 30 }, { map: true, share: 70 }] }] }, "page");
-  assert.deepEqual(room.getState().moved, []);
+  assert.deepEqual(byHand(), []);
   // A drag puts only what it moved; the panel beside it, shifted, was not put anywhere. A sash puts what it resized.
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 30 }, { map: true, share: 70 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand", ["f", "b"]);
+  // Told in the order the hand put them, not the panels' ("a", "b", "f").
   assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
+  const read = room.getState();
   room.arranged(room.getState().layout, "hand", ["f"]);
-  assert.deepEqual(room.getState().moved, ["f", "b"], "a drag told after its layout was read");
+  assert.equal(room.getState(), read, "a drag told after its layout was read");
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 40 }, { map: true, share: 60 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand");
   assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b", "a"\./);
   room.arrange([{ panel: "a", height: 40 }]);
   assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
   room.place(panel("b"), { side: "right", of: "map", share: 30 });
   assert.match(describeWorkspace(room.getState()), /Put where they are by the user's hand: "f"\./);
+  // The mark is the panel's: placed again where it is, with no at, it keeps it.
+  room.place(panel("f"));
+  assert.deepEqual(byHand(), ["f"]);
 
 
   // Closed, a panel leaves the layout and its room goes to its neighbours.
   room.close("a");
   assert.equal(describeLayout(room.getState().layout), 'row(map 49%, "b" 21%, "f" 30%)');
+  // Closed, its mark goes with it: set out anew, it is not where the hand put it.
+  room.close("f");
+  assert.doesNotMatch(describeWorkspace(room.getState()), /by the user's hand/);
+  room.place(panel("f"));
+  assert.deepEqual(byHand(), []);
+
+  // Brought forward is told as it happens, never kept: each placing, the same key as often as it is placed, a show marked
+  // shown; the state has the change by then, and its listeners hear of it after.
+  const heard: string[] = [];
+  const unfocus = room.onFocus(({ key, shown }) => heard.push(`${key}${shown ? " shown" : ""}${room.getState().panels.some((each) => each.key === key) ? "" : " missing"}`));
+  const unsubscribe = room.subscribe(() => heard.push("state"));
+  room.place(panel("g"));
+  room.place(panel("g"));
+  room.show("g");
+  room.arrange([{ panel: "g", width: 20 }]);
+  unfocus();
+  unsubscribe();
+  room.place(panel("g"));
+  assert.deepEqual(heard, ["g", "state", "g", "state", "g shown", "state", "state"]);
+  assert.equal("focus" in room.getState(), false);
 });
 
 test("a pane shares one area among its panels, showing one; a controller on a map corner takes no room; both are checked as saved, named to a turn, set out with dockview drawing only what takes room, and hold a key the workspace can replace", () => {
