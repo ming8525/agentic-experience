@@ -21,7 +21,9 @@ import { surfaceAsHeld, type HeldSurface } from "./surface-kernel.js";
 
 /** Rules about a conversation's tools and turns. */
 const TURN_RULES = {
-  highlight: "Feature queries already highlight and zoom to what they find; do not call zoomTo afterwards for the same features.",
+  select: "The map has one selection, the user's and yours: feature queries and zoomTo make what they find the selection and"
+    + " zoom to it, so do not call zoomTo afterwards for the same features. Pass select \"add\" when the user wants it kept and"
+    + " added to (\"also\"), \"none\" when they want it left as it is; selectFeatures removes features or clears it.",
   filter: "A filter changes what the map draws until it is cleared, and later queries run inside it. Set one only when the user"
     + " asks to see a subset on the map, not to answer a question. To answer about features a filter hides, query with"
     + " ignoreFilter rather than clearing a filter the user set.",
@@ -84,7 +86,7 @@ export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, s
       + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
       + " and call it again.",
     rules: [
-      RULES.fromData, RULES.language, RULES.fieldValues, TURN_RULES.highlight, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
+      RULES.fromData, RULES.language, RULES.fieldValues, TURN_RULES.select, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
       TURN_RULES.base, TURN_RULES.keepNone, RULES.summary,
     ],
     surfaces: [
@@ -101,7 +103,7 @@ export interface MapTurnContext {
   readonly history: readonly DialogueMessage[];
   /** The layers and fields this turn may use. */
   readonly schema: string;
-  /** The view, filters, highlight and earlier results, as they stand. */
+  /** The view, filters, selection and earlier results, as they stand. */
   readonly mapState: string;
   /** The surface this turn draws on, if it draws. The Host sets it; the model never names it. */
   readonly surfaceId: string;

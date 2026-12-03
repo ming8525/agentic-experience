@@ -130,7 +130,7 @@ test("a feature query is sent to the service, the turn shows its steps as they r
 test("replying to an older answer locates its three features after another result became the focus", async ({ page }) => {
   const first = "List three records.", second = "Now show five.";
   const list = (limit: number): Step => ({ call: "queryFeatures", args: {
-    layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, highlight: false, zoom: false,
+    layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, select: "none", zoom: false,
   } });
   const stubs = await openMap(page, { model: [
     list(3), saying(LIST, "Here are three records."), list(5), { say: "Found five." },
@@ -261,7 +261,7 @@ test("a definition expression the web map gives a layer is the layer: every quer
     layer: (layer) => ({ ...layer, fields: layer.fields.map((field) => field.name === "Arrest"
       ? { ...field, description: JSON.stringify({ value: "Whether an arrest was made.", fieldValueType: "binary" }) } : field) }),
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies", where: "Primary_Ty = 'ROBBERY'", highlight: false, zoom: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies", where: "Primary_Ty = 'ROBBERY'", select: "none", zoom: false } },
       { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { call: "clearLayerFilter", args: { layer: LAYER_ID } },
@@ -300,7 +300,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
           say: "Cases per type.",
         },
       },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", highlight: false, zoom: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", select: "none", zoom: false } },
       { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
       { say: "Filtered." },
@@ -574,7 +574,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
     model: [
       // Centres the view on a feature, so the test knows where it is on screen.
       { call: "zoomTo", args: { layer: LAYER_ID, objectIds: [2] } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in view", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in view", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false, select: "none" } },
       {
         call: "send_ui",
         args: {
@@ -590,7 +590,8 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   const table = page.locator('.workspace-panel[data-panel="in-view"]').getByRole("table");
   await expect(table.getByRole("row")).toHaveCount(7);
   const marked = table.locator("tbody tr[data-selected]");
-  await expect(marked, "a query's highlight selects nothing").toHaveCount(0);
+  // One selection: the model's zoom selected feature 2, and its query, told to, left that as it was.
+  await expect(marked).toHaveCount(1);
 
   // A row selects its feature and the view stays, so the table keeps its rows. (The panel set out below
   // shrinks the map, which is a new view the panel is asked again on, once; under load that comes late, so it is awaited.)
@@ -712,7 +713,7 @@ test("a named place is found with one unstored geocode, and features near it are
   const stubs = await openMap(page, {
     model: [
       { call: "findPlace", args: { text: "Union Station" } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, highlight: false, zoom: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases near Union Station", spatial: { place: "p1", distance: 2, units: "kilometers" }, select: "none", zoom: false } },
       { call: "zoomTo", args: { place: "p1" } },
       { say: "Shown." },
     ],

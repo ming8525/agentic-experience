@@ -6,10 +6,10 @@
  * surface is what it was answered with. A panel placed with `watch` asks
  * its results again whenever their layer's filter changes or the view comes to
  * rest, whoever moved it, one refresh at a time per panel, the latest pending.
- * A panel's tables mark the rows whose features are selected — by a row or a
- * button, or clicked on the map; a query's highlight shows an answer, and
- * selects nothing — and its filter controls the option the layer's filter is
- * set to (`MapSession.chosenRows`).
+ * A panel's tables mark the rows whose features are selected — the map has one
+ * selection, whether the user's click, a button or the model's tools made it —
+ * and its filter controls the option the layer's filter is set to
+ * (`MapSession.chosenRows`).
  *
  * A panel's view draws a surface of its own id, never the chat's, so nothing
  * done to a panel reaches an answer in the chat. An answer placed on a key as
@@ -233,7 +233,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     for (const panel of workspace?.getState().panels ?? []) {
       if (watchingOf(panel, layerOf)?.on.includes("view")) refresh(panel.key);
     }
-  }), session.onHighlightChange(() => {
+  }), session.onSelectionChange(() => {
     for (const panel of workspace?.getState().panels ?? []) markSelection(panel.key);
   })];
 

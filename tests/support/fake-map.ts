@@ -127,8 +127,8 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     click(hit) {
       for (const listener of clickListeners) listener(hit);
     },
-    async highlight(layerId, objectIds) {
-      calls.push({ method: "highlight", args: [layerId, objectIds] });
+    async select(selection) {
+      calls.push({ method: "select", args: [selection.map(({ layerId, objectIds }) => [layerId, objectIds])] });
     },
     async goTo(layerId, target) {
       calls.push({ method: "goTo", args: [layerId, target] });

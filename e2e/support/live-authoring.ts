@@ -73,7 +73,7 @@ export async function tryAuthoring(page: Page) {
   await expect(answer).toContainText(/Aberdeen/i);
   await expect(answer.locator("[data-surface] > div").getByRole("button")).toHaveCount(3, wait);
   await answer.locator("[data-surface] > div").getByRole("button").first().click();
-  await expect(preview.locator(".chat-note").filter({ hasText: /Zoomed to and highlighted 1 feature/ })).toBeVisible(wait);
+  await expect(preview.locator(".chat-note").filter({ hasText: /Zoomed to 1 feature/ })).toBeVisible(wait);
   console.log("Retry located a feature; changing only the purpose.");
   const initialPurpose = await builder.locator(".builder-summary-intent").innerText();
   await send(builder, "只改用途：给交接班同事核对城市清单。");

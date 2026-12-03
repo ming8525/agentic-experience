@@ -48,8 +48,8 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
   assert.deepEqual(result.rows, [{ objectId: 7, Date: "2015-06-06", Primary_Ty: "ROBBERY", Year: 2015 }]);
   assert.deepEqual(result.columns.slice(0, 2), ["objectId", "Date"]);
 
-  assert.deepEqual(map.calls.find((entry) => entry.method === "highlight")?.args, ["crimes", [7]]);
-  assert.deepEqual(map.calls.find((entry) => entry.method === "goTo")?.args, ["crimes", { objectIds: [7] }], "zoomed to what is highlighted");
+  assert.deepEqual(map.calls.find((entry) => entry.method === "select")?.args, [[["crimes", [7]]]]);
+  assert.deepEqual(map.calls.find((entry) => entry.method === "goTo")?.args, ["crimes", { objectIds: [7] }], "zoomed to what is selected");
 
   assert.match(text, /^Result r1 — 2015 年的案件: 1 feature\./);
   assert.match(text, /Rows are at \/results\/r1\/rows, each with: objectId, Date/);
@@ -57,18 +57,19 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
   assert.match(text, /"Date":"2015-06-06"/);
 
   map.calls.length = 0;
-  await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", highlight: false, zoom: false });
+  await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", select: "none", zoom: false });
   assert.deepEqual(methods(map), ["query", "count"]);
 
-  // Each is its own switch: keep the view but mark the features, or the reverse.
+  // Each is its own switch: keep the view but select the features, or the reverse.
   map.calls.length = 0;
   const kept = await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", zoom: false });
-  assert.deepEqual(methods(map), ["query", "count", "highlight"]);
-  assert.match(kept, /highlighted on the map; the view did not move/);
+  assert.deepEqual(methods(map), ["query", "count", "select"]);
+  assert.match(kept, /The view did not move\. They are now the selection\. It held 1 feature\(s\) of "ChicagoCr" before\./);
   map.calls.length = 0;
-  const moved = await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", highlight: false });
+  const moved = await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", select: "none" });
   assert.deepEqual(methods(map), ["query", "count", "goTo"]);
-  assert.match(moved, /view moved to them; they are not highlighted/);
+  assert.match(moved, /The view moved to them\. The selection was left as it was\./);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015", select: "keep" }), /"select" must be one of replace, add, none; it was "keep"/);
 });
 
 test("a query runs inside the layer's filter and says so; ignoreFilter answers outside it without changing the map", async () => {
@@ -149,20 +150,20 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   assert.equal(produced[0]!.rowConditions![1]!.condition.where, "Primary_Ty IS NULL");
   assert.match(text, /A Primary_Ty of "—" is the group of features with no value there: word it for the user\./);
   assert.deepEqual(produced[0]!.columns, ["ref", "Primary_Ty", "count", "first"]);
-  assert.ok(!methods(map).includes("highlight") && !methods(map).includes("goTo"));
+  assert.ok(!methods(map).includes("select") && !methods(map).includes("goTo"));
   assert.match(text, /2 groups\./);
   assert.match(text, /A row's ref names its features: zoomTo and setLayerFilter take \{ ref \}/);
 
   // A click on the row: the session writes the group's condition, finds the
-  // features again, highlights them and moves the view; a filter takes the same.
+  // features again, selects them and moves the view; a filter takes the same.
   const robbery = { where: "Primary_Ty = 'ROBBERY'" };
   map.calls.length = 0;
   map.counts[robbery.where] = 2;
   map.rows = [[{ FID: 4 }, { FID: 9 }]];
   const zoomed = await session.act("zoomTo", { ref: "r1/1" });
-  assert.match(zoomed.text, /highlighted the 2 feature\(s\) of "ChicagoCr" in row 1 of result r1 \(各类型案件数\)/);
+  assert.match(zoomed.text, /Zoomed to the 2 feature\(s\) of "ChicagoCr" in row 1 of result r1 \(各类型案件数\)\. They are now the selection\./);
   assert.deepEqual(map.queries()[0], { ...robbery, outFields: [], num: 1000 });
-  assert.deepEqual(map.calls.slice(-2).map((entry) => [entry.method, ...entry.args]), [["highlight", "crimes", [4, 9]], ["goTo", "crimes", robbery]]);
+  assert.deepEqual(map.calls.slice(-2).map((entry) => [entry.method, ...entry.args]), [["select", [["crimes", [4, 9]]]], ["goTo", "crimes", robbery]]);
   await session.act("setLayerFilter", { ref: "r1/1" });
   assert.deepEqual(map.filterOf("crimes"), robbery);
 
@@ -358,7 +359,7 @@ test("a click runs a map action directly, taking an id the way a data model hold
   const outcome = await session.act("zoomTo", { layer: "crimes", objectId: "12" });
   assert.equal(outcome.ok, true);
   assert.deepEqual(map.calls.map((entry) => [entry.method, ...entry.args]), [
-    ["highlight", "crimes", [12]],
+    ["select", [["crimes", [12]]]],
     ["goTo", "crimes", { objectIds: [12] }],
   ]);
 
@@ -367,35 +368,49 @@ test("a click runs a map action directly, taking an id the way a data model hold
   assert.match(refused.text, /zoomTo was refused: "objectIds" must be/);
 });
 
-test("a feature the user clicks on the map is what the map highlights, told to the next turn and to whoever follows it; a click on nothing clears it", async () => {
-  const { map, session } = setup();
+test("the map has one selection, whoever makes it: a button, a click on the map or a model's tool replaces it, adds to it, takes from it or clears it, as asked; each reply says what it held before, the next turn and whoever follows it are told, and a table marks it", async () => {
+  const { map, session, call } = setup();
   let told = 0;
-  session.onHighlightChange(() => { told += 1; });
+  session.onSelectionChange(() => { told += 1; });
   await session.act("zoomTo", { layer: "crimes", objectId: 12 });
-  assert.deepEqual(session.highlighted(), { layerId: "crimes", objectIds: [12] });
-  map.rows = [[{ FID: 3 }]];
-  map.counts["1=1"] = 1;
-  await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "全部" });
-  assert.deepEqual(session.highlighted(), { layerId: "crimes", objectIds: [3], from: "result r1", query: "r1" });
-  assert.deepEqual(session.chosenRows("r1"), [], "a query's highlight shows an answer and chooses nothing");
+  assert.deepEqual(session.selection(), [{ layerId: "crimes", objectIds: [12], from: "objectId 12" }]);
+  map.rows = [[{ FID: 3 }, { FID: 12 }]];
+  map.counts["1=1"] = 2;
+  // A query's features are selected as anyone's would be, replacing what was: its table marks them.
+  const replaced = await call("queryFeatures", { layer: "crimes", description: "全部" });
+  assert.match(replaced, /They are now the selection\. It held 1 feature\(s\) of "ChicagoCr" before\./);
+  assert.deepEqual(session.selection(), [{ layerId: "crimes", objectIds: [3, 12], from: "result r1" }]);
+  assert.deepEqual(session.chosenRows("r1"), [0, 1]);
 
+  // A click on the map replaces it; the model may keep it and add, or take some away, or clear it.
   map.click({ layerId: "crimes", objectId: 7 });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(map.calls.at(-1), { method: "highlight", args: ["crimes", [7]] });
-  assert.deepEqual(session.highlighted()?.objectIds, [7]);
-  await session.act("zoomTo", { layer: "crimes", objectId: 3 });
+  assert.deepEqual(map.calls.at(-1), { method: "select", args: [[["crimes", [7]]]] });
+  assert.match(await session.describeState(), /Selected: 1 feature\(s\) of layer "crimes" \(clicked on the map: objectId 7\)\./);
+  assert.match(await call("zoomTo", { layer: "crimes", objectIds: [3], select: "add" }),
+    /Zoomed to 1 feature\(s\) of "ChicagoCr"\. The selection took them in and now holds 2 feature\(s\) of "ChicagoCr"\. It held 1 feature\(s\) of "ChicagoCr" before\./);
   assert.deepEqual(session.chosenRows("r1"), [0]);
+  assert.match(await call("selectFeatures", { how: "remove", result: "r1" }),
+    /The 2 feature\(s\) of "ChicagoCr" in result r1 \(全部\): The selection let them go and now holds 1 feature\(s\) of "ChicagoCr"\./);
+  assert.deepEqual(session.selection()[0]!.objectIds, [7]);
+  assert.deepEqual(session.chosenRows("r1"), []);
+  assert.match(await call("selectFeatures", { how: "add", layer: "crimes", objectIds: [3] }), /now holds 2 feature\(s\)/);
+  assert.equal(methods(map).includes("goTo") && map.calls.at(-1)!.method === "goTo", false, "selecting moves no view");
+  // Past what a layer's selection holds, nothing changes, and the reply says so.
+  assert.match(await call("selectFeatures", { how: "add", layer: "crimes", objectIds: Array.from({ length: 1000 }, (_, at) => 100 + at) }),
+    /The selection was left as it was \(2 feature\(s\) of "ChicagoCr"\): it would hold more than 1000 features of a layer\./);
+  assert.match(await call("selectFeatures", { how: "clear" }), /The selection was cleared; it held 2 feature\(s\) of "ChicagoCr"\./);
+  assert.match(await call("selectFeatures", { how: "clear" }), /Nothing was selected\./);
+
   map.click({ layerId: "crimes", objectId: 7 });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.match(await session.describeState(), /Highlighted: 1 feature\(s\) of layer "crimes" \(clicked on the map: objectId 7\)\./);
-
   map.click(null);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual([session.highlighted(), told], [null, 6]);
-  assert.doesNotMatch(await session.describeState(), /Highlighted/);
+  assert.deepEqual([session.selection(), told], [[], 9]);
+  assert.doesNotMatch(await session.describeState(), /Selected/);
 });
 
-test("the state a turn is told: view, filter with its counts, hidden layers, the map tool open, highlight, earlier results", async () => {
+test("the state a turn is told: view, filter with its counts, hidden layers, the map tool open, selection, earlier results", async () => {
   const { map, session, call } = setup();
   map.rows = [[{ FID: 3 }]];
   map.counts["Year = 2015"] = 9;
@@ -406,7 +421,7 @@ test("the state a turn is told: view, filter with its counts, hidden layers, the
   const state = await session.describeState();
   assert.match(state, /Map view: extent \[-87\.940, 41\.640, -87\.520, 42\.020\]/);
   assert.match(state, /Layer "crimes": filtered to Year = 2015 — 9 of 134 features drawn\./);
-  assert.match(state, /Highlighted: 1 feature\(s\) of layer "crimes" \(result r1\)\./);
+  assert.match(state, /Selected: 1 feature\(s\) of layer "crimes" \(result r1\)\./);
   assert.match(state, /r1 — 2015 年的案件: 9 features, where Year = 2015/);
   assert.doesNotMatch(state, /Hidden/);
 
@@ -443,7 +458,7 @@ test("layers are shown and hidden by id, saying everything that changed; a hidde
   map.rows = [[{ FID: 3 }]];
   map.counts["Year = 2015"] = 9;
   map.counts["1=1"] = 134;
-  assert.match(await call("queryFeatures", { layer: "crimes", description: "2015", where: "Year = 2015" }), /They are highlighted on the map and the view moved to them\. "ChicagoCr" is hidden on the map, so none of it is drawn until it is shown\./);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "2015", where: "Year = 2015" }), /The view moved to them\. They are now the selection\. "ChicagoCr" is hidden on the map, so none of it is drawn until it is shown\./);
   assert.match(await call("setLayerFilter", { layer: "crimes", where: "Year = 2015" }), /9 of 134 features drawn\. "ChicagoCr" is hidden on the map/);
   assert.equal(map.isVisible("crimes"), false);
 
@@ -511,7 +526,7 @@ test("a still session moves nothing: it offers only the tools that leave the map
   assert.equal(outcome.ok, false);
   assert.equal(map.clickFollowers(), 0);
   map.click({ layerId: "crimes", objectId: 4 });
-  assert.equal(session.highlighted(), null);
+  assert.deepEqual(session.selection(), []);
   assert.deepEqual(map.calls, [], "nothing reached the map");
 });
 
@@ -528,7 +543,7 @@ test("a session let go follows no more clicks, and what a tool still running wou
   await session.idle();
   assert.equal(map.clickFollowers(), 0);
   map.click({ layerId: "crimes", objectId: 4 });
-  assert.deepEqual(map.calls.filter((call) => ["highlight", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
+  assert.deepEqual(map.calls.filter((call) => ["select", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
 });
 
 test("a layer not given whole is described before a query or filter uses it, this turn: by name, by a search of what its fields mean, or whole when that fits one reply", async () => {
@@ -771,7 +786,7 @@ test("the top of each group is one query per group, written by the session, not 
   ]);
   assert.deepEqual(perGroup[0]!.outFields, ["areaname", "pop2000", "st"], "the group's own field is in every row");
   assert.match(text, /2 features\.\nThe top 1 by pop2000 DESC in each of 2 group\(s\) of st\./);
-  assert.deepEqual(map.calls.find((entry) => entry.method === "highlight")?.args, ["cities", [11, 12]]);
+  assert.deepEqual(map.calls.find((entry) => entry.method === "select")?.args, [[["cities", [11, 12]]]]);
 
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", top: { groupBy: ["st"] } }), /"top" needs "orderBy"/);
 });
@@ -825,7 +840,7 @@ test("a filter may keep a place; queries run inside it, and a second place is re
   assert.deepEqual(map.filterOf("cities"), { where: "pop2000 > 1000", spatial: colorado });
   assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["cities", { where: "pop2000 > 1000", spatial: colorado }] });
 
-  await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CO'", highlight: false, zoom: false });
+  await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CO'", select: "none", zoom: false });
   assert.deepEqual([map.queries().at(-1)!.where, map.queries().at(-1)!.spatial], ["(pop2000 > 1000) AND (st = 'CO')", colorado]);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true } }),
     /already keeps only features inside 1 feature of "USA - States".*cannot add a second place\. Use ignoreFilter/);

@@ -325,7 +325,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   /** Each layer's scope, as the web map came: its author's definition expression. */
   const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
   const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
-  const highlights: { remove(): void }[] = [];
   /** Which layers the web map shows, as it came; the user may change it in the layer list. */
   const shownAtStart = new Map(map.allLayers.toArray().map((layer) => [layer, layer.visible]));
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
@@ -491,7 +490,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
     async reset() {
-      for (const handle of highlights.splice(0)) handle.remove();
+      view.selectionManager.clear();
       view.graphics.removeAll();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
       for (const [layer, visible] of shownAtStart) layer.visible = visible;
@@ -550,11 +549,16 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       layerOf(layerId);
       return filters.get(layerId) ?? null;
     },
-    async highlight(layerId, objectIds) {
-      for (const handle of highlights.splice(0)) handle.remove();
-      if (objectIds.length === 0) return;
-      const layerView = await view.whenLayerView(layerOf(layerId));
-      highlights.push(layerView.highlight([...objectIds]));
+    // The SDK's selection, which draws itself; its sources are the map's layers once the view is ready.
+    async select(selection) {
+      await view.when();
+      const manager = view.selectionManager;
+      manager.clear();
+      for (const { layerId, objectIds } of selection) {
+        const layer = layerOf(layerId);
+        if (!manager.sources.includes(layer)) manager.sources.add(layer);
+        manager.replace(layer, [...objectIds]);
+      }
     },
     async goTo(layerId, target) {
       const layer = layerOf(layerId);
