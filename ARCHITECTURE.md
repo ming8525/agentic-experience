@@ -86,7 +86,14 @@ A layer list is composed, never a component: the map's layers sit in the data mo
 writes a List over them with `Check()` in its template; once accepted, the Host gives that Check the layers shown and
 `setLayerVisibility` clicks (`row-check.ts`), as it gives one over feature rows the selection. A panel binding them is given them again
 whenever a layer or a group is shown or hidden, whoever did it (`MapPort.onVisibilityChange`, `surface-panels.ts`); a surface drawn once,
-as in the chat, is given the rows without which are shown, so its checks draw no box. Between conversations (a new Live run, leaving Live) the Host
+as in the chat, is given the rows without which are shown, so its checks draw no box.
+
+A legend is composed the same way: each layer's row holds its `legend`, an entry per class of its renderer with its `label` and its
+`symbol`, an image the SDK draws when the map opens (`arcgis/legend.ts`, `MapPort.legend`), never asked again, as no tool changes a
+renderer. The model writes a template over `$legend` inside one over the layers, with `Swatch($symbol)` (`a2ui/swatch.ts`), alone or
+under each layer of a layer list; a nested template's relative path is read as its owner's array, then `*`, then the path
+(`tree.ts`), so the checks know its items are legend entries. Visual variables (colour and size ramps), renderers with no classes
+(heatmap, dot density) and pictures the service holds give no swatch. Between conversations (a new Live run, leaving Live) the Host
 resets the map to how it opened (`MapPort.reset`, `runtime/app-stage.ts`).
 
 Workspace (`Workspace.tsx`, `ui/workspace.ts`): the map is always there and cannot be closed; answers can be set out as panels around it (dockview).

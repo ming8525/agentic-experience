@@ -750,9 +750,16 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a layer list the model composes shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {
+test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {
   const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
-  const LIST = { call: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$title)\nroot = List(_template($/layers/rows, item))", say: "The layers.", place: { key: "layers", title: "Layers" } } } as const;
+  const LIST = {
+    call: "send_ui",
+    args: {
+      ui: "entry = Row([Swatch($symbol), Text($label)])\nitem = Column([ListItem(leading=Check(), title=$title), List(_template($legend, entry))])"
+        + "\nroot = List(_template($/layers/rows, item))",
+      say: "The layers.", place: { key: "layers", title: "Layers" },
+    },
+  } as const;
   const stubs = await openMap(page, { model: [
     LIST,
     { call: "setLayerVisibility", args: { layers: [LAYER_ID], visible: false } }, { say: "It is hidden." },
@@ -770,6 +777,11 @@ test("a layer list the model composes shows and hides layers without the model, 
   await expect(list).toContainText("ChicagoCr");
   const box = list.getByRole("checkbox");
   await expect(box).toBeChecked();
+  // Its legend: the layer's one symbol, drawn by the map as an image.
+  const swatch = list.locator("img.a2ui-swatch");
+  await expect(swatch).toHaveCount(1);
+  expect(await swatch.getAttribute("src")).toMatch(/^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+  expect(await swatch.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await ask(page, "Hide the cases.");
   await expect(page.getByText("It is hidden.")).toBeVisible();
   await expect(box).not.toBeChecked();

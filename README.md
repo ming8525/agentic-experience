@@ -381,6 +381,10 @@ weak widget has not yet been seen live.
   `selection`, `watch: ["selection"]`, a `Check()` per row. Unticking one left 4 rows with no model call; the model then
   counted 4 on the selection, and "clear the selection" left the panel empty (its words stayed the instructions, saying
   nothing of an empty selection).
+- **Legend** (12-04, on `8ffdf14`, uncommitted, one run): "show me the map's legend beside the map" gave one `send_ui`, a template
+  over `$legend` inside one over `$/layers/rows`, `Swatch($symbol)` beside `$label`: six coloured circles labelled as the web map's
+  renderer labels them (`2,011` … `2,015`, by `Year`, in its order). "Make that a layer list, a box to show or hide each layer,
+  with its legend under it" changed the panel to a `Check()` and title per layer, the legend under it.
 
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.
@@ -461,7 +465,8 @@ one shown. No 429 in the run.
 gave one `send_ui`, `List(_template($/layers/rows, ListItem(leading=Check(), title=$title)))` in a panel, with no query and
 no `watch`, both boxes ticked; it bound no `group`. Unticking the cities hid them with no model call; "which layers are
 hidden" named the cities; "show all the layers again" and "hide the states" (`setLayerVisibility`) ticked and unticked
-the panel's boxes.
+the panel's boxes. The same legend requests as on ChicagoCr (12-04): the cities' point and the states' fill drawn, each under its
+layer's title, with no label (both renderers are a single symbol with an empty label, as Map Viewer's legend shows them).
 
 ## Dependencies
 

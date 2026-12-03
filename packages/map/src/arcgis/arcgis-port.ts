@@ -44,6 +44,7 @@ import type {
   Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
+import { legendOf } from "./legend.js";
 import { addMapTools } from "./map-tools.js";
 import { authorizePortal, type PortalCredential } from "./portal-request.js";
 
@@ -323,6 +324,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   /** Where the web map opens, for a conversation that starts over. */
   const start = view.viewpoint.clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  /** Each layer's legend, drawn once: no tool changes a renderer. */
+  const legends = new Map(await Promise.all(layers.map(async (layer) => [layer.id, await legendOf(layer)] as const)));
   /** Each layer's scope, as the web map came: its author's definition expression. */
   const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
   const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
@@ -539,6 +542,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       clickListeners.add(listener);
       return () => clickListeners.delete(listener);
     },
+    legend: (layerId) => legends.get(layerId) ?? [],
     isVisible(layerId) {
       // Hidden itself, or in a group the user hid.
       for (let at: { visible?: boolean; parent?: unknown } | undefined = layerOf(layerId); at; at = at.parent as typeof at) {

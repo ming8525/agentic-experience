@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, LayerInfo, Row, ViewExtent } from "./port.js";
+import type { Condition, LayerInfo, MapPort, Row, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -207,19 +207,36 @@ export function resultDataModel(result: MapResult): Record<string, unknown> {
  */
 const LAYERS = "/layers";
 
-/** What each row of the map's layers has: its id, its title, the group holding it ("" when none), whether it is drawn. */
-export const LAYER_COLUMNS = ["layer", "title", "group", "shown"] as const;
+/** What each row of the map's layers has: its id, its title, the group holding it ("" when none), whether it is drawn, its legend. */
+export const LAYER_COLUMNS = ["layer", "title", "group", "shown", "legend"] as const;
+
+/** What each entry of a layer's legend has: its label, and its symbol as an image (`LegendEntry`). */
+export const LEGEND_COLUMNS = ["label", "symbol"] as const;
 
 /** Where the map's layers sit in a surface's data model, or a part of them: `layersPath("rows")`. */
 export function layersPath(...parts: readonly (string | number)[]): string {
   return [LAYERS, ...parts].join("/");
 }
 
-/** A data-model path read back, when it names the map's layers: the part, row and column it names. */
-export function parseLayersPath(path: string): { readonly part?: string; readonly row?: string; readonly column?: string } | undefined {
+/**
+ * A data-model path read back, when it names the map's layers: the part, row and column it names, and into a row's
+ * legend, the entry and its column. A row is `*` where the path is any row's, as inside a template over them.
+ */
+export function parseLayersPath(path: string): {
+  readonly part?: string; readonly row?: string; readonly column?: string; readonly entry?: string; readonly entryColumn?: string;
+} | undefined {
   if (path !== LAYERS && !path.startsWith(`${LAYERS}/`)) return undefined;
-  const [part, row, column] = path.slice(LAYERS.length + 1).split("/");
-  return { ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
+  const [part, row, column, entry, entryColumn] = path.slice(LAYERS.length + 1).split("/");
+  return {
+    ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}),
+    ...(entry ? { entry } : {}), ...(entryColumn ? { entryColumn } : {}),
+  };
+}
+
+/** Whether a path, as a template iterates it, is a layer's legend: `/layers/rows/<n>/legend`, or `*` for each row's. */
+export function isLegendPath(path: string): boolean {
+  const named = parseLayersPath(path);
+  return named?.part === "rows" && named.row !== undefined && named.column === "legend" && named.entry === undefined;
 }
 
 /** Whether a surface's source binds the map's layers. */
@@ -232,8 +249,12 @@ export function bindsLayers(ui: string): boolean {
  * which rows are shown (`selected`, by position, as a Check reads it); a surface drawn once, as in the chat, is not told,
  * so its checks draw no box.
  */
-export function layersDataModel(layers: readonly LayerInfo[], isVisible: (layerId: string) => boolean, followed = false): Record<string, unknown> {
-  const rows = layers.map((layer) => ({ layer: layer.id, title: layer.title, group: layer.group ?? "", shown: isVisible(layer.id) }));
+export function layersDataModel(
+  layers: readonly LayerInfo[], map: Pick<MapPort, "isVisible" | "legend">, followed = false,
+): Record<string, unknown> {
+  const rows = layers.map((layer) => ({
+    layer: layer.id, title: layer.title, group: layer.group ?? "", shown: map.isVisible(layer.id), legend: map.legend(layer.id),
+  }));
   return { rows, ...(followed ? { selected: rows.flatMap((row, at) => (row.shown ? [at] : [])) } : {}) };
 }
 
