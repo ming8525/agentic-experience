@@ -132,7 +132,7 @@ test("a turn says what it is doing as it does it, lands its surface, its result 
   await runner.click(action.name, action.context);
   assert.equal(model.calls, calls, "a map action is not a turn");
   assert.deepEqual(map.calls.slice(-2).map((entry) => [entry.method, ...entry.args]), [
-    ["highlight", "crimes", [9]],
+    ["select", [["crimes", [9]]]],
     ["goTo", "crimes", { objectIds: [9] }],
   ]);
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "a zoom is seen on the map, not said in the chat");
@@ -644,7 +644,7 @@ test("what an answer keeps is only an earlier question's, named as that question
   assert.deepEqual(caveats(), ["Kept from what the app showed: “有逮捕的案件数”"]);
 });
 
-test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected by a row or on the map, not those a query highlights, and a table whose selected the model wrote is refused", async () => {
+test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected, whether by its query, a row or the map, and a table whose selected the model wrote is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const tableOf = (result: string, selected = ""): ScriptStep => ({
     calls: "send_ui",
@@ -668,7 +668,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   const [chat, panel] = surfaces;
   const table = (surface: HeadlessSurface) => surface.nodes().find((node) => node["type"] === "Table")!;
   const selected = (surface: HeadlessSurface) => table(surface)["selected"];
-  assert.deepEqual(selected(panel!), [], "the query highlighted its rows, which selects none of them");
+  assert.deepEqual(selected(panel!), [0, 1], "the query selected its rows, as anyone's selection is marked");
 
   // Selected on the map, or by a row: the panel marks it; the chat's answer never changes.
   map.click({ layerId: "crimes", objectId: 9 });
@@ -682,7 +682,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   map.calls.length = 0;
   await runner.click(action.name, action.context, action.surfaceId);
   assert.deepEqual(selected(panel!), [0]);
-  assert.deepEqual(map.calls.map((call) => call.method), ["highlight"]);
+  assert.deepEqual(map.calls.map((call) => call.method), ["select"]);
 
   // Two pans while the first is asked: two queries, the last view's rows, still marked.
   const queries = map.queries().length;
@@ -693,7 +693,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   const spatial = map.queries().at(-1)!.spatial;
   assert.deepEqual([map.queries().length - queries, spatial && "extent" in spatial.source ? spatial.source.extent.xmin : undefined], [2, -87.7]);
   assert.deepEqual((table(panel!)["rows"] as { Primary_Ty: string }[]).map((row) => row.Primary_Ty), ["THEFT"]);
-  assert.deepEqual(selected(panel!), [0], "feature 4 is still the one highlighted");
+  assert.deepEqual(selected(panel!), [0], "feature 4 is still the one selected");
   assert.deepEqual(workspace.getState().panels[0]!.shows, ["r4"]);
   assert.equal((table(chat!)["rows"] as unknown[]).length, 2, "the chat's answer is what it was answered with");
 });
@@ -785,7 +785,7 @@ test("a surface is made by the author agent in one call, its queries asked with 
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
   assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "openMapTool", "findPlace"].includes(name)), false);
-  assert.equal(map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  assert.equal(map.calls.some((call) => call.method === "goTo" || call.method === "select"), false);
   // What would be true only today is refused, each with what to do, and repaired in the run.
   const told = model.seen.join("\n");
   assert.match(told, /a "zoomTo" button names features by their ids/);
@@ -818,7 +818,7 @@ test("a surface is made by the author agent in one call, its queries asked with 
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "surface-1", shows: ["r1"] }]);
   assert.deepEqual(room.getState().layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
   assert.deepEqual(opened.built, [], "no model was asked");
-  assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "select"), false);
   assert.deepEqual(opened.surfaces[0]!.errors, []);
   const note = opened.runner.getState().entries.find((entry) => entry.kind === "note");
   assert.match(note?.kind === "note" ? note.text : "", /The surface "旧组件" did not open: "已删除的图层" could not be asked/);
@@ -900,7 +900,7 @@ test("a conversation ended while a turn runs ends it at once: the turn's answer 
   assert.equal(runner.getState().entries.length, entries, "no answer and no error");
   await session.idle();
   assert.deepEqual(room.getState().panels, []);
-  assert.deepEqual(map.calls.filter((call) => ["highlight", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
+  assert.deepEqual(map.calls.filter((call) => ["select", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
 });
 
 test("the builder's Design view sets the draft's surfaces out as the app opens them, with no model; written again, what is open and unchanged stays and is not asked again, the rest is made or taken away, and one that does not open is said; one outside the layout is on demand, listed with whether it still opens", async () => {

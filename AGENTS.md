@@ -138,6 +138,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   yet).
 - A layer's web-map definition expression scopes every query and is never cleared
   (`e2e/tests/conversation.spec.ts`).
+- The map has one selection, whoever makes it: the user's click, a button, a model's tool all change it through the
+  session's `select`, as asked (replace, add, remove, clear), and the reply says what it held before. The SDK's
+  `selectionManager` draws it; a table marks it. Asking a result again or opening a saved surface never changes it
+  (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
 
 ### Saved surfaces
 

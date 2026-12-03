@@ -186,8 +186,8 @@ export interface MapPort {
    * layer the click hit, topmost first, or with null when it hit none.
    */
   onFeatureClick(listener: (hit: { readonly layerId: string; readonly objectId: number } | null) => void): () => void;
-  /** Replaces whatever is highlighted with these features. An empty list clears it. */
-  highlight(layerId: string, objectIds: readonly number[]): Promise<void>;
+  /** Makes the map's selection exactly these: each layer's features listed, and none of any other layer. */
+  select(selection: readonly { readonly layerId: string; readonly objectIds: readonly number[] }[]): Promise<void>;
   /**
    * Moves the view to these features, or to everything a condition matches;
    * with `around`, or a condition measured from a point, to them and that
@@ -208,7 +208,7 @@ export interface MapPort {
   /** Moves the view to a place and marks it there, replacing any earlier mark. */
   showPlace(place: PlaceCandidate): Promise<void>;
   /**
-   * The map as it opened, for a new conversation: no filter, highlight or
+   * The map as it opened, for a new conversation: no filter, selection or
    * place mark, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
    */
   reset(): Promise<void>;

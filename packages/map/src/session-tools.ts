@@ -16,10 +16,24 @@ export const DISTANCE_UNITS: readonly DistanceUnit[] = ["meters", "kilometers", 
 export const MAX_GROUPS = 60;
 /** Periods a date field groups by: the parts standardized SQL extracts on every service. */
 export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
-/** Features an action highlights at most — one service page; past it, the view still moves to them. */
-export const MAX_HIGHLIGHT = 1000;
+/** Features a layer's selection holds at most — one service page; past it, the view still moves to them. */
+export const MAX_SELECTED = 1000;
 
-export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "setLayerVisibility" | "openMapTool" | "findPlace";
+/** How the selection changes: these features become it, join it or leave it; or it is emptied. */
+export const SELECT_HOW = ["replace", "add", "remove", "clear"] as const;
+export type SelectHow = (typeof SELECT_HOW)[number];
+
+/** How a query or a zoom changes the selection with what it found: `none` leaves it as it is. */
+export const SELECT_FOUND = ["replace", "add", "none"] as const;
+
+const SELECT_FOUND_SCHEMA = {
+  type: "string",
+  enum: [...SELECT_FOUND],
+  description: "What becomes of the map's selection, which the user's clicks change too: replace (the default) makes the"
+    + " features found the selection; add keeps what was selected and adds them; none leaves it as it is.",
+};
+
+export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "selectFeatures" | "setLayerVisibility" | "openMapTool" | "findPlace";
 
 /**
  * Whether a still session (`MapSessionOptions.still`) offers a tool: only what leaves the map as it is and needs
@@ -32,6 +46,7 @@ export const OFFERED_STILL: Readonly<Record<MapToolName, boolean>> = {
   setLayerFilter: false,
   clearLayerFilter: false,
   zoomTo: false,
+  selectFeatures: false,
   setLayerVisibility: false,
   openMapTool: false,
   // A place found is the session's own: nothing asked later finds it again.
@@ -100,7 +115,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     )] : []),
     contract(
       "queryFeatures",
-      "Query a layer. Without statistics it returns features (rows of attributes), highlights them on the map and"
+      "Query a layer. Without statistics it returns features (rows of attributes), selects them on the map and"
       + " moves the view to them. With statistics it returns aggregate rows, one per group when groupBy is given."
       + " The result is kept under an id, and its rows are put in this turn's surface data model for you to bind.",
       {
@@ -186,7 +201,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             description: "Query the whole layer instead of inside its active filter. Use it to answer about features the"
               + " filter hides, rather than clearing a filter the user set. The map keeps drawing the filter.",
           },
-          highlight: { type: "boolean", description: "Feature queries highlight their features unless this is false, e.g. when the user asked not to mark them." },
+          select: SELECT_FOUND_SCHEMA,
           zoom: { type: "boolean", description: "Feature queries move the view to their features unless this is false, e.g. when the user asked to keep the view." },
         },
         required: ["layer", "description"],
@@ -212,20 +227,34 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     ),
     contract(
       "zoomTo",
-      "Highlight some features and move the view to them: by layer and objectIds, or the features of a statistics"
-      + ` row (ref) or of an earlier result (result). Past ${MAX_HIGHLIGHT} features the view moves without highlighting.`
+      "Move the view to some features and select them: by layer and objectIds, or the features of a statistics"
+      + ` row (ref) or of an earlier result (result). Past ${MAX_SELECTED} features the view moves and the selection stays.`
       + (geocode ? " Or move to a place findPlace found (place), and mark it." : ""),
       {
         type: "object",
         properties: {
-          layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
+          layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT, select: SELECT_FOUND_SCHEMA,
           ...(geocode ? { place: { type: "string", description: "A place's id from findPlace, e.g. p1." } } : {}),
         },
       },
     ),
     contract(
+      "selectFeatures",
+      "Change the map's selection, the one the user's clicks change too, without moving the view: replace it with some"
+      + " features, add them to it, remove them from it, or clear it. By layer and objectIds, or the features of a"
+      + ` statistics row (ref) or of an earlier result (result). A layer's selection holds at most ${MAX_SELECTED}.`,
+      {
+        type: "object",
+        properties: {
+          how: { type: "string", enum: [...SELECT_HOW], description: "clear needs nothing else." },
+          layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
+        },
+        required: ["how"],
+      },
+    ),
+    contract(
       "setLayerVisibility",
-      "Show or hide layers on the map. A hidden layer draws nothing — its features, its filter, a highlight — but is still"
+      "Show or hide layers on the map. A hidden layer draws nothing — its features, its filter, its selection — but is still"
       + " queried and filtered. Showing a layer in a hidden group shows the group too, and the reply names any other layer"
       + " that shows with it. Hide a layer only when the user asks; a layer they hid stays hidden unless they ask to see it.",
       {

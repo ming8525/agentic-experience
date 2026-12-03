@@ -584,7 +584,7 @@ test("a surface is made by the app's author agent, from the builder's instructio
   // Its session, and the turn's own reads, follow none of the user's clicks on the map and are let go with their work.
   assert.equal(port.clickFollowers(), 0);
   port.click({ layerId: "crimes", objectId: 4 });
-  assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
+  assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "select"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["description"] === "Made\nRight of the map"), "its row says where it went");
   // Written, the surface ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.
   assert.equal(model.seen.length, 2);

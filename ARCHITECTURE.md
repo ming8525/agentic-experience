@@ -59,14 +59,14 @@ When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written
 One turn:
 
 1. The user writes a sentence.
-2. The agent calls zero to N map tools. Query results are kept as handles `r1`…, highlighted and zoomed to on the map as they arrive.
+2. The agent calls zero to N map tools. Query results are kept as handles `r1`…, selected and zoomed to on the map as they arrive, unless the model asks otherwise.
 3. If needed, it calls `send_ui` once (A2UI Express); a refused surface is repaired and sent again within the same turn.
 4. It answers in a sentence.
 5. The runner makes this turn's surface: the model's components, with the results they bind (this turn's or earlier ones) as the data model, written as one message.
 
 Clicking a button in a surface:
 - `zoomTo`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
-  These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, highlight, focus).
+  These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, focus).
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.
 
@@ -148,7 +148,7 @@ again, a builder turn in the Host's words, and Remove, a change of its own with 
 a surface open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while in Live
 is shown in Design, the Live run thrown away. All written, the builder's turn ends there, its words
 the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's saved surfaces
-(`saved-surfaces.ts`): it reruns their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out
+(`saved-surfaces.ts`): it reruns their queries in order (no selection, no zoom), compiles the Express again through send_ui's checks, and sets them out
 together as the layout says; one that fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with
 whole-percent shares, tab groups of surface keys, the map once (`definition/layout.ts`). A new surface goes where the builder put it (below); the author, or
 the builder, then arranges it in Design, and what their hand leaves is read back as the layout, keeping only the app's surfaces, with no model
@@ -183,8 +183,11 @@ While the map has a filter, the Host writes on the panel which filter its data i
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
 A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
-Selection: selected means highlighted on the map. A table row, a button, a tool's zoomTo, or the user clicking a feature on the map selects; clicking empty map clears.
-A query's own highlight shows an answer and is not a selection. When a panel is set out, the Host gives its tables and Filter controls that bind a result's rows a `selected` binding
+Selection: the map has one, a set of features per layer (`MapSession.selection`), held by the session and drawn by the SDK's
+`view.selectionManager` through the port. Whoever changes it goes through the session's `select`: the user's click on a feature replaces it and
+a click on empty map clears it; a button's zoomTo replaces it; the model's `queryFeatures` and `zoomTo` replace it with what they found, or add
+to it or leave it (`select`), and `selectFeatures` replaces, adds, removes or clears by object ids, a row or a result. Each reply says what the
+selection held before. A query asked again by the Host (a panel's refresh, a saved surface opening) never changes it. When a panel is set out, the Host gives its tables and Filter controls that bind a result's rows a `selected` binding
 (`/results/<id>/selected`, never written by the model) and marks the matching rows when the selection or the filter changes (a table also scrolls them into view); the chat's answers do not change.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
@@ -227,7 +230,7 @@ One without a thumbnail, or whose fetch fails, shows a plain placeholder.
 From `ExperienceBuilder/client/jimu-ai`. Its AI features are tied to widgets, so we took mechanisms, not structure:
 
 - **Results as handles.** A query result is kept as data with a description; rendering passes only its id.
-- **Queries act on the map.** A query highlights and zooms by default, rather than being a separate step the model plans.
+- **Queries act on the map.** A query selects and zooms by default, rather than being a separate step the model plans; the model may keep the selection instead.
 - **The shape of query arguments** follows the semantics of an ArcGIS query.
 - **Retrieving the schema by question.** It generates descriptions for fields first, then retrieves with embeddings. We did not: that needs a service and stored vectors, and may miss a field a query needs. We let the model look it up: when the schema does not fit, the largest layers are reduced step by step to "field names with meanings", then to "a summary only", and such a layer is described with `describeLayer` before use, searching fields by name or by words of their meaning. A field's meaning comes from its alias, the map's pop-up label and the field's description. The retrieval sits behind search and can become embeddings later.
 
