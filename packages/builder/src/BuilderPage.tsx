@@ -25,6 +25,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { arcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import { choiceRow } from "@agentic-workspace/a2ui/ChoiceRow.js";
 import { textInput } from "@agentic-workspace/a2ui/TextInputView.js";
@@ -43,6 +44,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys, surfacePutBack } from "@agentic-workspace/definition/layout.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
+import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
 import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
@@ -58,6 +60,9 @@ import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.
 import { APP_CARD_ID, appCard, appCardUpdate, appSummary, PUT_BACK_ACTION, TOGGLE_STARTERS_ACTION } from "./agent/builder-app-card.js";
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
+
+/** What the app's `arcade` values run on as its author agent makes a surface; the preview's page has its own (`pageCatalog`). */
+const ARCADE = arcadeEngine(compileArcade);
 
 /**
  * What decides "saved": the definition as it would be written, compared as text. Keys are sorted, as the draft and
@@ -160,7 +165,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         setShowing((now) => ({ key, seq: (now?.seq ?? 0) + 1 }));
       },
       // The model's code loads with the author's first message.
-      createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, catalog: composed, ideasLanguage: navigator.language }),
+      createAgent: async (settings, hooks) => (await import("./agent/builder-agent.js")).createBuilderAgent({ connection: settings, ...hooks, draft, catalog: composed, ideasLanguage: navigator.language, arcade: ARCADE }),
     });
     return runner;
   }, []);

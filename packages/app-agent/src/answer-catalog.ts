@@ -11,9 +11,10 @@
  * checks, examples — so nothing that composes them names a component.
  */
 
+import { arcadeFunction, type ArcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
 import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
-import { DISPLAY } from "@agentic-workspace/a2ui/display.js";
+import { DISPLAY, TONE_PLACES, TONES } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
@@ -34,13 +35,25 @@ export const APP_CATALOG_PARTS: Record<AppCatalogName, CatalogPart> = {
   format: FORMAT,
 };
 
+/** An app's catalog, with the Arcade engine its `arcade` values run on: none where nothing can run them, and they are refused. */
+export interface AnswerCatalog<T extends ComponentApi = ComponentApi> extends ComposedCatalog<T> {
+  readonly arcade?: ArcadeEngine;
+}
+
+const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a tone for each row of a List template, from the row:"
+  + ` $feature is the row, $feature.<column> its values. It stands only as a tone (${TONE_PLACES.join(", ")})`
+  + ` and returns one of ${TONES.join(", ")}: IIf($feature.<column> > <number>, '${TONES.at(-1)}', '${TONES[0]}'),`
+  + " or When(...) for several. Strings in it take single quotes.";
+
 export function answerCatalog<T extends ComponentApi = ComponentApi>(
   catalogs: readonly AppCatalogName[] = [],
   /** Implementations to draw with, each replacing the schema of its name. */
   implementations: readonly ComponentApi[] = [],
-): ComposedCatalog<T> {
+  /** What `arcade` values run on: the SDK's, in the page. */
+  arcade?: ArcadeEngine,
+): AnswerCatalog<T> {
   const names = [...new Set(catalogs)].sort();
-  return composeCatalog<T>([MAP_APP_CATALOG_ID, ...names].join("+"), [
+  const composed = composeCatalog<T>([MAP_APP_CATALOG_ID, ...names].join("+"), [
     LAYOUT,
     DISPLAY,
     TABLE,
@@ -48,9 +61,11 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },
+    { functions: [arcadeFunction(arcade)], instructions: ARCADE_INSTRUCTIONS },
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),
   ].map(drawnWith(implementations)));
+  return arcade ? { ...composed, arcade } : composed;
 }
 
 /** Each name a part brings, as a surface names it once its macros are expanded. */

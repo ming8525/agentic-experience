@@ -70,6 +70,13 @@ Clicking a button in a surface:
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.
 
+A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`) may be
+`arcade("<expression>")`, an Arcade expression whose `$feature` is the row of the List template it is in. The SDK runs it
+(`map/src/arcgis/arcade.ts`); the page hands that engine to the catalog (`pageCatalog`, and the builder's author agent), and where none is
+given an `arcade` value is refused. `send_ui` compiles each expression first (`SendUi.prepare`, as compiling is async), then runs it on
+the rows it will draw (`app-agent/src/arcade-check.ts`): it must give a tone name for every row, never a colour, read only columns the rows
+have and reach for no data. Drawn, it runs again when its row changes. The theme colours each tone (`--a2ui-tone-*`).
+
 The user's own hand on the map: a pan; a feature clicked, which is selected as a row's zoom would select it; a layer shown or hidden in the map's layer list
 (`map-tools.ts`). Each turn is told which layers are hidden, whoever hid them, and which of the map's own tools (legend, layer list) is open; a tool opens one
 (`openMapTool`), one at a time, and an open one never takes the keyboard from the chat. Between conversations (a new Live run, leaving Live) the Host

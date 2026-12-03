@@ -37,6 +37,12 @@ export interface SendUi {
    * refused it, with what to do.
    */
   parse(args: unknown, surfaceId: string): AgentToRendererMessage[];
+  /**
+   * Readies what `parse`'s checks need and cannot have at once (an Arcade
+   * expression compiled); called before it with the same argument. One that
+   * does not compile is left to `parse` to refuse.
+   */
+  prepare(args: unknown): Promise<void>;
 }
 
 const SURFACE_LINE = /^\s*surface\s*\([^)]*\)\s*$/gm;
@@ -120,6 +126,8 @@ export interface SendUiOptions {
   readonly macros?: readonly Macro[];
   /** Rules on the expanded surface, in order; the first that fails refuses it. */
   readonly checks?: readonly SurfaceCheck[];
+  /** What the checks need readied first, from the expanded surface (`SendUi.prepare`). */
+  readonly prepare?: (messages: readonly AgentToRendererMessage[]) => Promise<void>;
 }
 
 /** The catalog as the model is told it: without what only a macro writes. */
@@ -153,27 +161,42 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
     },
     prompt: processor.promptSnippet,
     parse(args, surfaceId) {
-      const body = readExpress(args).replace(BLOCK_TAGS, "").replace(SURFACE_LINE, "").trim();
-      if (!/^\s*root\s*=/m.test(body)) {
-        throw new Error("nothing is assigned to root; the surface starts from root = <component>");
-      }
-      // A fresh state per call: each answer is a new surface, so a call may
-      // not refer to anything an earlier one drew.
-      const text = `<a2ui>\nsurface(${JSON.stringify(surfaceId)})\n${body}\n</a2ui>`;
-      let parts: ReturnType<typeof processor.parseResponse>;
-      try {
-        parts = processor.parseResponse(text);
-      } catch (error) {
-        throw withPlace(error, text);
-      }
-      const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
-      if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
-      const expanded = expandMacros(messages, options.macros ?? []);
+      const expanded = compile(args, surfaceId);
       for (const check of [interpolatedLiterals, knownFunctions(catalog), ...(options.checks ?? [])]) {
         const problem = check(expanded);
         if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
       }
       return expanded;
     },
+    async prepare(args) {
+      if (!options.prepare) return;
+      let expanded: AgentToRendererMessage[];
+      try {
+        expanded = compile(args, "prepare");
+      } catch {
+        return;
+      }
+      await options.prepare(expanded);
+    },
   };
+
+  /** The call's Express as messages for `surfaceId`, macros expanded; throws what a model can act on. */
+  function compile(args: unknown, surfaceId: string): AgentToRendererMessage[] {
+    const body = readExpress(args).replace(BLOCK_TAGS, "").replace(SURFACE_LINE, "").trim();
+    if (!/^\s*root\s*=/m.test(body)) {
+      throw new Error("nothing is assigned to root; the surface starts from root = <component>");
+    }
+    // A fresh state per call: each answer is a new surface, so a call may
+    // not refer to anything an earlier one drew.
+    const text = `<a2ui>\nsurface(${JSON.stringify(surfaceId)})\n${body}\n</a2ui>`;
+    let parts: ReturnType<typeof processor.parseResponse>;
+    try {
+      parts = processor.parseResponse(text);
+    } catch (error) {
+      throw withPlace(error, text);
+    }
+    const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
+    if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
+    return expandMacros(messages, options.macros ?? []);
+  }
 }

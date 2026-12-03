@@ -56,23 +56,28 @@ function saying(step: Step, say: string): Step {
   return "call" in step ? { ...step, args: { ...step.args, say } } : step;
 }
 /** A list of a result's rows, each with a locate button, as the model would send it. */
-const LIST: Step = {
+const LIST_UI = [
+  `locate = IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
+  "row = Row([Text($Case_Numbe), locate])",
+  "root = Column([Text($/results/r1/description), List(_template($/results/r1/rows, row))])",
+].join("\n");
+const LIST: Step = { call: "send_ui", args: { ui: LIST_UI } };
+
+/** The same list, each row's case number in a tone an Arcade expression gives for it. */
+const TONED_LIST: Step = {
   call: "send_ui",
   args: {
-    ui: [
-      `locate = IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
-      "row = Row([Text($Case_Numbe), locate])",
-      "root = Column([Text($/results/r1/description), List(_template($/results/r1/rows, row))])",
-    ].join("\n"),
+    ui: LIST_UI.replace("row = Row([Text($Case_Numbe), locate])",
+      "row = Row([Heading(text=$Case_Numbe, level=3, tone=arcade(\"IIf($feature.objectId == 2, 'danger', 'neutral')\")), locate])"),
   },
 };
 
-test("a feature query is sent to the service, the turn shows its steps as they run, its rows are drawn bound, and a row's locate runs on the map without the model", async ({ page }) => {
+test("a feature query is sent to the service, the turn shows its steps as they run, its rows are drawn bound, each in the tone the map's Arcade gives it, and a row's locate runs on the map without the model", async ({ page }) => {
   const stubs = await openMap(page, {
     privateMap: true,
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"] } },
-      saying(LIST, "Here are the robberies of 2015."),
+      saying(TONED_LIST, "Here are the robberies of 2015."),
     ],
     modelDelayMs: 1500,
   });
@@ -96,6 +101,10 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   await expect(surface.getByText("Robberies in 2015")).toBeVisible();
   // Every fixture feature comes back (the stub does not evaluate SQL); each row is bound, not transcribed.
   for (const caseNumber of ["HY290547", "HY288269", "HY229982"]) await expect(surface.getByText(caseNumber)).toBeVisible();
+  // A tone is the theme's colour, never one the model wrote: the row the expression picks is drawn in the theme's danger.
+  await expect(surface.getByText("HY288269")).toHaveClass(/a2ui-tone-danger/);
+  await expect(surface.getByText("HY290547")).toHaveClass(/a2ui-tone-neutral/);
+  await expect(surface.getByText("HY288269")).toHaveCSS("color", "rgb(163, 38, 29)");
 
   // Two rounds: the query, then the surface with its sentence; nothing after it was accepted.
   expect(stubs.modelRequests).toHaveLength(2);
