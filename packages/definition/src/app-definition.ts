@@ -1,7 +1,7 @@
 /**
  * What an app is: a web map, what the app is for, which catalogs its answers
  * may draw with beyond the ones every map app has, the questions it opens
- * with, and its widgets — what it can show without generating — with the ones
+ * with, and its surfaces — what it can show without generating — with the ones
  * it opens with.
  *
  * That is all an app stores. The map's layers and fields are read from the map
@@ -34,22 +34,22 @@ export interface MapAppDefinition {
    * asks it. Written for the user, in the app's language.
    */
   readonly starters?: readonly string[];
-  /** What the app can show without generating: each made again from its queries, with no model, when it opens. */
-  readonly widgets?: readonly Widget[];
-  /** Where the widgets the app opens with sit around its map, as the author arranged them; one not in it opens only when asked. */
+  /** What the app can show without generating: each made again from its data, with no model, when it opens. */
+  readonly surfaces?: readonly SavedSurface[];
+  /** Where the surfaces the app opens with sit around its map, as the author arranged them; one not in it opens only when asked. */
   readonly layout?: LayoutNode;
 }
 
 /**
  * A workspace's arrangement, ours rather than a layout library's: the map once,
- * widgets by key in tab groups (the first tab shown) or panes, and splits
+ * surfaces by key in tab groups (the first tab shown) or panes, and splits
  * between them, each part with its share of the split in percent; and, taking
  * no room, controllers on the map's corners. Outside them all, edge panes, one
  * on each side of the app at most, full height. The root is a split, or the
  * map alone with a controller or an edge pane: the map is always there and a
- * layout without a widget is no layout.
+ * layout without a surface is no layout.
  *
- * Containers only arrange: what a widget is stays its queries and Express.
+ * Containers only arrange: what a surface is stays its data and Express.
  */
 export type LayoutNode = LayoutMap | LayoutTabs | LayoutSplit;
 export interface LayoutMap {
@@ -82,41 +82,57 @@ export type EdgeSide = (typeof EDGE_SIDES)[number];
 export interface LayoutSplit { readonly split: "row" | "column"; readonly parts: readonly LayoutNode[]; readonly share?: number }
 
 /**
- * A widget: how to make a surface, never what it showed — its queries and its
- * Express, needing nothing outside itself. Its queries are numbered r1…rn in
- * the order they run, so that running them in order mints the same ids; one
- * may name an earlier one by its `base` or `spatial.result`, and the Express
- * binds them. Whether a query or the surface still holds is checked each time
- * it opens, against the map as it is then, by the checks a turn's own are held to.
+ * A surface: how to make what an answer, a panel or an app shows, never what it showed — the data it binds and its
+ * Express, needing nothing outside itself. Its data is numbered r1…rn in the order it is asked, so that asking it in
+ * order mints the same ids; a query may name an earlier one by its `base` or `spatial.result`, and the Express binds
+ * them. Whether a query or the surface still holds is checked each time it is made, against the map as it is then, by
+ * the checks a turn's own are held to.
+ *
+ * A `slice` is drawn once, in the chat; a `live` one is drawn in the workspace and made again on what it watches.
  */
-export interface Widget {
+export interface Surface {
+  readonly data: readonly SurfaceData[];
+  /** In A2UI Express, as the model sent it: what the Host adds is added again each time. */
+  readonly ui: string;
+  /** Asked again when its layers' filters change, or the view. */
+  readonly watch?: readonly Watch[];
+  readonly mode: SurfaceMode;
+}
+
+export type SurfaceMode = "slice" | "live";
+
+/** One piece of what a surface binds, by the id its Express binds it at; a kind of data is named by its key. */
+export interface SurfaceData {
+  readonly id: string;
+  /** What `queryFeatures` was called with. */
+  readonly query: Readonly<Record<string, unknown>>;
+}
+
+/** A surface saved with the app: live, named, and held to what holds on any day (`captureSavedSurface`). */
+export interface SavedSurface extends Surface {
+  readonly mode: "live";
   /** What it is for, as a short slug; the key of its panel when it is open. */
   readonly key: string;
   /** Its panel's tab. */
   readonly title: string;
   /** What it answers, in a sentence: how the app's assistant and its users choose it. */
   readonly purpose: string;
-  readonly queries: readonly WidgetQuery[];
-  /** The surface in A2UI Express, as the model sent it: what the Host adds is added again each time. */
-  readonly ui: string;
-  /** Asked again when its layers' filters change, or the view. */
-  readonly follows?: readonly RefreshOn[];
-  /** Where it is drawn as an icon (a pane's rail, a controller): one of `WIDGET_ICONS`; absent, the Host picks one from what it draws. */
-  readonly icon?: WidgetIcon;
+  /** Where it is drawn as an icon (a pane's rail, a controller): one of `SURFACE_ICONS`; absent, the Host picks one from what it draws. */
+  readonly icon?: SurfaceIcon;
 }
 
 /**
- * The icons a widget may be drawn as, the Host's own set, by what each stands for; the Host draws them. None looks like
+ * The icons a surface may be drawn as, the Host's own set, by what each stands for; the Host draws them. None looks like
  * the map's own Legend and Layers buttons, which share a corner with a controller.
  */
-export const WIDGET_ICONS = [
+export const SURFACE_ICONS = [
   "chart", "trend", "share", "table", "list", "stat", "gauge", "dashboard", "map", "filter", "place",
   "date", "people", "category", "info", "warning", "star", "search",
 ] as const;
-export type WidgetIcon = (typeof WIDGET_ICONS)[number];
+export type SurfaceIcon = (typeof SURFACE_ICONS)[number];
 
 /** Icons near each in meaning, tried in order for a panel whose own icon another drawn with it has. */
-const ICON_KIN: Record<WidgetIcon, readonly WidgetIcon[]> = {
+const ICON_KIN: Record<SurfaceIcon, readonly SurfaceIcon[]> = {
   chart: ["trend", "share", "dashboard"], trend: ["chart", "dashboard"], share: ["chart", "category"], table: ["list", "category"],
   list: ["table", "category"], stat: ["gauge", "dashboard", "info", "star"], gauge: ["stat", "dashboard"], dashboard: ["stat", "chart"],
   map: ["place", "search"], filter: ["search", "category"], place: ["map", "search"], date: ["trend", "info"], people: ["category", "star"],
@@ -128,13 +144,13 @@ const ICON_KIN: Record<WidgetIcon, readonly WidgetIcon[]> = {
  * keeps its own unless one before it took it; that one gets the first unused icon near it in meaning, else in the set.
  * No two look alike while the set lasts.
  */
-export function distinctIcons(icons: readonly (WidgetIcon | undefined)[], fallback: WidgetIcon = "stat"): WidgetIcon[] {
-  const used = new Set<WidgetIcon>();
+export function distinctIcons(icons: readonly (SurfaceIcon | undefined)[], fallback: SurfaceIcon = "stat"): SurfaceIcon[] {
+  const used = new Set<SurfaceIcon>();
   const own = icons.map((icon) => icon ?? fallback).map((icon) => (used.has(icon) ? undefined : (used.add(icon), icon)));
   return own.map((icon, index) => {
     if (icon) return icon;
     const asked = icons[index] ?? fallback;
-    const other = [...ICON_KIN[asked], ...WIDGET_ICONS].find((each) => !used.has(each)) ?? asked;
+    const other = [...ICON_KIN[asked], ...SURFACE_ICONS].find((each) => !used.has(each)) ?? asked;
     used.add(other);
     return other;
   });
@@ -144,32 +160,26 @@ export function distinctIcons(icons: readonly (WidgetIcon | undefined)[], fallba
 export const NEW_PANE = "a dock holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
   + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a dock with it.";
 
-export interface WidgetQuery {
-  readonly id: string;
-  /** What `queryFeatures` was called with. */
-  readonly args: Readonly<Record<string, unknown>>;
-}
-
-/** What a panel may be asked again on: its layers' filters, the map's view. */
-export type RefreshOn = "filter" | "view";
-export const REFRESH_ON: readonly RefreshOn[] = ["filter", "view"];
+/** What a surface may be asked again on: its layers' filters, the map's view. */
+export type Watch = "layerFilter" | "view";
+export const WATCH: readonly Watch[] = ["layerFilter", "view"];
 /** A panel's key: what it is for, as a short slug. */
 export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_PANEL_TITLE = 60;
-export const MAX_WIDGETS = 12;
+export const MAX_SURFACES = 12;
 /**
- * The most widgets an app opens with, on demand ones apart. Each is made by its own run of the widget agent (about 1.3
+ * The most surfaces an app opens with, on demand ones apart. Each is made by its own run of the author agent (about 1.3
  * requests and 12k input tokens, side by side) and asks the map again whenever the app opens; at 1440×900 the map keeps
  * half the workspace with two or three panels in sight beside it and a pane and a controller of a few each.
  */
-export const MAX_OPEN_WIDGETS = 8;
+export const MAX_OPEN_SURFACES = 8;
 
-/** Why an app may not open with `count` widgets, naming the limit and the way out. */
-export const tooManyOpen = (count: number) => `the app would open with ${count} widgets; it opens with at most ${MAX_OPEN_WIDGETS}.`
+/** Why an app may not open with `count` surfaces, naming the limit and the way out. */
+export const tooManyOpen = (count: number) => `the app would open with ${count} surfaces; it opens with at most ${MAX_OPEN_SURFACES}.`
   + " Ask for fewer, or take some out of the opening layout to on demand, where the app's assistant still opens one when a user asks for it.";
-export const MAX_WIDGET_QUERIES = 8;
-export const MAX_WIDGET_PURPOSE = 240;
-export const MAX_WIDGET_UI = 16000;
+export const MAX_SURFACE_DATA = 8;
+export const MAX_SURFACE_PURPOSE = 240;
+export const MAX_SURFACE_UI = 16000;
 
 /**
  * Catalogs an app may add. Each is a set of components and functions the
@@ -239,8 +249,12 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
   // None named is a map tried by address, or an app saved before every app had one; a list given holds one to three.
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
-  const widgets = value["widgets"] === undefined ? [] : checkWidgets(value["widgets"]);
-  const layout = value["layout"] === undefined ? undefined : checkLayout(value["layout"], widgets);
+  // Saved before surfaces, and not read: dropping them would be a guess.
+  if (value["widgets"] !== undefined) {
+    throw new AppDefinitionError("widgets is not read: an app's surfaces are under surfaces, each {key, title, purpose, mode: \"live\", data, ui, watch?, icon?}.");
+  }
+  const surfaces = value["surfaces"] === undefined ? [] : checkSurfaces(value["surfaces"]);
+  const layout = value["layout"] === undefined ? undefined : checkLayout(value["layout"], surfaces);
   return {
     ...(title ? { title } : {}),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() },
@@ -248,51 +262,52 @@ export function parseDefinition(value: unknown): MapAppDefinition {
     ...(guidance ? { guidance } : {}),
     ...(catalogs.length > 0 ? { catalogs } : {}),
     ...(starters.length > 0 ? { starters } : {}),
-    ...(widgets.length > 0 ? { widgets } : {}),
+    ...(surfaces.length > 0 ? { surfaces } : {}),
     ...(layout ? { layout } : {}),
   };
 }
 
 /**
- * Widgets as they will be saved: each its own key, within the limits. Their
- * shape is checked here; whether their queries and surfaces hold is the map's
+ * Surfaces as they will be saved: each its own key, within the limits. Their
+ * shape is checked here; whether their data and Express hold is the map's
  * to say when they open.
  */
-export function checkWidgets(value: unknown): Widget[] {
-  if (!Array.isArray(value) || value.length > MAX_WIDGETS) throw new AppDefinitionError(`widgets must be a list of at most ${MAX_WIDGETS}.`);
-  const widgets = value.map((widget, index) => checkWidget(widget, `widgets[${index}]`));
-  const repeated = widgets.find((widget, index) => widgets.findIndex((other) => other.key === widget.key) !== index);
-  if (repeated) throw new AppDefinitionError(`widgets has the key "${repeated.key}" more than once.`);
-  return widgets;
+export function checkSurfaces(value: unknown): SavedSurface[] {
+  if (!Array.isArray(value) || value.length > MAX_SURFACES) throw new AppDefinitionError(`surfaces must be a list of at most ${MAX_SURFACES}.`);
+  const surfaces = value.map((surface, index) => checkSavedSurface(surface, `surfaces[${index}]`));
+  const repeated = surfaces.find((surface, index) => surfaces.findIndex((other) => other.key === surface.key) !== index);
+  if (repeated) throw new AppDefinitionError(`surfaces has the key "${repeated.key}" more than once.`);
+  return surfaces;
 }
 
-/** One widget as it will be saved; `at` says where it is, in what a refusal says. */
-export function checkWidget(value: unknown, at = "widget"): Widget {
-  if (!isRecord(value)) throw new AppDefinitionError(`${at} is not a widget.`);
-  const { queries, ui } = value;
+/** One surface as it will be saved; `at` says where it is, in what a refusal says. */
+export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface {
+  if (!isRecord(value)) throw new AppDefinitionError(`${at} is not a surface.`);
+  const { data, ui, mode } = value;
   const key = checkPanelKey(value["key"], at);
   const title = checkPanelTitle(value["title"], at);
   const purpose = checkPurpose(value["purpose"], at);
-  const follows = checkRefreshOn(value["follows"], `${at}.follows`);
+  if (mode !== "live") throw new AppDefinitionError(`${at}.mode must be "live": a saved surface is made again from its data each time it opens.`);
+  const watch = checkWatch(value["watch"], `${at}.watch`);
   const icon = checkIcon(value["icon"], `${at}.icon`);
-  if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
-    throw new AppDefinitionError(`${at}.queries must be a list of 1 to ${MAX_WIDGET_QUERIES} queries: a widget shows what it asks.`);
+  if (!Array.isArray(data) || data.length === 0 || data.length > MAX_SURFACE_DATA) {
+    throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries: a surface shows what it asks.`);
   }
-  const checkedQueries = queries.map((query, index): WidgetQuery => {
+  const checkedData = data.map((entry, index): SurfaceData => {
     const id = resultId(index + 1);
-    if (!isRecord(query) || query["id"] !== id) throw new AppDefinitionError(`${at}.queries[${index}] must have id "${id}": queries are numbered in order.`);
-    if (!isRecord(query["args"])) throw new AppDefinitionError(`${at}.queries[${index}].args must be the query's arguments.`);
-    const later = handlesOf(query["args"]).find((handle) => (parseHandle(handle)?.n ?? 0) > index);
-    if (later) throw new AppDefinitionError(`${at}.queries[${index}] names ${later}, which is not an earlier query.`);
-    return { id, args: query["args"] };
+    if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
+    if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
+    const later = handlesOf(entry["query"]).find((handle) => (parseHandle(handle)?.n ?? 0) > index);
+    if (later) throw new AppDefinitionError(`${at}.data[${index}] names ${later}, which is not an earlier query.`);
+    return { id, query: entry["query"] };
   });
-  if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_WIDGET_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_WIDGET_UI} characters.`);
-  const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedQueries.length);
-  if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its queries do not make.`);
-  return { key, title, purpose, queries: checkedQueries, ui, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) };
+  if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);
+  const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedData.length);
+  if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its data does not make.`);
+  return { key, title, purpose, mode: "live", data: checkedData, ui, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) };
 }
 
-// What names a panel and what it follows, checked alike for a widget saved, a widget drafted and a turn's placement;
+// What names a panel and what it watches, checked alike for a surface saved, a surface drafted and a turn's placement;
 // `at` says where, in what a refusal says.
 
 export function checkPanelKey(key: unknown, at: string): string {
@@ -308,45 +323,45 @@ export function checkPanelTitle(title: unknown, at: string): string {
 }
 
 export function checkPurpose(purpose: unknown, at: string): string {
-  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_WIDGET_PURPOSE) {
-    throw new AppDefinitionError(`${at}.purpose must say in one sentence of at most ${MAX_WIDGET_PURPOSE} characters what the widget answers.`);
+  if (typeof purpose !== "string" || !purpose.trim() || purpose.trim().length > MAX_SURFACE_PURPOSE) {
+    throw new AppDefinitionError(`${at}.purpose must say in one sentence of at most ${MAX_SURFACE_PURPOSE} characters what the surface answers.`);
   }
   return purpose.trim();
 }
 
 /** An icon from the Host's set, or undefined when left out; `at` is the field itself. */
-export function checkIcon(value: unknown, at: string): WidgetIcon | undefined {
+export function checkIcon(value: unknown, at: string): SurfaceIcon | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "string" || !(WIDGET_ICONS as readonly string[]).includes(value)) {
-    throw new AppDefinitionError(`${at} ${JSON.stringify(value)} is not one of the icons: ${WIDGET_ICONS.join(", ")}; or leave it out.`);
+  if (typeof value !== "string" || !(SURFACE_ICONS as readonly string[]).includes(value)) {
+    throw new AppDefinitionError(`${at} ${JSON.stringify(value)} is not one of the icons: ${SURFACE_ICONS.join(", ")}; or leave it out.`);
   }
-  return value as WidgetIcon;
+  return value as SurfaceIcon;
 }
 
-/** What a panel is asked again on, in `REFRESH_ON`'s order; undefined for nothing. `at` is the field itself. */
-export function checkRefreshOn(value: unknown, at: string): RefreshOn[] | undefined {
-  if (value !== undefined && !(Array.isArray(value) && value.every((each) => (REFRESH_ON as readonly unknown[]).includes(each)))) {
-    throw new AppDefinitionError(`${at} takes some of ${JSON.stringify(REFRESH_ON)}, or is left out.`);
+/** What a panel is asked again on, in `WATCH`'s order; undefined for nothing. `at` is the field itself. */
+export function checkWatch(value: unknown, at: string): Watch[] | undefined {
+  if (value !== undefined && !(Array.isArray(value) && value.every((each) => (WATCH as readonly unknown[]).includes(each)))) {
+    throw new AppDefinitionError(`${at} takes some of ${JSON.stringify(WATCH)}, or is left out.`);
   }
-  const on = REFRESH_ON.filter((each) => Array.isArray(value) && value.includes(each));
+  const on = WATCH.filter((each) => Array.isArray(value) && value.includes(each));
   return on.length > 0 ? on : undefined;
 }
 
 /**
  * A layout as it will be saved: the map once, each key one of the app's
- * widgets and in it once, every split of two parts or more whose shares are
+ * surfaces and in it once, every split of two parts or more whose shares are
  * whole percents adding up to 100; a pane showing one of its own keys,
  * controllers of at least one key, each on a corner of its own, and edge panes
  * of at least one key, one a side, each showing one of its own.
  */
-export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutNode {
+export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): LayoutNode {
   let maps = 0;
   const seen = new Set<string>();
   const keysAt = (keys: unknown, at: string): string[] => {
-    if (!Array.isArray(keys) || keys.length === 0) throw new AppDefinitionError(`${at} must list at least one widget's key.`);
+    if (!Array.isArray(keys) || keys.length === 0) throw new AppDefinitionError(`${at} must list at least one surface's key.`);
     for (const key of keys) {
-      if (typeof key !== "string" || !widgets.some((widget) => widget.key === key)) {
-        throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's widgets.`);
+      if (typeof key !== "string" || !surfaces.some((surface) => surface.key === key)) {
+        throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's surfaces.`);
       }
       if (seen.has(key)) throw new AppDefinitionError(`layout names "${key}" more than once.`);
       seen.add(key);
@@ -421,11 +436,11 @@ export function checkLayout(value: unknown, widgets: readonly Widget[]): LayoutN
   };
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
-  if (seen.size > MAX_OPEN_WIDGETS) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
+  if (seen.size > MAX_OPEN_SURFACES) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
   const lone = paneOfOne(layout);
   if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a dock: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
   if (!("split" in layout) && !("map" in layout && (layout.controllers || layout.edges))) {
-    throw new AppDefinitionError("layout must set out at least one widget: split from the map, in a launcher on it, or in a sidebar.");
+    throw new AppDefinitionError("layout must set out at least one surface: split from the map, in a launcher on it, or in a sidebar.");
   }
   return layout;
 }

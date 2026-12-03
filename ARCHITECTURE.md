@@ -16,15 +16,15 @@ run with real models on three maps (ChicagoCr, USA_FeatureLayers, USA Census sta
 | Binding | Which web map (portal + itemId), what the app is for (intent), which catalogs answers may use | Builder | App definition |
 | Data knowledge | Layers, fields, types, values | Read from the map at runtime | Not stored |
 
-Of the map, an app stores only the itemId; its widgets' queries name layer ids and fields, and that dependency is not checked on load (why: `AGENTS.md`, "Decisions that can be revisited").
+Of the map, an app stores only the itemId; its surfaces' queries name layer ids and fields, and that dependency is not checked on load (why: `AGENTS.md`, "Decisions that can be revisited").
 
 ```json
 { "id": "…", "version": 1, "savedAt": "…",
   "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 hexadecimal characters>" },
                   "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"],
-                  "widgets": [{ "key": "…", "title": "…", "purpose": "…",
-                                "queries": [{ "id": "r1", "args": { /* queryFeatures' arguments */ } }],
-                                "ui": "<Express>", "follows": ["filter"] }],
+                  "surfaces": [{ "key": "…", "title": "…", "purpose": "…", "mode": "live",
+                                 "data": [{ "id": "r1", "query": { /* queryFeatures' arguments */ } }],
+                                 "ui": "<Express>", "watch": ["layerFilter"] }],
                   "layout": { "split": "row", "parts": [{ "map": true, "share": 60 },
                                                         { "tabs": ["…"], "share": 40 }] } } }
 ```
@@ -35,7 +35,7 @@ Apps are stored in the browser's `localStorage`, one key per app. To share one, 
 
 ```
 apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→ map, web ─→ core
-            builder ─→ app-agent (drafts widgets); app-agent ─→ a2ui, chat (depend on no other package)
+            builder ─→ app-agent (drafts surfaces); app-agent ─→ a2ui, chat (depend on no other package)
             dependency direction checked by tests/boundaries.test.ts
 
 apps/app    one deployment, one document: /login, / (the apps), /build, /?app=id, no reload between pages
@@ -44,13 +44,13 @@ definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
 map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own legend and layer list, which a turn may open
-app-agent   the app's model at work, with no page: source (the source kernel: capture, open, check, derive), map-agent and map-prompt (the answer agent),
-            widget-agent and widget-prompt (the widget-authoring agent), surface-turn (the harness both run on: tools, send_ui and its repair),
+app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), map-agent and map-prompt (the answer agent),
+            author-agent and author-prompt (the author agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)
-runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), answer-panels (set out, marked, asked again),
-            conversation-widgets (the layout opened, reopened), design-view (the draft's widgets set out, kept while unchanged), arrangement (layout ⇄ dockview)
-builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its widgets made into the draft, then changed part by part, each change undoable;
-            widgets drafted by the app's widget-authoring agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
+runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
+            saved-surfaces (the layout opened, reopened), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
+builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
+            surfaces drafted by the app's author agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
             Takes only the app's page from runtime
 ```
 
@@ -84,20 +84,20 @@ the Host's. Panels and their layout belong to the current conversation and are c
 size, as in a narrow window, beside an opened chat or with many panels, it is drawn fitted, neighbouring panels made one tab group along the way it
 overflows (`fittedLayout`), again whenever the workspace is resized; what still cannot fit draws its least sizes smaller (`leastWithin`), so no part is pushed
 out of the workspace. A fold is only how the layout is drawn (`WorkspaceState.drawn`), never the layout: it unfolds once there is room, a turn is told both,
-and in Design the app card names the widgets shown as tabs only there. A click that only shows another tab of a folded group changes nothing; a drag is the
+and in Design the app card names the surfaces shown as tabs only there. A click that only shows another tab of a folded group changes nothing; a drag is the
 hand's, and what it leaves, folds included, is the layout. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 
-Three containers only arrange, so a widget stays queries and Express. To the author and every model they are a dock, a sidebar and a launcher; the code
+Three containers only arrange, so a surface stays data and Express. To the author and every model they are a dock, a sidebar and a launcher; the code
 and the saved format call them a pane, an edge pane and a controller. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
 headerless, and each of its panels draws the pane's icon rail on its side away from the map (`mapSideOf`), so it always shows one; a click on the icon
 shown collapses it to its rail by the user's hand, read back at the size it had, so never saved (`Folds`, `Workspace.tsx`); it folds like a tab group, a pane still, and its rail
 adds to its least width (`PANE_RAIL`). A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
-map's own panel draws its icons on that corner and the one panel open over the map. Its widgets open with the app, folded; which one is open, like which
+map's own panel draws its icons on that corner and the one panel open over the map. Its surfaces open with the app, folded; which one is open, like which
 panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
 workspace (`withOffGrid`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
-has no size. Every `at` (`place.at`, `arrangePanels`, `draftWidget`, `arrangeWidgets`) also takes `pane: true` with a side, to
+has no size. Every `at` (`place.at`, `arrangePanels`, `draftSurface`, `arrangeSurfaces`) also takes `pane: true` with a side, to
 start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
 pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
 out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; both agents are told what each
@@ -109,56 +109,67 @@ a side; its rail shows one panel at a time and collapses it to the rail's width.
 and opens the pane as asked (`movedPanel`); how it opens is saved. The user's hand on the rail goes to the workspace (`Workspace.edge`), never to the app's
 layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A pane and an edge pane
 never share a side of the map, as two rails there read as one (`checkSides`, run with `checkPanes` and on every placement); it is not a check of a stored
-app, which loads as saved. A panel's icon is its widget's, from the Host's set (`WIDGET_ICONS`, drawn from `WIDGET_ICON_PATHS`), or the Host's pick from what it draws.
-Sources (`app-agent/source.ts`): a surface is drawn from a source — the Express plus the queries behind its bindings; a widget is a source that needs nothing
-outside itself, with a key, a title, a purpose and `follows`, stored with the app. The kernel is the one place that captures a source from an accepted surface,
-opens one again with no model, checks what a widget may not hold, and derives a new source from a change to a panel's current one; `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for widgets in the builder's conversation; `draftWidget` runs the
-app's widget-authoring agent (`widget-agent.ts`) once per widget asked, side by side, each on a session of its own that moves nothing, given the definition and the instructions only. Its `send_ui` names the widget and carries the queries its surface
-binds, so a widget is one model request: they are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused
-as a call would be) and the surface opened as the app will open it (`openSource`). It is refused unless the surface makes one: the results it binds and the queries they depend on, renumbered r1…rn in order, and the Express the model sent, with nothing that holds only
-on the day it was made — a number in the words that the queries do not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-Each widget accepted is measured on the results it opened with (`measureSource`): one that matched nothing, holds a single value or is mostly empty is
+app, which loads as saved. A panel's icon is its saved surface's, from the Host's set (`SURFACE_ICONS`, drawn from `SURFACE_ICON_PATHS`), or the Host's pick from what it draws.
+Surfaces (`definition/app-definition.ts`, `app-agent/surface-kernel.ts`): a chat answer, a workspace panel and a saved surface are one `Surface`, how it
+is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, r1…rn in order), its Express (`ui`), what it is asked again
+on (`watch`: `"layerFilter"`, `"view"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it
+watches. A saved surface (`SavedSurface`) is a live one that needs nothing outside itself, with a key, a title, a purpose and an
+icon, stored with the app. In a conversation a drawn answer is a `ConversationSurface` (what it was given, so it can be drawn again in a panel, and
+its mode: `live` when placed or opened from a saved surface, else `slice`) and a panel a `Panel` (`runtime/ui/workspace.ts`), drawn by a
+`SurfaceRenderer`, which keeps its answer's mode: only a live one is asked again; a panel's surface, as the turn sees it by handle, is a `HeldSurface`. The kernel is the one place that captures a
+surface from a drawn one (`captureSurface`, `capturePanel`), opens one again with no model (`openSurface`), checks what a saved surface may not hold and
+makes it (`captureSavedSurface`, the persistence gate), and derives a new surface from a change to a panel's current one (`deriveSurface`);
+`tests/boundaries.test.ts` keeps opening and capturing there. The author asks for surfaces in the builder's conversation; `draftSurface` runs the
+app's author agent (`author-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and the
+instructions only. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
+queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
+opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
+renumbered r1…rn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
+not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
+Each surface accepted is measured on the results it opened with (`measureSurface`): one that matched nothing, holds a single value or is mostly empty is
 advised so, once, by handle and column (`SurfaceRun.advise`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
-it answers in a sentence and the first stands. Each widget is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`).
-The turn's build card (`builder-changes.ts`) is drawn as the first widget starts, a row each, Making… until the Host sets what its making returned: made,
-fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a widget that opens shows it in Design (`Workspace.show`).
-Widgets made with one still flagged do not end the turn: the builder gets one round, its reply each one's measure, whether the agent sent again or kept it
-and why, and the plan's `shows` for it; the next widgets written end the turn whatever they hold. What is still flagged then is listed on the card with Try
+it answers in a sentence and the first stands. Each surface is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`).
+The turn's build card (`builder-changes.ts`) is drawn as the first surface starts, a row each, Making… until the Host sets what its making returned: made,
+fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a surface that opens shows it in Design (`Workspace.show`).
+Surfaces made with one still flagged do not end the turn: the builder gets one round, its reply each one's measure, whether the agent sent again or kept it
+and why, and the plan's `shows` for it; the next surfaces written end the turn whatever they hold. What is still flagged then is listed on the card with Try
 again, a builder turn in the Host's words, and Remove, a change of its own with no model, while the app holds it as made and no later turn made it again:
-a widget open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while in Live
+a surface open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while in Live
 is shown in Design, the Live run thrown away. All written, the builder's turn ends there, its words
-the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's widgets: it reruns
-their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out together as the layout says; one that
-fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with whole-percent shares, tab groups of widget keys, the
-map once (`definition/layout.ts`). A new widget goes where the builder put it (below); the author, or the builder, then arranges it in Design, and what their hand leaves is
-read back as the layout, keeping only the app's widgets, with no model (`runtime/ui/arrangement.ts`). In Live their hand changes nothing of the app. It is
-set out with dockview's `fromJSON` reusing the open panels, so the map is never mounted again. A widget not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
-Each turn is told the widgets (key, title, purpose) and that opening one that answers is preferred to drawing its own, a preference and not a rule; `send_ui` takes `widget: key` instead of `ui`, and the agent makes it again inside the turn (a widget that no
-longer holds is refused to the model, which can answer otherwise) and puts it under its key. A surface the model draws and places on a widget's key is that
-panel's latest, as on any key. Widgets name layers by id, so an
-app moved to another map is written without them.
+the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's saved surfaces
+(`saved-surfaces.ts`): it reruns their queries in order (no highlight, no zoom), compiles the Express again through send_ui's checks, and sets them out
+together as the layout says; one that fails is skipped, with a note, and the next turn is told. The layout is ours, not dockview's: splits with
+whole-percent shares, tab groups of surface keys, the map once (`definition/layout.ts`). A new surface goes where the builder put it (below); the author, or
+the builder, then arranges it in Design, and what their hand leaves is read back as the layout, keeping only the app's surfaces, with no model
+(`runtime/ui/arrangement.ts`). In Live their hand changes nothing of the app. It is set out with dockview's `fromJSON` reusing the open panels, so the map
+is never mounted again. A saved surface not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user
+closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
+Each turn is told the saved surfaces (key, title, purpose) and that opening one that answers is preferred to drawing its own, a preference and not a rule;
+`send_ui` takes `saved: key` instead of `ui`, and the agent makes it again inside the turn (one that no longer holds is refused to the model, which can
+answer otherwise) and puts it under its key. A surface the model draws and places on a saved surface's key is that panel's latest, as on any key. Saved
+surfaces name layers by id, so an app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title, at?}` in `send_ui`, or the user pins it. `at` is a side of the map or of an
 open panel with the share it takes, or a tab beside one (`PanelAt`, checked by `checkPanelAt` against the layout as the turn runs; a part closed meanwhile
-places it as if no `at` was given). An opened widget takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves open panels, or gives
+places it as if no `at` was given). An opened saved surface takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves open panels, or gives
 one a width or height (a percent of the nearest row or column holding it beside something else, `resizedPanel`), during the turn, all or none, and replies
 with the arrangement that follows (`Workspace.arrange`), saying that the shares are as asked and least sizes may draw a part larger. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
 once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
 the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and which panels the user's hand put where they are; that lasts the conversation, until the model moves one.
-A turn may change an open panel instead of drawing it again: it is told each panel's queries and Express by the handles it shows (`capturePanel`, from what
-the panel shows now), and `send_ui`'s `change {panel, queries?, title?}` gives new arguments by those handles, new `ui` binding them, or both. The kernel
-maps the handles to the source (`deriveSource` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding
+A turn may change an open panel instead of drawing it again: it is told each panel's data and Express by the handles it shows (`capturePanel`, from what
+the panel shows now), and `send_ui`'s `change {panel, data?, title?}` gives new queries by those handles (`data: [{id: handle, query}]`), new `ui` binding
+them, or both. The kernel maps the handles to the surface (`deriveSurface` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding
 any other result, checked before anything is asked, so it is never taken for a result just made), asks each changed query through the turn's own
-`queryFeatures`, asks again what names a changed one, keeps the results of the rest, and opens the surface through every check, the panel's `follows`
+`queryFeatures`, asks again what names a changed one, keeps the results of the rest, and opens the surface through every check, the panel's `watch`
 kept (a change that breaks it is refused). What the new answer's results keep is said under it. The result is a new answer on the panel's key, with its own
 surface and data model; the earlier one goes back to the chat as it was. Preferring a change for a variation is a preference in the system prompt, not a rule.
 A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. A change that kept the
-Express is put into the open panel in place (its new results where the drawn answer bound the old, `answer-panels.ts`); anything else is drawn afresh.
-Panels that refresh on the filter: when `send_ui`'s `place` has `refreshOn: ["filter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
+Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
+Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
 While the map has a filter, the Host writes on the panel which filter its data is under (nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
 (no base, no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
-Panels that refresh on the view: `refreshOn: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
+Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
 A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
 Selection: selected means highlighted on the map. A table row, a button, a tool's zoomTo, or the user clicking a feature on the map selects; clicking empty map clears.
@@ -167,7 +178,7 @@ A query's own highlight shows an answer and is not a selection. When a panel is 
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
-A surface with a Filter or `setLayerFilter` cannot use `refreshOn: ["filter"]`, or one click would refresh it down to a single option.
+A surface with a Filter or `setLayerFilter` cannot use `watch: ["layerFilter"]`, or one click would refresh it down to a single option.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.
@@ -176,17 +187,17 @@ Builder questions: the builder asks the author only what it cannot reasonably de
 recommended choice and one to three others, drawn by the Host as a card with an Other… row that focuses the composer. One question asks at a click; several
 are chosen one each, kept by the runner, and sent together in the Host's words. The builder's model has no `send_ui`: every builder surface is the Host's.
 
-Builder writes: every write tool runs the save-time checks, and keeps each catalog a widget draws with (`catalogsDrawn`). An app is first written whole
-(`writeApp`): its parts at once, then the widgets it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
-`setStarters`) refuse until the draft is written for the open map. A new widget opens where `draftWidget`'s `at` says, else where a new panel goes
-(`widgetAdded`, a table below the map); `arrangeWidgets` moves, resizes, takes out of the opening layout or puts back the app's widgets, all or none,
-held to `checkLayout`, and replies with the layout. Each builder turn is told the layout (`describeLayout`), and a change's card shows it, by title. A widget's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
+Builder writes: every write tool runs the save-time checks, and keeps each catalog a surface draws with (`catalogsDrawn`). An app is first written whole
+(`writeApp`): its parts at once, then the surfaces it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
+`setStarters`) refuse until the draft is written for the open map. A new surface opens where `draftSurface`'s `at` says, else where a new panel goes
+(`surfaceAdded`, a table below the map); `arrangeSurfaces` moves, resizes, takes out of the opening layout or puts back the app's surfaces, all or none,
+held to `checkLayout`, and replies with the layout. Each builder turn is told the layout (`describeLayout`), and a change's card shows it, by title. The author agent's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Live (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the Live toggle in the header (off is
-Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's widgets set out as the app opens them (`runtime/agent/design-view.ts`), with no
-conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the widgets are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per widget: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a
-click inside a panel or the map is not. No panel has a close button (`Tab`, `Workspace.tsx`), so a widget is made on demand by the builder
-(`arrangeWidgets`' `onDemand`), never deleted by it (that is `removeWidget`); the workspace still handles a close, for a way to remove one by hand to come: the app card lists the on-demand widgets, each made with no model to show whether it still opens (one that opened is checked again only once the widget,
+Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's surfaces set out as the app opens them (`runtime/agent/design-view.ts`), with no
+conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the surfaces are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per surface: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a
+click inside a panel or the map is not. No panel has a close button (`Tab`, `Workspace.tsx`), so a surface is made on demand by the builder
+(`arrangeSurfaces`' `onDemand`), never deleted by it (that is `removeSurface`); the workspace still handles a close, for a way to remove one by hand to come: the app card lists the on-demand surfaces, each made with no model to show whether it still opens (one that opened is checked again only once the surface,
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Live runs the app as a user would: a new
 conversation from the draft each time it is turned on, on the map as it opened, with the app's chat open in place of the builder's (`MapApp`'s `chatOpen`;
@@ -214,7 +225,7 @@ grouping actions by widget, and a manifest-driven renderer.
 
 ## 5. Known weak points
 
-- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. Only a question is a source: a query the app ran opening a widget, or asking it again, is not (named by handle it is still said, as what the app showed), and a change's query keeps its source's own conditions, said only when an earlier question gave them. A condition the user asks for again in the same words is said as kept, since the session cannot tell it from one carried over; one written differently (e.g. another date) is not detected.
+- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. Only a question is a source: a query the app ran opening a saved surface, or asking it again, is not (named by handle it is still said, as what the app showed), and a change's query keeps its surface's own conditions, said only when an earlier question gave them. A condition the user asks for again in the same words is said as kept, since the session cannot tell it from one carried over; one written differently (e.g. another date) is not detected.
 - **Apps live only in this browser** (`localStorage`); another browser, or sharing, cannot open them. Needs Portal item storage.
 - **Private layers only on the Portal's own or federated servers.** Private services elsewhere (needing another sign-in or a subscription) still do not open.
 - **The sign-in renews only until the refresh token expires** (an hour on devext); then it returns to the sign-in page, and the conversation on the page is lost.

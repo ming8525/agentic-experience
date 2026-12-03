@@ -32,6 +32,13 @@ not written elsewhere.
 
 ## Widgets (agreed 2026-11-26)
 
+Renamed 2026-12-03, with no change of behaviour: answers, panels and widgets are one `Surface`
+(`{data: [{id, query}], ui, watch?, mode}`; `docs/concepts/decided-design.zh.md`). A widget is now a saved surface
+(`SavedSurface`, saved under `surfaces`) and a source a surface (`queries`/`args` are `data`/`query`, `follows` and
+`place.refreshOn` are `watch`, `"filter"` is `"layerFilter"`). The source kernel is now the surface kernel
+(`app-agent/surface-kernel.ts`), the widget agent the author agent (`author-agent.ts`), and `draftWidget`/`arrangeWidgets`/
+`removeWidget` are `draftSurface`/`arrangeSurfaces`/`removeSurface`; `send_ui`'s `widget` is `saved`. The record below keeps the names of its time.
+
 An app is a map, what it is for, and what it can show without being asked. The middle between a
 predefined dashboard and a blank chat: the author's widgets take part in the conversation, and the
 conversation can still make anything else. Decided:

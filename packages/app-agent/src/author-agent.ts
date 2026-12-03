@@ -1,130 +1,142 @@
 /**
- * The app's widget-authoring agent: makes one widget for the app's author,
- * from their instructions, on the harness it shares with the answer agent
- * (`surface-turn.ts`). The builder drafts every widget with it.
+ * The app's author agent: makes one saved surface for the app's author, from
+ * their instructions, on the harness it shares with the answer agent
+ * (`surface-turn.ts`). The builder drafts every surface with it.
  *
- * Its `send_ui` names the widget and comes with the queries the surface binds,
- * which are asked as the model's own calls would be, in the one call: one model
- * request per widget, and a system prompt that is the same for every widget of
- * an app, so it is cached. The call is refused unless the source kernel
- * captures a widget from it that holds on any day (`source.ts`). Its session is
- * still, so the tools that change the map are not offered.
+ * Its `send_ui` names the surface and comes with the data the surface binds,
+ * whose queries are asked as the model's own calls would be, in the one call:
+ * one model request per surface, and a system prompt that is the same for
+ * every surface of an app, so it is cached. The call is refused unless the
+ * surface kernel captures a saved surface from it that holds on any day
+ * (`surface-kernel.ts`). Its session is still, so the tools that change the map
+ * are not offered.
  *
- * Each widget accepted is measured on the results it opened with (`measureSource`).
+ * Each surface accepted is measured on the results it opened with (`measureSurface`).
  * A flag is advice, never a refusal, given once (`SurfaceRun.advise`): the model
- * may send the widget again, or answer in a sentence to keep it, as a thin
- * widget may be true only today. The widget made comes back with its measure and
+ * may send the surface again, or answer in a sentence to keep it, as a thin
+ * surface may be true only today. The surface made comes back with its measure and
  * the flags it was advised on, and is reported only while someone listens
  * (`core/model/surface-measures.ts`).
  */
 
-import type { SendUi } from "@agentic-workspace/a2ui/express.js";
+import { SEND_UI_TOOL, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import {
-  MAX_PANEL_TITLE, MAX_WIDGET_PURPOSE, MAX_WIDGET_QUERIES, REFRESH_ON, WIDGET_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkRefreshOn, type Widget,
+  MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
 import { resultId } from "@agentic-workspace/map/results.js";
-import { reportWidgetMeasure, widgetMeasuresWatched, type SourceFlag, type SourceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
-import { captureWidget, measureOpened, MOSTLY_NULL_SHARE, openSource } from "./surface-kernel.js";
+import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
+import { captureSavedSurface, measureDrawn, MOSTLY_NULL_SHARE, openSurface } from "./surface-kernel.js";
 import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
-import { buildWidgetSystemPrompt, buildWidgetTurnMessage, type WidgetRequest } from "./author-prompt.js";
+import { buildAuthorSystemPrompt, buildAuthorTurnMessage, type AuthorRequest } from "./author-prompt.js";
 
-export type { WidgetRequest };
+export type { AuthorRequest };
 
-const WIDGET_PARAMETER = {
-  type: "object",
-  description: "The widget this surface makes: required.",
-  properties: {
-    key: { type: "string", description: "What the widget shows, as a short lowercase slug: letters, digits and hyphens." },
-    title: { type: "string", description: `Its tab, in the language of the author's instructions; at most ${MAX_PANEL_TITLE} characters.` },
-    purpose: { type: "string", description: `What it answers, in one sentence; at most ${MAX_WIDGET_PURPOSE} characters.` },
-    follows: {
-      type: "array",
-      items: { type: "string", enum: [...REFRESH_ON] },
-      description: "filter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
-        + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
-    },
-    icon: { type: "string", enum: [...WIDGET_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
+/** What names a saved surface, beside its ui and data. */
+const NAMED_PARAMETERS = {
+  key: { type: "string", description: "What the surface shows, as a short lowercase slug: letters, digits and hyphens." },
+  title: { type: "string", description: `Its tab, in the language of the author's instructions; at most ${MAX_PANEL_TITLE} characters.` },
+  purpose: { type: "string", description: `What it answers, in one sentence; at most ${MAX_SURFACE_PURPOSE} characters.` },
+  watch: {
+    type: "array",
+    items: { type: "string", enum: [...WATCH] },
+    description: "layerFilter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
+      + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view.",
   },
-  required: ["key", "title", "purpose"],
-  additionalProperties: false,
+  icon: { type: "string", enum: [...SURFACE_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
 };
 
-/** The queries a widget's surface binds, asked with it, as the stored widget will be. */
-const QUERIES_PARAMETER = {
+/** The data a saved surface binds, asked with it, as the stored surface will be. */
+const DATA_PARAMETER = {
   type: "array",
   minItems: 1,
-  maxItems: MAX_WIDGET_QUERIES,
-  items: { type: "object", description: "queryFeatures' arguments, as you would call it.", additionalProperties: true },
-  description: "The widget's queries, in order: their results are r1, r2… in the ui, and a later one may name an earlier one"
-    + " (base). Each is asked as a queryFeatures call would be, before the surface is checked.",
+  maxItems: MAX_SURFACE_DATA,
+  items: {
+    type: "object",
+    properties: {
+      id: { type: "string", description: "r1, r2… in order; may be left out." },
+      query: { type: "object", description: "queryFeatures' arguments, as you would call it.", additionalProperties: true },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+  description: "The surface's data, in order: their results are r1, r2… in the ui, and a later query may name an earlier one"
+    + " (base). Each query is asked as a queryFeatures call would be, before the surface is checked.",
 };
 
-/** `send_ui`'s parameters for a widget: the surface, its queries and its name. */
-export function widgetSendParameters(sendUi: SendUi): object {
+/** `send_ui`'s parameters for a saved surface: its ui, its data and what names it. */
+export function authorSendParameters(sendUi: SendUi): object {
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
-  return { ...base, properties: { ...base.properties, queries: QUERIES_PARAMETER, widget: WIDGET_PARAMETER }, required: [...base.required ?? [], "queries", "widget"] };
+  return {
+    ...base, properties: { ...base.properties, data: DATA_PARAMETER, ...NAMED_PARAMETERS },
+    required: [...base.required ?? [], "data", "key", "title", "purpose"],
+  };
 }
 
-/** The queries a call gives, as a widget keeps them; throws what to fix when they are missing or malformed. */
-function queriesOf(args: unknown): Widget["queries"] {
-  const queries = (args as { queries?: unknown } | null)?.queries;
-  if (!Array.isArray(queries) || queries.length === 0 || queries.length > MAX_WIDGET_QUERIES) {
-    throw new Error(`queries is missing: give the widget's 1 to ${MAX_WIDGET_QUERIES} queries, queryFeatures' arguments in order, with the ui binding them as r1, r2…`);
+/** The data a call gives, as a saved surface keeps it; throws what to fix when it is missing or malformed. */
+function dataOf(args: unknown): SavedSurface["data"] {
+  const data = (args as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data) || data.length === 0 || data.length > MAX_SURFACE_DATA) {
+    throw new Error(`data is missing: give the surface's 1 to ${MAX_SURFACE_DATA} queries, each {query: queryFeatures' arguments}, in order, with the ui binding them as r1, r2…`);
   }
-  const bad = queries.findIndex((query) => !query || typeof query !== "object" || Array.isArray(query));
-  if (bad >= 0) throw new Error(`queries[${bad}] is not queryFeatures' arguments`);
-  return queries.map((args: Record<string, unknown>, index) => ({ id: resultId(index + 1), args }));
+  return data.map((entry: unknown, index) => {
+    const id = resultId(index + 1);
+    const { id: given, query } = (entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {}) as { id?: unknown; query?: unknown };
+    if (!query || typeof query !== "object" || Array.isArray(query)) throw new Error(`data[${index}].query is not queryFeatures' arguments`);
+    if (given !== undefined && given !== id) throw new Error(`data[${index}].id must be "${id}": data is numbered in order`);
+    return { id, query: query as Record<string, unknown> };
+  });
 }
 
-/** The widget a call names; throws what to fix when it is missing or malformed. */
-function namedOf(args: unknown): Pick<Widget, "key" | "title" | "purpose" | "follows" | "icon"> {
-  const widget = (args as { widget?: unknown } | null)?.widget;
-  if (!widget || typeof widget !== "object") throw new Error("widget is missing: give widget {key, title, purpose} with the surface");
-  const { key, title, purpose, follows, icon } = widget as Record<string, unknown>;
-  const on = checkRefreshOn(follows, "widget.follows");
-  const drawn = checkIcon(icon, "widget.icon");
-  return { key: checkPanelKey(key, "widget"), title: checkPanelTitle(title, "widget"), purpose: checkPurpose(purpose, "widget"), ...(on ? { follows: on } : {}), ...(drawn ? { icon: drawn } : {}) };
+/** What a call names the surface; throws what to fix when it is missing or malformed. */
+function namedOf(args: unknown): Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon"> {
+  const { key, title, purpose, watch, icon } = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  const on = checkWatch(watch, "watch");
+  const drawn = checkIcon(icon, "icon");
+  return {
+    key: checkPanelKey(key, SEND_UI_TOOL), title: checkPanelTitle(title, SEND_UI_TOOL), purpose: checkPurpose(purpose, SEND_UI_TOOL),
+    ...(on ? { watch: on } : {}), ...(drawn ? { icon: drawn } : {}),
+  };
 }
 
 /** The Express a call gives, as a string or under `ui`. */
 const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
 
-export type WidgetAgentOptions = SurfaceAgentOptions;
+export type AuthorAgentOptions = SurfaceAgentOptions;
 
-/** A widget made, with what the model said of it; or only what it said, when it made none. */
-export interface WidgetOutcome {
+/** A surface made, with what the model said of it; or only what it said, when it made none. */
+export interface AuthorOutcome {
   readonly text: string;
-  readonly widget?: Widget;
+  readonly saved?: SavedSurface;
   /** What its results held when it was made. */
-  readonly measure?: SourceMeasure;
+  readonly measure?: SurfaceMeasure;
   /** The flags it was advised on and sent again for; the measure says whether it still has them. */
-  readonly advised?: readonly SourceFlag[];
+  readonly advised?: readonly SurfaceFlag[];
   /** Advised and kept as it was sent: what the model answered the advice. */
   readonly kept?: string;
 }
 
-const FLAG_WORDS: Readonly<Record<SourceFlag, string>> = {
+const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
   empty: "matched nothing",
   single: "holds a single value",
   mostlyNull: "is empty in most rows",
 };
 
 /**
- * Advice on a widget accepted with flags: what each result showed, by handle and column, never a value. None when
+ * Advice on a surface accepted with flags: what each result showed, by handle and column, never a value. None when
  * it has none.
  */
-export function measureAdvice(measure: SourceMeasure): string | undefined {
+export function measureAdvice(measure: SurfaceMeasure): string | undefined {
   if (measure.flags.length === 0) return undefined;
   return [
-    "The widget would hold, but it may show its users little:",
+    "The surface would hold, but it may show its users little:",
     ...measureLines(measure).map((line) => `- ${line}`),
     "Send it again, changed, if a different query shows more (another field, a wider condition, a column left out); this is the only advice you get."
       + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
   ].join("\n");
 }
 
-/** Each flag of a widget's results, a line each, naming the result, its columns and how much they hold. */
-export function measureLines({ results }: SourceMeasure): string[] {
+/** Each flag of a surface's results, a line each, naming the result, its columns and how much they hold. */
+export function measureLines({ results }: SurfaceMeasure): string[] {
   return results.flatMap((result) => result.flags.map((flag) => {
     if (flag === "empty") return `${result.id} ${FLAG_WORDS.empty}.`;
     if (flag === "single") {
@@ -136,48 +148,48 @@ export function measureLines({ results }: SourceMeasure): string[] {
   }));
 }
 
-export interface WidgetAgent {
+export interface AuthorAgent {
   readonly systemPrompt: string;
-  generate(request: WidgetRequest, signal?: AbortSignal): Promise<WidgetOutcome>;
+  generate(request: AuthorRequest, signal?: AbortSignal): Promise<AuthorOutcome>;
 }
 
-export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
+export function createAuthorAgent(options: AuthorAgentOptions): AuthorAgent {
   const { session } = options;
   // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
-  if (!session.still) throw new Error("A widget agent needs a still session (createMapSession's `still`).");
-  const agent = createSurfaceAgent(options, "a widget agent", { conversation: "builder", agent: "widget" });
+  if (!session.still) throw new Error("An author agent needs a still session (createMapSession's `still`).");
+  const agent = createSurfaceAgent(options, "an author agent", { conversation: "builder", agent: "author" });
   const { sendUi } = agent;
-  const parameters = widgetSendParameters(sendUi);
-  const systemPrompt = buildWidgetSystemPrompt({
+  const parameters = authorSendParameters(sendUi);
+  const systemPrompt = buildAuthorSystemPrompt({
     intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,
   });
 
   return {
     systemPrompt,
     async generate(request, signal) {
-      // What the widget advice was given on held, before it was sent again.
-      let firstFlags: readonly SourceFlag[] = [];
-      const played = await agent.play<{ readonly widget: Widget; readonly measure: SourceMeasure }>({
-        message: buildWidgetTurnMessage(request),
+      // What the surface advice was given on held, before it was sent again.
+      let firstFlags: readonly SurfaceFlag[] = [];
+      const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure }>({
+        message: buildAuthorTurnMessage(request),
         parameters,
-        /** The widget the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
+        /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
         accept: async (args, ask) => {
-          const { follows, ...meta } = namedOf(args);
+          const { watch, ...meta } = namedOf(args);
           const ui = uiOf(args);
-          const made = await openSource({ queries: queriesOf(args), ui: typeof ui === "string" ? ui : "", ...(follows ? { follows } : {}) },
+          const drawn = await openSurface({ data: dataOf(args), ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" },
             { session, sendUi, surfaceId: request.surfaceId, ask });
-          // A new widget takes a key of its own; a changed one keeps its own.
+          // A new surface takes a key of its own; a changed one keeps its own.
           const key = request.revise?.key ?? meta.key;
           if (!request.revise && request.have.some((other) => other.key === key)) {
-            throw new Error(`widget.key "${key}" is another widget's: choose one of its own`);
+            throw new Error(`key "${key}" is another surface's: choose one of its own`);
           }
           // A changed one keeps its icon unless it was given another.
           const icon = meta.icon ?? request.revise?.icon;
-          const taken = captureWidget(made, { ...meta, key, ...(follows ? { follows } : {}), ...(icon ? { icon } : {}) }, session);
-          if ("problems" in taken) throw new Error(`it would not hold as a widget:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
-          return { messages: made.messages, ui: made.ui, widget: taken.widget, measure: measureOpened(made, session) };
+          const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session);
+          if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+          return { messages: drawn.messages, ui: drawn.ui, saved: taken.saved, measure: measureDrawn(drawn, session) };
         },
-        acceptedReply: (made) => `Widget "${made.widget.key}" accepted.`,
+        acceptedReply: (made) => `Surface "${made.saved.key}" accepted.`,
         advise: (made) => {
           const advice = measureAdvice(made.measure);
           if (advice) firstFlags = made.measure.flags;
@@ -185,11 +197,11 @@ export function createWidgetAgent(options: WidgetAgentOptions): WidgetAgent {
         },
       }, systemPrompt, signal);
       if (!played.made) return { text: played.text };
-      const { widget, measure } = played.made;
+      const { saved, measure } = played.made;
       const advised = played.advised?.sentAgain ? firstFlags : undefined;
-      if (widgetMeasuresWatched()) reportWidgetMeasure({ key: widget.key, title: widget.title, ...measure, ...(advised ? { advised } : {}) });
+      if (surfaceMeasuresWatched()) reportSurfaceMeasure({ key: saved.key, title: saved.title, ...measure, ...(advised ? { advised } : {}) });
       const kept = played.advised?.reply;
-      return { text: played.text, widget, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}) };
+      return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}) };
     },
   };
 }

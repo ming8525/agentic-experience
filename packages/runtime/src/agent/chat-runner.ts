@@ -19,8 +19,8 @@
  * An answer may also be set out in the workspace: where the model asked for a
  * panel and the page has room, or where the user pins it (`surface-panels.ts`);
  * the page shows the answer in one place at a time. An app opens with the
- * widgets its layout names; the others are on demand (`saved-surfaces.ts`).
- * Each turn is told the panels and the widgets, and the model opens a widget by
+ * surfaces its layout names; the others are on demand (`saved-surfaces.ts`).
+ * Each turn is told the panels and the surfaces, and the model opens a surface by
  * key when one answers.
  */
 
@@ -34,13 +34,13 @@ import { describeWorkspace, type Workspace } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { createAnswerPanels, type Answer, type TurnSurface } from "./surface-panels.js";
+import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
-import { createConversationWidgets, type AppWidgets } from "./saved-surfaces.js";
+import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 
-export type { TurnSurface };
+export type { SurfaceRenderer };
 
-export interface ChatRunnerOptions<S extends TurnSurface> {
+export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readonly session: MapSession;
   readonly schema: SchemaIndex;
   readonly captureExamples?: boolean;
@@ -55,11 +55,11 @@ export interface ChatRunnerOptions<S extends TurnSurface> {
   readonly workspace?: Workspace<S>;
   /** Whether the page has room for the workspace now; asked each turn and each pin. */
   canPlace?(): boolean;
-  /** The app's widgets, where the ones it opens with go (`layout`), and what their surfaces are compiled and checked by, as a turn's are. */
-  readonly widgets?: AppWidgets;
+  /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
+  readonly saved?: AppSurfaces;
 }
 
-export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSource<S> {
+export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends ChatSource<S> {
   ask(text: string, replyTo?: AnswerQuote): Promise<void>;
   /** Something the page saw that belongs in the transcript, such as a render error. */
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
@@ -79,7 +79,7 @@ export interface ChatRunner<S extends TurnSurface = TurnSurface> extends ChatSou
   dispose(): void;
 }
 
-export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptions<S>): ChatRunner<S> {
+export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerOptions<S>): ChatRunner<S> {
   const { session, schema } = options;
   const transcript = createTranscript<S>();
   const { append } = transcript;
@@ -89,10 +89,10 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   let turns = 0;
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
-  const answers = new Map<string, Answer>();
+  const answers = new Map<string, ConversationSurface>();
   const { workspace } = options;
   const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
-  const panels = createAnswerPanels({ session, workspace, answers, createSurface: () => options.createSurface() });
+  const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** The conversation's life: ended, a turn running is abandoned at once. */
   const life = new AbortController();
   /** Settles as `running` does, or rejects the moment the conversation ends, whatever `running` still does. */
@@ -108,9 +108,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
   }
   // Set out after the opening, which is the conversation's first answer.
-  const widgets = createConversationWidgets({
+  const saved = createSavedSurfaces({
     session, workspace, canPlace, answers, panels, transcript, createSurface: () => options.createSurface(),
-    ...(options.widgets ? { widgets: options.widgets } : {}),
+    ...(options.saved ? { saved: options.saved } : {}),
   });
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
@@ -130,7 +130,7 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
   }
 
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
-    await widgets.ready();
+    await saved.ready();
     if (transcript.getState().busy || life.signal.aborted) return;
     const targets = replyTo && references.get(replyTo);
     if (replyTo && !targets) {
@@ -165,29 +165,30 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
           return workspace.arrange(moves);
         },
       } : undefined;
-      const changeable = told !== undefined ? panels.sources() : [];
-      const have = widgets.list();
+      const changeable = told !== undefined ? panels.surfaces() : [];
+      const have = saved.list();
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
-        ...(have.length > 0 ? { widgets: { have, notes: widgets.notes() } } : {}),
+        ...(have.length > 0 ? { saved: { have, notes: saved.notes() } } : {}),
         ...(changeable.length > 0 ? { panels: changeable } : {}),
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
-      const opened = outcome.opened !== undefined ? widgets.widgetOf(outcome.opened) : undefined;
+      const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
         const messages = withResults(outcome.surface, outcome.results);
         const view = options.createSurface();
         view.ingest(messages);
         surface = { id: surfaceId, view };
-        // A widget opened in the chat is still that widget: set out later, it goes under its key.
-        const refreshOn = placed ? placed.refreshOn : opened?.follows;
+        // A saved surface opened in the chat is still that surface: set out later, it goes under its key.
+        const watch = placed ? placed.watch : opened?.watch;
         answers.set(surfaceId, {
           messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId, shows: boundResults(outcome.surface),
-          ...(refreshOn ? { refreshOn } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}), ...(opened ? { widget: opened.key } : {}),
+          mode: placed || opened ? "live" : "slice",
+          ...(watch ? { watch } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}), ...(opened ? { saved: opened.key } : {}),
           ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
         });
       }
@@ -227,9 +228,9 @@ export function createChatRunner<S extends TurnSurface>(options: ChatRunnerOptio
     report: append,
     async click(name, context, surfaceId) {
       if (isMapAction(name)) {
-        const panel = workspace?.getState().panels.find((each) => each.surface === surfaceId);
-        // A panel that follows the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
-        const stay = panel?.refreshes?.on.includes("view") ?? false;
+        const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
+        // A panel that watches the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
+        const stay = panel?.watching?.on.includes("view") ?? false;
         const outcome = await session.act(name, context, { stay });
         // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
         // answers are about, so it is said there; a failure always is.

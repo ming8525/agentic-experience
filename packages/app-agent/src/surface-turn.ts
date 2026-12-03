@@ -1,6 +1,6 @@
 /**
  * One run of an agent that answers through `send_ui`: the app's answer agent
- * (`map-agent.ts`) and its widget-authoring agent (`author-agent.ts`). What is
+ * (`map-agent.ts`) and its author agent (`author-agent.ts`). What is
  * the same for both is here: the turn harness (`createTurnAgent`), the
  * session's tools, the compile-and-check of `send_ui` and its repair within
  * the run. What a call is accepted as is each agent's own.

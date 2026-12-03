@@ -22,7 +22,7 @@ import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
-import { portalMismatch, type LayoutNode, type MapAppDefinition, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
@@ -33,8 +33,8 @@ import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
-import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandWidget } from "./agent/design-view.js";
-import type { WidgetFailure } from "./agent/saved-surfaces.js";
+import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
+import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import type { Workspace } from "./ui/workspace.js";
@@ -89,8 +89,8 @@ type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 type PageRun = StageRun & ({ readonly kind: "chat"; readonly runner: ChatRunner<SurfaceRuntime> } | { readonly kind: "design"; readonly view: DesignView });
 
 /**
- * What Design's checks of on-demand widgets found, per opened map and the catalogs that compile them: entering Design
- * again checks only a widget written since, and a map opened again, or other catalogs, check afresh.
+ * What Design's checks of on-demand surfaces found, per opened map and the catalogs that compile them: entering Design
+ * again checks only a surface written since, and a map opened again, or other catalogs, check afresh.
  */
 const ON_DEMAND_CHECKS = new WeakMap<OpenedMap, Map<string, OnDemandChecks>>();
 
@@ -103,14 +103,14 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
   return checks;
 }
 
-/** The app's conversation on its map, or the Design view of its widgets: made as the stage starts, from the app as it is then. */
+/** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
 function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean): PageRun {
   const { catalog, drawn } = pageCatalog(definition.catalogs);
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
   const sendUi = answerSendUi(catalog, session.results);
   if (design) {
-    // No conversation: a widget's buttons answer nothing here.
+    // No conversation: a surface's buttons answer nothing here.
     const view = createDesignView({
       session, workspace, sendUi, checks: checksFor(opened, definition.catalogs), createSurface: () => createAnswerSurface(drawn, { onAction: () => undefined }),
     });
@@ -132,7 +132,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
     workspace,
     canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
-    widgets: { widgets: definition.widgets ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
+    saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
   });
   const chat = runner;
   return {
@@ -159,17 +159,17 @@ function useDesign(stage: Stage<SurfaceRuntime, PageRun>) {
   return { view, busy, failed, onDemand };
 }
 
-/** How the Design view's widgets are set out, for the builder to show beside its conversation. */
+/** How the Design view's surfaces are set out, for the builder to show beside its conversation. */
 export interface DesignStatus {
-  /** Widgets are being made now. */
+  /** Surfaces are being made now. */
   readonly busy: boolean;
-  /** The layout's widgets that did not open, and why. */
-  readonly failed: readonly WidgetFailure[];
-  /** The widgets outside the layout, each with whether it still opens. */
-  readonly onDemand: readonly OnDemandWidget[];
-  /** Why the widgets cannot be set out at all. */
+  /** The layout's surfaces that did not open, and why. */
+  readonly failed: readonly SurfaceFailure[];
+  /** The surfaces outside the layout, each with whether it still opens. */
+  readonly onDemand: readonly OnDemandSurface[];
+  /** Why the surfaces cannot be set out at all. */
   readonly error?: string;
-  /** The widgets shown as tabs here for lack of room that the layout sets apart, by key: the app keeps them apart. */
+  /** The surfaces shown as tabs here for lack of room that the layout sets apart, by key: the app keeps them apart. */
   readonly folded: readonly string[];
 }
 
@@ -261,15 +261,15 @@ export interface MapAppProps {
    */
   readonly chatOpen?: boolean;
   /**
-   * The builder's Design view, instead of the conversation: the app's widgets set out as it opens them, for the
+   * The builder's Design view, instead of the conversation: the app's surfaces set out as it opens them, for the
    * author to arrange; what their hand arranges is the app's layout, told each time it changes. The workspace takes
-   * the whole width, as near the app's own as the page allows, since a layout is kept in shares; how its widgets are
+   * the whole width, as near the app's own as the page allows, since a layout is kept in shares; how its surfaces are
    * set out is told to the builder (`onStatus`), which shows it beside its conversation.
    */
   readonly design?: {
     readonly onArranged: (layout: LayoutNode | undefined) => void;
     readonly onStatus?: (status: DesignStatus) => void;
-    /** A widget to bring into view, as a tab, an edge pane or a controller shows one; a new `seq` shows it again. */
+    /** A surface to bring into view, as a tab, an edge pane or a controller shows one; a new `seq` shows it again. */
     readonly show?: { readonly key: string; readonly seq: number } | undefined;
   };
   /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
@@ -286,7 +286,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const opened = state.phase === "ready" ? state.opened : null;
   const latest = useRef({ definition, connection });
   latest.current = { definition, connection };
-  // A Design view's widgets are compiled by the app's catalogs: others are another Design view.
+  // A Design view's surfaces are compiled by the app's catalogs: others are another Design view.
   const name = !definition ? "map" : design ? `design:${(definition.catalogs ?? []).join(",")}` : `run:${run}`;
   const stage = useStage<SurfaceRuntime, PageRun>(opened, name, !!definition && !design, (workspace) => {
     const { definition: app } = latest.current;
@@ -295,11 +295,11 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const { workspace } = stage;
   // Written again as the builder writes: what is open and unchanged stays.
   const view = stage.run?.kind === "design" ? stage.run.view : null;
-  const widgets = JSON.stringify(definition?.widgets ?? []), layout = JSON.stringify(definition?.layout ?? null);
+  const surfaces = JSON.stringify(definition?.surfaces ?? []), layout = JSON.stringify(definition?.layout ?? null);
   useEffect(() => {
-    if (view) void view.show({ widgets: JSON.parse(widgets) as Widget[], ...(layout !== "null" ? { layout: JSON.parse(layout) as LayoutNode } : {}) });
-  }, [view, widgets, layout]);
-  // Shown once its panel is open: the Design view may still be setting the widgets out.
+    if (view) void view.show({ surfaces: JSON.parse(surfaces) as SavedSurface[], ...(layout !== "null" ? { layout: JSON.parse(layout) as LayoutNode } : {}) });
+  }, [view, surfaces, layout]);
+  // Shown once its panel is open: the Design view may still be setting the surfaces out.
   const showing = design?.show;
   const pendingShow = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -348,7 +348,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
       <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
         layout: definition.layout,
-        isWidget: (key) => definition.widgets?.some((widget) => widget.key === key) ?? false,
+        isSurface: (key) => definition.surfaces?.some((surface) => surface.key === key) ?? false,
         onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },
       } : undefined} map={<div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />

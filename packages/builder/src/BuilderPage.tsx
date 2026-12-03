@@ -6,10 +6,10 @@
  * whether it is saved. The body is the builder's conversation, which writes
  * the definition, beside the app itself — `MapApp`, the component an app's own
  * page renders — in one of two modes. Design shows the app as it will be
- * saved: its widgets land there as the builder makes them, and what the
+ * saved: its surfaces land there as the builder makes them, and what the
  * author arranges there is the app's layout. Its workspace takes the whole
  * width beside the conversation, as near the app's own as the page allows; how
- * its widgets are set out — being made, not opened, on demand — is said in the
+ * its surfaces are set out — being made, not opened, on demand — is said in the
  * app's summary above the conversation, where one on demand is put back. Live,
  * a toggle in the header, runs the app as its users will, a new conversation
  * each time it is turned on, with the app's chat open in place of the
@@ -41,7 +41,7 @@ import {
   portalMismatch,
   type MapAppDefinition,
 } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, widgetPutBack } from "@agentic-workspace/definition/layout.js";
+import { layoutKeys, surfacePutBack } from "@agentic-workspace/definition/layout.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { MapApp, OtherPortalPage, type DesignStatus } from "@agentic-workspace/runtime/AppPage.js";
@@ -63,8 +63,8 @@ import { DefaultMap } from "./DefaultMap.js";
  * What decides "saved": the definition as it would be written, compared as text. Keys are sorted, as the draft and
  * `parseDefinition` may write one object's keys in another order (a map node's `share` and `controllers`); lists keep theirs.
  */
-function savedForm(definition: Pick<MapAppDefinition, "map" | "intent" | "guidance" | "title" | "catalogs" | "starters" | "widgets" | "layout">): string {
-  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], widgets: definition.widgets ?? [], layout: definition.layout ?? null }, sortedKeys);
+function savedForm(definition: Pick<MapAppDefinition, "map" | "intent" | "guidance" | "title" | "catalogs" | "starters" | "surfaces" | "layout">): string {
+  return JSON.stringify({ portal: definition.map.portal, itemId: definition.map.itemId, intent: definition.intent.trim(), guidance: definition.guidance ?? "", title: definition.title?.trim() ?? "", catalogs: definition.catalogs ?? [], starters: definition.starters ?? [], surfaces: definition.surfaces ?? [], layout: definition.layout ?? null }, sortedKeys);
 }
 
 function sortedKeys(_key: string, value: unknown): unknown {
@@ -89,11 +89,11 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [binding, setBinding] = useState<WebMapBinding | null>(existing?.map ?? null);
   const [parts, setParts] = useState<DraftParts>({
     title: existing?.title ?? "", intent: existing?.intent ?? "", guidance: existing?.guidance ?? "", catalogs: existing?.catalogs ?? [],
-    starters: existing?.starters ?? [], widgets: existing?.widgets ?? [], layout: existing?.layout,
+    starters: existing?.starters ?? [], surfaces: existing?.surfaces ?? [], layout: existing?.layout,
     // The map the intent was written for: a saved app's own, then whichever map the builder last wrote it for.
     writtenFor: existing ? existing.map.itemId : null,
   });
-  const { title, intent, guidance, catalogs, starters, widgets, layout, writtenFor } = parts;
+  const { title, intent, guidance, catalogs, starters, surfaces, layout, writtenFor } = parts;
   const [map, setMap] = useState<BuilderMapContext | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [saved, setSaved] = useState<string | null>(existing ? savedForm(existing) : null);
@@ -112,9 +112,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     focusComposer.current = false;
     composer.current?.focus();
   }, [mode.previewing]);
-  /** How the Design view has set the widgets out, while it is shown. */
+  /** How the Design view has set the surfaces out, while it is shown. */
   const [designStatus, setDesignStatus] = useState<DesignStatus | null>(null);
-  /** The widget a build card's row asked the Design view to show. */
+  /** The surface a build card's row asked the Design view to show. */
   const [showing, setShowing] = useState<{ readonly key: string; readonly seq: number }>();
   const composer = useRef<HTMLInputElement>(null);
   /** Put back, as the app card's button calls it: the latest, over the draft as it is then. */
@@ -154,8 +154,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
       catalog: composed,
       readConnection: () => latestConnection.current.read(),
       onAnswerOther: () => composer.current?.focus(),
-      // A build card's row: back to Design, which shows that widget.
-      onShowWidget: (key) => {
+      // A build card's row: back to Design, which shows that surface.
+      onShowSurface: (key) => {
         setMode((now) => now.previewing ? { ...now, previewing: false } : now);
         setShowing((now) => ({ key, seq: (now?.seq ?? 0) + 1 }));
       },
@@ -181,7 +181,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
   const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
-  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, widgets, layout]);
+  useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, surfaces, layout]);
   // Selecting a map updates only the Host's opening. The first model request belongs to the author.
   const openedMap = current.current.map;
   useEffect(() => {
@@ -208,7 +208,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const example = selected && selected.mapId === openedMap?.itemId && sameParts(selected.parts, parts) ? selected.example : undefined;
   const effectiveTitle = title.trim() || openedMap?.title || "";
   const extras = { ...(guidance ? { guidance } : {}), ...(catalogs.length > 0 ? { catalogs } : {}), starters,
-    ...(widgets.length > 0 ? { widgets } : {}), ...(layout ? { layout } : {}) };
+    ...(surfaces.length > 0 ? { surfaces } : {}), ...(layout ? { layout } : {}) };
   const candidate = binding ? { map: binding, intent, title: effectiveTitle, ...extras } : null;
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
@@ -243,14 +243,14 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const fit = useMemo(() => openedMap ? mapFit(openedMap.layers) : null, [openedMap]);
   const design = preview && !mode.previewing ? designStatus : null;
 
-  /** A widget on demand opens with the app again, where a new panel goes: written at once, like the author's hand in Design. */
+  /** A surface on demand opens with the app again, where a new panel goes: written at once, like the author's hand in Design. */
   putBackRef.current = (key: string) => {
-    const { widgets: all, layout: now } = current.current.parts;
-    if (!all.some((widget) => widget.key === key) || layoutKeys(now).includes(key)) return;
-    update({ widgets: all, layout: widgetPutBack({ widgets: all, layout: now }, key, { wide: (widget) => drawsTable(widget.ui) }) });
+    const { surfaces: all, layout: now } = current.current.parts;
+    if (!all.some((surface) => surface.key === key) || layoutKeys(now).includes(key)) return;
+    update({ surfaces: all, layout: surfacePutBack({ surfaces: all, layout: now }, key, { wide: (surface) => drawsTable(surface.ui) }) });
   };
-  const cardState = useMemo(() => ({ title: effectiveTitle, intent: intent.trim(), guidance, elsewhere, catalogs, starters, widgets, layout, design, startersShown }),
-    [effectiveTitle, intent, guidance, elsewhere, catalogs, starters, widgets, layout, design, startersShown]);
+  const cardState = useMemo(() => ({ title: effectiveTitle, intent: intent.trim(), guidance, elsewhere, catalogs, starters, surfaces, layout, design, startersShown }),
+    [effectiveTitle, intent, guidance, elsewhere, catalogs, starters, surfaces, layout, design, startersShown]);
   useEffect(() => card.ingest(appCardUpdate(cardState)), [card, cardState]);
   // Folded to one line, so the conversation keeps its room; the author opens it.
   const [cardOpen, setCardOpen] = useState(false);
@@ -292,7 +292,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             aria-pressed={live}
             disabled={!preview || busy}
             title={!preview ? "Ask the builder for a draft before trying the app."
-              : live ? "Back to Design: the app as it will be saved: arrange its widgets. Closing one keeps it in the app, on demand. Buttons do nothing there; try them in Live."
+              : live ? "Back to Design: the app as it will be saved: arrange its surfaces. Closing one keeps it in the app, on demand. Buttons do nothing there; try them in Live."
                 : "Try the app as its users will, in a new conversation each time. Nothing done here is saved."}
             onClick={() => setMode((now) => now.previewing ? { ...now, previewing: false } : { previewing: true, run: now.run + 1 })}
           >
@@ -373,7 +373,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
               },
             }}
             // What the author arranges in Design is the app's layout: written at once, with no model and no card.
-            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ widgets: current.current.parts.widgets, layout: arranged }), onStatus: setDesignStatus, show: showing } })}
+            {...(mode.previewing ? {} : { design: { onArranged: (arranged) => update({ surfaces: current.current.parts.surfaces, layout: arranged }), onStatus: setDesignStatus, show: showing } })}
             onLoadState={(phase) => {
               if (phase !== "ready") setMap(null);
               setMapFailed(phase === "failed");

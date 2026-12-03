@@ -11,7 +11,7 @@
 | 3 | Bug：`canPlace` 为假（1024px 以下）时，放置的回答悄悄落进聊天，`refreshOn` 丢失；而且这一轮完全不告诉模型有工作区。dock、sidebar、launcher 总能放下 | `chat-runner.ts`、`AppPage.tsx` |
 | 4 | `ask` 以纯文本发送，旧回答里的「定位它们」指向当前焦点；应附带句柄 | `askedText` |
 | 5 | 聊天里的 Filter 选项画成 `aria-pressed=false`，读作「都没选」；聊天里去掉 pressed 状态 | `FilterView.tsx` |
-| 6 | 同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词 | 多处 |
+| 6 | ~~同一个概念散在 `Answer`、`WorkspacePanel`、`Widget`、`Source`、`HeldSource`、`OpenedSurface`；以及命名改动（`data`、`watch`、`layerFilter`）涉及存储的 app 和两个 agent 的提示词~~ 已于 2026-12-03 完成：统一为 `Surface`，只改结构和命名 | 多处 |
 
 ## data model
 
@@ -34,5 +34,5 @@
 ## 仍未决定
 
 - `@key` 重开时，它的结果算不算「app 显示的」（由 `replay` 问出，地图不动）？倾向：算，并把 surface 自己的条件说成面板显示的内容。
-- 没有数据的 surface 不能持久化（`checkWidget` 要求至少一个查询）；要支持纯文字 widget 就得改。
+- 没有数据的 surface 不能保存（`checkSavedSurface` 要求至少一个查询）；要支持纯文字的 saved surface 就得改。
 - 目前所有面板没有关闭按钮，「用户关闭」和 `@key` 重开要等手动移除的方式。

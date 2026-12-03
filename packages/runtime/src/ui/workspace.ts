@@ -8,7 +8,7 @@
  * closing or replacing one leaves the answer it came from as it was.
  *
  * Panels belong to one conversation and live as long as it does: nothing here
- * is stored with the app, whose widgets are made again as they open
+ * is stored with the app, whose surfaces are made again as they open
  * (`app-agent/surface-kernel.ts`).
  *
  * Where each panel sits is a layout (`LayoutNode`) held here, the one truth of
@@ -18,24 +18,30 @@
  * where its layout says. A turn's model moves open ones (`arrange`).
  */
 
-import type { EdgeSide, LayoutNode, RefreshOn, WidgetIcon } from "@agentic-workspace/definition/app-definition.js";
+import type { EdgeSide, LayoutNode, Watch, SurfaceIcon, SurfaceMode } from "@agentic-workspace/definition/app-definition.js";
 import {
   checkPanelAt, checkPanelSize, checkPanes, sharedPaneAt, describeContainers, describeLayout, edgeOf, edgesOf, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
   resizedPanel, sameLayout, withEdgeState, withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
-export { REFRESH_ON, type RefreshOn } from "@agentic-workspace/definition/app-definition.js";
+export { WATCH, type Watch } from "@agentic-workspace/definition/app-definition.js";
 
-export interface WorkspacePanel<S> {
+/**
+ * A panel: a surface set out in the workspace under its key, drawn in a view of its own; a live one is asked again on what
+ * it watches.
+ */
+export interface Panel<S> {
   readonly key: string;
   /** Said by the Host, on the panel's tab. */
   readonly title: string;
+  /** The answer's it shows (`ConversationSurface.mode`): a slice the user set out stays as it was drawn. */
+  readonly mode: SurfaceMode;
   readonly view: S;
   /** The answer it shows: its surface's id in the chat. */
   readonly from: string;
   /** The id of the surface its view draws, its own: never a chat answer's, so a click names the panel. */
-  readonly surface: string;
+  readonly surfaceId: string;
   /**
    * The answer its view was drawn from, whose Express it draws and at whose results' paths it holds data: `from`, or an
    * earlier answer on its key with the same Express when only the data changed since (`surface-panels.ts`).
@@ -43,21 +49,21 @@ export interface WorkspacePanel<S> {
   readonly drawn: string;
   /** The results it shows now, in the order its surface binds them. */
   readonly shows: readonly string[];
-  /** Asked again when these layers' filters change, or the view (`place.refreshOn`). */
-  readonly refreshes?: { readonly on: readonly RefreshOn[]; readonly layers: readonly string[] };
+  /** Asked again when these layers' filters change, or the view (`place.watch`). */
+  readonly watching?: { readonly on: readonly Watch[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
-  /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its widget's, or the Host's pick. */
-  readonly icon?: WidgetIcon;
+  /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its saved surface's, or the Host's pick. */
+  readonly icon?: SurfaceIcon;
   /** Which edge of the map it first goes to, as the Host chose for what it shows (wide things below). Right when absent. */
   readonly edge?: "bottom";
 }
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
-export type ClosedPanel = Pick<WorkspacePanel<unknown>, "key" | "title" | "shows">;
+export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows">;
 
 export interface WorkspaceState<S> {
-  readonly panels: readonly WorkspacePanel<S>[];
+  readonly panels: readonly Panel<S>[];
   /** Closed by the user since last placed, latest first. */
   readonly closed: readonly ClosedPanel[];
   /**
@@ -86,11 +92,11 @@ export interface Workspace<S> {
   getState(): WorkspaceState<S>;
   subscribe(listener: () => void): () => void;
   /** Shows `panel` under its key, replacing what the key showed: where `at` says, or a new one where the Host puts it. */
-  place(panel: WorkspacePanel<S>, at?: PanelAt): void;
+  place(panel: Panel<S>, at?: PanelAt): void;
   /** Moves open panels, in order; throws what to fix, naming what is open, and moves none then. */
   arrange(moves: readonly unknown[]): LayoutNode | undefined;
-  /** Shows `panels` at once, set out around the map as `layout` says: an app's widgets as it opens. */
-  open(panels: readonly WorkspacePanel<S>[], layout: LayoutNode): void;
+  /** Shows `panels` at once, set out around the map as `layout` says: an app's surfaces as it opens. */
+  open(panels: readonly Panel<S>[], layout: LayoutNode): void;
   /**
    * The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it.
    * By hand, what is put where it is by the hand is the panels `dragged`, and those whose own size the hand changed.
@@ -106,26 +112,26 @@ export interface Workspace<S> {
    */
   edge(side: EdgeSide, change: { readonly shown?: string; readonly collapsed?: boolean }): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
-  refreshed(key: string, changes: Pick<WorkspacePanel<S>, "shows" | "note">): void;
+  refreshed(key: string, changes: Pick<Panel<S>, "shows" | "note">): void;
   close(key: string): void;
-  /** Takes panels away that the conversation no longer has, as the app's widgets changed: not closed by the user. */
+  /** Takes panels away that the conversation no longer has, as the app's surfaces changed: not closed by the user. */
   drop(keys: readonly string[]): void;
   /** Closes every panel, for a new conversation. */
   clear(): void;
 }
 
 /** `layout` with a new panel on `key` where the Host puts it (`withNewPanel`), beside the panels on its edge. */
-function placedNew(layout: LayoutNode | undefined, key: string, edge: WorkspacePanel<unknown>["edge"], open: readonly WorkspacePanel<unknown>[], focus: string | undefined): LayoutNode | undefined {
+function placedNew(layout: LayoutNode | undefined, key: string, edge: Panel<unknown>["edge"], open: readonly Panel<unknown>[], focus: string | undefined): LayoutNode | undefined {
   return withNewPanel(layout, key, edge, open.filter((each) => each.edge === edge).map((each) => each.key), focus);
 }
 
 /** `layout` with a panel on `key` where `at` says, moved there when it is open; else, when new, where the Host puts it. */
-function placedAt(state: WorkspaceState<unknown>, key: string, edge: WorkspacePanel<unknown>["edge"], at: PanelAt | undefined): LayoutNode | undefined {
+function placedAt(state: WorkspaceState<unknown>, key: string, edge: Panel<unknown>["edge"], at: PanelAt | undefined): LayoutNode | undefined {
   const open = layoutKeys(state.layout).includes(key);
   // A part `at` names that closed meanwhile places it as any new panel.
   const usable = usableAt(state.layout, at, key);
   if (open) return usable ? movedPanel(state.layout, key, usable) : state.layout;
-  const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as WorkspacePanel<unknown>];
+  const others = [...state.panels.filter((each) => each.key !== key), { key, edge } as Panel<unknown>];
   return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, state.focus?.key);
 }
 
@@ -295,10 +301,10 @@ const CLOSED_TOLD = 5;
 
 /** The workspace as a turn is told it: what each panel is and shows, where it sits, and what the user moved. */
 export function describeWorkspace(state: WorkspaceState<unknown>): string {
-  const line = (panel: ClosedPanel & Pick<WorkspacePanel<unknown>, "refreshes">) =>
+  const line = (panel: ClosedPanel & Pick<Panel<unknown>, "watching">) =>
     `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
-    + (panel.refreshes?.on.includes("filter") ? `, asked again when the filter of ${panel.refreshes.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
-    + (panel.refreshes?.on.includes("view") ? ", asked again when the view moves" : "");
+    + (panel.watching?.on.includes("layerFilter") ? `, asked again when the filter of ${panel.watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
+    + (panel.watching?.on.includes("view") ? ", asked again when the view moves" : "");
   return [
     state.panels.length
       ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")

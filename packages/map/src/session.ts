@@ -154,7 +154,7 @@ export interface MapSessionHooks {
   onValues?(read: ValuesRead): void;
   /** A filter the model set keeps conditions of earlier questions; a query's are its result's `kept`. */
   onKept?(kept: readonly KeptCondition[]): void;
-  /** While a change to a source asks a query of it, the query it replaces. */
+  /** While a change to a surface asks a query of it, the query it replaces. */
   replacing?(): Replacing | undefined;
 }
 
@@ -176,7 +176,7 @@ export interface MapSession {
   tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
   /**
    * Runs a click. `stay`: a zoom selects its features and leaves the view where
-   * it is, for a click from something that follows the view.
+   * it is, for a click from something that watches the view.
    */
   act(name: MapActionName, args: Record<string, unknown>, options?: { readonly stay?: boolean }): Promise<ActionOutcome>;
   /** The map as a turn should know it: the view, the filters, what is highlighted, the results so far. */
@@ -188,7 +188,7 @@ export interface MapSession {
    * a refusal or a failure is thrown.
    */
   requery(id: string): Promise<MapResult>;
-  /** What a query was called with, for the app to keep how a result is made (a `Widget`). */
+  /** What a query was called with, for the app to keep how a result is made (a `Surface`). */
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
    * Runs a query the app kept, as the model would call it, as a new result;
@@ -579,7 +579,7 @@ export interface MapSessionOptions {
   readonly describeFirst?: readonly string[];
   /**
    * The map is someone else's to move, and what is asked is asked again later with nothing of this session (the builder
-   * drafting a widget beside the Design view): queries neither highlight nor zoom, the user's clicks select nothing, actions
+   * drafting a surface beside the Design view): queries neither highlight nor zoom, the user's clicks select nothing, actions
    * are refused, and only the tools `OFFERED_STILL` names are offered.
    */
   readonly still?: boolean;
@@ -1005,8 +1005,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
    * clause an earlier question's where clause already had. A result the app
    * opened is no one's question: named by handle it is still kept, as the
    * app's; retyped, its where clause is never the source. A change's query
-   * (`replacing`) names only its source's own queries, and what it shares
-   * with the query it replaces is the source's own: kept from that query's
+   * (`replacing`) names only its surface's own data, and what it shares
+   * with the query it replaces is the surface's own: kept from that query's
    * question if it was one, never matched to another.
    */
   function keptFrom(earlier: Earlier, args: Record<string, unknown>, asked: string | undefined, handle: string | undefined, replacing?: Replacing): KeptCondition[] {
@@ -1556,7 +1556,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return { text: `Opened the ${name} in the map's corner${was ? `, closing the ${CORNER_TOOL_TEXT[was]}` : ""}.` };
   }
 
-  /** `stay`: the features are selected and the view does not move, for a click from what follows the view. */
+  /** `stay`: the features are selected and the view does not move, for a click from what watches the view. */
   async function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
     const placeId = optionalString(args, "place");
     if (placeId !== undefined) {

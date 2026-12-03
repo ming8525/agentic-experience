@@ -35,3 +35,5 @@
 | [待评估问题](open-issues.zh.md) | 代码与已决定设计之间的差距 |
 
 术语对照：Host = 我们的代码（页面、session、检查）；模型 = LLM；dock / sidebar / launcher 是产品名，代码与存储格式里仍叫 `pane` / `edges` / `controllers`。
+
+2026-12-03 起，回答、面板和 widget 统一为 `Surface`：widget 改称 saved surface（`SavedSurface`，存于 `surfaces`），source 改称 surface，`queries`/`args` 改为 `data`/`query`，`follows` 和 `place.refreshOn` 改为 `watch`，`"filter"` 改为 `"layerFilter"`，source kernel 改称 surface kernel（`surface-kernel.ts`），widget agent 改称 author agent。技术各页仍用改名前的名字。

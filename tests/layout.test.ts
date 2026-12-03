@@ -1,19 +1,19 @@
 /**
  * An app's layout is its own, not the layout library's: set out for dockview
- * with the widgets that opened, fitted to the pixels it has, read back from it
- * keeping only the app's widgets, in whole percents, and changed with no screen
+ * with the surfaces that opened, fitted to the pixels it has, read back from it
+ * keeping only the app's surfaces, in whole percents, and changed with no screen
  * at all.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { checkLayout, distinctIcons, MAX_OPEN_WIDGETS, parseDefinition, WIDGET_ICONS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, checkSides, controllerKeys, mapSideOf, gridKeys, movedPanel, PANE_RAIL, withOffGrid, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, widgetAdded, widgetPutBack, widgetReplaced, widgetsKept, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkLayout, distinctIcons, MAX_OPEN_SURFACES, parseDefinition, SURFACE_ICONS, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import { checkPanelAt, checkSides, controllerKeys, mapSideOf, gridKeys, movedPanel, PANE_RAIL, withOffGrid, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
-import { createWorkspace, describeWorkspace, type WorkspacePanel } from "@agentic-workspace/runtime/ui/workspace.js";
+import { createWorkspace, describeWorkspace, type Panel } from "@agentic-workspace/runtime/ui/workspace.js";
 
-test("a layout is set out with the widgets that opened, fitted to the workspace's pixels, read back as the app's widgets only in whole percents, and changed with no screen", () => {
+test("a layout is set out with the surfaces that opened, fitted to the workspace's pixels, read back as the app's surfaces only in whole percents, and changed with no screen", () => {
   const layout: LayoutNode = { split: "row", parts: [
     { map: true, share: 60 },
     { split: "column", share: 40, parts: [{ tabs: ["types", "gone"], share: 50 }, { tabs: ["recent"], share: 50 }] },
@@ -49,7 +49,7 @@ test("a layout is set out with the widgets that opened, fitted to the workspace'
   // A fold is only how it is drawn: the workspace keeps its layout, tells a turn both, and, once there is room, draws it
   // as it is again and tells only it.
   const room = createWorkspace<{ dispose(): void }>();
-  room.open(["b1", "b2", "r"].map((key) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>), crowded);
+  room.open(["b1", "b2", "r"].map((key) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>), crowded);
   room.drew(fittedLayout(crowded, narrow));
   assert.equal(describeLayout(room.getState().layout), describeLayout(crowded));
   assert.deepEqual(foldedKeys(room.getState().layout, room.getState().drawn), ["b1", "b2"]);
@@ -62,7 +62,7 @@ test("a layout is set out with the widgets that opened, fitted to the workspace'
   const tiny = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), { width: 400, height: 700 })!;
   assert.ok(tiny.panels["map"]!.minimumWidth! + tiny.panels["r"]!.minimumWidth! <= 400, "the least sizes never ask for more than the workspace has");
 
-  // The author widened the map; a panel set out beside the widgets that is not a widget is not the app's,
+  // The author widened the map; a panel set out beside the surfaces that is not a surface is not the app's,
   // and its room goes to its neighbours.
   const arranged = structuredClone(laid);
   const [map, column] = arranged.grid.root.data as { size: number; data: unknown[] }[];
@@ -73,7 +73,7 @@ test("a layout is set out with the widgets that opened, fitted to the workspace'
     { map: true, share: 65 },
     { split: "column", share: 35, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["recent"], share: 50 }] },
   ] });
-  assert.deepEqual(checkLayout(read, ["types", "recent"].map((key) => ({ key }) as Widget)), read, "what is read back is what an app keeps");
+  assert.deepEqual(checkLayout(read, ["types", "recent"].map((key) => ({ key }) as SavedSurface)), read, "what is read back is what an app keeps");
   assert.ok(sameLayout(read, { ...read!, parts: [{ map: true, share: 64 }, { ...read!.parts[1]!, share: 36 } as LayoutNode] } as LayoutNode), "a pixel's rounding is no change");
 
   // A split left with one part is that part; one split as its parent joins it; shares round to whole percents.
@@ -82,25 +82,25 @@ test("a layout is set out with the widgets that opened, fitted to the workspace'
     { split: "column", share: 1, parts: [{ split: "row", share: 1, parts: [{ tabs: ["a"], share: 1 }, { tabs: ["b"], share: 1 }] }] },
   ] }), { split: "row", parts: [{ map: true, share: 67 }, { tabs: ["a"], share: 17 }, { tabs: ["b"], share: 16 }] });
 
-  // A new widget goes where a new panel goes, a wide one below the map, or where it is asked; put back the same way;
+  // A new surface goes where a new panel goes, a wide one below the map, or where it is asked; put back the same way;
   // with none left, there is no layout.
-  const wide = { wide: (each: Widget) => each.key === "t" };
-  const one = widgetAdded({ widgets: [], layout: undefined }, { key: "a" } as Widget, wide);
+  const wide = { wide: (each: SavedSurface) => each.key === "t" };
+  const one = surfaceAdded({ surfaces: [], layout: undefined }, { key: "a" } as SavedSurface, wide);
   assert.deepEqual(one.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], share: 40 }] });
-  const three = widgetAdded(widgetAdded(one, { key: "b" } as Widget, wide), { key: "t" } as Widget, wide);
+  const three = surfaceAdded(surfaceAdded(one, { key: "b" } as SavedSurface, wide), { key: "t" } as SavedSurface, wide);
   assert.equal(describeLayout(three.layout), 'row(column(map 65%, "t" 35%) 60%, column("a" 50%, "b" 50%) 40%)');
-  assert.equal(describeLayout(widgetAdded(one, { key: "b" } as Widget, { at: { tabWith: "a" } }).layout), 'row(map 60%, tabs("a", "b") 40%)');
-  assert.equal(describeLayout(widgetPutBack({ widgets: three.widgets, layout: normalLayout(three.layout, (key) => key !== "t") }, "t", wide)), describeLayout(three.layout));
+  assert.equal(describeLayout(surfaceAdded(one, { key: "b" } as SavedSurface, { at: { tabWith: "a" } }).layout), 'row(map 60%, tabs("a", "b") 40%)');
+  assert.equal(describeLayout(surfacePutBack({ surfaces: three.surfaces, layout: normalLayout(three.layout, (key) => key !== "t") }, "t", wide)), describeLayout(three.layout));
   assert.equal(normalLayout(three.layout, (key) => key === "t" ? false : key !== "a" && key !== "b"), undefined);
 
-  // Widgets are written with their layout: a new one under a key of its own, opening with the app; one replaced
+  // Surfaces are written with their layout: a new one under a key of its own, opening with the app; one replaced
   // where it was; the rest kept, the layout without the others.
-  const widget = (key: string, title = key) => ({ key, title }) as Widget;
-  const added = widgetAdded(widgetAdded({ widgets: [], layout: undefined }, widget("a")), widget("a", "again"));
-  assert.deepEqual([added.widget.key, added.widgets.map(({ key }) => key), layoutKeys(added.layout)], ["a-2", ["a", "a-2"], ["a", "a-2"]]);
-  const replaced = widgetReplaced(added, widget("a", "changed"));
-  assert.deepEqual([replaced.widgets.map(({ title }) => title), replaced.layout], [["changed", "again"], added.layout]);
-  assert.deepEqual(widgetsKept(added, (key) => key === "a-2"), { widgets: [added.widgets[1]], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a-2"], share: 40 }] } });
+  const surface = (key: string, title = key) => ({ key, title }) as SavedSurface;
+  const added = surfaceAdded(surfaceAdded({ surfaces: [], layout: undefined }, surface("a")), surface("a", "again"));
+  assert.deepEqual([added.surface.key, added.surfaces.map(({ key }) => key), layoutKeys(added.layout)], ["a-2", ["a", "a-2"], ["a", "a-2"]]);
+  const replaced = surfaceReplaced(added, surface("a", "changed"));
+  assert.deepEqual([replaced.surfaces.map(({ title }) => title), replaced.layout], [["changed", "again"], added.layout]);
+  assert.deepEqual(surfacesKept(added, (key) => key === "a-2"), { surfaces: [added.surfaces[1]], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a-2"], share: 40 }] } });
 });
 
 test("a panel is set out off any side of the map or of a panel, or as a tab beside one; the workspace holds where each panel sits, the Host splits before it tabs, the model's moves are checked and made all or none, and a turn is told the arrangement and, until the model moves them, what the user's hand put where it is", () => {
@@ -123,7 +123,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.throws(() => resizedPanel({ split: "column", parts: [{ map: true, share: 65 }, { tabs: ["a"], share: 35 }] }, "a", { width: 30 }), /"a" already takes the workspace's whole width: no row sets it beside another part\./);
 
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string, edge?: "bottom") => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [], ...(edge ? { edge } : {}) }) as WorkspacePanel<{ dispose(): void }>;
+  const panel = (key: string, edge?: "bottom") => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [], ...(edge ? { edge } : {}) }) as Panel<{ dispose(): void }>;
   room.place(panel("a"));
   room.place(panel("b"));
   room.place(panel("t", "bottom"));
@@ -172,43 +172,43 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
 });
 
 test("a pane shares one area among its panels, showing one; a controller on a map corner takes no room; both are checked as saved, named to a turn, set out with dockview drawing only what takes room, and hold a key the workspace can replace", () => {
-  const widgets = ["a", "b", "c", "d", "e"].map((key) => ({ key }) as Widget);
+  const surfaces = ["a", "b", "c", "d", "e"].map((key) => ({ key }) as SavedSurface);
   const layout: LayoutNode = { split: "row", parts: [
     { map: true, share: 65, controllers: [{ corner: "top-left", keys: ["d", "e"] }] },
     { tabs: ["a", "b", "c"], pane: { shown: "b" }, share: 35 },
   ] };
-  assert.deepEqual(checkLayout(layout, widgets), layout);
-  // The map alone with a controller is a layout: every widget is out, and none takes room.
+  assert.deepEqual(checkLayout(layout, surfaces), layout);
+  // The map alone with a controller is a layout: every surface is out, and none takes room.
   const onMap: LayoutNode = { map: true, controllers: [{ corner: "bottom-right", keys: ["a"] }] };
-  assert.deepEqual(checkLayout(onMap, widgets), onMap);
-  const refused = (value: unknown) => { try { checkLayout(value, widgets); return ""; } catch (error) { return (error as Error).message; } };
+  assert.deepEqual(checkLayout(onMap, surfaces), onMap);
+  const refused = (value: unknown) => { try { checkLayout(value, surfaces); return ""; } catch (error) { return (error as Error).message; } };
   assert.equal(refused({ ...layout, parts: [layout.parts[0], { tabs: ["a", "b"], pane: { shown: "c" }, share: 35 }] }), 'layout.parts[1].pane must be {shown}, one of its tabs: "a", "b".');
   assert.equal(refused({ map: true, controllers: [{ corner: "middle", keys: ["a"] }] }), "layout.controllers[0].corner must be one of top-left, top-right, bottom-center, bottom-left, bottom-right.");
   assert.equal(refused({ map: true, controllers: [{ corner: "top-left", keys: ["a"] }, { corner: "top-left", keys: ["b"] }] }), "layout.controllers has the corner top-left more than once.");
-  assert.equal(refused({ map: true, controllers: [{ corner: "top-left", keys: [] }] }), "layout.controllers[0].keys must list at least one widget's key.");
+  assert.equal(refused({ map: true, controllers: [{ corner: "top-left", keys: [] }] }), "layout.controllers[0].keys must list at least one surface's key.");
   assert.equal(refused({ ...layout, parts: [{ map: true, share: 65, controllers: [{ corner: "top-left", keys: ["a"] }] }, layout.parts[1]] }), 'layout names "a" more than once.');
-  assert.equal(refused({ map: true }), "layout must set out at least one widget: split from the map, in a launcher on it, or in a sidebar.");
+  assert.equal(refused({ map: true }), "layout must set out at least one surface: split from the map, in a launcher on it, or in a sidebar.");
 
-  // A widget's icon is the Host's set: one outside it is refused with the set; none is the Host's to pick.
+  // A surface's icon is the Host's set: one outside it is refused with the set; none is the Host's to pick.
   const definition = (icon: unknown) => parseDefinition({
     map: { portal: "https://example.com/portal", itemId: "0123456789abcdef0123456789abcdef" }, intent: "Cases.",
-    widgets: [{ key: "a", title: "A", purpose: "Cases by type.", queries: [{ id: "r1", args: { layer: "l" } }], ui: "root = Text(\"A\")", ...(icon === undefined ? {} : { icon }) }],
+    surfaces: [{ key: "a", title: "A", purpose: "Cases by type.", mode: "live", data: [{ id: "r1", query: { layer: "l" } }], ui: "root = Text(\"A\")", ...(icon === undefined ? {} : { icon }) }],
     layout: { map: true, controllers: [{ corner: "top-right", keys: ["a"] }] },
   });
-  assert.equal(definition("chart").widgets![0]!.icon, "chart");
+  assert.equal(definition("chart").surfaces![0]!.icon, "chart");
   // Drawn together, no two look alike: a repeat takes an unused icon near its own; one with none, the Host's pick.
   assert.deepEqual(distinctIcons(["chart", "chart", undefined, "stat", "trend"]), ["chart", "share", "stat", "gauge", "trend"]);
-  assert.equal(definition(undefined).widgets![0]!.icon, undefined);
-  assert.throws(() => definition("rocket"), new RegExp(`widgets\\[0\\]\\.icon "rocket" is not one of the icons: ${WIDGET_ICONS.join(", ")}; or leave it out\\.`));
+  assert.equal(definition(undefined).surfaces![0]!.icon, undefined);
+  assert.throws(() => definition("rocket"), new RegExp(`surfaces\\[0\\]\\.icon "rocket" is not one of the icons: ${SURFACE_ICONS.join(", ")}; or leave it out\\.`));
 
   // Keys: all it opens, those taking room, those in controllers.
   assert.deepEqual([layoutKeys(layout), gridKeys(layout), controllerKeys(layout)], [["d", "e", "a", "b", "c"], ["a", "b", "c"], ["d", "e"]]);
   // Named to a turn, with what each is.
   assert.equal(describeLayout(layout), 'row(map 65% with launcher top-left("d", "e"), dock("a", "b", "c"; showing "b") 35%)');
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>;
+  const panel = (key: string) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>;
   room.open(["a", "b", "c", "d", "e"].map(panel), layout);
-  assert.deepEqual(room.getState().layout, layout, "a controller's widgets open with the app");
+  assert.deepEqual(room.getState().layout, layout, "a controller's surfaces open with the app");
   assert.match(describeWorkspace(room.getState()), /dock\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map\. A launcher is a row of icons on a corner of the map or at its bottom center, taking no room/);
 
   // Dockview draws the parts that take room: a pane as a group with no tabs showing its shown key; no controller panel.
@@ -266,11 +266,11 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   assert.equal(refused({ split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] }), 'layout has "a" alone in a dock: a dock holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to'
     + ' two or more panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel\'s group a dock with it. Or put an'
     + ' open one with it ({tabWith: "a"}), or leave pane out.');
-  // An app opens with at most MAX_OPEN_WIDGETS, the limit named; more may be on demand.
-  const many = Array.from({ length: MAX_OPEN_WIDGETS + 1 }, (_, i) => ({ key: `w${i}`, title: `W${i}`, purpose: "p", queries: [{ id: "r1", args: { layer: "l" } }], ui: "root = Text(\"A\")" }));
-  const opening = (count: number): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs: many.slice(0, count).map((widget) => widget.key), share: 40 }] });
-  assert.deepEqual(checkLayout(opening(MAX_OPEN_WIDGETS), many), opening(MAX_OPEN_WIDGETS));
-  assert.throws(() => checkLayout(opening(MAX_OPEN_WIDGETS + 1), many), new RegExp(`layout: the app would open with ${MAX_OPEN_WIDGETS + 1} widgets; it opens with at most ${MAX_OPEN_WIDGETS}\\.`));
+  // An app opens with at most MAX_OPEN_SURFACES, the limit named; more may be on demand.
+  const many = Array.from({ length: MAX_OPEN_SURFACES + 1 }, (_, i) => ({ key: `w${i}`, title: `W${i}`, purpose: "p", mode: "live" as const, data: [{ id: "r1", query: { layer: "l" } }], ui: "root = Text(\"A\")" }));
+  const opening = (count: number): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs: many.slice(0, count).map((surface) => surface.key), share: 40 }] });
+  assert.deepEqual(checkLayout(opening(MAX_OPEN_SURFACES), many), opening(MAX_OPEN_SURFACES));
+  assert.throws(() => checkLayout(opening(MAX_OPEN_SURFACES + 1), many), new RegExp(`layout: the app would open with ${MAX_OPEN_SURFACES + 1} surfaces; it opens with at most ${MAX_OPEN_SURFACES}\\.`));
   const two = createWorkspace<{ dispose(): void }>();
   two.open(["a", "b"].map(panel), { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a", "b"], pane: { shown: "a" }, share: 40 }] });
   assert.throws(() => two.arrange([{ panel: "b", at: { side: "bottom", of: "a", pane: true } }]), /The arrangement has "b" alone in a dock: a dock holds two panels or more/);
@@ -288,16 +288,16 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
 });
 
 test("an edge pane runs the app's full height, one a side, and may hold one panel; how it opens is saved, while the user's hand on its rail is told to the next turn and never saved; a controller may sit at the map's bottom center", () => {
-  const widgets = ["a", "b", "c", "d"].map((key) => ({ key }) as Widget);
-  const refused = (value: unknown) => { try { checkLayout(value, widgets); return ""; } catch (error) { return (error as Error).message; } };
+  const surfaces = ["a", "b", "c", "d"].map((key) => ({ key }) as SavedSurface);
+  const refused = (value: unknown) => { try { checkLayout(value, surfaces); return ""; } catch (error) { return (error as Error).message; } };
   // One panel is an edge pane; a second at the same side joins it, shown; the other side is a pane of its own.
   const left = withPanel(undefined, "a", { edge: "left" });
   assert.deepEqual(left, { map: true, edges: [{ side: "left", keys: ["a"], shown: "a" }] });
-  assert.deepEqual(checkLayout(left, widgets), left);
+  assert.deepEqual(checkLayout(left, surfaces), left);
   const both = withPanel(withPanel(withPanel(left, "b", { edge: "left", collapsed: true }), "c", { edge: "right" }), "d", { side: "right", of: "map", share: 40 });
   assert.equal(describeLayout(both), 'left sidebar("a", "b"; showing "b"; collapsed) | row(map 60%, "d" 40%) | right sidebar("c"; showing "c"; expanded)');
   // Saved as it opens: collapsed or not, the panel it shows; refused with two on one side, or showing what it lacks.
-  assert.deepEqual(checkLayout(both, widgets), both);
+  assert.deepEqual(checkLayout(both, surfaces), both);
   const edges = [{ side: "left", keys: ["a"], shown: "a" }, { side: "left", keys: ["b"], shown: "b" }];
   assert.equal(refused({ map: true, edges }), "layout.edges has a sidebar on the left more than once: one sidebar a side.");
   assert.equal(refused({ map: true, edges: [{ side: "left", keys: ["a"], shown: "b" }] }), 'layout.edges[0].shown must be one of its keys: "a".');
@@ -324,9 +324,9 @@ test("an edge pane runs the app's full height, one a side, and may hold one pane
   assert.doesNotThrow(() => checkSides(withPanel(docked("bottom"), "b", { edge: "right" })));
   const shared = withPanel(docked("right"), "b", { edge: "right" });
   assert.throws(() => checkSides(shared), /^Error: layout has a dock \("c", "d"\) right of the map and the right sidebar \("b"\): one set of icons a side\. Put them in one sidebar \(\{edge: "right"\}\), or the dock on the left of the map or below it, or the sidebar on the left \(\{edge: "left"\}\)\.$/);
-  assert.deepEqual(checkLayout(shared, widgets), shared);
+  assert.deepEqual(checkLayout(shared, surfaces), shared);
   const sides = createWorkspace<{ dispose(): void }>();
-  sides.open(["a", "b", "c", "d"].map((key) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>), withPanel(docked("right"), "b", { side: "bottom", of: "map", share: 30 })!);
+  sides.open(["a", "b", "c", "d"].map((key) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>), withPanel(docked("right"), "b", { side: "bottom", of: "map", share: 30 })!);
   const before = sides.getState().layout;
   assert.throws(() => sides.arrange([{ panel: "a", at: { edge: "right" } }]), /The arrangement has a dock \("c", "d"\) right of the map and the right sidebar \("a"\)/);
   assert.equal(sides.getState().layout, before, "all or none");
@@ -334,7 +334,7 @@ test("an edge pane runs the app's full height, one a side, and may hold one pane
   // In a conversation: the user's hand on a rail shows another panel, or collapses or expands the pane; what it folds is
   // told to the next turn until the model places into or opens that pane.
   const room = createWorkspace<{ dispose(): void }>();
-  const panel = (key: string) => ({ key, title: key, view: { dispose() {} }, from: key, surface: key, drawn: key, shows: [] }) as WorkspacePanel<{ dispose(): void }>;
+  const panel = (key: string) => ({ key, title: key, mode: "live", view: { dispose() {} }, from: key, surfaceId: key, drawn: key, shows: [] }) as Panel<{ dispose(): void }>;
   room.open(["a", "b", "c", "d"].map(panel), both!);
   room.edge("left", { shown: "a" });
   assert.match(describeLayout(room.getState().layout), /^left sidebar\("a", "b"; showing "a"; expanded\)/, "a click on another icon shows it, expanding the pane");
@@ -354,6 +354,6 @@ test("an edge pane runs the app's full height, one a side, and may hold one pane
   // A controller may sit at the map's bottom center.
   assert.deepEqual(checkPanelAt({ controller: "bottom-center" }, both, "x", "at"), { controller: "bottom-center" });
   const centered: LayoutNode = { map: true, controllers: [{ corner: "bottom-center", keys: ["a"] }] };
-  assert.deepEqual(checkLayout(centered, widgets), centered);
+  assert.deepEqual(checkLayout(centered, surfaces), centered);
   assert.equal(describeLayout(centered), 'map with launcher bottom-center("a")');
 });

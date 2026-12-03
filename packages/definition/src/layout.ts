@@ -1,56 +1,56 @@
 /**
- * Layouts (`LayoutNode`) worked with no screen: the widgets one opens, one
+ * Layouts (`LayoutNode`) worked with no screen: the surfaces one opens, one
  * added beside the map or taken out, and any arrangement — read off a screen,
  * where shares are sizes, or left with a part gone — brought to the form an
- * app keeps (`normalLayout`), which `checkLayout` accepts. An app's widgets
- * and its layout are written together (`WidgetsAndLayout`): a layout names only
- * widgets the app has.
+ * app keeps (`normalLayout`), which `checkLayout` accepts. An app's surfaces
+ * and its layout are written together (`SurfacesAndLayout`): a layout names only
+ * surfaces the app has.
  */
 
 import {
   AppDefinitionError, EDGE_SIDES, MAP_CORNERS, NEW_PANE, type EdgeSide, type LayoutController, type LayoutEdgePane, type LayoutMap, type LayoutNode, type LayoutSplit, type LayoutTabs,
-  type MapCorner, type Widget,
+  type MapCorner, type SavedSurface,
 } from "./app-definition.js";
 
-/** An app's widgets and where the ones it opens with go. */
-export interface WidgetsAndLayout {
-  readonly widgets: readonly Widget[];
+/** An app's surfaces and where the ones it opens with go. */
+export interface SurfacesAndLayout {
+  readonly surfaces: readonly SavedSurface[];
   readonly layout: LayoutNode | undefined;
 }
 
-/** Where a new widget goes: where `at` says, else as a new panel goes (`withNewPanel`), something wide (`wide`) below the map. */
-export interface WidgetPlacing {
+/** Where a new surface goes: where `at` says, else as a new panel goes (`withNewPanel`), something wide (`wide`) below the map. */
+export interface SurfacePlacing {
   readonly at?: PanelAt;
-  readonly wide?: (widget: Widget) => boolean;
+  readonly wide?: (surface: SavedSurface) => boolean;
 }
 
-/** With a new widget, under a key of its own (`-2`, `-3`… after one taken), opening with the app where `placing` puts it. */
-export function widgetAdded({ widgets, layout }: WidgetsAndLayout, widget: Widget, placing: WidgetPlacing = {}): WidgetsAndLayout & { readonly widget: Widget } {
-  let added = widget;
-  for (let n = 2; widgets.some((each) => each.key === added.key); n++) added = { ...widget, key: `${widget.key}-${n}` };
-  return { widgets: [...widgets, added], layout: placedWidget(widgets, layout, added, placing), widget: added };
+/** With a new surface, under a key of its own (`-2`, `-3`… after one taken), opening with the app where `placing` puts it. */
+export function surfaceAdded({ surfaces, layout }: SurfacesAndLayout, surface: SavedSurface, placing: SurfacePlacing = {}): SurfacesAndLayout & { readonly surface: SavedSurface } {
+  let added = surface;
+  for (let n = 2; surfaces.some((each) => each.key === added.key); n++) added = { ...surface, key: `${surface.key}-${n}` };
+  return { surfaces: [...surfaces, added], layout: placedSurface(surfaces, layout, added, placing), surface: added };
 }
 
-/** The layout with the app's widget `key`, on demand, opening with the app again where `placing` puts it. */
-export function widgetPutBack({ widgets, layout }: WidgetsAndLayout, key: string, placing: WidgetPlacing = {}): LayoutNode | undefined {
-  const widget = widgets.find((each) => each.key === key);
-  return widget ? placedWidget(widgets, layout, widget, placing) : layout;
+/** The layout with the app's surface `key`, on demand, opening with the app again where `placing` puts it. */
+export function surfacePutBack({ surfaces, layout }: SurfacesAndLayout, key: string, placing: SurfacePlacing = {}): LayoutNode | undefined {
+  const surface = surfaces.find((each) => each.key === key);
+  return surface ? placedSurface(surfaces, layout, surface, placing) : layout;
 }
 
-function placedWidget(widgets: readonly Widget[], layout: LayoutNode | undefined, widget: Widget, placing: WidgetPlacing): LayoutNode | undefined {
-  const edge = (each: Widget) => (placing.wide?.(each) ? "bottom" as const : undefined);
-  const onEdge = widgets.filter((each) => edge(each) === edge(widget)).map((each) => each.key);
-  return (placing.at && withPanel(layout, widget.key, placing.at)) ?? withNewPanel(layout, widget.key, edge(widget), onEdge);
+function placedSurface(surfaces: readonly SavedSurface[], layout: LayoutNode | undefined, surface: SavedSurface, placing: SurfacePlacing): LayoutNode | undefined {
+  const edge = (each: SavedSurface) => (placing.wide?.(each) ? "bottom" as const : undefined);
+  const onEdge = surfaces.filter((each) => edge(each) === edge(surface)).map((each) => each.key);
+  return (placing.at && withPanel(layout, surface.key, placing.at)) ?? withNewPanel(layout, surface.key, edge(surface), onEdge);
 }
 
-/** With the widget of the same key replaced, where it was. */
-export function widgetReplaced({ widgets, layout }: WidgetsAndLayout, widget: Widget): WidgetsAndLayout {
-  return { widgets: widgets.map((each) => (each.key === widget.key ? widget : each)), layout };
+/** With the surface of the same key replaced, where it was. */
+export function surfaceReplaced({ surfaces, layout }: SurfacesAndLayout, surface: SavedSurface): SurfacesAndLayout {
+  return { surfaces: surfaces.map((each) => (each.key === surface.key ? surface : each)), layout };
 }
 
-/** Only the widgets `keep` keeps, the layout without the others, in the form an app keeps. */
-export function widgetsKept({ widgets, layout }: WidgetsAndLayout, keep: (key: string) => boolean): WidgetsAndLayout {
-  return { widgets: widgets.filter((widget) => keep(widget.key)), layout: normalLayout(layout, keep) };
+/** Only the surfaces `keep` keeps, the layout without the others, in the form an app keeps. */
+export function surfacesKept({ surfaces, layout }: SurfacesAndLayout, keep: (key: string) => boolean): SurfacesAndLayout {
+  return { surfaces: surfaces.filter((surface) => keep(surface.key)), layout: normalLayout(layout, keep) };
 }
 
 /** The keys a layout opens, in its order: in its parts, in the controllers on its map and in its edge panes. */

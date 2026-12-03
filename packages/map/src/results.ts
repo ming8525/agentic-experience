@@ -42,8 +42,8 @@ export interface KeptCondition {
 }
 
 /**
- * The query a change to a source replaces, while the change's query is asked:
- * its where clause, and the result it made. What the two share is the source's
+ * The query a change to a surface replaces, while the change's query is asked:
+ * its where clause, and the result it made. What the two share is the surface's
  * own, kept from that result's question if it was one, and from nothing else.
  */
 export interface Replacing {
@@ -64,7 +64,7 @@ export interface MapResult {
   /** Conditions it keeps from earlier turns' questions. */
   readonly kept?: readonly KeptCondition[];
   /**
-   * Asked as the app keeps it (a widget opening, or a refresh of what one
+   * Asked as the app keeps it (a surface opening, or a refresh of what one
    * showed), not a question the model asked: its conditions are no earlier
    * question's, so a retyped one is never kept from it.
    */
@@ -120,7 +120,7 @@ export function parseResultPath(path: string): { readonly id: string; readonly p
   return { id, ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
 }
 
-/** The id of the `n`th result, from 1: a store's, and a widget's queries in order. */
+/** The id of the `n`th result, from 1: a store's, and a surface's queries in order. */
 export function resultId(n: number): string {
   return `r${n}`;
 }

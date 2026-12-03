@@ -18,11 +18,11 @@ import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type PanelSource } from "@agentic-workspace/app-agent/map-prompt.js";
+import { buildMapSystemPrompt, buildMapTurnMessage, type PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
 import { answerSendParameters } from "@agentic-workspace/app-agent/map-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { widgetSendParameters } from "@agentic-workspace/app-agent/author-agent.js";
-import { buildWidgetSystemPrompt, buildWidgetTurnMessage } from "@agentic-workspace/app-agent/author-prompt.js";
+import { authorSendParameters } from "@agentic-workspace/app-agent/author-agent.js";
+import { buildAuthorSystemPrompt, buildAuthorTurnMessage } from "@agentic-workspace/app-agent/author-prompt.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [
@@ -48,20 +48,20 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
-  // What a turn is told besides the map and the conversation: a widget to open, a panel to change.
-  const widget = { key: "k", title: "", purpose: "", queries: [{ id: "r1", args: {} }], ui: "" };
-  const panel: PanelSource = { key: "k", title: "", source: { queries: [{ id: "r1", args: {} }], ui: "", follows: ["filter"] }, held: new Map([["r1", "r1"]]) };
+  // What a turn is told besides the map and the conversation: a surface to open, a panel to change.
+  const surface = { key: "k", title: "", purpose: "", mode: "live" as const, data: [{ id: "r1", query: {} }], ui: "" };
+  const panel: PanelSurface = { key: "k", title: "", surface: { mode: "live", data: [{ id: "r1", query: {} }], ui: "", watch: ["layerFilter"] }, held: new Map([["r1", "r1"]]) };
   const read = [
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),
     buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
-    buildMapTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", widgets: { have: [widget] }, panels: [panel] }),
-    JSON.stringify(answerSendParameters(sendUi, [widget], true)),
-    // The widget-authoring agent: its prompt, what each run is told besides the map, and its send_ui.
-    buildWidgetSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
-    buildWidgetTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),
-    JSON.stringify(widgetSendParameters(sendUi)),
+    buildMapTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: { have: [surface] }, panels: [panel] }),
+    JSON.stringify(answerSendParameters(sendUi, [surface], true)),
+    // The author agent: its prompt, what each run is told besides the map, and its send_ui.
+    buildAuthorSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    buildAuthorTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),
+    JSON.stringify(authorSendParameters(sendUi)),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
     sendUi.description,
     JSON.stringify(sendUi.parameters),

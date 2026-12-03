@@ -18,10 +18,10 @@ async function openMap(page: Page, options: StubOptions, catalogs?: string): Pro
   return stubs;
 }
 
-/** The builder's app card, the Host's, folded to one line until opened; a widget's row on it by title, its state under it. */
+/** The builder's app card, the Host's, folded to one line until opened; a surface's row on it by title, its state under it. */
 const appCard = (page: Page) => page.locator('[data-surface="builder-app"]');
 const cardLine = (page: Page) => page.locator(".builder-summary-toggle");
-const cardWidget = (page: Page, title: string) => appCard(page).locator("a2ui-basic-row").filter({ has: page.getByText(title, { exact: true }) }).first();
+const cardSurface = (page: Page, title: string) => appCard(page).locator("a2ui-basic-row").filter({ has: page.getByText(title, { exact: true }) }).first();
 async function openAppCard(page: Page): Promise<void> {
   if (await cardLine(page).getAttribute("aria-expanded") !== "true") await cardLine(page).click();
 }
@@ -446,7 +446,7 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
           place: { key: "types", title: "Cases per type" },
         },
       },
-      { call: "send_ui", args: { change: { panel: "types", queries: { r1: { ...BY_TYPE, description: "Cases with an arrest per type", where: "Arrest = 'TRUE'" } }, title: "With an arrest" }, say: "Only those with an arrest." } },
+      { call: "send_ui", args: { change: { panel: "types", data: [{ id: "r1", query: { ...BY_TYPE, description: "Cases with an arrest per type", where: "Arrest = 'TRUE'" } }], title: "With an arrest" }, say: "Only those with an arrest." } },
     ],
     statistics: (params) => params.get("where")?.includes("Arrest") ? [{ Primary_Ty: "ROBBERY", count: 1 }] : [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -484,7 +484,7 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
             "root = Column([title, chart])",
           ].join("\n"),
           say: "Cases per type, charted.",
-          place: { key: "cases-by-type", title: "Cases per type", refreshOn: ["filter"] },
+          place: { key: "cases-by-type", title: "Cases per type", watch: ["layerFilter"] },
         },
       },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015" } },
@@ -560,7 +560,7 @@ test("a table placed in the workspace goes below the map, scrolls under its head
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a table of what is in view follows the view: a pan asks again once, without the model; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+test("a table of what is in view watches the view: a pan asks again once, without the model; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen.
@@ -571,7 +571,7 @@ test("a table of what is in view follows the view: a pan asks again once, withou
         args: {
           ui: `root = Table(rows=$/results/r1/rows, columns=[{key: "Case_Numbe", label: "Case"}, {key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))`,
           say: "The cases in view.",
-          place: { key: "in-view", title: "Cases in view", refreshOn: ["view"] },
+          place: { key: "in-view", title: "Cases in view", watch: ["view"] },
         },
       },
     ],
@@ -749,38 +749,38 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a widget the author asks the builder for is made by the app's assistant from the instructions only, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
-  const key = "agentic-workspace/app/widgets";
+test("a surface the author asks the builder for is made by the app's assistant from the instructions only, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
+  const key = "agentic-workspace/app/surfaces";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
     model: [
-      { call: "draftWidget", args: { widgets: [{ instructions: "How many cases there are of each type." }] } },
-      // The app's widget-authoring agent: the widget's queries with its surface, in one call.
-      { call: "send_ui", args: { queries: [byType], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } },
-      { call: "draftWidget", args: { widgets: [{ instructions: "The same, fewest first." }] } },
-      { call: "send_ui", args: { queries: [{ ...byType, description: "Cases per type, fewest first" }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", widget: { key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } } },
+      { call: "draftSurface", args: { surfaces: [{ instructions: "How many cases there are of each type." }] } },
+      // The app's author agent: the surface's data with its ui and names, in one call.
+      { call: "send_ui", args: { data: [{ query: byType }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } },
+      { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
+      { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
   await seedCredential(page);
   await page.addInitScript(({ key, map }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
-      id: "widgets", savedAt: new Date().toISOString(), version: 1, definition: { title: "Case desk", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map },
+      id: "surfaces", savedAt: new Date().toISOString(), version: 1, definition: { title: "Case desk", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map },
     }));
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID } });
-  await page.goto("/build?app=widgets");
+  await page.goto("/build?app=surfaces");
   const preview = page.locator(".builder-preview"), builder = page.locator(".builder-conversation");
-  // A widget is made on the open map: until it has loaded, draftWidget refuses.
+  // A surface is made on the open map: until it has loaded, draftSurface refuses.
   await expect(page.getByRole("button", { name: /^Map: / })).toHaveAccessibleName(/^Map: (?!Loading|Could not load|Choose a map)/);
   const ask = builder.getByRole("textbox", { name: "Ask the builder" });
   await ask.fill("Show the cases per type beside the map."); await ask.press("Enter");
-  // The turn ends on the widget written: the app's assistant's sentence and the change's card, with no reply of the builder's.
+  // The turn ends on the surface written: the app's assistant's sentence and the change's card, with no reply of the builder's.
   await expect(builder.getByText("Cases per type, most first.")).toBeVisible();
-  // The app card is one line, so the conversation keeps its room; opened, each widget says how it opens.
-  await expect(cardLine(page)).toContainText("1 widget · 1 starter");
+  // The app card is one line, so the conversation keeps its room; opened, each surface says how it opens.
+  await expect(cardLine(page)).toContainText("1 surface · 1 starter");
   await expect(appCard(page).getByText("Cases per type", { exact: true })).toBeHidden();
   await openAppCard(page);
-  await expect(cardWidget(page, "Cases per type")).toContainText("Right of the map");
+  await expect(cardSurface(page, "Cases per type")).toContainText("Right of the map");
   // Its starters, the author's least concern, are folded behind a button.
   await expect(appCard(page).getByText("“Which type of case is most common?”")).toHaveCount(0);
   await appCard(page).getByRole("button", { name: "Show the starter" }).click();
@@ -790,12 +790,12 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
   expect(authoring).toContain("How many cases there are of each type.");
   expect(authoring).not.toContain("Show the cases per type beside the map.");
-  // Design shows the app as it will be saved, with the widget made again.
+  // Design shows the app as it will be saved, with the surface made again.
   await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
   const panel = preview.locator('.workspace-panel[data-panel="types"]');
   await expect(panel).toContainText("BATTERY");
 
-  // Another widget: the one open stays as it is, and only the new one is made.
+  // Another surface: the one open stays as it is, and only the new one is made.
   const statistics = () => stubs.queries.filter((query) => query.has("outStatistics")).length;
   const before = statistics();
   await panel.evaluate((element) => { element.dataset["kept"] = "yes"; });
@@ -803,12 +803,12 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   await expect(builder.getByText("Cases per type, fewest first.")).toBeVisible();
   await expect(preview.locator(".dv-tab", { hasText: "Fewest first" })).toBeVisible();
   await expect(panel).toHaveAttribute("data-kept", "yes");
-  expect(statistics() - before, "the app's assistant's query and the new widget's, not the open one's again").toBe(2);
+  expect(statistics() - before, "the app's assistant's query and the new surface's, not the open one's again").toBe(2);
 
   await page.getByRole("button", { name: /^Save \(/ }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
-  expect(stored.widgets).toEqual([
-    expect.objectContaining({ key: "types", title: "Cases per type", queries: [{ id: "r1", args: byType }] }),
+  expect(stored.surfaces).toEqual([
+    expect.objectContaining({ key: "types", title: "Cases per type", mode: "live", data: [{ id: "r1", query: byType }] }),
     expect.objectContaining({ key: "fewest", title: "Fewest first" }),
   ]);
   expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] });
@@ -817,26 +817,26 @@ test("a widget the author asks the builder for is made by the app's assistant fr
   expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
 });
 
-test("what the author arranges in Design is the app's layout and is saved; a widget on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand widget by key, and nothing done there reaches the draft or Design", async ({ page }) => {
+test("what the author arranges in Design is the app's layout and is saved; a surface on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand surface by key, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
-  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const widgets = [
-    { key: "types", title: "Cases per type", purpose: "Which types are most common.", queries: query("Cases per type"), ui },
-    { key: "again", title: "Types again", purpose: "The same, to arrange.", queries: query("Types again"), ui },
+  const surfaces = [
+    { key: "types", title: "Cases per type", purpose: "Which types are most common.", mode: "live", data: query("Cases per type"), ui },
+    { key: "again", title: "Types again", purpose: "The same, to arrange.", mode: "live", data: query("Types again"), ui },
   ];
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
-    model: [{ call: "send_ui", args: { widget: "types", say: "Battery is the most common." } }],
+    model: [{ call: "send_ui", args: { saved: "types", say: "Battery is the most common." } }],
   });
   await seedCredential(page);
-  await page.addInitScript(({ key, map, widgets }) => {
+  await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "arranged", savedAt: new Date().toISOString(), version: 1,
-      definition: { title: "Case desk", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map, widgets,
+      definition: { title: "Case desk", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map, surfaces,
         layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["again"], share: 40 }] } },
     }));
-  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.goto("/build?app=arranged");
   const pane = page.locator(".builder-preview");
   const design = page.getByRole("region", { name: "Design", exact: true }), preview = page.getByRole("region", { name: "Live", exact: true });
@@ -860,15 +860,15 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   // On demand: it does not open with the app, and is not deleted; made with no model, it still opens. Said in the app's summary beside the conversation: Design's workspace has the whole width.
   const onDemand = appCard(page).getByRole("button", { name: "Put back" });
   await openAppCard(page);
-  await expect(cardLine(page)).toContainText("1 widget · 1 on demand");
+  await expect(cardLine(page)).toContainText("1 surface · 1 on demand");
   await expect(appCard(page)).toContainText("On demand: the app's assistant opens one when it answers a question.");
-  await expect(cardWidget(page, "Cases per type")).toContainText("It opens");
+  await expect(cardSurface(page, "Cases per type")).toContainText("It opens");
   await expect(panelOf("types")).toHaveCount(0);
   await save.click();
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   const arranged = { split: "column", parts: [{ map: true, share: expect.any(Number) }, { tabs: ["again"], share: expect.any(Number) }] };
   expect((await stored()).layout).toEqual(arranged);
-  expect((await stored()).widgets.map((widget: { key: string }) => widget.key)).toEqual(["types", "again"]);
+  expect((await stored()).surfaces.map((surface: { key: string }) => surface.key)).toEqual(["types", "again"]);
 
   // Live: the app as its users open it, a conversation of its own.
   const live = page.getByRole("button", { name: "Live", exact: true });
@@ -879,8 +879,8 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await expect(tryApp).toBeEnabled();
   await expect(panelOf("again")).toContainText("ROBBERY");
   await expect(panelOf("types")).toHaveCount(0);
-  // The app's assistant opens the on-demand widget by key when it answers, made with no ui written; there is no menu.
-  await expect(preview.getByRole("combobox", { name: "Open a widget" })).toHaveCount(0);
+  // The app's assistant opens the on-demand surface by key when it answers, made with no ui written; there is no menu.
+  await expect(preview.getByRole("combobox", { name: "Open a surface" })).toHaveCount(0);
   await tryApp.fill("Which type is most common?"); await tryApp.press("Enter");
   await expect(preview.getByText("Battery is the most common.")).toBeVisible();
   await expect(panelOf("types")).toContainText("BATTERY");
@@ -921,28 +921,28 @@ test("what the author arranges in Design is the app's layout and is saved; a wid
   await expect(below).toContainText("ROBBERY");
   expect((await below.boundingBox())!.y).toBeGreaterThan((await page.getByTestId("map").boundingBox())!.y + 40);
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
-  await expect(page.getByRole("combobox", { name: "Open a widget" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Open a surface" })).toHaveCount(0);
   expect(stubs.modelRequests, "only the preview's question asked the model").toHaveLength(1);
 });
 
 test("a layout that cannot be drawn with every part at its least size in the workspace it has is drawn fitted: neighbouring panels share a tab group and nothing is pushed out of the workspace", async ({ page }) => {
   const key = "agentic-workspace/app/crowded";
-  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const widgets = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", queries: query(each), ui }));
+  const surfaces = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", mode: "live", data: query(each), ui }));
   await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
   await seedCredential(page);
-  await page.addInitScript(({ key, map, widgets }) => {
+  await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "crowded", savedAt: new Date().toISOString(), version: 1,
-      definition: { title: "Crowded", intent: "Help residents follow cases.", map, widgets,
+      definition: { title: "Crowded", intent: "Help residents follow cases.", map, surfaces,
         // Two side by side below the map and one to its right: 660 px at their least.
         layout: { split: "row", parts: [
           { split: "column", share: 65, parts: [{ map: true, share: 60 }, { split: "row", share: 40, parts: [{ tabs: ["below-1"], share: 50 }, { tabs: ["below-2"], share: 50 }] }] },
           { tabs: ["right"], share: 35 },
         ] } },
     }));
-  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   // The app's chat takes 440 px of 1040: the workspace has about 600.
   await page.setViewportSize({ width: 1040, height: 800 });
   await page.goto("/?app=crowded");
@@ -970,7 +970,7 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   await page.goto("/build?app=crowded");
   const builder = page.locator(".builder-conversation");
   await openAppCard(page);
-  for (const below of ["below-1", "below-2"]) await expect(cardWidget(page, below)).toContainText("; shown as a tab here for lack of room");
+  for (const below of ["below-1", "below-2"]) await expect(cardSurface(page, below)).toContainText("; shown as a tab here for lack of room");
   await expect(appCard(page).getByText("Dragging a tab here saves what is shown.")).toBeVisible();
   await page.locator(".dv-tab").filter({ hasText: "below-2" }).click();
   await expect(panelOf("below-2")).toBeVisible();
@@ -979,34 +979,34 @@ test("a layout that cannot be drawn with every part at its least size in the wor
 
 test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/containers";
-  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
-  const widget = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", queries: query(title), ui, ...(icon ? { icon } : {}) });
+  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const surface = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title), ui, ...(icon ? { icon } : {}) });
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
   const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
-  const widgets = [
-    widget("by-type", "Cases by type", list), widget("chart", "Chart of types", chart), widget("count", "Type count", 'root = Column([Text($/results/r1/description), Text(formatString("${/results/r1/total} types"))])', "stat"),
-    // Two widgets of one controller with the same icon.
-    widget("legend-types", "Types on the map", list, "category"),
-    widget("top", "Top types", 'root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
+  const surfaces = [
+    surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/r1/description), Text(formatString("${/results/r1/total} types"))])', "stat"),
+    // Two surfaces of one controller with the same icon.
+    surface("legend-types", "Types on the map", list, "category"),
+    surface("top", "Top types", 'root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
   ];
   const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
   await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2010 }, { Primary_Ty: "BATTERY", count: 12345 }], model: [] });
   await seedCredential(page);
-  await page.addInitScript(({ key, map, widgets }) => {
+  await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "containers", savedAt: new Date().toISOString(), version: 1,
-      definition: { title: "Containers", intent: "Help residents follow cases.", catalogs: ["chart"], map, widgets,
+      definition: { title: "Containers", intent: "Help residents follow cases.", catalogs: ["chart"], map, surfaces,
         layout: { split: "row", parts: [
           { map: true, share: 65, controllers: [{ corner: "top-right", keys: ["legend-types", "top"] }] },
           { tabs: ["by-type", "chart", "count"], pane: { shown: "chart" }, share: 35 },
         ] } },
     }));
-  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?app=containers");
 
   // The pane shows the panel it is saved showing, its icon marked; the others' icons are on its rail, the Host's pick
-  // where the widget has none.
+  // where the surface has none.
   const rail = page.getByRole("navigation", { name: "Dock panels" }).filter({ visible: true });
   const shownPanes = page.locator(".workspace-pane-body").filter({ visible: true });
   await expect(shownPanes).toHaveCount(1);
@@ -1052,7 +1052,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await rail.getByRole("button", { name: "Chart of types" }).hover();
   await expect(page.getByRole("tooltip", { name: "Chart of types" })).toBeVisible();
 
-  // The controller's widgets opened with the app, folded to their icons, over the map: none takes room beside it.
+  // The controller's surfaces opened with the app, folded to their icons, over the map: none takes room beside it.
   const controller = page.getByRole("toolbar", { name: "Launcher, top right" });
   await expect(controller.getByRole("button")).toHaveCount(2);
   expect(await labels(controller.getByRole("button"))).toEqual(["Types on the map", "Top types"]);
@@ -1115,21 +1115,21 @@ test("a pane shares its area among its panels, always showing one, switched by i
 
 test("edge panes run the app's full height, the left at its far left and the right between the map and the chat; a rail click collapses, expands or switches a pane; a bottom-center controller opens above its icons, clear of the map's own controls and the panes", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/edges";
-  const query = (description: string) => [{ id: "r1", args: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const widgets = [["types", "Cases by type"], ["fewest", "Fewest types"], ["top", "Top types"], ["where", "Where types are"]]
-    .map(([each, title]) => ({ key: each, title, purpose: "Which types are most common.", queries: query(title!), ui: list }));
+  const surfaces = [["types", "Cases by type"], ["fewest", "Fewest types"], ["top", "Top types"], ["where", "Where types are"]]
+    .map(([each, title]) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title!), ui: list }));
   await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
   await seedCredential(page);
-  await page.addInitScript(({ key, map, widgets }) => {
+  await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "edges", savedAt: new Date().toISOString(), version: 1,
-      definition: { title: "Edges", intent: "Help residents follow cases.", map, widgets,
+      definition: { title: "Edges", intent: "Help residents follow cases.", map, surfaces,
         layout: { map: true, controllers: [{ corner: "bottom-center", keys: ["where"] }], edges: [
           { side: "left", keys: ["types", "fewest"], shown: "types" }, { side: "right", keys: ["top"], shown: "top" },
         ] } },
     }));
-  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?app=edges");
 
@@ -1203,17 +1203,17 @@ test("edge panes run the app's full height, the left at its far left and the rig
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeVisible();
 });
 
-test("the builder arranges widgets into a new pane and a controller, saved as the app's layout; the app's assistant places answers into the controller and the pane", async ({ page }) => {
+test("the builder arranges surfaces into a new pane and a controller, saved as the app's layout; the app's assistant places answers into the controller and the pane", async ({ page }) => {
   const key = "agentic-workspace/app/placing";
   const byType = (description: string) => ({ layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] });
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const widgets = ["types", "fewest", "top", "where"].map((each) => ({ key: each, title: `Cases ${each}`, purpose: "Which types are most common.", queries: [{ id: "r1", args: byType(each) }], ui }));
+  const surfaces = ["types", "fewest", "top", "where"].map((each) => ({ key: each, title: `Cases ${each}`, purpose: "Which types are most common.", mode: "live", data: [{ id: "r1", query: byType(each) }], ui }));
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
-      { call: "arrangeWidgets", args: { moves: [
-        { widget: "types", at: { side: "right", of: "map", share: 35, pane: true } }, { widget: "fewest", at: { tabWith: "types" } },
-        { widget: "top", at: { tabWith: "types" } }, { widget: "where", at: { controller: "bottom-right" } },
+      { call: "arrangeSurfaces", args: { moves: [
+        { surface: "types", at: { side: "right", of: "map", share: 35, pane: true } }, { surface: "fewest", at: { tabWith: "types" } },
+        { surface: "top", at: { tabWith: "types" } }, { surface: "where", at: { controller: "bottom-right" } },
       ] } },
       { say: "The three breakdowns share a pane; the last opens from the map's corner." },
       // The app's assistant, after saving: one answer into the controller, one into the pane.
@@ -1224,13 +1224,13 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
     ],
   });
   await seedCredential(page);
-  await page.addInitScript(({ key, map, widgets }) => {
+  await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "placing", savedAt: new Date().toISOString(), version: 1,
-      definition: { title: "Placing", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map, widgets,
+      definition: { title: "Placing", intent: "Help residents follow cases.", starters: ["Which type of case is most common?"], map, surfaces,
         layout: { split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] } },
     }));
-  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, widgets });
+  }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/build?app=placing");
   await expect(page.getByRole("button", { name: /^Map: / })).toHaveAccessibleName(/^Map: (?!Loading|Could not load|Choose a map)/);
@@ -1238,7 +1238,7 @@ test("the builder arranges widgets into a new pane and a controller, saved as th
   const ask = builder.getByRole("textbox", { name: "Ask the builder" });
   await ask.fill("Put the breakdowns together and keep the map large."); await ask.press("Enter");
   await expect(builder.getByText("The three breakdowns share a pane")).toBeVisible();
-  // The change's card says, a row per widget, where each went, in words.
+  // The change's card says, a row per surface, where each went, in words.
   const change = builder.locator('[data-surface="builder-change-1"]');
   await expect(change.getByText("Put back · On the map, bottom right", { exact: true })).toBeAttached();
   await expect(change.getByText("Moved · Right of the map, in a dock with “Cases types”, “Cases top”", { exact: true })).toBeAttached();
@@ -1379,23 +1379,23 @@ test("map ideas support both typed references and a choice the builder takes up,
   expect(stubs.modelRequests).toHaveLength(4);
 });
 
-test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; the author edits it by hand with no model; Build this writes the plan's widgets where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
+test("an idea leads to a plan the Host draws; a typed change is a new plan, the old one no longer builds; the author edits it by hand with no model; Build this writes the plan's surfaces where it put them, Undo takes it back, Build this again, and Save keeps it", async ({ page }) => {
   const direction = { title: "Patrol overview", description: "Help officers see what is reported and where.", shows: ["Cases per type", "Cases by year"] };
   const basis = [{ layer: LAYER_ID, field: "Primary_Ty" }];
   const two = [{ name: "Types", shows: "Cases per type", basis }, { name: "Years", shows: "Cases by year", at: { side: "bottom", of: "Types" }, basis }];
   const three = [...two, { name: "Arrests", shows: "Cases with an arrest", at: { controller: "top-right" }, basis }];
-  const planned = (widgets: typeof three, say: string): Step => ({ call: "proposePlan", args: { intent: "Officers see what is reported and where.", starters: ["Which type of case is most common?"], widgets, say } });
+  const planned = (surfaces: typeof three, say: string): Step => ({ call: "proposePlan", args: { intent: "Officers see what is reported and where.", starters: ["Which type of case is most common?"], surfaces, say } });
   const write: Step = { call: "writeApp", args: { title: "Patrol overview", intent: "Help officers see what is reported, when and where.", catalogs: [], starters: ["Which type of case is most common?"],
-    widgets: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
-  const made = (key: string, title: string): Step => ({ call: "send_ui", args: { queries: [{ layer: LAYER_ID, description: title, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] }],
-    ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key, title, purpose: title } } });
-  const widgets = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
+    surfaces: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
+  const made = (key: string, title: string): Step => ({ call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: title, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }],
+    ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", key, title, purpose: title } });
+  const surfaces = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
   const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
     { call: "offerAppIdeas", args: { ideas: [direction], question: "Which direction?" } },
     { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } },
     planned(two, "Two views, one below the other."),
     planned(three, "Arrests added, in a corner of the map."),
-    write, ...widgets, write, ...widgets,
+    write, ...surfaces, write, ...surfaces,
   ] });
   await seedCredential(page);
   await page.goto("/build");
@@ -1406,14 +1406,14 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await builder.getByRole("button", { name: "Explore app ideas", exact: true }).click();
   await builder.locator('[data-surface="builder-1"]').getByRole("button", { name: direction.title, exact: true }).click();
 
-  // The idea leads to a plan: what it is for, each widget, what it shows and where it sits, the starters; nothing written.
+  // The idea leads to a plan: what it is for, each surface, what it shows and where it sits, the starters; nothing written.
   const first = builder.locator('[data-surface="builder-2"]');
   await expect(first.getByText("Two views, one below the other.")).toHaveCount(0);
   await expect(builder.getByText("Two views, one below the other.")).toBeVisible();
   await expect(first.getByText("Right of the map, above “Years”", { exact: true })).toBeVisible();
   await expect(first.getByText("Right of the map, below “Types”", { exact: true })).toBeVisible();
   await expect(first.getByText("50%", { exact: false }), "the layout is the builder's, not the author's").toHaveCount(0);
-  // Under each widget, what it rests on, drawn by the Host from the read: how many values the field holds, the most
+  // Under each surface, what it rests on, drawn by the Host from the read: how many values the field holds, the most
   // common with their counts.
   await expect(first.getByText("Data: Primary_Ty, 2 values: ROBBERY 2 · BATTERY 4", { exact: true })).toHaveCount(2);
   const save = page.getByRole("button", { name: /^Save \(/ });
@@ -1427,7 +1427,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(first.getByRole("button", { name: "Build this" })).toBeDisabled();
   expect(JSON.stringify(stubs.modelRequests[3]!.body.input), "the revision sees the plan it revises").toContain("Plan p2 (shown with a Build this button; not built)");
 
-  // Edited by hand, with no model: a widget left out and put back, the starters rewritten on the card.
+  // Edited by hand, with no model: a surface left out and put back, the starters rewritten on the card.
   const asked = stubs.modelRequests.length;
   await second.getByRole("button", { name: "Leave out", exact: true }).nth(2).click();
   await expect(second.getByText("On the map, top right", { exact: true })).toHaveCount(0);
@@ -1441,7 +1441,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(second.getByText("Where were most arrests made?", { exact: true })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(asked);
 
-  // Built: the plan as the author left it, its widgets where it put them, as one change; the builder is told the edit.
+  // Built: the plan as the author left it, its surfaces where it put them, as one change; the builder is told the edit.
   await second.getByRole("button", { name: "Build this" }).click();
   await expect(builder.getByText("Built from the plan.")).toBeVisible();
   expect(JSON.stringify(stubs.modelRequests[asked]!.body.input)).toContain("the author edited p3 into it by hand: rewrote the starters");
@@ -1474,17 +1474,17 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   await expect(page.getByRole("link", { name: "Open saved app" })).toHaveAttribute("href", /\?app=/);
   const stored = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("agentic-workspace/app/")).map((key) => JSON.parse(localStorage.getItem(key)!).definition));
   expect(stored).toHaveLength(1);
-  expect(stored[0].widgets.map((widget: { key: string }) => widget.key)).toEqual(["types", "years", "arrests"]);
+  expect(stored[0].surfaces.map((surface: { key: string }) => surface.key)).toEqual(["types", "years", "arrests"]);
   expect(stored[0].layout.controllers ?? stored[0].layout.parts?.[0]?.controllers).toEqual([{ corner: "top-right", keys: ["arrests"] }]);
 });
 
-test("a draft is planned, then written whole when the author builds the plan, and opens in Design at once, its widget made into it; its change folds with its Undo in sight; Live puts the builder's chat away, a builder write is shown in Design and the next Live run starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
+test("a draft is planned, then written whole when the author builds the plan, and opens in Design at once, its surface made into it; its change folds with its Undo in sight; Live puts the builder's chat away, a builder write is shown in Design and the next Live run starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
-  // The app's widget-authoring agent, making the widget the app opens with; on the other map, from its layer.
-  const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { queries: [{ ...byType, layer }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", widget: { key: "types", title: "Cases per type", purpose: "Which types of case are most common." } } });
-  const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], widgets: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
-  const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], widgets: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };
+  // The app's author agent, making the surface the app opens with; on the other map, from its layer.
+  const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
+  const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
+  const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
@@ -1536,10 +1536,10 @@ test("a draft is planned, then written whole when the author builds the plan, an
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
   await planned.getByRole("button", { name: "Build this" }).click();
   await expect(page.getByText("Here is a draft.")).toBeVisible();
-  expect(stubs.modelRequests, "the read's, the plan's, the builder's, and the app's assistant's making its widget").toHaveLength(4);
+  expect(stubs.modelRequests, "the read's, the plan's, the builder's, and the app's assistant's making its surface").toHaveLength(4);
   expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("The author says: Build this");
 
-  // Written, with nothing to apply: Design shows it with the widget, on the map already opened for browsing; Save is the confirmation.
+  // Written, with nothing to apply: Design shows it with the surface, on the map already opened for browsing; Save is the confirmation.
   const tryApp = preview.getByRole("textbox", { name: "Ask about this map" });
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
   await expect(design.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
@@ -1549,8 +1549,8 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(appCard(page)).toContainText(longPurpose);
   await expect(save).toBeEnabled();
 
-  // The write's change is the card that drew its widget as it was made: the row the Host set once its making ended,
-  // which shows the widget in Design, with no model: already in view, it is marked a moment, so the click answers.
+  // The write's change is the card that drew its surface as it was made: the row the Host set once its making ended,
+  // which shows the surface in Design, with no model: already in view, it is marked a moment, so the click answers.
   const change = page.locator('[data-surface="builder-change-1"]');
   const built = change.getByRole("button", { name: "Cases per type", exact: true });
   await expect(built).toContainText(/Made\s*Right of the map/);

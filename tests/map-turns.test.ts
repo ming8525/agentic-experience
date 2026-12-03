@@ -17,9 +17,9 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
-import { createWidgetAgent } from "@agentic-workspace/app-agent/author-agent.js";
+import { createAuthorAgent } from "@agentic-workspace/app-agent/author-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { APP_CATALOGS, type LayoutNode, type Widget } from "@agentic-workspace/definition/app-definition.js";
+import { APP_CATALOGS, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
@@ -56,7 +56,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
 function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
   room?: {
     readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
-    readonly widgets?: { readonly widgets: readonly Widget[]; readonly layout?: LayoutNode };
+    readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
   }) {
   const map = createFakeMap();
   map.rows = [[
@@ -85,7 +85,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
     ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
-    ...(room?.widgets ? { widgets: { ...room.widgets, sendUi: answerSendUi(appCatalog, session.results) } } : {}),
+    ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session.results) } } : {}),
   });
   return { map, session, model, runner, surfaces, ingested, built };
 }
@@ -473,27 +473,28 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.equal(describeLayout(workspace.getState().layout), 'column(map 42%, "year" 23%, dock("robberies", "more", "types"; showing "robberies") 35%)');
 });
 
-test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed", async () => {
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed, and one not placed is a slice that stays as it was drawn when the user sets it out", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const placedOn = (result: string) => ({
     calls: "send_ui",
     args: {
       ui: ['row = Text($Primary_Ty)', `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), List(_template($/results/${result}/rows, row))])`].join("\n"),
-      place: { key: "types", title: "各类型案件", refreshOn: ["filter"] },
+      place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
     },
   });
   const { runner, map, model, surfaces } = setup([
     { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
-    { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", refreshOn: ["filter"] } } },
+    { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
     placedOn("r1"),
     { says: "这是 2016 年的。" },
+    { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r3/rows, row))' } },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
   await runner.ask("各类型案件");
   // A result that ignored the filter cannot follow it, which is refused with what to do.
-  assert.match(model.seen[3]!, /place\.refreshOn: r2 ran within a base or ignoring the layer's filter/);
+  assert.match(model.seen[3]!, /place\.watch: r2 ran within a base or ignoring the layer's filter/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "ROBBERY"]);
@@ -511,9 +512,23 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const [now] = workspace.getState().panels;
   assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": Year = 2016' });
 
-  // The next turn is told what the panel shows now, and that it follows the filter.
+  // The next turn is told what the panel shows now, and that it watches the filter.
   await runner.ask("2016 呢？");
   assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
+
+  // An answer not placed is a slice: set out by the user, it stays as it was drawn while the live panel is asked again.
+  await runner.ask("列出来");
+  runner.pin("turn-3");
+  const modes = () => workspace.getState().panels.map(({ key, mode, shows, watching }) => ({ key, mode, shows, watches: watching !== undefined }));
+  assert.deepEqual(modes(), [
+    { key: "types", mode: "live", shows: ["r3"], watches: true },
+    { key: "turn-3", mode: "slice", shows: ["r3"], watches: false },
+  ]);
+  map.counts["Year = 2017"] = 1;
+  map.rows = [[{ Primary_Ty: "BATTERY", count: 1 }]];
+  await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2017" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(modes().map(({ key, shows }) => [key, shows]), [["types", ["r4"]], ["turn-3", ["r3"]]]);
 });
 
 test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was", async () => {
@@ -524,11 +539,11 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   const change = (args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel: "types", ...args } } });
   const { runner, map, model, surfaces } = setup([
     { calls: "queryFeatures", args: BY_TYPE },
-    { calls: "send_ui", args: { ui: LIST("r1"), place: { key: "types", title: "各类型案件", refreshOn: ["filter"] } } },
-    change({ queries: { r9: ARRESTED } }),
-    change({ queries: { r1: { ...ARRESTED, ignoreFilter: true } } }),
-    { calls: "send_ui", args: { ui: LIST("r2"), change: { panel: "types", queries: { r1: ARRESTED } } } },
-    change({ queries: { r1: ARRESTED }, title: "有逮捕的各类型案件" }),
+    { calls: "send_ui", args: { ui: LIST("r1"), place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
+    change({ data: [{ id: "r9", query: ARRESTED }] }),
+    change({ data: [{ id: "r1", query: { ...ARRESTED, ignoreFilter: true } }] }),
+    { calls: "send_ui", args: { ui: LIST("r2"), change: { panel: "types", data: [{ id: "r1", query: ARRESTED }] } } },
+    change({ data: [{ id: "r1", query: ARRESTED }], title: "有逮捕的各类型案件" }),
     { calls: "send_ui", args: { ui: `root = Column([Text($/results/r3/description), ${"List(_template($/results/r3/rows, Text($count)))"}])`, change: { panel: "types" } } },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }], [{ Primary_Ty: "ROBBERY", count: 9 }], [{ Primary_Ty: "ROBBERY", count: 4 }]];
@@ -538,15 +553,15 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   const view = workspace.getState().panels[0]!.view;
 
   await runner.ask("只看有逮捕的");
-  // The turn is told the panel's queries and ui by the handles it shows.
-  assert.match(model.seen[2]!, /- key "types", following filter:\n {2}r1: \{"layer":"crimes","description":"2015 年各类型案件数","where":"Year = 2015"[^\n]*\n {2}ui:\n {4}row = Row/);
+  // The turn is told the panel's data and ui by the handles it shows.
+  assert.match(model.seen[2]!, /- key "types", watching layerFilter:\n {2}r1: \{"layer":"crimes","description":"2015 年各类型案件数","where":"Year = 2015"[^\n]*\n {2}ui:\n {4}row = Row/);
   // Refused in the handles the model wrote, naming what the panel has.
-  assert.match(model.seen[3]!, /panel "types" was not changed: it changes r9, which the source has no query for: its queries are r1/);
-  // A change keeps what the panel follows, and says so.
-  assert.match(model.seen[4]!, /panel "types" was not changed: follows: r1 ran within a base or ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the source follows; to show this without it, draw a new surface\./);
-  assert.doesNotMatch(model.seen[4]!, /leave follows out/);
+  assert.match(model.seen[3]!, /panel "types" was not changed: it changes r9, which the surface has no data for: its data is r1/);
+  // A change keeps what the panel watches, and says so.
+  assert.match(model.seen[4]!, /panel "types" was not changed: watch: r1 ran within a base or ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the surface watches; to show this without it, draw a new surface\./);
+  assert.doesNotMatch(model.seen[4]!, /leave watch out/);
   // r2 is the result the refused attempt just made, which neither this change nor the panel makes.
-  assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the source makes: bind r1/);
+  assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the surface makes: bind r1/);
   const changed = runner.getState().entries.at(-1)!;
   assert.ok(changed.kind === "assistant");
   assert.deepEqual(changed.caveats, ["Kept from an earlier question: “2015 年各类型案件数” (Year = 2015)"], "what the changed query keeps is drawn under it");
@@ -558,7 +573,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.deepEqual(texts(surfaces[2]!), ["ROBBERY", 4]);
   assert.deepEqual(texts(first!), ["ROBBERY", 59], "the earlier answer is what it was answered with");
 
-  // New Express keeping the queries: the result the panel shows is kept, not asked again, and the panel is drawn again.
+  // New Express keeping the data: the result the panel shows is kept, not asked again, and the panel is drawn again.
   const queries = map.queries().length;
   await runner.ask("换个样子");
   assert.equal(map.queries().length, queries);
@@ -570,33 +585,33 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.equal(workspace.getState().panels.length, 1);
 });
 
-test("what an answer keeps is only an earlier question's, named as that question: never a query the app ran opening a widget, nor a widget's own condition; what an earlier turn asked and a change still shows is said", async () => {
+test("what an answer keeps is only an earlier question's, named as that question: never a query the app ran opening a surface, nor a surface's own condition; what an earlier turn asked and a change still shows is said", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const COUNT = { type: "count", as: "count" };
   const TYPES = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [COUNT] };
   const ARRESTED = { ...TYPES, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
   const arrestsOf = (where: string, description: string) => ({ layer: "crimes", description, where, statistics: [COUNT] });
-  const types: Widget = {
-    key: "types", title: "案件类型", purpose: "各类型的案件数", queries: [{ id: "r1", args: TYPES }],
+  const types: SavedSurface = {
+    key: "types", title: "案件类型", purpose: "各类型的案件数", mode: "live", data: [{ id: "r1", query: TYPES }],
     ui: "root = List(_template($/results/r1/rows, Text($count)))",
   };
-  const arrests: Widget = {
+  const arrests: SavedSurface = {
     key: "arrests", title: "逮捕状态", purpose: "有无逮捕的案件数",
-    queries: [{ id: "r1", args: arrestsOf("Arrest = 'true'", "有逮捕的案件数") }, { id: "r2", args: arrestsOf("Arrest = 'false'", "无逮捕的案件数") }],
+    mode: "live", data: [{ id: "r1", query: arrestsOf("Arrest = 'true'", "有逮捕的案件数") }, { id: "r2", query: arrestsOf("Arrest = 'false'", "无逮捕的案件数") }],
     ui: "root = Column([List(_template($/results/r1/rows, Text($count))), List(_template($/results/r2/rows, Text($count)))])",
   };
   const change = (panel: string, args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel, ...args } } });
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "arrests"], share: 40 }] };
   const { runner, map } = setup([
-    change("types", { queries: { r1: ARRESTED } }),
+    change("types", { data: [{ id: "r1", query: ARRESTED }] }),
     change("arrests", {
-      queries: { r2: arrestsOf("Arrest = 'true' AND Primary_Ty = 'ROBBERY'", "有逮捕的抢劫"), r3: arrestsOf("Arrest = 'false' AND Primary_Ty = 'ROBBERY'", "无逮捕的抢劫") },
+      data: [{ id: "r2", query: arrestsOf("Arrest = 'true' AND Primary_Ty = 'ROBBERY'", "有逮捕的抢劫") }, { id: "r3", query: arrestsOf("Arrest = 'false' AND Primary_Ty = 'ROBBERY'", "无逮捕的抢劫") }],
     }),
     { calls: "send_ui", args: { ui: "root = Column([Text($/results/r4/description), List(_template($/results/r4/rows, Text($count)))])", change: { panel: "types" } } },
-    change("types", { queries: { r4: { ...ARRESTED, description: "2015 年有逮捕的各类型案件数", where: "Arrest = 'true' AND Year = 2015" } } }),
+    change("types", { data: [{ id: "r4", query: { ...ARRESTED, description: "2015 年有逮捕的各类型案件数", where: "Arrest = 'true' AND Year = 2015" } }] }),
     { calls: "queryFeatures", args: { layer: "crimes", description: "其中有多少", base: "r2/1", statistics: [COUNT] } }, { says: "共 3 起。" },
-  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [types, arrests], layout } });
+  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [types, arrests], layout } });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 3 }]];
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(room.getState().panels.map(({ key, shows }) => ({ key, shows })), [{ key: "types", shows: ["r1"] }, { key: "arrests", shows: ["r2", "r3"] }]);
@@ -605,10 +620,10 @@ test("what an answer keeps is only an earlier question's, named as that question
     return last.kind === "assistant" ? last.caveats : null;
   };
 
-  // The condition is this turn's, though a widget's opening query had it: that was no question.
+  // The condition is this turn's, though a surface's opening query had it: that was no question.
   await runner.ask("只看有逮捕的");
   assert.deepEqual(caveats(), undefined);
-  // The arrest conditions are the widget's own, though the turn before asked one of them.
+  // The arrest conditions are the surface's own, though the turn before asked one of them.
   await runner.ask("逮捕状态只算抢劫");
   assert.deepEqual(caveats(), undefined);
   // What the panel still shows was asked a turn ago, and is named as that question; so is what a change keeps of it.
@@ -627,7 +642,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
     calls: "send_ui",
     args: {
       ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId})${selected})`,
-      place: { key: "in-view", title: "视图内的案件", refreshOn: ["view"] },
+      place: { key: "in-view", title: "视图内的案件", watch: ["view"] },
     },
   });
   const { runner, map, model, surfaces } = setup([
@@ -639,7 +654,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   await runner.ask("视图里有哪些案件");
   // A result that did not run in the view would never change with it, which is refused with what to do.
-  assert.match(model.seen[3]!, /place\.refreshOn: r1 did not run inside the view/);
+  assert.match(model.seen[3]!, /place\.watch: r1 did not run inside the view/);
   // Which rows show as selected is the app's.
   assert.match(model.seen[4]!, /table "[^"]+" sets selected, which the app sets/);
   const [chat, panel] = surfaces;
@@ -653,7 +668,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   assert.deepEqual(selected(panel!), [1]);
   assert.equal(selected(chat!), undefined);
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the choice; the chat is not told it");
-  // A row of a panel that follows the view selects without moving it, or the panel would be asked again on its own zoom.
+  // A row of a panel that watches the view selects without moving it, or the panel would be asked again on its own zoom.
   await panel!.clickRow("root", 0);
   const action = panel!.actions.at(-1)!;
   map.calls.length = 0;
@@ -677,11 +692,11 @@ test("a table panel placed to refresh on the view asks again when the view comes
 
 test("a filter control chooses which group of a breakdown the map draws, by what the app gives it, and in a panel marks the group the filter is set to or all, whoever set it", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
-  const filterOf = (result: string, extra = "", refreshOn?: readonly string[]): ScriptStep => ({
+  const filterOf = (result: string, extra = "", watch?: readonly string[]): ScriptStep => ({
     calls: "send_ui",
     args: {
       ui: `root = Filter(options=$/results/${result}/rows, key="Primary_Ty", ${result === "r2" ? 'detail="count", ' : ""}all="全部类型"${extra})`,
-      place: { key: "types", title: "案件类型", ...(refreshOn ? { refreshOn } : {}) },
+      place: { key: "types", title: "案件类型", ...(watch ? { watch } : {}) },
     },
   });
   const { runner, map, model, surfaces } = setup([
@@ -689,7 +704,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
     { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
     filterOf("r1"),
     filterOf("r2", ', choose=Event("ask", {text: "x"})'),
-    filterOf("r2", "", ["filter"]),
+    filterOf("r2", "", ["layerFilter"]),
     filterOf("r2"),
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }], [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]];
@@ -697,7 +712,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   // Each refused with what to do: options of features, a click the model wrote, a panel its own click would ask again.
   assert.match(model.seen[3]!, /filter "root" binds options that are not the rows of a breakdown/);
   assert.match(model.seen[4]!, /a filter sets choose, which the app sets/);
-  assert.match(model.seen[5]!, /place\.refreshOn: the surface sets a layer's filter/);
+  assert.match(model.seen[5]!, /place\.watch: the surface sets a layer's filter/);
   const [chat, panel] = surfaces;
   const state = (surface: HeadlessSurface) => {
     const node = surface.nodes().find((each) => each["type"] === "Filter")!;
@@ -728,32 +743,36 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a widget is made by the widget-authoring agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's widgets made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const widget = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({ calls: "send_ui", args: { queries, ui, widget: { key, title, purpose: `${title}，按类型` } } });
+  const surface = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({
+    calls: "send_ui", args: { data: queries.map((query) => ({ query })), ui, key, title, purpose: `${title}，按类型` },
+  });
   // A number the question asked, said in its description, is not one the answer saw.
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))";
   const model = new ScriptedModel([
-    widget("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
+    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
-    widget("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
+    surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
+    // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
+    { calls: "send_ui", args: { data: [{ id: "r2", query: BY_TYPE }], ui: LIST, key: "types", title: "类型", purpose: "类型" } },
     // Found live: none, one, an asked year shortened ("2015–16"), and a chart's expressions and formats were refused as
     // numbers seen; they are not.
-    widget("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
+    surface("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
       + 'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
       + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
       + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row)), chart])', BY_TYPE),
     // Advised once that it holds one group, it is kept as sent with a sentence.
     { says: "这两年只有一种类型，照原样保留。" },
     // Another run: a value guessed in a where clause.
-    widget("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
+    surface("lower", "抢劫案", LIST, { ...BY_TYPE, description: "抢劫案", where: "Primary_Ty = 'robbery'" }),
     { says: "做不了。" },
   ]);
   const charted = answerCatalog(["chart"]);
-  const author = createWidgetAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
+  const author = createAuthorAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
   const outcome = await author.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
@@ -765,81 +784,82 @@ test("a widget is made by the widget-authoring agent in one call, its queries as
   // Said with the words it is in, so the model can find it.
   assert.match(told, /its words state 2 \(in “共 2 起”\), which its queries do not ask for/);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= DATE '2015-06-01'\)/);
+  assert.match(told, /data\[0\]\.id must be "r1": data is numbered in order/);
   // Kept: the query as the model called it and the Express as it sent it, numbered from r1.
-  assert.ok(outcome.widget);
-  assert.deepEqual(outcome.widget.queries, [{ id: "r1", args: BY_TYPE }]);
-  assert.deepEqual([outcome.widget.key, outcome.widget.title, outcome.widget.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
-  assert.match(outcome.widget.ui, /_template\(\$\/results\/r1\/rows, row\)/);
-  // A thin widget is advice, once, never a refusal: by handle, never a value.
-  assert.match(told, /The widget would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./);
+  assert.ok(outcome.saved);
+  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "r1", query: BY_TYPE }]]);
+  assert.deepEqual([outcome.saved.key, outcome.saved.title, outcome.saved.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
+  assert.match(outcome.saved.ui, /_template\(\$\/results\/r1\/rows, row\)/);
+  // A thin surface is advice, once, never a refusal: by handle, never a value.
+  assert.match(told, /The surface would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./);
   assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
   assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count missing from the fake row");
-  assert.equal(model.seen.length, 4, "each widget in one call, refused or accepted, and the advice answered");
+  assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
   map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
-  const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.widget] });
-  assert.equal(guessed.widget, undefined);
+  const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
+  assert.equal(guessed.saved, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
 
-  // Opening: made again with no model and nothing moved on the map; a widget whose query fails is left out, and said.
-  const gone: Widget = { key: "gone", title: "旧组件", purpose: "已删除的图层", queries: [{ id: "r1", args: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
+  // Opening: made again with no model and nothing moved on the map; a surface whose query fails is left out, and said.
+  const gone: SavedSurface = { key: "gone", title: "旧组件", purpose: "已删除的图层", mode: "live", data: [{ id: "r1", query: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
-  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [outcome.widget, gone], layout } });
+  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [outcome.saved, gone], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   // Opened together, to be set out as the layout says.
-  assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "widget-1", shows: ["r1"] }]);
+  assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "surface-1", shows: ["r1"] }]);
   assert.deepEqual(room.getState().layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] });
   assert.deepEqual(opened.built, [], "no model was asked");
   assert.equal(opened.map.calls.some((call) => call.method === "goTo" || call.method === "highlight"), false);
   assert.deepEqual(opened.surfaces[0]!.errors, []);
   const note = opened.runner.getState().entries.find((entry) => entry.kind === "note");
-  assert.match(note?.kind === "note" ? note.text : "", /The widget "旧组件" did not open: "已删除的图层" could not be asked/);
+  assert.match(note?.kind === "note" ? note.text : "", /The surface "旧组件" did not open: "已删除的图层" could not be asked/);
 
-  // Then its panel is the conversation's: the turn is told it, and the widget that did not open.
+  // Then its panel is the conversation's: the turn is told it, and the surface that did not open.
   await opened.runner.ask("这些是什么？");
   assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
   assert.match(opened.model.seen[0]!, /Arranged around the map: row\(map 60%, "types" 40%\)\./);
   assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
 
-  // Closed, it is on demand: asked for, a turn opens it by key, made again from its queries with no ui written.
+  // Closed, it is on demand: asked for, a turn opens it by key, made again from its data with no ui written.
   room.close("types");
   await opened.runner.ask("再看看各类型");
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
-test("a turn is told the app's widgets and opens one by key, made again with no ui written; what a turn draws on a widget's key is that panel's latest surface, as on any key, and nothing more is noted of the widget", async () => {
+test("a turn is told the app's saved surfaces and opens one by key, made again with no ui written; what a turn draws on a saved surface's key is that panel's latest, as on any key, and nothing more is noted of the saved one", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const types: Widget = {
+  const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
-    queries: [{ id: "r1", args: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    mode: "live", data: [{ id: "r1", query: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
   };
   const room = createWorkspace<Room>();
   const { model, runner } = setup([
-    { calls: "send_ui", args: { widget: "nope" } },
-    { calls: "send_ui", args: { widget: "types", ui: 'root = Text("类型")' } },
-    { calls: "send_ui", args: { widget: "types", say: "各类型的案件数。" } },
+    { calls: "send_ui", args: { saved: "nope" } },
+    { calls: "send_ui", args: { saved: "types", ui: 'root = Text("类型")' } },
+    { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } },
     ROBBERIES,
     { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
-    { calls: "send_ui", args: { widget: "types" } },
-  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, widgets: { widgets: [types] } });
+    { calls: "send_ui", args: { saved: "types" } },
+  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [types] } });
   const panel = () => room.getState().panels.map(({ key, from, title }) => ({ key, from, title }));
 
-  // Told the widgets and how to show one; a key that is none of them, or ui written too, is refused with what to do.
+  // Told the saved surfaces and how to show one; a key that is none of them, or ui written too, is refused with what to do.
   await runner.ask("有哪些类型？");
-  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数\n.*send_ui with widget, its key/);
-  assert.match(model.seen.join("\n"), /widget "nope" is not one of the app's widgets: "types"/);
-  assert.match(model.seen.join("\n"), /give either ui, to draw a surface, or widget/);
-  // Opened by key, it is the answer, made again from its queries and set out under its own key.
+  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数\n.*send_ui with saved, its key/);
+  assert.match(model.seen.join("\n"), /saved "nope" is not one of the app's saved surfaces: "types"/);
+  assert.match(model.seen.join("\n"), /give either ui, to draw a surface, or saved/);
+  // Opened by key, it is the answer, made again from its data and set out under its own key.
   assert.deepEqual(panel(), [{ key: "types", from: "turn-1", title: "案件类型" }]);
   const answered = runner.getState().entries.at(-1);
   assert.equal(answered?.kind === "assistant" ? answered.text : "", "各类型的案件数。");
 
-  // A surface the conversation draws on the widget's key is that panel's latest.
+  // A surface the conversation draws on the saved surface's key is that panel's latest.
   await runner.ask("只看抢劫案");
   assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
 
-  // Closed, the widget is told as its author made it, with nothing noted; opened by key, it is its author's again.
+  // Closed, the saved surface is told as its author made it, with nothing noted; opened by key, it is its author's again.
   room.close("types");
   const asked = model.seen.length;
   await runner.ask("还原");
@@ -875,11 +895,11 @@ test("a conversation ended while a turn runs ends it at once: the turn's answer 
   assert.deepEqual(map.calls.filter((call) => ["highlight", "goTo", "setFilter"].includes(call.method)), [], "nothing reached the map");
 });
 
-test("the builder's Design view sets the draft's widgets out as the app opens them, with no model; written again, what is open and unchanged stays and is not asked again, the rest is made or taken away, and one that does not open is said; one outside the layout is on demand, listed with whether it still opens", async () => {
+test("the builder's Design view sets the draft's surfaces out as the app opens them, with no model; written again, what is open and unchanged stays and is not asked again, the rest is made or taken away, and one that does not open is said; one outside the layout is on demand, listed with whether it still opens", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const made = (key: string, description: string, layer = "crimes"): Widget => ({
+  const made = (key: string, description: string, layer = "crimes"): SavedSurface => ({
     key, title: description, purpose: description,
-    queries: [{ id: "r1", args: { layer, description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    mode: "live", data: [{ id: "r1", query: { layer, description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
   });
   const types = made("types", "各类型"), again = made("again", "再一次"), gone = made("gone", "旧组件", "deleted");
@@ -891,16 +911,16 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   const queries = () => map.calls.filter((call) => call.method === "query").length;
   const open = () => room.getState().panels.map(({ key, from }) => ({ key, from }));
 
-  await view.show({ widgets: [types], layout: beside("types") });
-  await view.show({ widgets: [types, again], layout: beside("types", "again") });
+  await view.show({ surfaces: [types], layout: beside("types") });
+  await view.show({ surfaces: [types, again], layout: beside("types", "again") });
   assert.deepEqual(open(), [{ key: "types", from: "design-1" }, { key: "again", from: "design-2" }]);
-  assert.equal(queries(), 2, "only the widget added was asked");
+  assert.equal(queries(), 2, "only the surface added was asked");
   assert.deepEqual(room.getState().layout, beside("types", "again"));
 
   const changed = { ...types, title: "案件类型" };
-  await view.show({ widgets: [changed, again], layout: beside("types", "again") });
-  assert.deepEqual(open(), [{ key: "again", from: "design-2" }, { key: "types", from: "design-3" }], "a changed widget is made again");
-  await view.show({ widgets: [changed, gone], layout: beside("types", "gone") });
+  await view.show({ surfaces: [changed, again], layout: beside("types", "again") });
+  assert.deepEqual(open(), [{ key: "again", from: "design-2" }, { key: "types", from: "design-3" }], "a changed surface is made again");
+  await view.show({ surfaces: [changed, gone], layout: beside("types", "gone") });
   assert.deepEqual(open(), [{ key: "types", from: "design-3" }]);
   assert.deepEqual(room.getState().closed, [], "taken away, not closed by the user");
   assert.deepEqual(view.failed().map(({ key }) => key), ["gone"]);
@@ -910,30 +930,30 @@ test("the builder's Design view sets the draft's widgets out as the app opens th
   const arranged = room.getState().layout;
   const byHand: LayoutNode = { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types"], share: 30 }] };
   view.arranged(byHand);
-  await view.show({ widgets: [changed, gone], layout: byHand });
+  await view.show({ surfaces: [changed, gone], layout: byHand });
   assert.equal(room.getState().layout, arranged);
   assert.equal(queries(), 3);
 
-  // Closed by hand, a widget is on demand: listed with whether it still opens, made as a turn would open it, never set out.
+  // Closed by hand, a surface is on demand: listed with whether it still opens, made as a turn would open it, never set out.
   assert.deepEqual(view.onDemand().map(({ key, opens }) => ({ key, opens })), [{ key: "gone", opens: false }]);
   assert.match(view.onDemand()[0]!.reason!, /could not be asked/);
-  await view.show({ widgets: [changed, again], layout: byHand });
+  await view.show({ surfaces: [changed, again], layout: byHand });
   assert.deepEqual(view.onDemand(), [{ key: "again", title: "再一次", opens: true }]);
   assert.deepEqual(open(), [{ key: "types", from: "design-3" }]);
   assert.equal(queries(), 4);
   // Put back in the layout by hand, it is set out again.
-  await view.show({ widgets: [changed, again], layout: { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types", "again"], share: 30 }] } });
+  await view.show({ surfaces: [changed, again], layout: { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types", "again"], share: 30 }] } });
   assert.deepEqual(open().map(({ key }) => key), ["types", "again"]);
   assert.deepEqual(view.onDemand(), []);
 
-  // Each entry to Design is a view of its own; a check an on-demand widget passed is the map's, so it is checked
-  // again only once it changed. The layout's widgets are set out each time.
+  // Each entry to Design is a view of its own; a check an on-demand surface passed is the map's, so it is checked
+  // again only once it changed. The layout's surfaces are set out each time.
   const checks: OnDemandChecks = new Map();
-  const enter = async (widgets: readonly Widget[]) => {
+  const enter = async (surfaces: readonly SavedSurface[]) => {
     const entered = createMapSession(map);
     const design = createDesignView({ session: entered, workspace: createWorkspace<Room>(), sendUi: answerSendUi(catalog, entered.results), createSurface: () => createHeadlessSurface(catalog.catalog), checks });
     const before = queries();
-    await design.show({ widgets, layout: byHand });
+    await design.show({ surfaces, layout: byHand });
     design.dispose();
     return { asked: queries() - before, onDemand: design.onDemand().map(({ key, opens }) => ({ key, opens })) };
   };
