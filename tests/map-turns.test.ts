@@ -26,6 +26,12 @@ import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { createWorkspace, watchingOf, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
+import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js";
+import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
+import { DataModel } from "@a2ui/web_core/state";
+import { getValue, type Signal } from "@a2ui/web_core/reactivity";
+import type { DataContext } from "@a2ui/web_core/v1_0";
 import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -968,4 +974,57 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: false }] });
   assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: true }] }, "failed, checked again");
   assert.deepEqual(await enter([flaky]), { asked: 0, onDemand: [{ key: "again", opens: true }] }, "passed, not checked again");
+});
+
+test("a tone is set for each row by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {
+  const arcade = arcadeEngine(compileArcade);
+  const toned = answerCatalog([], [], arcade);
+  const list = (expression: string) => `item = ListItem(title=$Primary_Ty, value=formatNumber($objectId), valueTone=arcade("${expression}"))\nroot = List(_template($/results/r1/rows, item))`;
+  const LATER = "IIf($feature.objectId > 5, 'danger', 'neutral')";
+  const { runner, surfaces, session } = setup([ROBBERIES, { calls: "send_ui", args: { ui: list(LATER), say: "两起。" } }], CONNECTION, toned);
+  await runner.ask("2015 年的抢劫案");
+  assert.deepEqual(surfaces[0]!.errors, []);
+  const tones = surfaces[0]!.nodes().filter((node) => node.componentId === "item_value").map((node) => node["tone"]);
+  assert.deepEqual(tones, ["neutral", "danger"], "objectId 4, then 9");
+
+  // Drawn, it follows its row: a refresh puts new rows in place.
+  const data = new DataModel({ results: { r1: { rows: [{ objectId: 4 }] } } });
+  const tone = arcadeFunction(arcade).execute({ expression: LATER }, { dataModel: data, path: "/results/r1/rows/0" } as unknown as DataContext) as Signal<unknown>;
+  assert.equal(getValue(tone), "neutral");
+  data.set("/results/r1/rows/0", { objectId: 9 });
+  assert.equal(getValue(tone), "danger");
+
+  const sendUi = answerSendUi(toned, session.results);
+  const refusal = async (ui: string) => {
+    await sendUi.prepare({ ui });
+    try {
+      sendUi.parse({ ui }, "check");
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return "accepted";
+  };
+  // A colour is not a tone: the theme draws them, so a surface names none.
+  assert.match(await refusal(list("IIf($feature.objectId > 5, '#ff0000', 'neutral')")),
+    /component "item_value"'s Arcade expression gives "#ff0000" for row 1 of \/results\/r1\/rows, but its tone takes one of neutral, info, success, warning, danger/);
+  assert.match(await refusal(list("IIf($feature.Population > 5, 'danger', 'neutral')")),
+    /reads \$feature\.population, which the rows of \/results\/r1\/rows do not have \(each row has: .*objectId/);
+  assert.match(await refusal(list("IIf($feature.objectId >, 'danger', 'neutral')")), /Arcade expression "IIf\(\$feature\.objectId >, 'danger', 'neutral'\)" does not compile: /);
+  assert.match(await refusal(list("IIf(Count(FeatureSetByPortalItem(Portal('https://portal.example'), 'abc', 0)) > 0, 'danger', 'neutral')")), /reaches for data/);
+  assert.match(await refusal("root = Badge(text=\"x\", tone=arcade(\"'danger'\"))"), /component "root" has arcade\(\.\.\.\) outside a template over a result's rows/);
+  assert.match(await refusal("item = ListItem(title=arcade(\"'danger'\"))\nroot = List(_template($/results/r1/rows, item))"), /component "item_title" has arcade\(\.\.\.\) as its text, which takes no Arcade value: only a tone does/);
+  // Inside a template it is found as the renderer reads it; words that only look like a call are words.
+  const titled = (title: string) => `item = ListItem(title=formatString("${title}"), valueTone=arcade("${LATER}"))\nroot = List(_template($/results/r1/rows, item))`;
+  assert.match(await refusal(titled("${arcade(expression: 'danger')}")), /component "item_title" has arcade\(\.\.\.\) inside another value/);
+  assert.equal(await refusal(titled("${Primary_Ty} near an arcade (indoor)")), "accepted");
+  assert.equal(await refusal(list(LATER)), "accepted");
+  // Where nothing can run it, it is refused rather than drawn as nothing.
+  const plain = answerSendUi(answerCatalog(), session.results);
+  assert.throws(() => plain.parse({ ui: list(LATER) }, "check"), /arcade\(\.\.\.\) cannot be run here/);
+
+  // Saved, its threshold is the author's rule for a tone, not a number the surface saw.
+  const drawn = await openSurface({ data: [{ id: "r1", query: (ROBBERIES as { readonly args: Record<string, unknown> }).args }], ui: list("IIf($feature.objectId > 100000, 'danger', 'neutral')"), mode: "live" },
+    { session, sendUi, surfaceId: "saved" });
+  const taken = captureSavedSurface(drawn, { key: "robberies", title: "抢劫案", purpose: "抢劫案" }, session);
+  assert.ok("saved" in taken, "problems" in taken ? taken.problems.join("; ") : "");
 });

@@ -709,6 +709,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   --a2ui-button-border: 1px solid var(--line);
   --a2ui-button-background: var(--paper);
   --a2ui-button-font-weight: 500;
+  /* A value's tone (Heading, Field, Stat, Badge): the theme's, so an answer never names a colour. */
+  --a2ui-tone-info: #1d5fa8;
+  --a2ui-tone-success: #1e6b45;
+  --a2ui-tone-warning: #7a5200;
+  --a2ui-tone-danger: #a3261d;
 }
 
 /* IconButton (packages/a2ui): a quiet square, coloured on hover. */
@@ -765,10 +770,14 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-stat-value { font-size: 22px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
 .a2ui-stat-label { font-size: 11px; color: var(--a2ui-text-caption-color); }
 .a2ui-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 18px; white-space: nowrap; background: #eef3f6; color: #3d5368; }
-.a2ui-badge-info { background: #e6f0fa; color: #1d5fa8; }
-.a2ui-badge-success { background: #e4f4ec; color: #1e6b45; }
-.a2ui-badge-warning { background: #fbf0dc; color: #7a5200; }
-.a2ui-badge-danger { background: #fbe9e9; color: #a3261d; }
+.a2ui-badge-info { background: #e6f0fa; color: var(--a2ui-tone-info); }
+.a2ui-badge-success { background: #e4f4ec; color: var(--a2ui-tone-success); }
+.a2ui-badge-warning { background: #fbf0dc; color: var(--a2ui-tone-warning); }
+.a2ui-badge-danger { background: #fbe9e9; color: var(--a2ui-tone-danger); }
+.a2ui-heading.a2ui-tone-info, .a2ui-field-value.a2ui-tone-info, .a2ui-stat-value.a2ui-tone-info { color: var(--a2ui-tone-info); }
+.a2ui-heading.a2ui-tone-success, .a2ui-field-value.a2ui-tone-success, .a2ui-stat-value.a2ui-tone-success { color: var(--a2ui-tone-success); }
+.a2ui-heading.a2ui-tone-warning, .a2ui-field-value.a2ui-tone-warning, .a2ui-stat-value.a2ui-tone-warning { color: var(--a2ui-tone-warning); }
+.a2ui-heading.a2ui-tone-danger, .a2ui-field-value.a2ui-tone-danger, .a2ui-stat-value.a2ui-tone-danger { color: var(--a2ui-tone-danger); }
 
 /* Reply targets the answer bubble; the Builder action below it targets the whole exchange. */
 .chat-exchange { margin: 0 -6px; padding: 6px; border-radius: 12px; }

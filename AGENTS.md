@@ -81,6 +81,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   `app-agent/src/actions.ts`).
 - One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, `/results/<id>` and handles
   `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
+- A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
+  result's rows, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
+  is the theme's), reads a column they lack, fails or reaches for data. Where no engine is given it is refused
+  (`app-agent/src/arcade-check.ts`; also `e2e/tests/conversation.spec.ts`).
 
 ### Answers and results
 

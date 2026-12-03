@@ -318,8 +318,9 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         place && turn.workspace !== undefined && boundResults(messages).length > 0 ? { place } : {};
 
       /** An answer: the surface the call writes, and the panel it asks for. */
-      function answered(args: unknown) {
+      async function answered(args: unknown) {
         const place = placementOf(args, turn.layout);
+        await sendUi.prepare(args);
         const messages = sendUi.parse(args, turn.surfaceId);
         // A panel asked again on a change shows nothing that the change would not change.
         const unrefreshable = watchProblem(place?.watch, messages, session.results);
@@ -361,7 +362,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
           const change = typeof args === "string" ? undefined : changeOf(args, panels);
           if (change) return await changed(change, ask);
           const opened = typeof args === "string" ? undefined : openedOf(args, surfaces);
-          return opened ? await reopened(opened, args) : answered(args);
+          return opened ? await reopened(opened, args) : await answered(args);
         },
         acceptedReply: (made) => made.changed ? `Panel "${made.changed.key}" changed and shown.` : "Surface accepted and shown.",
         ...(turn.layout ? { tools: [arrangeTool(turn.layout)] } : {}),

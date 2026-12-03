@@ -18,10 +18,12 @@ export const listItemApi = {
   schema: z.object({
     leading: CommonSchemas.Child.describe("A component before the item, such as a Glyph.").optional(),
     title: CommonSchemas.DynamicString.describe("What the item is."),
+    titleTone: CommonSchemas.DynamicString.describe("The title's tone, as Heading takes it; may be bound, or set per row with arcade(...).").optional(),
     subtitle: CommonSchemas.DynamicString.describe("A line under the title: when, where, an id — several joined with \" · \" in a formatString.").optional(),
     badge: CommonSchemas.DynamicString.describe("A short status or category beside the title.").optional(),
-    badgeTone: CommonSchemas.DynamicString.describe("The badge's tone, as Badge takes it; may be bound.").optional(),
+    badgeTone: CommonSchemas.DynamicString.describe("The badge's tone, as Badge takes it; may be bound, or set per row with arcade(...).").optional(),
     value: CommonSchemas.DynamicString.describe("A figure at the item's end, such as a count or a share, formatted for reading.").optional(),
+    valueTone: CommonSchemas.DynamicString.describe("The figure's tone, as Heading takes it; may be bound, or set per row with arcade(...).").optional(),
     trailing: CommonSchemas.Child.describe("A component at the item's end, such as an IconButton.").optional(),
   }).strict().describe("One item of a list: a title, a line under it, an optional badge, an optional figure and an optional component at its end."),
 };
@@ -31,7 +33,7 @@ export const listItem: Macro = {
   expand(props, id) {
     const part = (name: string) => `${id}_${name}`;
     const top: Component[] = [
-      { id: part("title"), component: "Heading", text: props["title"], level: 3 },
+      { id: part("title"), component: "Heading", text: props["title"], level: 3, ...(props["titleTone"] !== undefined ? { tone: props["titleTone"] } : {}) },
       ...(props["badge"] !== undefined
         ? [{ id: part("badge"), component: "Badge", text: props["badge"], ...(props["badgeTone"] !== undefined ? { tone: props["badgeTone"] } : {}) }]
         : []),
@@ -48,7 +50,9 @@ export const listItem: Macro = {
         align: "center",
       },
       { id: part("main"), component: "Column", children: main.map((component) => component.id), weight: 1 },
-      ...(props["value"] !== undefined ? [{ id: part("value"), component: "Heading", text: props["value"], level: 2 }] : []),
+      ...(props["value"] !== undefined
+        ? [{ id: part("value"), component: "Heading", text: props["value"], level: 2, ...(props["valueTone"] !== undefined ? { tone: props["valueTone"] } : {}) }]
+        : []),
       ...main,
       ...top,
     ];

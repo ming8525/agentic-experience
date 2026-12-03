@@ -14,7 +14,8 @@
  * - the surface binds the results the session holds, by paths and columns
  *   they have, and writes no data (`result-bindings.ts`);
  * - a button names an action something answers (`actions.ts`);
- * - a filter control's options are a breakdown's rows (`filter-control.ts`), which also gives it its actions.
+ * - a filter control's options are a breakdown's rows (`filter-control.ts`), which also gives it its actions;
+ * - an `arcade` value is a tone in a row, and gives one for every row it will draw (`arcade-check.ts`).
  */
 
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";

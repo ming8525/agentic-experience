@@ -78,27 +78,31 @@ function boundPaths(value: unknown): string[] {
 }
 
 /**
- * The functions a surface calls: as values (`{ "@call": name }`), and inside a
- * formatString template, read by the renderer's own parser, so what is found
- * is what would be drawn.
+ * The functions a formatString template calls inside its `${...}`, read by the
+ * renderer's own parser, so what is found is what would be drawn: none where
+ * it cannot parse it either, as it then shows the template as written.
  */
+export function templateCalls(template: string): string[] {
+  if (!template.includes("${")) return [];
+  const names = new Set<string>();
+  try {
+    visit(new ExpressionParser().parse(template), (record) => {
+      if (typeof record["call"] === "string") names.add(record["call"]);
+    });
+  } catch {
+    return [];
+  }
+  return [...names];
+}
+
+/** The functions a surface calls: as values (`{ "@call": name }`), and inside a formatString template (`templateCalls`). */
 export function functionsCalled(components: readonly SurfaceComponent[]): string[] {
   const names = new Set<string>();
-  const parser = new ExpressionParser();
-  const inValue = (node: unknown): void => visit(node, (record) => {
-    if (typeof record["call"] === "string") names.add(record["call"]);
-  });
   visit(components, (record) => {
     if (typeof record["@call"] !== "string") return;
     names.add(record["@call"]);
     const template = record["@call"] === "formatString" ? (record["args"] as { value?: unknown } | undefined)?.value : undefined;
-    if (typeof template === "string" && template.includes("${")) {
-      try {
-        inValue(parser.parse(template));
-      } catch {
-        // The renderer cannot parse it either; drawn, it shows as written.
-      }
-    }
+    if (typeof template === "string") templateCalls(template).forEach((name) => names.add(name));
   });
   return [...names];
 }
@@ -121,13 +125,10 @@ export interface ItemReads {
 }
 
 /**
- * The templates of a surface, each with the relative names bound inside it.
- *
- * Inside a template a relative path reads the current item, so these are the
- * names an item must have. A nested template starts its own scope and is
- * reported on its own.
+ * The templates of a surface: the array each iterates, and the components it
+ * draws for each item. A nested template's are its own, not its owner's.
  */
-export function templateScopes(components: readonly SurfaceComponent[], refs: ComponentRefMap): ItemReads[] {
+function templates(components: readonly SurfaceComponent[], refs: ComponentRefMap): { path: string; ids: string[] }[] {
   const byId = new Map(components.map((component) => [component.id, component]));
   const childIds = (component: SurfaceComponent): string[] => {
     const own = refs[component.component];
@@ -142,30 +143,45 @@ export function templateScopes(components: readonly SurfaceComponent[], refs: Co
     }
     return ids;
   };
-  const scopes: ItemReads[] = [];
+  const found: { path: string; ids: string[] }[] = [];
   for (const owner of components) {
     for (const property of refs[owner.component]?.listRefs ?? []) {
       const template = owner[property] as { componentId?: unknown; path?: unknown } | undefined;
       if (!template || Array.isArray(template) || typeof template.componentId !== "string" || typeof template.path !== "string") continue;
-      const bindings: { componentId: string; name: string }[] = [];
-      const seen = new Set<string>();
+      const ids: string[] = [];
       const walk = (id: string) => {
         const component = byId.get(id);
-        if (!component || seen.has(id)) return;
-        seen.add(id);
-        for (const [key, value] of Object.entries(component)) {
-          if (key === "id" || key === "component") continue;
-          for (const path of boundPaths(value)) {
-            if (!path.startsWith("/")) bindings.push({ componentId: id, name: path.split("/")[0]! });
-          }
-        }
+        if (!component || ids.includes(id)) return;
+        ids.push(id);
         childIds(component).forEach(walk);
       };
       walk(template.componentId);
-      scopes.push({ path: template.path, bindings });
+      found.push({ path: template.path, ids });
     }
   }
-  return scopes;
+  return found;
+}
+
+/**
+ * The templates of a surface, each with the relative names bound inside it.
+ *
+ * Inside a template a relative path reads the current item, so these are the
+ * names an item must have. A nested template starts its own scope and is
+ * reported on its own.
+ */
+export function templateScopes(components: readonly SurfaceComponent[], refs: ComponentRefMap): ItemReads[] {
+  const byId = new Map(components.map((component) => [component.id, component]));
+  return templates(components, refs).map(({ path, ids }) => ({
+    path,
+    bindings: ids.flatMap((id) => Object.entries(byId.get(id)!).flatMap(([key, value]) => (key === "id" || key === "component"
+      ? []
+      : boundPaths(value).filter((bound) => !bound.startsWith("/")).map((bound) => ({ componentId: id, name: bound.split("/")[0]! }))))),
+  }));
+}
+
+/** The array whose items a component is drawn for, by its id: the innermost template it is in. */
+export function itemArrays(components: readonly SurfaceComponent[], refs: ComponentRefMap): Map<string, string> {
+  return new Map(templates(components, refs).flatMap(({ path, ids }) => ids.map((id) => [id, path] as const)));
 }
 
 /**

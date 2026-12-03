@@ -1,0 +1,87 @@
+/**
+ * What an `arcade(...)` value is held to (`a2ui/src/arcade.ts`): it stands
+ * only where a property takes one of a set of values — a tone, for now — and
+ * inside a template over a result's rows, each row its `$feature`. It is run
+ * on those rows here, so a value the property does not take, a column the
+ * rows lack, or a run that fails is refused while the model can fix it; a
+ * colour or CSS is not a tone, so a surface still names none.
+ */
+
+import { arcadeCalls, type ArcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
+import type { ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
+import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { TONED, TONES } from "@agentic-workspace/a2ui/display.js";
+import { componentsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
+import { noSuchColumn, parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+
+const ADVICE = "arcade(\"<expression>\") gives a tone for each row of a List template: $feature is the row, its columns by name,"
+  + ` and it returns one of ${TONES.join(", ")}, as in IIf($feature.<column> > <number>, '${TONES.at(-1)}', '${TONES[0]}'),`
+  + " or When(...) for several. Write its strings in single quotes.";
+
+/** Compiles every expression a surface's `arcade` calls hold, so the check can run them (`SendUi.prepare`). */
+export async function compileArcade(messages: readonly AgentToRendererMessage[], engine: ArcadeEngine | undefined): Promise<void> {
+  if (!engine) return;
+  await Promise.all(arcadeCalls(componentsOf(messages)).map(({ expression }) => engine.compile(expression)));
+}
+
+export function arcadeCheck(store: ResultStore, composed: ComposedCatalog, engine: ArcadeEngine | undefined): SurfaceCheck {
+  return (messages) => {
+    const components = componentsOf(messages);
+    const calls = arcadeCalls(components);
+    if (calls.length === 0) return undefined;
+    if (!engine) return { reason: "arcade(...) cannot be run here", advice: "Leave the tone out, or bind it." };
+    const byId = new Map(components.map((component) => [component.id, component]));
+    const arrays = itemArrays(components, composed.catalog.componentRefMap);
+    const problems: string[] = [];
+    for (const { componentId, property, expression } of calls) {
+      const at = `component "${componentId}"`;
+      const component = byId.get(componentId)!;
+      if (property === undefined || !TONED[component.component]?.includes(property)) {
+        problems.push(`${at} has arcade(...) ${property === undefined ? "inside another value" : `as its ${property}`}, which takes no Arcade value: only a tone does`);
+        continue;
+      }
+      const compiled = engine.compiled(expression);
+      if (!compiled) throw new Error(`the Arcade expression ${JSON.stringify(expression)} was checked before it was compiled: prepare the surface first`);
+      if ("error" in compiled) {
+        problems.push(`${at}'s Arcade expression ${JSON.stringify(expression)} does not compile: ${compiled.error}`);
+        continue;
+      }
+      if (compiled.isAsync) {
+        problems.push(`${at}'s Arcade expression reaches for data (a FeatureSet, a portal), which a tone cannot wait for: read only $feature`);
+        continue;
+      }
+      if (/\bConsole\s*\(/i.test(expression)) {
+        problems.push(`${at}'s Arcade expression writes to the browser's console: leave Console out`);
+        continue;
+      }
+      const path = arrays.get(componentId);
+      const named = path === undefined ? undefined : parseResultPath(path);
+      const result = named?.part === "rows" && named.row === undefined ? store.get(named.id) : undefined;
+      if (!result) {
+        problems.push(`${at} has arcade(...) outside a template over a result's rows, where no row is $feature`);
+        continue;
+      }
+      const columns = new Set(result.columns.map((column) => column.toLowerCase()));
+      const missing = compiled.fieldsUsed.find((field) => !columns.has(field));
+      if (missing !== undefined) {
+        problems.push(`${at}'s Arcade expression reads $feature.${missing}, which the rows of ${path} do not have (${noSuchColumn(result, missing)})`);
+        continue;
+      }
+      for (const [index, row] of result.rows.entries()) {
+        let value: unknown;
+        try {
+          value = compiled.run(row);
+        } catch (error) {
+          problems.push(`${at}'s Arcade expression fails on row ${index} of ${path}: ${error instanceof Error ? error.message : String(error)}`);
+          break;
+        }
+        if (!(TONES as readonly unknown[]).includes(value)) {
+          problems.push(`${at}'s Arcade expression gives ${JSON.stringify(value) ?? "nothing"} for row ${index} of ${path},`
+            + ` but its ${property} takes one of ${TONES.join(", ")}`);
+          break;
+        }
+      }
+    }
+    return problems.length > 0 ? { reason: problems.join("; "), advice: ADVICE } : undefined;
+  };
+}

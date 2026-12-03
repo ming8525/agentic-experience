@@ -28,6 +28,7 @@
  * (`tests/boundaries.test.ts`).
  */
 
+import { ARCADE } from "@agentic-workspace/a2ui/arcade.js";
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
@@ -108,7 +109,9 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
       if (!/^[A-Za-z_][\w-]*$/.test(node)) words.push(node);
     } else if (Array.isArray(node)) {
       node.forEach(walk);
-    } else if (node && typeof node === "object" && !("@path" in node) && !("event" in node)) {
+    } else if (node && typeof node === "object" && !("@path" in node) && !("event" in node)
+      // An Arcade expression's threshold is the author's rule for a tone, not a number anyone sees.
+      && (node as Record<string, unknown>)["@call"] !== ARCADE) {
       for (const [key, value] of Object.entries(node)) {
         if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key)) walk(value);
       }
@@ -286,6 +289,7 @@ export async function openSurface(surface: Surface, { session, sendUi, surfaceId
     }
   }
   const ui = renamedResultsIn(surface.ui, to);
+  await sendUi.prepare({ ui });
   const messages = sendUi.parse({ ui }, surfaceId);
   const stray = boundResults(messages).find((id) => ![...to.values()].includes(id));
   if (stray) throw new Error(`the surface binds ${stray}, which none of its data makes: bind ${ids.join(", ")}, its data in order`);

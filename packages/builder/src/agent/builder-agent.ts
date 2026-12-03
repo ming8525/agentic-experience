@@ -45,6 +45,7 @@
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 
+import type { ArcadeEngine } from "@agentic-workspace/a2ui/arcade.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { sentenceOf, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -205,6 +206,8 @@ export interface BuilderAgentOptions {
   readonly draft: BuilderDraft;
   /** What the builder's surfaces draw with; schemas alone by default. */
   readonly catalog?: ComposedCatalog<ComponentApi>;
+  /** What the app's `arcade` values run on as its author agent makes a surface: the SDK's, in the page; without one they are refused. */
+  readonly arcade?: ArcadeEngine;
   readonly connection?: ConnectionSettings;
   /** The fixed ideas button has no author-written text from which to infer a language. */
   readonly ideasLanguage?: string;
@@ -342,7 +345,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // the surface is made.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
     const agent = createAuthorAgent({
-      catalog: answerCatalog(app.catalogs), session, intent: app.intent,
+      catalog: answerCatalog(app.catalogs, [], options.arcade), session, intent: app.intent,
       ...(app.guidance ? { guidance: app.guidance } : {}),
       ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
       onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),

@@ -5,21 +5,24 @@
  * panels without loading the model's code.
  */
 
-import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
+import type { ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ResultStore } from "@agentic-workspace/map/results.js";
 import type { Watch } from "@agentic-workspace/definition/app-definition.js";
 import { knownActions } from "./actions.js";
+import type { AnswerCatalog } from "./answer-catalog.js";
+import { arcadeCheck, compileArcade } from "./arcade-check.js";
 import { filterOptionChecks } from "./filter-control.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
 
 /** The send tool's compiler, with every check a map app's surface is held to. */
-export function answerSendUi(catalog: ComposedCatalog<ComponentApi>, store: ResultStore): SendUi {
+export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, store: ResultStore): SendUi {
   return createSendUi(catalog.catalog, {
     macros: catalog.macros,
-    checks: [...resultBindingChecks(store, catalog), ...catalog.checks, filterOptionChecks(store), knownActions],
+    checks: [...resultBindingChecks(store, catalog), ...catalog.checks, filterOptionChecks(store), knownActions, arcadeCheck(store, catalog, catalog.arcade)],
+    prepare: (messages) => compileArcade(messages, catalog.arcade),
   });
 }
 
