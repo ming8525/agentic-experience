@@ -17,7 +17,7 @@ import type { LayoutNode, SavedSurface } from "@agentic-workspace/definition/app
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { Workspace } from "../ui/workspace.js";
 import type { ConversationSurface, SurfacePanels, SurfaceRenderer } from "./surface-panels.js";
 
@@ -51,9 +51,12 @@ export async function makeSurfaces(list: readonly SavedSurface[], options: {
     try {
       const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId });
       const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
+      // The live surface it draws, as the session holds the results it was just made with.
+      const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
+      if ("problems" in held) throw new Error(held.problems.join("; "));
+      const messages = withResults(surfaceMade.messages, results);
       answers.set(surfaceId, {
-        messages: withResults(surfaceMade.messages, results), title: surface.title, key: surface.key, mode: "live", shows: surfaceMade.shows, ui: surfaceMade.ui, saved: surface.key, ...(surface.icon ? { icon: surface.icon } : {}),
-        ...(surface.watch ? { watch: surface.watch } : {}),
+        ...held, messages, title: surface.title, key: surface.key, saved: surface.key, ...(surface.icon ? { icon: surface.icon } : {}),
       });
       made.push(surfaceId);
     } catch (error) {

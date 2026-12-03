@@ -115,9 +115,12 @@ Surfaces (`definition/app-definition.ts`, `app-agent/surface-kernel.ts`): a chat
 is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, r1…rn in order), its Express (`ui`), what it is asked again
 on (`watch`: `"layerFilter"`, `"view"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it
 watches. A saved surface (`SavedSurface`) is a live one that needs nothing outside itself, with a key, a title, a purpose and an
-icon, stored with the app. In a conversation a drawn answer is a `ConversationSurface` (what it was given, so it can be drawn again in a panel, and
-its mode: `live` when placed or opened from a saved surface, else `slice`) and a panel a `Panel` (`runtime/ui/workspace.ts`), drawn by a
-`SurfaceRenderer`, which keeps its answer's mode: only a live one is asked again; a panel's surface, as the turn sees it by handle, is a `HeldSurface`. The kernel is the one place that captures a
+icon, stored with the app. In a conversation a drawn answer is a `ConversationSurface`: the live surface it draws, captured as it is drawn
+(`live` when placed or opened from a saved surface, else `slice`) with the session's result each of its data stands for (a `HeldSurface`), and the
+messages it was drawn with, from which the results it binds are read. A panel (`Panel`, `runtime/ui/workspace.ts`), drawn by a `SurfaceRenderer`, holds
+that same `Surface` and keeps only its own: its key, title, view, icon, where it first went, the Host's note, the results it shows now and where its
+view holds their data. What it is asked again on is read from its surface and those results (`watchingOf`): only a live one is. A panel's surface, as the
+turn sees it by handle, is again a `HeldSurface`. The kernel is the one place that captures a
 surface from a drawn one (`captureSurface`, `capturePanel`), opens one again with no model (`openSurface`), checks what a saved surface may not hold and
 makes it (`captureSavedSurface`, the persistence gate), and derives a new surface from a change to a panel's current one (`deriveSurface`);
 `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for surfaces in the builder's conversation; `draftSurface` runs the

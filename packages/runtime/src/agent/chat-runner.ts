@@ -30,11 +30,12 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
-import { describeWorkspace, type Workspace } from "../ui/workspace.js";
+import { captureSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { describeWorkspace, watchingOf, type Workspace } from "../ui/workspace.js";
 import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
+import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 
@@ -81,6 +82,7 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
 
 export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerOptions<S>): ChatRunner<S> {
   const { session, schema } = options;
+  const layerOf = (result: string) => session.results.get(result)?.layerId;
   const transcript = createTranscript<S>();
   const { append } = transcript;
   // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
@@ -156,7 +158,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const [schemaText, mapState] = await untilEnded(Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]));
-      const told = workspace && canPlace() ? describeWorkspace(workspace.getState()) : undefined;
+      const told = workspace && canPlace() ? describeWorkspace(workspace.getState(), layerOf) : undefined;
       // Looked at and moved as the turn runs; a turn the conversation ended moves nothing more.
       const layout: TurnLayout | undefined = workspace && told !== undefined ? {
         current: () => workspace.getState().layout,
@@ -185,11 +187,13 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         surface = { id: surfaceId, view };
         // A saved surface opened in the chat is still that surface: set out later, it goes under its key.
         const watch = placed ? placed.watch : opened?.watch;
+        // The live surface it draws, as the session holds its results now: every result was made by a query, so it holds.
+        const shows = boundResults(outcome.surface);
+        const held = captureSurface({ ui: outcome.ui ?? "", shows }, session, { mode: placed || opened ? "live" : "slice", ...(watch ? { watch } : {}) });
+        if ("problems" in held) throw new Error(`its surface cannot be held: ${held.problems.join("; ")}`);
         answers.set(surfaceId, {
-          messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId, shows: boundResults(outcome.surface),
-          mode: placed || opened ? "live" : "slice",
-          ...(watch ? { watch } : {}), ...(outcome.ui ? { ui: outcome.ui } : {}), ...(opened ? { saved: opened.key } : {}),
-          ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
+          ...held, messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId,
+          ...(opened ? { saved: opened.key } : {}), ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
         });
       }
       const components = componentsOf(outcome.surface);
@@ -230,7 +234,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       if (isMapAction(name)) {
         const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
         // A panel that watches the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
-        const stay = panel?.watching?.on.includes("view") ?? false;
+        const stay = (panel && watchingOf(panel, layerOf)?.on.includes("view")) ?? false;
         const outcome = await session.act(name, context, { stay });
         // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
         // answers are about, so it is said there; a failure always is.
@@ -249,10 +253,13 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       life.abort();
       panels.dispose();
     },
-    canPin: (surfaceId) => (answers.get(surfaceId)?.shows.length ?? 0) > 0,
+    canPin: (surfaceId) => {
+      const answer = answers.get(surfaceId);
+      return !!answer && showsOf(answer).length > 0;
+    },
     pin(surfaceId) {
       const answer = answers.get(surfaceId);
-      if (!workspace || !answer || answer.shows.length === 0 || !canPlace()) return;
+      if (!workspace || !answer || showsOf(answer).length === 0 || !canPlace()) return;
       const panel = workspace.getState().panels.find((each) => each.key === answer.key);
       if (panel?.from === surfaceId) workspace.show(answer.key);
       else panels.place(surfaceId);

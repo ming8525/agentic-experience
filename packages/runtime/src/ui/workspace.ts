@@ -18,7 +18,7 @@
  * where its layout says. A turn's model moves open ones (`arrange`).
  */
 
-import type { EdgeSide, LayoutNode, Watch, SurfaceIcon, SurfaceMode } from "@agentic-workspace/definition/app-definition.js";
+import type { EdgeSide, LayoutNode, Surface, Watch, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
   checkPanelAt, checkPanelSize, checkPanes, sharedPaneAt, describeContainers, describeLayout, edgeOf, edgesOf, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
   resizedPanel, sameLayout, withEdgeState, withNewPanel, withPanel, type PanelAt, type PanelSize,
@@ -29,28 +29,26 @@ export { WATCH, type Watch } from "@agentic-workspace/definition/app-definition.
 
 /**
  * A panel: a surface set out in the workspace under its key, drawn in a view of its own; a live one is asked again on what
- * it watches.
+ * it watches (`watchingOf`).
  */
 export interface Panel<S> {
   readonly key: string;
   /** Said by the Host, on the panel's tab. */
   readonly title: string;
-  /** The answer's it shows (`ConversationSurface.mode`): a slice the user set out stays as it was drawn. */
-  readonly mode: SurfaceMode;
+  /** The surface it draws, its answer's own: how it is made, what it watches and its mode. A slice the user set out stays as it was drawn. */
+  readonly surface: Surface;
   readonly view: S;
   /** The answer it shows: its surface's id in the chat. */
   readonly from: string;
   /** The id of the surface its view draws, its own: never a chat answer's, so a click names the panel. */
   readonly surfaceId: string;
   /**
-   * The answer its view was drawn from, whose Express it draws and at whose results' paths it holds data: `from`, or an
-   * earlier answer on its key with the same Express when only the data changed since (`surface-panels.ts`).
+   * Where its view holds each result's data, in the order its surface binds them: the results it was first drawn with,
+   * kept when a change that kept the Express put new data in place (`surface-panels.ts`).
    */
-  readonly drawn: string;
+  readonly boundAt: readonly string[];
   /** The results it shows now, in the order its surface binds them. */
   readonly shows: readonly string[];
-  /** Asked again when these layers' filters change, or the view (`place.watch`). */
-  readonly watching?: { readonly on: readonly Watch[]; readonly layers: readonly string[] };
   /** Said by the Host on the panel: the filter its results are under, as it stands. */
   readonly note?: string;
   /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its saved surface's, or the Host's pick. */
@@ -71,6 +69,12 @@ export interface Panel<S> {
 export interface PanelFocus {
   readonly key: string;
   readonly shown?: true;
+}
+
+/** What a panel is asked again on, and the layers its results are on (`layerOf`): only a live one is, and only on what its surface watches. */
+export function watchingOf(panel: Pick<Panel<unknown>, "surface" | "shows">, layerOf: (result: string) => string | undefined): { readonly on: readonly Watch[]; readonly layers: readonly string[] } | undefined {
+  const { mode, watch } = panel.surface;
+  return mode === "live" && watch ? { on: watch, layers: [...new Set(panel.shows.flatMap((id) => layerOf(id) ?? []))] } : undefined;
 }
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
@@ -328,12 +332,14 @@ function unmarked<S>({ byHand: _, ...panel }: Panel<S>): Panel<S> {
 const CLOSED_TOLD = 5;
 
 /** The workspace as a turn is told it: what each panel is and shows, where it sits, and what the user moved. */
-export function describeWorkspace(state: WorkspaceState<unknown>): string {
+export function describeWorkspace(state: WorkspaceState<unknown>, layerOf: (result: string) => string | undefined): string {
   const byHand = state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
-  const line = (panel: ClosedPanel & Pick<Panel<unknown>, "watching">) =>
-    `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
-    + (panel.watching?.on.includes("layerFilter") ? `, asked again when the filter of ${panel.watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
-    + (panel.watching?.on.includes("view") ? ", asked again when the view moves" : "");
+  const line = (panel: ClosedPanel & Partial<Pick<Panel<unknown>, "surface">>) => {
+    const watching = panel.surface && watchingOf({ surface: panel.surface, shows: panel.shows }, layerOf);
+    return `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
+      + (watching?.on.includes("layerFilter") ? `, asked again when the filter of ${watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
+      + (watching?.on.includes("view") ? ", asked again when the view moves" : "");
+  };
   return [
     state.panels.length
       ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")
