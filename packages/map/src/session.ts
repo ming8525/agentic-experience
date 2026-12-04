@@ -32,7 +32,7 @@ import {
   MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
-  DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
+  DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
 import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
@@ -967,10 +967,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       throw new Refusal(`groupByArea.where failed on layer "${areaLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
     }
     if (matched === 0) throw new Refusal(`no feature of layer "${areaLayer.id}" matches groupByArea.where ${where}`);
-    if (matched > MAX_GROUPS) {
-      throw new Refusal(`groupByArea would make ${matched} groups; at most ${MAX_GROUPS}. Narrow them with groupByArea.where.`);
+    if (matched > MAX_AREAS) {
+      throw new Refusal(`groupByArea would make ${matched} groups; at most ${MAX_AREAS}. Narrow them with groupByArea.where.`);
     }
-    const rows = await port.query(areaLayer.id, { where, outFields: [labelField], orderBy: [labelField], num: MAX_GROUPS });
+    const rows = await port.query(areaLayer.id, { where, outFields: [labelField], orderBy: [labelField], num: MAX_AREAS });
     return { layer: areaLayer, where, labelField, rows };
   }
 
