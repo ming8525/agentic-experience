@@ -111,9 +111,11 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   readonly session: MapSession;
   readonly workspace: Workspace<S> | undefined;
   readonly answers: ReadonlyMap<string, ConversationSurface>;
+  /** False where its panels' buttons answer nothing, as in the builder's Design: no note says what a press of Run would take. */
+  readonly pressable?: boolean;
   createSurface(): S;
 }): SurfacePanels<S> {
-  const { session, workspace, answers } = options;
+  const { session, workspace, answers, pressable = true } = options;
   const layerOf = (result: string) => session.results.get(result)?.layerId;
 
   /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
@@ -164,7 +166,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
    * drawn and typed, and, when it has Run, what has changed since that it would take.
    */
   function noteOf(watching: boolean, runs: boolean, shows: readonly string[], more: readonly string[] = []): string {
-    return [watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), runs && !watching ? sinceNote(shows) : "", ...more]
+    return [watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more]
       .filter(Boolean).join(" · ");
   }
 
@@ -348,7 +350,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** Says again on a panel not asked again what it says, as the view or the selection changed: whether Run would take them. */
   function renote(key: string): void {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
-    if (!panel?.surface || !runsIn(panel.from)) return;
+    if (!pressable || !panel?.surface || !runsIn(panel.from)) return;
     const { note } = noted(panel.surface, true, panel.shows);
     if ((note ?? "") !== (panel.note ?? "")) workspace!.refreshed(key, { shows: panel.shows, note });
   }

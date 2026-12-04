@@ -84,7 +84,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
   aside. As typing pauses the Host offers under it the field's values matching it, inside the query's own where and the filter it
   ran in, read with no model; one picked sends what Run does. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
-  the panel saying so until then. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
+  the panel saying so until then, except in Design, where no button answers. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
   what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
