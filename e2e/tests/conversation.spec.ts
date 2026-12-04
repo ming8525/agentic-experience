@@ -783,7 +783,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   const choice = panel.getByRole("combobox", { name: "Type" });
   await expect(choice).toHaveValue("");
   await expect(choice.locator("option")).toHaveText(["All types", "ROBBERY (3)", "BATTERY (2)"]);
-  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: none");
+  await expect(panel.locator(".workspace-note"), "nothing chosen, nothing said").toHaveCount(0);
   // Asked without the choice: every case, inside the layer's own scope.
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe").get("where")).toBe("1=1");
 
@@ -793,10 +793,10 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   expect(stubs.queries.length, "a pick alone asks nothing").toBe(before);
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect.poll(() => stubs.queries.slice(before).map((params) => params.get("where"))).toContain("Primary_Ty = 'BATTERY'");
-  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: Primary_Ty = 'BATTERY'");
+  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: BATTERY");
   await choice.selectOption({ label: "All types" });
   await panel.getByRole("button", { name: "Show cases" }).click();
-  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: none");
+  await expect(panel.locator(".workspace-note")).toHaveCount(0);
   expect(stubs.modelRequests, "no press is a turn").toHaveLength(3);
 
   // Back in the chat, which never changes, the answer has neither a choice nor a Run that could not ask again.
@@ -811,7 +811,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await ask(page, "Let me draw an area and see the cases in it.");
   const area = page.locator('.workspace-panel[data-panel="area"]');
   await expect(area.getByText("No area drawn")).toBeVisible();
-  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: none");
+  await expect(area.locator(".workspace-note")).toHaveCount(0);
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe" && !params.has("geometry")).get("where")).toBe("1=1");
   const drawnAsked = () => stubs.queries.filter((params) => params.get("geometryType") === "esriGeometryPolygon");
   await area.getByRole("button", { name: "Draw a rectangle" }).click();
@@ -826,7 +826,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await area.getByRole("button", { name: "Show cases here" }).click();
   await expect.poll(() => drawnAsked().length).toBeGreaterThan(0);
   expect([drawnAsked().at(-1)!.get("distance"), drawnAsked().at(-1)!.get("units")]).toEqual(["1", "esriSRUnit_Kilometer"]);
-  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 1 kilometers · Typed: none$/);
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 1 kilometers$/);
   // How far from it is the query's to begin with, and the user's to change, in its units.
   const within = area.getByRole("spinbutton", { name: "Within" });
   await expect(within).toHaveValue("1");
@@ -835,7 +835,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await area.getByRole("button", { name: "Show cases here" }).click();
   await expect.poll(() => drawnAsked().at(-1)!.get("distance")).toBe("2.5");
   expect(drawnAsked().at(-1)!.get("outSR"), "an output spatial reference in degrees").toBe("4326");
-  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 2\.5 kilometers · Typed: none$/);
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 2\.5 kilometers$/);
   await area.getByRole("button", { name: "Clear" }).click();
   await expect(area.getByText("No area drawn")).toBeVisible();
   // A text typed: Enter asks with it, matched in its field case aside, the text a quoted value.
@@ -847,17 +847,17 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await expect(area.locator("datalist option")).toHaveCount(2);
   expect(await area.locator("datalist option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(["HY284321", "HY289014"]);
   expect(suggestedAsked().at(-1)!.get("where")).toBe("UPPER(Case_Numbe) LIKE '%HY%'");
-  await expect(area.locator(".workspace-note"), "suggesting asks nothing the panel shows").toHaveText(/ · Typed: none$/);
+  await expect(area.locator(".workspace-note"), "suggesting asks nothing the panel shows").toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 2\.5 kilometers$/);
   await number.evaluate((input: HTMLInputElement) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "HY289014");
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
   });
-  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: “HY289014”");
+  await expect(area.locator(".workspace-note")).toHaveText("Typed: “HY289014”");
   expect(stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY289014%'");
   await number.fill("hy'28");
   await number.press("Enter");
   await expect.poll(() => stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY''28%'");
-  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: “hy'28”");
+  await expect(area.locator(".workspace-note")).toHaveText("Typed: “hy'28”");
   await expect(number).toHaveValue("hy'28");
   expect(stubs.modelRequests, "neither drawing, typing nor a press is a turn").toHaveLength(6);
 });

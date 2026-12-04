@@ -395,7 +395,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), th
   const theft = await session.choose("r2", { chosen: new Map([["r1", "r1/2"]]) });
   assert.deepEqual(methods(map), ["query", "count"], "the map stays as it was");
   assert.equal(map.queries()[0]!.where, "(Year = 2015) AND (Primary_Ty = 'THEFT')");
-  assert.deepEqual([theft.chosen, theft.layerFilter, session.askedOf(theft.id)!["base"]], [[{ of: "r1", ref: "r1/2", group: "Primary_Ty = 'THEFT'" }], "Year = 2015", "r1/chosen"]);
+  assert.deepEqual([theft.chosen, theft.layerFilter, session.askedOf(theft.id)!["base"]], [[{ of: "r1", ref: "r1/2", group: "Primary_Ty = 'THEFT'", label: "THEFT" }], "Year = 2015", "r1/chosen"]);
 
   // A new filter asks it again with the same choice; a row of the breakdown asked again stands for its group too.
   map.counts["Year = 2016"] = 70;
@@ -967,6 +967,7 @@ test("a statistic per area is one query per area feature, labelled, and sorted b
   assert.match(text, /\{"ref":"r1\/1","state_name":"Utah","count":7\}\n {2}\{"ref":"r1\/2","state_name":"Colorado","count":3\}/);
   assert.deepEqual(produced[0]!.rowConditions![0], {
     condition: { where: "1=1", spatial: { source: { layerId: "states", objectIds: [2] }, relation: "intersects" } },
+    label: "Utah",
     place: 'intersecting Utah of "USA - States"',
   }, "sorted with its row");
   assert.match((await session.act("zoomTo", { result: "r1" })).text, /each row of result r1 has its own place; act on one row by its ref/);

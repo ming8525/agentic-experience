@@ -118,37 +118,37 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   const { session, workspace, answers, pressable = true } = options;
   const layerOf = (result: string) => session.results.get(result)?.layerId;
 
-  /** What the Host says on a panel asked again on filters: the filter its results are under, per layer; nothing while there is none. */
+  /**
+   * What the Host says on a panel asked again on filters: the filter its results are under, per layer, in words where the
+   * model described it or a result or row set it, else its where clause; nothing while there is none.
+   */
   function filterNote(shows: readonly string[]): string {
     const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined && result.layerFilter !== NO_FILTER);
     return [...new Map(results.map((result) => [result.layerId, result])).values()].map((result) => {
       const title = session.port.layers.find((layer) => layer.id === result.layerId)?.title ?? result.layerId;
-      return `Map filter on "${title}": ${result.layerFilter}`;
+      return `Map filter on "${title}": ${result.layerFilterWords ?? result.layerFilter}`;
     }).join(" · ");
   }
 
-  /** What the Host says on a panel with inputs: the group its results were asked within, or that none was chosen. */
+  /** What the Host says on a panel with inputs: the group its results were asked within, in its values; nothing until one is chosen. */
   function chosenNote(shows: readonly string[]): string {
     const inputs = shows.flatMap((id) => session.results.get(id)?.chosen ?? []);
-    if (inputs.length === 0) return "";
-    const groups = [...new Set(inputs.flatMap((input) => input.group ?? []))];
-    return groups.length > 0 ? `Chosen: ${groups.join("; ")}` : "Chosen: none";
+    const groups = [...new Set(inputs.flatMap((input) => input.label ?? input.group ?? []))];
+    return groups.length > 0 ? `Chosen: ${groups.join("; ")}` : "";
   }
 
-  /** What the Host says on a panel with a Draw: the shape its results were asked within, or that none was drawn. */
+  /** What the Host says on a panel with a Draw: the shape its results were asked within; nothing until one is drawn. */
   function drawnNote(shows: readonly string[]): string {
     const inputs = shows.flatMap((id) => session.results.get(id)?.drawn ?? []);
-    if (inputs.length === 0) return "";
     const shapes = [...new Set(inputs.flatMap((input) => input.text ?? []))];
-    return shapes.length > 0 ? `Drawn: ${shapes.join("; ")}` : "Drawn: none";
+    return shapes.length > 0 ? `Drawn: ${shapes.join("; ")}` : "";
   }
 
-  /** What the Host says on a panel with a TextBox: the text its results were asked with, or that none was typed. */
+  /** What the Host says on a panel with a TextBox: the text its results were asked with; nothing until one is typed. */
   function typedNote(shows: readonly string[]): string {
     const inputs = shows.flatMap((id) => session.results.get(id)?.typed ?? []);
-    if (inputs.length === 0) return "";
     const texts = [...new Set(inputs.flatMap((input) => input.text ?? []))];
-    return texts.length > 0 ? `Typed: ${texts.map((text) => `“${text}”`).join("; ")}` : "Typed: none";
+    return texts.length > 0 ? `Typed: ${texts.map((text) => `“${text}”`).join("; ")}` : "";
   }
 
   /** What the Host says on a panel with Run whose results took the view or the selection: that it has changed since, which Run takes. */
@@ -511,14 +511,17 @@ function onSurface(message: AgentToRendererMessage, surfaceId: string): AgentToR
 }
 
 /**
- * Whether the view has moved from `then`: panned or zoomed, rather than only given more or less room, which keeps its
- * center and its width or its height.
+ * Whether the view has moved from `then`: panned, which moves its center, or zoomed, which keeps its center and its shape
+ * but not its size; rather than only given more or less room, which keeps its center and changes its width, its height or
+ * both, by different factors: a sidebar set beside the map and a panel taken from under it at once change both.
  */
 export function movedFrom(then: ViewExtent, now: ViewExtent): boolean {
   const near = (a: number, b: number, span: number) => Math.abs(a - b) <= span * 1e-6;
   const [width, height] = [then.xmax - then.xmin, then.ymax - then.ymin];
+  const [nowWidth, nowHeight] = [now.xmax - now.xmin, now.ymax - now.ymin];
   const centered = near(then.xmin + then.xmax, now.xmin + now.xmax, width) && near(then.ymin + then.ymax, now.ymin + now.ymax, height);
-  return !centered || (!near(width, now.xmax - now.xmin, width) && !near(height, now.ymax - now.ymin, height));
+  const sized = !near(width, nowWidth, width) || !near(height, nowHeight, height);
+  return !centered || (sized && near(nowWidth / width, nowHeight / height, 1e3));
 }
 
 /** Whether two lists hold the same ids, in any order. */

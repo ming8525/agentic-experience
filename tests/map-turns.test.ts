@@ -17,6 +17,7 @@ import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
+import { movedFrom } from "@agentic-workspace/runtime/agent/surface-panels.js";
 import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
 import { createAuthorAgent } from "@agentic-workspace/app-agent/author-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
@@ -514,13 +515,14 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const calls = model.calls;
   map.counts["Year = 2016"] = 5;
   map.rows = [[{ Primary_Ty: "THEFT", count: 5 }]];
-  await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2016", description: "2016 年的案件" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(model.calls, calls);
   assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "THEFT"]);
   assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
-  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": Year = 2016' });
+  // The note says the filter in words where it was described, as a filter set before any was is said by its where clause.
+  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": 2016 年的案件' });
 
   // The next turn is told what the panel shows now, and that it watches the filter.
   await runner.ask("2016 呢？");
@@ -539,6 +541,11 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2017" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(modes().map(({ key, shows }) => [key, shows]), [["types", ["r4"]], ["turn-3", ["r3"]]]);
+  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2017', "a click's where clause, undescribed");
+  // A filter set by a row is said by its result and the row's values.
+  await runner.click("setLayerFilter", { ref: "r4/1" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": 各类型案件数: BATTERY');
 });
 
 test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was", async () => {
@@ -982,8 +989,8 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.deepEqual(texts(panel!), ["ROBBERY", "THEFT"]);
   assert.equal(run(chat!), undefined, "the chat's answer never changes, so its Run sends nothing and draws nothing");
   assert.notEqual(run(panel!), undefined);
-  const note = () => workspace.getState().panels[0]!.note;
-  assert.equal(note(), "Chosen: none");
+  const note = () => workspace.getState().panels[0]!.note ?? "";
+  assert.equal(note(), "", "nothing chosen, nothing said");
 
   // A pick alone asks nothing; Run asks the queries within the group chosen, with no model, and says what it was.
   const calls = model.calls;
@@ -1001,11 +1008,11 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.deepEqual(await press(), ["run", { r2: "r2/2" }]);
   assert.equal(map.queries().at(-1)!.where, "Primary_Ty = 'THEFT'");
   assert.deepEqual([texts(panel!), texts(chat!)], [["THEFT"], ["ROBBERY", "THEFT"]]);
-  assert.deepEqual([workspace.getState().panels[0]!.shows, note()], [["r2", "r4"], "Chosen: Primary_Ty = 'THEFT'"]);
+  assert.deepEqual([workspace.getState().panels[0]!.shows, note()], [["r2", "r4"], "Chosen: THEFT"]);
   await panel!.choose("pick", "");
   map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await press();
-  assert.deepEqual([map.queries().at(-1)!.where, note()], ["1=1", "Chosen: none"]);
+  assert.deepEqual([map.queries().at(-1)!.where, note()], ["1=1", ""]);
   assert.equal(model.calls, calls, "a press is not a turn");
 
   // Saved, it keeps the input as the query named it, renumbered; one naming a later query is refused.
@@ -1055,8 +1062,8 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.match(area.model.seen.join("\n"), /the queries asked within the shape a user draws name different distances from it \(1 kilometers, 2 miles\): a user sets one/);
   const areaPanel = area.surfaces.at(-1)!;
   const drawNode = () => areaPanel.nodes().find((node) => node["type"] === "Draw")!;
-  const areaNote = () => areaWorkspace.getState().panels[0]!.note;
-  assert.deepEqual([drawNode()["drawn"], drawNode()["none"], drawNode()["distance"], drawNode()["units"], areaNote()], ["", "未画范围", "1", "kilometers", "Drawn: none"]);
+  const areaNote = () => areaWorkspace.getState().panels[0]!.note ?? "";
+  assert.deepEqual([drawNode()["drawn"], drawNode()["none"], drawNode()["distance"], drawNode()["units"], areaNote()], ["", "未画范围", "1", "kilometers", ""]);
   assert.equal(area.surfaces[0]!.nodes().find((node) => node["type"] === "Draw")!["draw"], undefined, "the chat's answer draws nothing");
   const areaCalls = area.model.calls;
   const areaAsked = area.map.queries().length;
@@ -1082,7 +1089,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.deepEqual([area.map.drawnShapes.size, drawNode()["drawn"]], [0, ""], "cleared: no longer drawn on the map");
   area.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await pressArea(() => areaPanel.pressRun("go"));
-  assert.deepEqual([area.map.queries().at(-1)!.spatial, areaNote()], [undefined, "Drawn: none"]);
+  assert.deepEqual([area.map.queries().at(-1)!.spatial, areaNote()], [undefined, ""]);
   assert.equal(area.model.calls, areaCalls, "neither a drawing nor a press is a turn");
 
   // A text the user types: Run, or Enter in the box, asks the queries matching it, with no model; as typing pauses, the box is
@@ -1106,8 +1113,8 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.match(searchSeen, /r2 is asked with the text a user types \(typed \{ field \}\), but nothing lets them type it: add TextBox/);
   assert.match(searchSeen, /more than one TextBox: what a user types is one input/);
   const searchPanel = search.surfaces.at(-1)!;
-  const searchNote = () => searchWorkspace.getState().panels[0]!.note;
-  assert.deepEqual([searchPanel.nodes().find((node) => node["type"] === "TextBox")!["value"], searchNote()], ["", "Typed: none"]);
+  const searchNote = () => searchWorkspace.getState().panels[0]!.note ?? "";
+  assert.deepEqual([searchPanel.nodes().find((node) => node["type"] === "TextBox")!["value"], searchNote()], ["", ""]);
   assert.deepEqual(["value", "suggestions", "suggest"].map((name) => search.surfaces[0]!.nodes().find((node) => node["type"] === "TextBox")![name]),
     [undefined, undefined, undefined], "the chat's answer keeps no text, nor suggests any");
   const searchCalls = search.model.calls;
@@ -1127,7 +1134,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.deepEqual(await pressSearch("name", "suggest"), ["suggest", { typed: "street" }]);
   assert.deepEqual([box()["suggestions"], search.map.queries().at(-1)!.where, search.map.queries().at(-1)!.groupBy],
     [["STREET", "PARKING LOT/GARAGE(NON.RESID.)"], "UPPER(Location_D) LIKE '%STREET%'", ["Location_D"]]);
-  assert.equal(searchNote(), "Typed: none", "suggesting asks nothing the panel shows");
+  assert.equal(searchNote(), "", "suggesting asks nothing the panel shows");
   search.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
   assert.deepEqual(await pressSearch("name"), ["run", { typed: "street" }], "Enter in the box is a press of Run");
   assert.equal(search.map.queries().at(-1)!.where, "UPPER(Location_D) LIKE '%STREET%'");
@@ -1135,7 +1142,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   await searchPanel.choose("name", "  ");
   search.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await pressSearch("go");
-  assert.deepEqual([search.map.queries().at(-1)!.where, searchNote()], ["1=1", "Typed: none"]);
+  assert.deepEqual([search.map.queries().at(-1)!.where, searchNote()], ["1=1", ""]);
   assert.equal(search.model.calls, searchCalls, "neither typing nor a press is a turn");
   // Saved, it keeps the field it matches, and opens with nothing typed.
   const savedSearch = checkSavedSurface({
@@ -1188,6 +1195,12 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   taken.map.moveView({ ...room, xmin: room.xmin + 0.05, xmax: room.xmax - 0.05 });
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual([taken.map.queries().length - takenAsked, takenWorkspace.getState().panels[0]!.shows, takenNote()], [1, ["r4", "r3"], ""], "resized, not moved");
+  // Given room both ways at once, as when a sidebar is set beside it and a panel taken from under it, it is still only
+  // resized; zoomed, its center and shape kept and its size not, it has moved, as when panned.
+  const [cx, cy, w, h] = [(room.xmin + room.xmax) / 2, (room.ymin + room.ymax) / 2, room.xmax - room.xmin, room.ymax - room.ymin];
+  const around = (width: number, height: number) => ({ ...room, xmin: cx - width / 2, xmax: cx + width / 2, ymin: cy - height / 2, ymax: cy + height / 2 });
+  assert.deepEqual([movedFrom(room, around(w * 0.8, h * 1.3)), movedFrom(room, around(w * 0.5, h * 0.5)), movedFrom(room, { ...room, xmin: room.xmin + 0.1, xmax: room.xmax + 0.1 })],
+    [false, true, true], "resized both ways, zoomed, panned");
   taken.map.moveView({ ...taken.map.viewExtent(), xmin: -87.7 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual([taken.map.queries().length - takenAsked, takenNote()], [1, "The view has moved since: Run asks within it"], "not followed");

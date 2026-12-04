@@ -487,8 +487,8 @@ layer's title, with no label (both renderers are a single symbol with an empty l
 (12-04, on `93b7f41`, uncommitted, one run) Inputs, each panel one turn of two queries. "A panel where I
 can pick a state from a dropdown and press a button to list the ten largest cities in it" gave a breakdown of the states by name
 (51) and the cities' top ten asked within the one chosen on its outline (`spatial.ref`; the cities hold only a state code): a
-Choice of the 51 states, "All states" for none, and Run, the national ten shown with "Chosen: none". Picking Texas sent no
-request; Run sent only the service's queries, no model's: Houston, Dallas, San Antonio…, noted `Chosen: state_name = 'Texas'`
+Choice of the 51 states, "All states" for none, and Run, the national ten shown. Picking Texas sent no
+request; Run sent only the service's queries, no model's: Houston, Dallas, San Antonio…
 (the first three as REST ranks them); back to "All states" and Run, the national ten again. "Another panel: let me pick a
 sub-region of the states, and a button that counts the cities that lie in those states" gave the nine sub-regions, each with its
 count of states, and 3,557 with none chosen; Pacific and Run gave 612 (`sub_region = 'Pacific'`), as REST counts cities
@@ -498,13 +498,13 @@ gave Honolulu, Arlington, Paradise, Sunrise Manor, Metairie, as REST ranks them;
 
 (12-04, on `eaf58e7`, uncommitted, one run) A drawn shape. "Make me a panel where I can draw an area on the map and press a button
 to count the cities in it, by state" gave one query, cities by state within `spatial: { drawn: true }`, and a Draw (rectangle, polygon)
-with Run: all 51 states with nothing drawn (CA 446 first), "Drawn: none". A rectangle dragged over the Mountain West (about 2,009 km
+with Run: all 51 states with nothing drawn (CA 446 first). A rectangle dragged over the Mountain West (about 2,009 km
 across) sent no query; Run sent one service query on it and none to the model: CO 48, UT 44, NM 11 and ten more, as REST counts
 that envelope by state. Clear and Run gave all the states again.
 
 (12-04, on `2e928ad`, uncommitted, one run) A typed text. "Make me a panel where I can type part of a city's name and press a button
 to list the matching cities, largest first" gave one query on the cities, `typed: { field: "areaname" }` (contains), largest first,
-and a TextBox, Run and a table: 3,557 cities with nothing typed, "Typed: none". Typing sent nothing; Enter in the box sent only the
+and a TextBox, Run and a table: 3,557 cities with nothing typed. Typing sent nothing; Enter in the box sent only the
 service's queries, none to the model: "spring" asked `UPPER(areaname) LIKE '%SPRING%'`, 54 cities (Colorado Springs, three
 Springfields, Coral Springs…), as REST counts `areaname` holding Spring, spring or SPRING. "o'fallon" gave both O'Fallons (MO, IL),
 the quote doubled inside the value; "%" and "_" were sent escaped (`ESCAPE '\'`, which the MapServer took) and matched none, where
@@ -536,7 +536,7 @@ asks for labels without the number, not yet tried live.
 (12-04, on `38a47ad`, uncommitted, one run) TextBox suggestions. The saved app's name search (`typed: { field: "areaname" }`,
 contains), opened with no model: typing "spr" key by key sent one query as typing paused, `UPPER(areaname) LIKE '%SPR%'` grouped by
 `areaname`, `count DESC,areaname ASC`, 8 rows, and offered Springfield, Springdale, Spring Valley, Palm Springs, West Springfield,
-Altamonte Springs, Balch Springs, Big Spring under the box, the panel not asked again ("Typed: none"). Enter then asked "spr": 54
+Altamonte Springs, Balch Springs, Big Spring under the box, the panel not asked again. Enter then asked "spr": 54
 cities. Chrome draws the list outside the page, so Playwright neither shows nor picks from it; a value picked asking as Enter does is
 covered by the journey's simulated pick only.
 

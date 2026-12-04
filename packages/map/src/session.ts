@@ -56,6 +56,8 @@ interface Target {
   readonly from?: string;
   /** That result's id or row's ref. */
   readonly id?: string;
+  /** What it is, in words: the result's description, and the row's values. */
+  readonly words?: string;
 }
 
 /** A place the geocoder found, under an id a spatial source or zoomTo names. */
@@ -702,6 +704,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const selectionListeners = new Set<() => void>();
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();
+  /** Each layer's filter in words, as the model described it or the result or row it was set by. */
+  const filterWords = new Map<string, string>();
   let focus: Focus | null = null;
   /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
   const places: FoundPlace[] = [];
@@ -873,6 +877,16 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked);
     }
     return direction ? `${name} ${direction}` : name;
+  }
+
+  /** A group in its values, as a person reads it: `TX`, `2015 · ROBBERY`, a date as a date, none as "no value". */
+  function groupLabel(layer: LayerInfo, group: Row, fields: readonly string[]): string {
+    return fields.map((column) => {
+      const value = group[column];
+      if (value === null || value === undefined) return "no value";
+      const date = typeof value === "number" && layer.fields.some((field) => field.name === column && field.type === "date");
+      return String(date ? formatDate(value) : value);
+    }).join(" · ");
   }
 
   /** A comparison that selects one group's features: `st = 'TX'`, `Year = 2015`, `Zone IS NULL`. */
@@ -1186,7 +1200,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const from = handled?.row !== undefined ? results.get(handled.id) : undefined;
       const row = from && JSON.stringify(askedWith.get(from.id)) === JSON.stringify(askedWith.get(of)) ? from.rowConditions?.[handled!.row! - 1] : undefined;
       if (!row?.group) throw new Refusal(`"${ref}" is not a row of ${of} (${breakdown.description}), nor of a breakdown asked as it was`);
-      chosen.push({ of, ref, group: row.group });
+      chosen.push({ of, ref, group: row.group, ...(row.label ? { label: row.label } : {}) });
       return { of: breakdown, row: { ...row, ref } };
     };
     const base = resolve(args["base"], "base");
@@ -1390,7 +1404,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           const found = await port.query(layer.id, statisticsQuery(condition));
           return found.map((row) => {
             const labelled = { [areas.labelField]: area[areas.labelField], ...row };
-            ofRow.set(labelled, { condition: { where, spatial: condition }, place: `intersecting ${String(area[areas.labelField])} of "${areaLayer.title}"` });
+            ofRow.set(labelled, {
+              condition: { where, spatial: condition }, label: String(area[areas.labelField]), place: `intersecting ${String(area[areas.labelField])} of "${areaLayer.title}"`,
+            });
             return labelled;
           });
         });
@@ -1434,7 +1450,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         if (!features) {
           rowConditions = rows.map((row) => {
             const group = groupBy && groupClause(layer, row, groupBy, calculated);
-            return { condition: placed(group ? and(where, group) : where, spatial), ...(group ? { group } : {}), ...(spatial ? { place: spatial.text } : {}) };
+            return {
+              condition: placed(group ? and(where, group) : where, spatial),
+              ...(group ? { group, label: groupLabel(layer, row, groupBy) } : {}),
+              ...(spatial ? { place: spatial.text } : {}),
+            };
           });
         }
       }
@@ -1470,6 +1490,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(opened ? { opened: true as const } : {}),
       ...(rowConditions ? { rowConditions } : {}),
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
+      ...(!base && !ignoreFilter && filter && filterWords.has(layer.id) ? { layerFilterWords: filterWords.get(layer.id)! } : {}),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
       ...(inputs.chosen.length > 0 ? { chosen: inputs.chosen } : {}),
@@ -1716,13 +1737,17 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         throw new Refusal(`${said}"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
           + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
       }
-      return { id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${handle!.row} of result ${result.id} (${result.description})` };
+      return {
+        id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${handle!.row} of result ${result.id} (${result.description})`,
+        words: row.label ? `${result.description}: ${row.label}` : result.description,
+      };
     }
     const result = results.get(resultId!.trim());
     if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
     const layer = layerNamed(result.layerId);
     return {
       id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}), from: `result ${result.id} (${result.description})`,
+      words: result.description,
     };
   }
 
@@ -1746,9 +1771,13 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const all = await port.count(layer.id, "1=1");
     const previous = port.filterOf(layer.id);
     const previousText = previous && filterText(layer.id, previous);
-    await port.setFilter(layer.id, condition);
+    // Said before it is set: setting it asks again the panels that follow it, which say it.
     if (condition.spatial && place) filterPlaces.set(layer.id, place);
     else filterPlaces.delete(layer.id);
+    const words = optionalString(args, "description")?.trim() || target.words;
+    if (words) filterWords.set(layer.id, words);
+    else filterWords.delete(layer.id);
+    await port.setFilter(layer.id, condition);
     if (matched > 0) await port.goTo(layer.id, condition);
     const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
     return {
@@ -1768,6 +1797,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const previousText = previous && filterText(layer.id, previous);
     await port.setFilter(layer.id, null);
     filterPlaces.delete(layer.id);
+    filterWords.delete(layer.id);
     return {
       ...(focus?.byFilter && focus.layerId === layer.id ? { focus: null } : {}),
       text: previousText ? `Filter ${previousText} cleared on "${layer.title}"; every feature is drawn.` : `"${layer.title}" had no filter.`,
