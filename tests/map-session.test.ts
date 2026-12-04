@@ -378,7 +378,7 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   await assert.rejects(call("setLayerFilter", { layer: "crimes", spatial: { selection: "crimes" } }).then((text) => { throw new Error(text); }), /no feature of layer "crimes" is selected on the map now/);
 });
 
-test("a query may name the group a user chooses of a breakdown (<id>/chosen), or the shape a user draws (spatial drawn): asked without it until one is chosen or drawn, then within it, inside the layer's filter; asked again it keeps it, and moves nothing", async () => {
+test("a query may name the group a user chooses of a breakdown (<id>/chosen), the shape a user draws (spatial drawn), or a field to match the text a user types in (typed): asked without it until one is chosen, drawn or typed, then with it, inside the layer's filter; asked again it keeps it, and moves nothing", async () => {
   const { map, session, call } = setup();
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "THEFT", count: 40 }], [{ FID: 1 }]];
@@ -392,7 +392,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   // Chosen: the row's group is added to the query's own where, so it stays inside the layer's filter.
   map.rows = [[{ FID: 2 }]];
   map.calls.length = 0;
-  const theft = await session.choose("r2", new Map([["r1", "r1/2"]]));
+  const theft = await session.choose("r2", { chosen: new Map([["r1", "r1/2"]]) });
   assert.deepEqual(methods(map), ["query", "count"], "the map stays as it was");
   assert.equal(map.queries()[0]!.where, "(Year = 2015) AND (Primary_Ty = 'THEFT')");
   assert.deepEqual([theft.chosen, theft.layerFilter, session.askedOf(theft.id)!["base"]], [[{ of: "r1", ref: "r1/2", group: "Primary_Ty = 'THEFT'" }], "Year = 2015", "r1/chosen"]);
@@ -406,12 +406,12 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 61 }]];
   const options = await session.requery("r1");
   map.rows = [[{ FID: 4 }]];
-  await session.choose(refreshed.id, new Map([["r1", `${options.id}/1`]]));
+  await session.choose(refreshed.id, { chosen: new Map([["r1", `${options.id}/1`]]) });
   assert.equal(map.queries().at(-1)!.where, "(Year = 2016) AND (Primary_Ty = 'ROBBERY')");
-  await session.choose(refreshed.id, new Map([["r1", null]]));
+  await session.choose(refreshed.id, { chosen: new Map([["r1", null]]) });
   assert.equal(map.queries().at(-1)!.where, "Year = 2016", "none chosen again: without it");
-  await assert.rejects(session.choose(refreshed.id, new Map([["r1", "r2/1"]])), /"r2\/1" is not a row of r1 \(各类型案件数\), nor of a breakdown asked as it was/);
-  await assert.rejects(session.choose("r1", new Map([["r1", "r1/1"]])), /r1 names no input a user sets/);
+  await assert.rejects(session.choose(refreshed.id, { chosen: new Map([["r1", "r2/1"]]) }), /"r2\/1" is not a row of r1 \(各类型案件数\), nor of a breakdown asked as it was/);
+  await assert.rejects(session.choose("r1", { chosen: new Map([["r1", "r1/1"]]) }), /r1 names no input a user sets/);
 
   // Of another layer, the chosen group is a place: its features, as a spatial source.
   const { map: usaMap, session: usaSession, call: usaCall } = usa();
@@ -423,7 +423,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   assert.equal(usaMap.queries().at(-1)!.spatial, undefined, "nothing chosen: no place");
   usaMap.counts["state_name = 'Nevada'"] = 1;
   usaMap.rows = [[{ objectid: 7, areaname: "Reno" }]];
-  const inNevada = await usaSession.choose("r2", new Map([["r1", "r1/1"]]));
+  const inNevada = await usaSession.choose("r2", { chosen: new Map([["r1", "r1/1"]]) });
   assert.deepEqual(usaMap.queries().at(-1)!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
   assert.deepEqual(usaSession.askedOf(inNevada.id)!["spatial"], { ref: "r1/chosen" });
 
@@ -435,7 +435,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   assert.equal(drawing.queries().at(-1)!.spatial, undefined, "nothing drawn: no place");
   assert.deepEqual(drawn.results.get("r1")!.drawn, {});
   drawing.calls.length = 0;
-  const within = await drawn.choose("r1", new Map(), DRAWN_RECTANGLE);
+  const within = await drawn.choose("r1", { drawn: DRAWN_RECTANGLE });
   assert.deepEqual(methods(drawing), ["query", "count"], "the map stays as it was");
   assert.deepEqual(drawing.queries()[0]!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects", distance: { value: 1, units: "kilometers" } });
   assert.deepEqual([within.drawn, within.spatial, drawn.askedOf(within.id)!["spatial"]],
@@ -445,7 +445,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   await drawn.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
   await drawn.requery(within.id);
   assert.deepEqual(drawing.queries().at(-1)!.spatial?.source, { drawn: DRAWN_RECTANGLE });
-  const cleared = await drawn.choose(within.id, new Map(), null);
+  const cleared = await drawn.choose(within.id, { drawn: null });
   assert.equal(drawing.queries().at(-1)!.spatial, undefined);
   assert.deepEqual(cleared.drawn, {});
   // No one writes a shape, and it is a query's alone.
@@ -453,6 +453,41 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), or
   assert.match(await drawCall("setLayerFilter", { layer: "crimes", spatial: { drawn: true } }), /spatial "drawn" is the shape a panel's user draws, for queryFeatures alone/);
   assert.match(await drawCall("queryFeatures", { layer: "crimes", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "crimes", labelField: "Primary_Ty" }, spatial: { drawn: true } }),
     /"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"/);
+
+  // The text a user types: none typed, no condition; typed, a quoted value its field is matched against, case aside.
+  const { map: typing, session: typed, call: typeCall } = setup();
+  typing.filters.set("crimes", { where: "Year = 2015" });
+  typing.rows = [[{ FID: 1 }]];
+  const untyped = await typeCall("queryFeatures", { layer: "crimes", description: "输入地点的案件", typed: { field: "location_d" }, zoom: false, select: "none" });
+  assert.match(untyped, /typed is the text a user types to look for in Location_D, in a panel with TextBox and Run; none is typed now, so it ran without it/);
+  assert.equal(typing.queries().at(-1)!.where, "Year = 2015", "nothing typed adds nothing");
+  assert.deepEqual([typed.results.get("r1")!.typed, typed.askedOf("r1")!["typed"]], [{ field: "Location_D", match: "contains" }, { field: "location_d" }]);
+  typing.calls.length = 0;
+  const street = await typed.choose("r1", { typed: "  o'hare   street " });
+  assert.deepEqual(methods(typing), ["query", "count"], "the map stays as it was");
+  assert.equal(typing.queries()[0]!.where, "(Year = 2015) AND (UPPER(Location_D) LIKE '%O''HARE STREET%')", "a quote stays inside the value");
+  assert.deepEqual(street.typed, { field: "Location_D", match: "contains", text: "o'hare street" });
+  await typed.choose(street.id, { typed: "50%_off\\" });
+  assert.equal(typing.queries().at(-1)!.where, "(Year = 2015) AND (UPPER(Location_D) LIKE '%50\\%\\_OFF\\\\%' ESCAPE '\\')", "a wildcard typed stands for itself");
+  // Asked again on a new filter it keeps the text; null lets it go.
+  typing.counts["Year = 2016"] = 70;
+  await typed.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  const kept = await typed.requery(street.id);
+  assert.equal(typing.queries().at(-1)!.where, "(Year = 2016) AND (UPPER(Location_D) LIKE '%O''HARE STREET%')");
+  assert.deepEqual((await typed.choose(kept.id, { typed: null })).typed, { field: "Location_D", match: "contains" });
+  assert.equal(typing.queries().at(-1)!.where, "Year = 2016");
+  // Its start, or the whole value.
+  await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", match: "startsWith" }, zoom: false, select: "none" });
+  await typed.choose(`r${typed.results.list().length}`, { typed: "the" });
+  assert.equal(typing.queries().at(-1)!.where, "(Year = 2016) AND (UPPER(Primary_Ty) LIKE 'THE%')");
+  await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", match: "is" }, zoom: false, select: "none" });
+  await typed.choose(`r${typed.results.list().length}`, { typed: "theft" });
+  assert.equal(typing.queries().at(-1)!.where, "(Year = 2016) AND (UPPER(Primary_Ty) = 'THEFT')");
+  // No one writes the text, and it is matched in a string field alone.
+  assert.match(await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", text: "THEFT" } }),
+    /typed is \{ field, match\? \}: the string field a panel's user types a text to look for in \(TextBox and Run\), which no one writes; fields of "crimes" it may name: Primary_Ty, Location_D, Arrest/);
+  assert.match(await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Year" } }), /typed\.field "Year" is not a string field/);
+  await assert.rejects(typed.choose(kept.id, { typed: "x".repeat(201) }), /the text typed is longer than 200 characters/);
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {

@@ -35,8 +35,8 @@ import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool } from "@agentic-workspace/map/port.js";
-import { DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords } from "@agentic-workspace/map/results.js";
-import type { MapSession } from "@agentic-workspace/map/session.js";
+import { DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, TYPED } from "@agentic-workspace/map/results.js";
+import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
@@ -134,9 +134,17 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     return shapes.length > 0 ? `Drawn: ${shapes.join("; ")}` : "Drawn: none";
   }
 
-  /** What the Host says on a panel showing `shows`: the filter they are under, when it watches the map, and what was chosen and drawn. */
+  /** What the Host says on a panel with a TextBox: the text its results were asked with, or that none was typed. */
+  function typedNote(shows: readonly string[]): string {
+    const inputs = shows.flatMap((id) => session.results.get(id)?.typed ?? []);
+    if (inputs.length === 0) return "";
+    const texts = [...new Set(inputs.flatMap((input) => input.text ?? []))];
+    return texts.length > 0 ? `Typed: ${texts.map((text) => `“${text}”`).join("; ")}` : "Typed: none";
+  }
+
+  /** What the Host says on a panel showing `shows`: the filter they are under, when it watches the map, and what was chosen, drawn and typed. */
   function noteOf(watching: boolean, shows: readonly string[], more: readonly string[] = []): string {
-    return [watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), ...more].filter(Boolean).join(" · ");
+    return [watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), ...more].filter(Boolean).join(" · ");
   }
 
   /**
@@ -180,10 +188,10 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   const running = new Set<string>();
   const queued = new Set<string>();
   /**
-   * Per panel, what its Run last sent, by the breakdown each input chooses of, and the shape drawn (null for none) when it
-   * has a Draw, until a refresh asks with it.
+   * Per panel, what its Run last sent, by the breakdown each input chooses of, the shape drawn when it has a Draw and the
+   * text typed when it has a TextBox (null for none), until a refresh asks with it.
    */
-  const pressed = new Map<string, { readonly chosen: ReadonlyMap<string, string | null>; readonly drawn?: DrawnShape | null }>();
+  const pressed = new Map<string, UserInputs & { readonly chosen: ReadonlyMap<string, string | null> }>();
   /** Per panel, the shape its user drew, drawn on the map under its key. */
   const drawnShapes = new Map<string, DrawnShape>();
 
@@ -210,7 +218,8 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     if (!workspace || !panel || (!watching && !choice) || !answers.has(panel.from)) return;
     const chosen = (id: string) => {
       const result = session.results.get(id);
-      return choice !== undefined && ((result?.chosen ?? []).some((input) => choice.chosen.has(input.of)) || (result?.drawn !== undefined && choice.drawn !== undefined));
+      return choice !== undefined && ((result?.chosen ?? []).some((input) => choice.chosen.has(input.of))
+        || (result?.drawn !== undefined && choice.drawn !== undefined) || (result?.typed !== undefined && choice.typed !== undefined));
     };
     const stale = panel.shows.flatMap((id, index) => {
       const result = session.results.get(id);
@@ -222,7 +231,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     for (const index of stale) {
       try {
         const id = shows[index]!;
-        shows[index] = (await (chosen(id) ? session.choose(id, choice!.chosen, choice!.drawn) : session.requery(id))).id;
+        shows[index] = (await (chosen(id) ? session.choose(id, choice!) : session.requery(id))).id;
       } catch (error) {
         failed.push(`${shows[index]}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -257,8 +266,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** What the user draws on the map for the panel showing `surfaceId` now, with `tool`. */
   async function drawFor(panel: Panel<S>, tool: DrawTool): Promise<void> {
     const before = drawnShapes.get(panel.key);
-    putDrawn(panel, `Drawing a ${tool} on the map…`);
-    const shape = await session.port.draw(panel.key, tool);
+    const shape = await session.port.draw(panel.key, tool, () => putDrawn(panel, `Drawing a ${tool} on the map…`));
     const now = workspace?.getState().panels.find((each) => each.key === panel.key);
     // Given another view meanwhile: what it holds is not this drawing's.
     if (now?.view !== panel.view) { if (shape) session.port.undraw(panel.key); return; }
@@ -362,13 +370,19 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
       const answer = panel && answers.get(panel.from);
       if (!panel || !answer) return false;
-      // Kept where the panel's view binds each breakdown; asked as the answer's queries name it. The shape is the Host's.
+      // Kept where the panel's view binds each breakdown; asked as the answer's queries name it. The shape is the Host's;
+      // the text is the user's own.
       const named = showsOf(answer);
       const chosen = new Map(Object.entries(sent).flatMap(([at, ref]) => {
         const index = panel.boundAt.indexOf(at);
         return index >= 0 ? [[named[index]!, typeof ref === "string" && ref !== "" ? ref : null] as const] : [];
       }));
-      pressed.set(panel.key, { chosen, ...(DRAWN in sent ? { drawn: drawnShapes.get(panel.key) ?? null } : {}) });
+      const typed = sent[TYPED];
+      pressed.set(panel.key, {
+        chosen,
+        ...(DRAWN in sent ? { drawn: drawnShapes.get(panel.key) ?? null } : {}),
+        ...(TYPED in sent ? { typed: typeof typed === "string" && typed.trim() !== "" ? typed : null } : {}),
+      });
       refresh(panel.key);
       return true;
     },

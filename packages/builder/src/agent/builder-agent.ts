@@ -92,7 +92,7 @@ type Part = keyof typeof PART_SCHEMAS;
 const SURFACE_ENTRY = {
   type: "object",
   properties: {
-    instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the surface shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, and what it keeps up with. Not how to draw it." },
+    instructions: { type: "string", maxLength: MAX_INTENT_CHARACTERS, description: "What the surface shows and for whom, in the author's language and in words: what it counts, ranks or lists, of which layer, what it keeps up with, and what its users set for it (a choice, an area drawn, a text typed), if anything. Not how to draw it." },
     key: { type: "string" },
     name: { type: "string", maxLength: MAX_SURFACE_NAME, description: "For a new surface: a short name, unique in this call, by which a later entry's at names it before its key is known." },
   },
@@ -652,7 +652,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
               type: "object",
               properties: {
                 name: { type: "string", maxLength: MAX_SURFACE_NAME, description: "A short name, unique in the plan, in the author's language: writeApp gives each surface its plan name." },
-                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists." },
+                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists, and what its users set for it, if anything." },
                 at: { ...AT_SCHEMA, description: `Where it sits; leave it out for where a new panel goes. ${AT_SCHEMA.description} A surface at names is one before it in the plan, by name.` },
                 basis: {
                   type: "array", minItems: 1, maxItems: MAX_SURFACE_BASIS,

@@ -170,8 +170,9 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     },
     drawNext: DRAWN_RECTANGLE,
     drawnShapes: new Map(),
-    async draw(key, tool) {
+    async draw(key, tool, ready) {
       calls.push({ method: "draw", args: [key, tool] });
+      ready?.();
       const shape = fake.drawNext && { ...fake.drawNext, tool };
       if (shape) fake.drawnShapes.set(key, shape);
       return shape;

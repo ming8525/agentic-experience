@@ -750,7 +750,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within", async ({ page }) => {
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within, and a TextBox type a text, which Enter asks with", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
     'go = Run(label="Show cases")',
@@ -764,11 +764,12 @@ test("a panel's Choice and Run ask its query again within the group the user cho
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
       // Another answer on its key: the first is back in the chat.
       { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", say: "The types, listed.", place: { key: "cases", title: "Types" } } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn", spatial: { drawn: true }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       {
         call: "send_ui",
         args: {
-          ui: 'area = Draw(label="Area", none="No area drawn")\ngo = Run(label="Show cases here")\nrow = Text($Case_Numbe)\nroot = Column([area, go, List(_template($/results/r5/rows, row))])',
+          ui: 'area = Draw(label="Area", none="No area drawn")\nnumber = TextBox(label="Case number", none="Any number")\ngo = Run(label="Show cases here")'
+            + '\nrow = Text($Case_Numbe)\nroot = Column([area, number, go, List(_template($/results/r5/rows, row))])',
           say: "Draw an area, then show its cases.", place: { key: "area", title: "Cases in an area" },
         },
       },
@@ -808,7 +809,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await ask(page, "Let me draw an area and see the cases in it.");
   const area = page.locator('.workspace-panel[data-panel="area"]');
   await expect(area.getByText("No area drawn")).toBeVisible();
-  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none");
+  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: none");
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe" && !params.has("geometry")).get("where")).toBe("1=1");
   const drawnAsked = () => stubs.queries.filter((params) => params.get("geometryType") === "esriGeometryPolygon");
   await area.getByRole("button", { name: "Draw a rectangle" }).click();
@@ -822,10 +823,18 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   expect(drawnAsked(), "a shape alone asks nothing").toHaveLength(0);
   await area.getByRole("button", { name: "Show cases here" }).click();
   await expect.poll(() => drawnAsked().length).toBeGreaterThan(0);
-  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across$/);
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across · Typed: none$/);
   await area.getByRole("button", { name: "Clear" }).click();
   await expect(area.getByText("No area drawn")).toBeVisible();
-  expect(stubs.modelRequests, "neither drawing nor a press is a turn").toHaveLength(6);
+  // A text typed: Enter asks with it, matched in its field case aside, the text a quoted value.
+  const number = area.getByRole("searchbox", { name: "Case number" });
+  await expect(number).toHaveAttribute("placeholder", "Any number");
+  await number.fill("hy'28");
+  await number.press("Enter");
+  await expect.poll(() => stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY''28%'");
+  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: “hy'28”");
+  await expect(number).toHaveValue("hy'28");
+  expect(stubs.modelRequests, "neither drawing, typing nor a press is a turn").toHaveLength(6);
 });
 
 test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {

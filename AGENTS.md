@@ -71,16 +71,18 @@ Checked by `tests/map-turns.test.ts` unless named.
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
 - The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
-  its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, and `/inputs/drawn`,
-  the Host's words for what its user drew); a surface that writes it, binds a result the conversation lacks or reads what the
+  its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, `/inputs/drawn`,
+  the Host's words for what its user drew, and `/inputs/typed`, what its user typed); a surface that writes it, binds a result the conversation lacks or reads what the
   layers or a legend lack is refused (also `tests/map-agent.test.ts`).
 - A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
   layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
   queries again within the group chosen, with no model, its note saying what was chosen; until then, and as a saved surface
   opens, they are asked without it. A query may name the shape a user draws on the map as its place (`spatial: { drawn: true }`,
   `queryFeatures` alone) the same way, with a Draw: the Host keeps the shape per panel and draws it on the map, and `/inputs/drawn`
-  holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A Choice, Draw, Run or such a query
-  without the others is refused, and so is any in the chat; the model writes neither what is chosen or drawn nor what Run sends
+  holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A query may name a string field to match
+  the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
+  aside. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
+  what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
