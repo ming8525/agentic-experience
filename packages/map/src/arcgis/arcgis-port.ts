@@ -23,6 +23,7 @@ import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
+import SpatialReference from "@arcgis/core/geometry/SpatialReference.js";
 import * as geometryJson from "@arcgis/core/geometry/support/jsonUtils.js";
 import Graphic from "@arcgis/core/Graphic.js";
 import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
@@ -468,6 +469,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     if (spatial.distance) {
       query.distance = spatial.distance.value;
       query.units = spatial.distance.units;
+      // A hosted layer stored in feet measures a distance 3.28 times too far
+      // unless the query names an output spatial reference that is not: 1 km
+      // around a point counted the parks within 3,281 m. Degrees measure right.
+      query.outSpatialReference = SpatialReference.WGS84;
     }
     return query;
   }
