@@ -12,6 +12,7 @@ import test from "node:test";
 
 import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
+import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
@@ -890,6 +891,24 @@ test("a statistic per area is one query per area feature, labelled, and sorted b
     ["pop2000 > 1000", { source: { layerId: "states", objectIds: [2] }, relation: "intersects" }]);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", base: "r1/1", spatial: { view: true } }),
     /row 1 of result r1 \(每州的城市数\) already keeps only features intersecting Utah of "USA - States".*cannot add a second place\. Drop base/);
+
+  // Every area a result can hold is asked, more than a top-per-group's groups, so a ranking covers them all.
+  const many = MAX_GROUPS + 17;
+  map.counts["1=1"] = many;
+  map.rows = [
+    Array.from({ length: many }, (_, index) => ({ objectid: index + 1, state_name: `Area ${index + 1}` })),
+    ...Array.from({ length: many }, (_, index) => [{ count: index }]),
+  ];
+  const ranked = await call("queryFeatures", {
+    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }],
+    groupByArea: { layer: "states", labelField: "state_name" }, orderBy: ["count DESC"], limit: 2,
+  });
+  assert.match(ranked, new RegExp(`where 1=1 \\(${many}\\)`));
+  assert.match(ranked, new RegExp(`"state_name":"Area ${many}","count":${many - 1}\\}\\n {2}\\{"ref":"r\\d+/2","state_name":"Area ${many - 1}"`));
+  map.counts["1=1"] = MAX_AREAS + 1;
+  assert.match(await call("queryFeatures", {
+    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "states", labelField: "state_name" },
+  }), new RegExp(`groupByArea would make ${MAX_AREAS + 1} groups; at most ${MAX_AREAS}\\. Narrow them with groupByArea\\.where\\.`));
 });
 
 test("a filter may keep a place; queries run inside it, and a second place is refused rather than half-applied", async () => {

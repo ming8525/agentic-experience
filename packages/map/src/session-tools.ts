@@ -12,8 +12,10 @@ export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg",
 export const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
 export const DISTANCE_UNITS: readonly DistanceUnit[] = ["meters", "kilometers", "feet", "miles"];
 
-/** Groups a top-per-group or per-area query runs one query each for. */
+/** Groups a top-per-group query runs one query each for. */
 export const MAX_GROUPS = 60;
+/** Areas a per-area query runs one query each for: as many as a result holds rows, so a ranking covers every area. */
+export const MAX_AREAS = MAX_RESULT_ROWS;
 /** Periods a date field groups by: the parts standardized SQL extracts on every service. */
 export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** Features a layer's selection holds at most — one service page; past it, the view still moves to them. */
@@ -182,7 +184,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
           },
           groupByArea: {
             type: "object",
-            description: `With statistics: one row per feature of another layer (at most ${MAX_GROUPS}), aggregating this layer's`
+            description: `With statistics: one row per feature of another layer (at most ${MAX_AREAS}), aggregating this layer's`
               + " features that intersect it — for counts per area when no field of this layer names the area. The row is labelled with labelField.",
             properties: {
               layer: { type: "string" },

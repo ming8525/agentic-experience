@@ -389,6 +389,12 @@ weak widget has not yet been seen live.
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.
 
+### Chicago Crime, Jan–Feb 2020 — 37,037 crimes, 77 community areas, 25 police districts
+
+(12-04) "Which 10 community areas had the most robberies in February 2020, by the Community Areas layer" was one
+`groupByArea` over all 77 areas, ranked by the session (Austin 57, North Lawndale 40, Near North Side 32 …), in 26 s. With
+at most 60 areas, the model had split them by name into two queries and listed each half's top five.
+
 ### USA_FeatureLayers — states, highways, 3,557 cities, parcels with a coded domain
 
 (11-10) Counts and rankings past the service's page of 1,000; a coded value by its code (76
