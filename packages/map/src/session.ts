@@ -25,11 +25,11 @@
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import {
-  type Condition, type DistanceUnit, type FieldInfo, type GeometrySource, type LayerInfo, type MapPort, type PlaceCandidate, type PortQuery, type Row,
+  type Condition, type DistanceUnit, type DrawnShape, type FieldInfo, type GeometrySource, type LayerInfo, type MapPort, type PlaceCandidate, type PortQuery, type Row,
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, type ChosenRow, type KeptCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
   type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
@@ -196,10 +196,11 @@ export interface MapSession {
   /**
    * Asks a result's query again with the rows a surface's user chose for the inputs it names (`<id>/chosen`), each by
    * the breakdown it chooses of: a row's ref, of that breakdown or of one asked as it was, or null for none, which asks it
-   * without that input. An input not given keeps what the result ran with. A new result; nothing on the map moves. Only
-   * for a result whose query names an input; a refusal or a failure is thrown.
+   * without that input; and with the shape the user drew, for a query that names it (`spatial: { drawn: true }`), or null
+   * for none. An input not given keeps what the result ran with. A new result; nothing on the map moves. Only for a result
+   * whose query names an input; a refusal or a failure is thrown.
    */
-  choose(id: string, chosen: ReadonlyMap<string, string | null>): Promise<MapResult>;
+  choose(id: string, chosen: ReadonlyMap<string, string | null>, drawn?: DrawnShape | null): Promise<MapResult>;
   /** What a query was called with, for the app to keep how a result is made (a `Surface`). */
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
@@ -856,11 +857,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
    * before it is used, so an empty or oversized source is refused with what to
    * do instead. `noneSelected`: a selection with nothing in it is a source that
    * matches nothing rather than a refusal, for a query that follows the selection.
+   * `drawn`: the shape a user drew, for a query naming it (`inputsOf`).
    */
-  async function spatialOf(value: unknown, noneSelected = false): Promise<Place | undefined> {
+  async function spatialOf(value: unknown, noneSelected = false, drawn?: DrawnShape): Promise<Place | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
-    const given = ["layer", "result", "ref", "selection", "view", "place"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    const given = ["layer", "result", "ref", "selection", "view", "place", "drawn"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
     if (given.length !== 1) {
       throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
         + ' "result" (the id of an earlier feature result), "ref" (a statistics row: the features it counted),'
@@ -928,6 +930,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { point: place.candidate.point };
       what = placeText(place);
+    } else if (given[0] === "drawn") {
+      if (!drawn) throw new Refusal('spatial "drawn" is the shape a panel\'s user draws, for queryFeatures alone: give drawn: true there, with Draw and Run in the panel');
+      source = { drawn };
+      what = drawnText(drawn);
     } else if (given[0] === "selection") {
       const sourceLayer = layerNamed(requiredString(spec, "selection"));
       const ids = selectedOf(sourceLayer.id);
@@ -1112,9 +1118,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   /**
    * A query's inputs: each `<id>/chosen` it names as its base or spatial ref, checked to name a breakdown, with the row
-   * `choice` gives for it, checked to be one of that breakdown's, or none.
+   * `choice` gives for it, checked to be one of that breakdown's, or none; and the shape a user draws, when it names it
+   * as its place, with the one `shape` gives, or none.
    */
-  function inputsOf(args: Record<string, unknown>, layer: LayerInfo, choice: ReadonlyMap<string, string | null> | undefined) {
+  function inputsOf(args: Record<string, unknown>, layer: LayerInfo, choice: ReadonlyMap<string, string | null> | undefined, shape: DrawnShape | null) {
     const chosen: ChosenRow[] = [];
     const breakdowns = () => {
       const ids = results.list().filter((result) => isBreakdown(result.id)).map((result) => result.id);
@@ -1148,17 +1155,28 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     }
     const spatial = record(args["spatial"]);
     const ref = resolve(spatial["ref"], "spatial.ref");
+    const drawing = spatial["drawn"] !== undefined && spatial["drawn"] !== null && spatial["drawn"] !== false;
+    if (drawing && spatial["drawn"] !== true) throw new Refusal('spatial.drawn is true: the shape a panel\'s user draws, which no one writes');
+    if (drawing && args["groupByArea"] !== undefined) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
+    const drawn: DrawnInput | undefined = drawing ? (shape ? { shape, text: shapeWords(shape) } : {}) : undefined;
     return {
       chosen,
+      drawn,
       /** What the chosen group adds to the query's own where, when it is its base. */
       group: base?.row?.group,
-      /** The arguments as they are asked: no input left, the chosen row in its place as a spatial source. */
+      /** The arguments as they are asked: no input left, the chosen row in its place as a spatial source; nothing drawn, no place. */
       args: {
         ...args,
         ...(base ? { base: undefined } : {}),
         ...(ref ? { spatial: ref.row ? { ...spatial, ref: ref.row.ref } : undefined } : {}),
+        ...(drawn && !drawn.shape ? { spatial: undefined } : {}),
       } as Record<string, unknown>,
     };
+  }
+
+  /** A shape a user drew, as a reply words a place: "the shape a user drew (rectangle about 9.8 km across)". */
+  function drawnText(shape: DrawnShape): string {
+    return `the shape a user drew (${shapeWords(shape)})`;
   }
 
   /** Whether a result is a breakdown a user may choose a group of: a statistics result grouped by fields. */
@@ -1176,13 +1194,24 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + " none is chosen now, so it ran without it, over all of them.");
   }
 
+  /** What a reply says of the shape a query names: that it ran within it, or without one. */
+  function drawnReply(drawn: DrawnInput | undefined): string[] {
+    if (!drawn) return [];
+    return drawn.shape ? [`It ran within ${drawnText(drawn.shape)}.`]
+      : ['spatial drawn is the shape a user draws on the map, in a panel with Draw and Run; none is drawn now, so it ran without it, over all of them.'];
+  }
+
   /**
-   * `again`: the result this asks again, keeping what it kept and the rows chosen for its inputs unless `choice` gives
-   * others; `still`: the map is left alone, as it is by `again`.
+   * `again`: the result this asks again, keeping what it kept and the rows chosen for its inputs, and the shape drawn,
+   * unless `choice` and `drawn` give others; `still`: the map is left alone, as it is by `again`.
    */
-  async function query(called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, choice?: ReadonlyMap<string, string | null>): Promise<Outcome> {
+  async function query(
+    called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again,
+    choice?: ReadonlyMap<string, string | null>, drawn?: DrawnShape | null,
+  ): Promise<Outcome> {
     const layer = layerNamed(requiredString(called, "layer"));
-    const inputs = inputsOf(called, layer, new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(choice ?? [])]));
+    const chosenNow = new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(choice ?? [])]);
+    const inputs = inputsOf(called, layer, chosenNow, drawn !== undefined ? drawn : again?.drawn?.shape ?? null);
     const args = inputs.args;
     const description = requiredString(args, "description");
     const own = optionalWhere(args);
@@ -1201,7 +1230,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
     const filter = base ? null : port.filterOf(layer.id);
     const onSelection = optionalBoolean(args, "selection") ?? false;
-    const askedPlace = await spatialOf(args["spatial"], true);
+    const askedPlace = await spatialOf(args["spatial"], true, inputs.drawn?.shape);
     if (onSelection && askedPlace?.selection) throw new Refusal('give "selection" or spatial "selection", not both');
     const scope = base
       ? onBase(base, asked, askedPlace)
@@ -1359,6 +1388,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
       ...(inputs.chosen.length > 0 ? { chosen: inputs.chosen } : {}),
+      ...(inputs.drawn ? { drawn: inputs.drawn } : {}),
       total,
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
@@ -1388,6 +1418,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
       ...(ranOn ? [selectionNote(layer, ranOn, onSelection)] : []),
       ...chosenText(inputs.chosen),
+      ...drawnReply(inputs.drawn),
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
@@ -1888,12 +1919,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
       return found!;
     },
-    async choose(id, chosen) {
+    async choose(id, chosen, drawn) {
       const before = results.get(id);
       const args = askedWith.get(id);
-      if (!before?.chosen || !args) throw new Error(`${id} names no group a user chooses, so a choice would not change it`);
+      if ((!before?.chosen && !before?.drawn) || !args) throw new Error(`${id} names no input a user sets, so a choice would not change it`);
       let found: MapResult | undefined;
-      await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, chosen);
+      await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, chosen, drawn);
       return found!;
     },
     askedOf: (id) => askedWith.get(id),

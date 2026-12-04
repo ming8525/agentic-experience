@@ -230,7 +230,12 @@ own data model, none ("") to begin with, and Run an event whose context binds ev
 (`withInputs`, `app-agent/surface-inputs.ts`). The Host runs it as it runs a refresh, the panel's note saying the group chosen. A pick
 alone asks nothing: what is drawn is always what was asked, and the note says with what. The chat's copy is given neither and draws
 neither. A Choice must offer a breakdown some query the surface shows is asked within, such a query needs its Choice, and both need Run
-(`inputChecks`). Only a choice of a breakdown's group is an input so far; typed text, a drawn shape and the view at Run are not.
+(`inputChecks`). A shape the user draws is an input the same way: a query names it as its place, `spatial: { drawn: true }`, asked without
+it while nothing is drawn (`MapResult.drawn`). A Draw's tool asks the map to let the user draw (`MapPort.draw`, the SDK's sketch on a layer
+of its own, a click selecting nothing meanwhile); the panel keeps the shape under its key, drawn on the map until it is cleared, drawn
+again or the panel is drawn afresh, and puts its words at `/inputs/drawn`, which the Draw shows. Run sends `drawn` with the choices, and
+the panel gives `MapSession.choose` the shape it holds (a geometry never passes through the data model). Typed text and the view at Run
+are not inputs yet.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.

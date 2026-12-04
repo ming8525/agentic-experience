@@ -23,11 +23,13 @@ import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
+import * as geometryJson from "@arcgis/core/geometry/support/jsonUtils.js";
 import Graphic from "@arcgis/core/Graphic.js";
 import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
 import Query from "@arcgis/core/rest/support/Query.js";
@@ -37,11 +39,12 @@ import { addressToLocations } from "@arcgis/core/rest/locator.js";
 import PictureMarkerSymbol from "@arcgis/core/symbols/PictureMarkerSymbol.js";
 import MapView from "@arcgis/core/views/MapView.js";
 import WebMap from "@arcgis/core/WebMap.js";
+import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
 import type {
-  Condition, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
+  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
 import { legendOf } from "./legend.js";
@@ -74,6 +77,9 @@ function acrossKm(extent: Extent): number | undefined {
   const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(((geographic.xmax - geographic.xmin) * radians) / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+/** How long after a drawing ends a click on the map is still the drawing's, not a click selecting a feature. */
+const DRAWING_CLICK_MS = 400;
 
 /** Margin around features zoomed to, so the outermost are not on the view's edge. */
 const FIT_MARGIN = 1.3;
@@ -352,9 +358,49 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   reactiveUtils.watch(() => map.allLayers.map((layer) => layer.visible).join(), () => {
     for (const listener of visibilityListeners) listener();
   });
-  // The topmost feature of a layer the session knows, or nothing; a pan's drag is not a click.
+  // Shapes users draw, each kept under the key it was drawn for, on a layer of their own that no layer list shows.
+  const drawnLayer = new GraphicsLayer({ title: "Drawn", listMode: "hide" });
+  map.add(drawnLayer);
+  const sketch = new SketchViewModel({ view, layer: drawnLayer, updateOnGraphicClick: false });
+  /** The drawing under way, and when the last one ended: the clicks that draw select nothing. */
+  let drawing: { readonly key: string; readonly tool: DrawTool; readonly done: (shape: DrawnShape | undefined) => void } | undefined;
+  let drawingEnded = 0;
+  const drawnUnder = (key: string) => drawnLayer.graphics.filter((graphic) => graphic.attributes?.["key"] === key).toArray();
+  sketch.on("create", (event) => {
+    const now = drawing;
+    if (!now || (event.state !== "complete" && event.state !== "cancel")) return;
+    if (event.state === "cancel") {
+      // A drawing started meanwhile cancels this one, which is already let go; only the user's Escape ends one.
+      setTimeout(() => {
+        if (drawing !== now || sketch.activeTool) return;
+        drawing = undefined;
+        drawingEnded = Date.now();
+        now.done(undefined);
+      });
+      return;
+    }
+    drawing = undefined;
+    drawingEnded = Date.now();
+    const geometry = event.graphic?.geometry;
+    if (!event.graphic || !geometry) { now.done(undefined); return; }
+    drawnLayer.removeMany(drawnUnder(now.key).filter((graphic) => graphic !== event.graphic));
+    event.graphic.attributes = { key: now.key };
+    const extent = geometry.extent;
+    now.done({ tool: now.tool, geometry: geometry.toJSON() as DrawnShape["geometry"], ...(extent && extent.width > 0 ? { acrossKm: acrossKm(extent) } : {}) });
+  });
+  /** Lets go of the drawing under way, if any, as drawing nothing. */
+  function dropDrawing(): void {
+    const was = drawing;
+    drawing = undefined;
+    if (!was) return;
+    drawingEnded = Date.now();
+    sketch.cancel();
+    was.done(undefined);
+  }
+
+  // The topmost feature of a layer the session knows, or nothing; a pan's drag is not a click, nor is drawing.
   view.on("click", (event) => {
-    if (clickListeners.size === 0) return;
+    if (clickListeners.size === 0 || drawing || Date.now() - drawingEnded < DRAWING_CLICK_MS) return;
     void view.hitTest(event, { include: layers }).then(({ results }) => {
       let hit: { layerId: string; objectId: number } | null = null;
       for (const result of results) {
@@ -380,6 +426,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   function shapeOf(source: GeometrySource): Promise<Geometry> {
     if ("extent" in source) return Promise.resolve(Extent.fromJSON(source.extent));
     if ("point" in source) return Promise.resolve(Point.fromJSON(source.point));
+    if ("drawn" in source) return Promise.resolve(geometryJson.fromJSON(source.drawn.geometry) as Geometry);
     const key = JSON.stringify(source);
     let shape = shapes.get(key);
     if (!shape) {
@@ -498,7 +545,21 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
+    draw(key, tool) {
+      // One drawing at a time: another started lets the earlier go, as drawing nothing.
+      dropDrawing();
+      return new Promise((done) => {
+        drawing = { key, tool, done };
+        void sketch.create(tool);
+      });
+    },
+    undraw(key) {
+      if (drawing?.key === key) dropDrawing();
+      drawnLayer.removeMany(drawnUnder(key));
+    },
     async reset() {
+      dropDrawing();
+      drawnLayer.removeAll();
       view.selectionManager.clear();
       view.graphics.removeAll();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));

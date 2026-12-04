@@ -84,6 +84,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
         + " or \"<id>/chosen\", the group of breakdown <id> a panel's user chooses (Choice and Run), none until they do." },
       selection: { type: "string", description: "Source: a layer id — its features selected on the map now, whoever selected them." },
       view: { type: "boolean", description: "Source: the current map view." },
+      drawn: { type: "boolean", description: "Source, queryFeatures alone: the shape a panel's user draws on the map (Draw and Run), none until they do,"
+        + " and then the query runs without it." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
       relation: {
         type: "string",

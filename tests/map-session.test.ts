@@ -16,7 +16,7 @@ import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { CRIMES, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
+import { CRIMES, DRAWN_RECTANGLE, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
 function setup() {
   const map = createFakeMap();
@@ -378,7 +378,7 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   await assert.rejects(call("setLayerFilter", { layer: "crimes", spatial: { selection: "crimes" } }).then((text) => { throw new Error(text); }), /no feature of layer "crimes" is selected on the map now/);
 });
 
-test("a query may name the group a user chooses of a breakdown (<id>/chosen): asked without it until one is chosen, then within it, inside the layer's filter; asked again it keeps the choice, and moves nothing", async () => {
+test("a query may name the group a user chooses of a breakdown (<id>/chosen), or the shape a user draws (spatial drawn): asked without it until one is chosen or drawn, then within it, inside the layer's filter; asked again it keeps it, and moves nothing", async () => {
   const { map, session, call } = setup();
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "THEFT", count: 40 }], [{ FID: 1 }]];
@@ -411,7 +411,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen): as
   await session.choose(refreshed.id, new Map([["r1", null]]));
   assert.equal(map.queries().at(-1)!.where, "Year = 2016", "none chosen again: without it");
   await assert.rejects(session.choose(refreshed.id, new Map([["r1", "r2/1"]])), /"r2\/1" is not a row of r1 \(各类型案件数\), nor of a breakdown asked as it was/);
-  await assert.rejects(session.choose("r1", new Map([["r1", "r1/1"]])), /r1 names no group a user chooses/);
+  await assert.rejects(session.choose("r1", new Map([["r1", "r1/1"]])), /r1 names no input a user sets/);
 
   // Of another layer, the chosen group is a place: its features, as a spatial source.
   const { map: usaMap, session: usaSession, call: usaCall } = usa();
@@ -426,6 +426,33 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen): as
   const inNevada = await usaSession.choose("r2", new Map([["r1", "r1/1"]]));
   assert.deepEqual(usaMap.queries().at(-1)!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
   assert.deepEqual(usaSession.askedOf(inNevada.id)!["spatial"], { ref: "r1/chosen" });
+
+  // The shape a user draws: none drawn, no place; drawn, the place, with the query's own relation and distance.
+  const { map: drawing, session: drawn, call: drawCall } = setup();
+  drawing.rows = [[{ FID: 1 }]];
+  const undrawn = await drawCall("queryFeatures", { layer: "crimes", description: "画出范围内的案件", spatial: { drawn: true, distance: 1, units: "kilometers" }, zoom: false, select: "none" });
+  assert.match(undrawn, /spatial drawn is the shape a user draws on the map, in a panel with Draw and Run; none is drawn now, so it ran without it/);
+  assert.equal(drawing.queries().at(-1)!.spatial, undefined, "nothing drawn: no place");
+  assert.deepEqual(drawn.results.get("r1")!.drawn, {});
+  drawing.calls.length = 0;
+  const within = await drawn.choose("r1", new Map(), DRAWN_RECTANGLE);
+  assert.deepEqual(methods(drawing), ["query", "count"], "the map stays as it was");
+  assert.deepEqual(drawing.queries()[0]!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects", distance: { value: 1, units: "kilometers" } });
+  assert.deepEqual([within.drawn, within.spatial, drawn.askedOf(within.id)!["spatial"]],
+    [{ shape: DRAWN_RECTANGLE, text: "rectangle about 9.8 km across" }, "within 1 kilometers of the shape a user drew (rectangle about 9.8 km across)", { drawn: true, distance: 1, units: "kilometers" }]);
+  // Asked again on a new filter it keeps the shape; null lets it go.
+  drawing.counts["Year = 2016"] = 70;
+  await drawn.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  await drawn.requery(within.id);
+  assert.deepEqual(drawing.queries().at(-1)!.spatial?.source, { drawn: DRAWN_RECTANGLE });
+  const cleared = await drawn.choose(within.id, new Map(), null);
+  assert.equal(drawing.queries().at(-1)!.spatial, undefined);
+  assert.deepEqual(cleared.drawn, {});
+  // No one writes a shape, and it is a query's alone.
+  assert.match(await drawCall("queryFeatures", { layer: "crimes", description: "x", spatial: { drawn: DRAWN_RECTANGLE.geometry } }), /spatial\.drawn is true: the shape a panel's user draws, which no one writes/);
+  assert.match(await drawCall("setLayerFilter", { layer: "crimes", spatial: { drawn: true } }), /spatial "drawn" is the shape a panel's user draws, for queryFeatures alone/);
+  assert.match(await drawCall("queryFeatures", { layer: "crimes", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "crimes", labelField: "Primary_Ty" }, spatial: { drawn: true } }),
+    /"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"/);
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {
