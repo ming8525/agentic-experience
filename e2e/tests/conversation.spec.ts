@@ -750,7 +750,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn", async ({ page }) => {
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
     'go = Run(label="Show cases")',
@@ -764,6 +764,14 @@ test("a panel's Choice and Run ask its query again within the group the user cho
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
       // Another answer on its key: the first is back in the chat.
       { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", say: "The types, listed.", place: { key: "cases", title: "Types" } } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn", spatial: { drawn: true }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      {
+        call: "send_ui",
+        args: {
+          ui: 'area = Draw(label="Area", none="No area drawn")\ngo = Run(label="Show cases here")\nrow = Text($Case_Numbe)\nroot = Column([area, go, List(_template($/results/r5/rows, row))])',
+          say: "Draw an area, then show its cases.", place: { key: "area", title: "Cases in an area" },
+        },
+      },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }],
   });
@@ -795,6 +803,29 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await expect(first.getByText("HY288269")).toBeVisible();
   await expect(first.getByRole("combobox")).toHaveCount(0);
   await expect(first.getByRole("button", { name: "Show cases" })).toHaveCount(0);
+
+  // A shape drawn by hand: Draw starts it, a drag on the map draws it, and Run asks within it, without the model.
+  await ask(page, "Let me draw an area and see the cases in it.");
+  const area = page.locator('.workspace-panel[data-panel="area"]');
+  await expect(area.getByText("No area drawn")).toBeVisible();
+  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none");
+  expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe" && !params.has("geometry")).get("where")).toBe("1=1");
+  const drawnAsked = () => stubs.queries.filter((params) => params.get("geometryType") === "esriGeometryPolygon");
+  await area.getByRole("button", { name: "Draw a rectangle" }).click();
+  await expect(area.getByText("Drawing a rectangle on the map…")).toBeVisible();
+  const box = (await page.getByTestId("map").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 10 });
+  await page.mouse.up();
+  await expect(area.getByText(/^Rectangle about [\d.]+ km across$/)).toBeVisible();
+  expect(drawnAsked(), "a shape alone asks nothing").toHaveLength(0);
+  await area.getByRole("button", { name: "Show cases here" }).click();
+  await expect.poll(() => drawnAsked().length).toBeGreaterThan(0);
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across$/);
+  await area.getByRole("button", { name: "Clear" }).click();
+  await expect(area.getByText("No area drawn")).toBeVisible();
+  expect(stubs.modelRequests, "neither drawing nor a press is a turn").toHaveLength(6);
 });
 
 test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {

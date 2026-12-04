@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, LayerInfo, MapPort, Row, ViewExtent } from "./port.js";
+import type { Condition, DrawnShape, LayerInfo, MapPort, Row, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -37,6 +37,15 @@ export interface ChosenRow {
   readonly of: string;
   readonly ref?: string;
   readonly group?: string;
+}
+
+/**
+ * A surface's input a query names as its place, `spatial: { drawn: true }`: the shape a user drew for it on the map, and
+ * how a reply and the panel word it; neither while none is drawn, and the query ran without it.
+ */
+export interface DrawnInput {
+  readonly shape?: DrawnShape;
+  readonly text?: string;
 }
 
 /**
@@ -108,6 +117,8 @@ export interface MapResult {
   readonly selection?: { readonly layerId: string; readonly objectIds: readonly number[] };
   /** The inputs its query names, with the rows chosen for them when it ran: asked again, it keeps them (`MapSession.choose`). */
   readonly chosen?: readonly ChosenRow[];
+  /** The shape its query names as its place, as drawn when it ran: asked again, it keeps it (`MapSession.choose`). */
+  readonly drawn?: DrawnInput;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
@@ -158,14 +169,23 @@ export function chosenOf(handle: string): string | undefined {
 
 /**
  * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
- * breakdown it chooses a row of. The Host binds a Choice there; only the user's choice writes it, and no query reads
- * it until Run takes it.
+ * breakdown it chooses a row of, or `/inputs/drawn`, what the shape a user drew is, worded. The Host binds a Choice or
+ * a Draw there; only the user's hand writes it, and no query reads it until Run takes it.
  */
 const INPUTS = "/inputs";
 
-/** Where the input choosing a row of breakdown `id` sits in a surface's data model. */
+/** The input of the shape a user draws, beside those named by the breakdown they choose of. */
+export const DRAWN = "drawn";
+
+/** Where the input choosing a row of breakdown `id`, or the shape drawn (`DRAWN`), sits in a surface's data model. */
 export function inputPath(id: string): string {
   return `${INPUTS}/${id}`;
+}
+
+/** A shape a user drew, in words, as a reply and a panel say it: "rectangle about 9.8 km across", "point". */
+export function shapeWords(shape: DrawnShape): string {
+  const km = shape.acrossKm;
+  return km === undefined ? shape.tool : `${shape.tool} about ${km < 10 ? km.toFixed(1) : Math.round(km)} km across`;
 }
 
 /** The id of the `n`th result, from 1: a store's, and a surface's queries in order. */

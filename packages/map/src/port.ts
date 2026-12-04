@@ -112,17 +112,31 @@ export interface PlaceCandidate {
   readonly acrossKm?: number;
 }
 
+/** How a user draws a shape on the map: a rectangle dragged, a polygon clicked corner by corner, a circle dragged from its centre, a point. */
+export type DrawTool = "rectangle" | "polygon" | "circle" | "point";
+
+export const DRAW_TOOLS: readonly DrawTool[] = ["rectangle", "polygon", "circle", "point"];
+
+/** A shape a user drew on the map, in the port's own terms; the session only keeps it. */
+export interface DrawnShape {
+  readonly tool: DrawTool;
+  readonly geometry: Readonly<Record<string, unknown>>;
+  /** Roughly how far it spans, in kilometres; none for a point. */
+  readonly acrossKm?: number;
+}
+
 /**
  * Where a spatial condition's shape comes from. Never a geometry the model
- * drew: it names features, and the port fetches and combines their shapes. The
- * view is taken when it is named, so a condition kept for later — a filter, a
- * row to zoom to — means the place it meant then.
+ * drew: it names features, and the port fetches and combines their shapes, or
+ * the shape a user drew. The view is taken when it is named, so a condition
+ * kept for later — a filter, a row to zoom to — means the place it meant then.
  */
 export type GeometrySource =
   | { readonly layerId: string; readonly where: string }
   | { readonly layerId: string; readonly objectIds: readonly number[] }
   | { readonly extent: ViewExtent }
-  | { readonly point: PlacePoint };
+  | { readonly point: PlacePoint }
+  | { readonly drawn: DrawnShape };
 
 export interface SpatialCondition {
   readonly source: GeometrySource;
@@ -213,8 +227,16 @@ export interface MapPort {
   /** Moves the view to a place and marks it there, replacing any earlier mark. */
   showPlace(place: PlaceCandidate): Promise<void>;
   /**
-   * The map as it opened, for a new conversation: no filter, selection or
-   * place mark, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
+   * Lets the user draw a shape on the map with `tool`, kept drawn under `key` in place of the one it held; undefined when
+   * the drawing is cancelled (Escape, or another drawing started). While a drawing is under way, a click on the map
+   * selects nothing.
+   */
+  draw(key: string, tool: DrawTool): Promise<DrawnShape | undefined>;
+  /** Takes away the shape drawn under `key`, or the drawing under way for it. */
+  undraw(key: string): void;
+  /**
+   * The map as it opened, for a new conversation: no filter, selection,
+   * place mark or drawn shape, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
    */
   reset(): Promise<void>;
 }

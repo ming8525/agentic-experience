@@ -18,7 +18,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { createAnswerSurface, type ActionPayload, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { clickCheck, isChecked } from "@agentic-workspace/a2ui/check.js";
 import { clickAll } from "@agentic-workspace/a2ui/filter.js";
-import { pressRun } from "@agentic-workspace/a2ui/inputs.js";
+import { pressInput } from "@agentic-workspace/a2ui/inputs.js";
 import { clickRow } from "@agentic-workspace/a2ui/table.js";
 
 export interface HeadlessSurface {
@@ -42,6 +42,8 @@ export interface HeadlessSurface {
   choose(componentId: string, value: string): Promise<void>;
   /** Presses a Run, as the page does. */
   pressRun(componentId: string): Promise<void>;
+  /** Presses a Draw's tool, or its Clear for "". */
+  pressDraw(componentId: string, tool: string): Promise<void>;
   dispose(): void;
 }
 
@@ -140,7 +142,12 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
     pressRun(componentId) {
       const surface = answer.surface;
       if (!surface) throw new Error("no surface");
-      return pressRun(new ComponentContext(surface, componentId));
+      return pressInput(new ComponentContext(surface, componentId), "run");
+    },
+    pressDraw(componentId, tool) {
+      const surface = answer.surface;
+      if (!surface) throw new Error("no surface");
+      return pressInput(new ComponentContext(surface, componentId), "draw", { tool });
     },
     dispose: () => answer.dispose(),
   };

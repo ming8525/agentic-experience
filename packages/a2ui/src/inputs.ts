@@ -1,15 +1,17 @@
 /**
  * A surface's inputs: what the user chooses before its queries are asked, and
  * the button that asks them. A Choice offers the groups of a breakdown, one of
- * which the user picks; Run asks the surface's queries again with what was
- * picked. Nothing is asked until Run, so a pick alone changes nothing drawn.
+ * which the user picks; a Draw lets the user draw a shape on the map; Run asks
+ * the surface's queries again with what was picked and drawn. Nothing is asked
+ * until Run, so a pick or a shape alone changes nothing drawn.
  *
- * What either does is the app's, not the model's: the model names the rows and
- * the column each option shows, and the app gives a Choice where its pick is
- * kept (`value`, the surface's data model at `/inputs/<id>`, which only the
- * user's pick writes) and Run what a press sends (`run`). Where the app gives
- * neither, as in an answer drawn once in the chat, each draws nothing. Schema
- * here, React half in `InputViews.tsx`.
+ * What each does is the app's, not the model's: the model names the rows and
+ * the column each option shows, or the tools a shape is drawn with, and the app
+ * gives a Choice where its pick is kept (`value`, the surface's data model at
+ * `/inputs/<id>`, which only the user's pick writes), a Draw what drawing sends
+ * (`draw`) and where the app words the shape drawn (`drawn`), and Run what a
+ * press sends (`run`). Where the app gives none, as in an answer drawn once in
+ * the chat, each draws nothing. Schema here, React half in `InputViews.tsx`.
  */
 
 import { type ComponentContext } from "@a2ui/web_core/v1_0";
@@ -33,6 +35,20 @@ export const choiceApi = {
   }).strict().describe("Lets the user choose one group of a breakdown, which the surface's queries are asked within when Run is pressed."),
 };
 
+/** How a user draws a shape: the map's tools, by name. */
+export const DRAW_TOOLS = ["rectangle", "polygon", "circle", "point"] as const;
+
+export const drawApi = {
+  name: "Draw" as const,
+  schema: z.object({
+    label: CommonSchemas.DynamicString.describe("What is drawn, in the user's language, shown above the tools.").optional(),
+    tools: z.array(z.enum(DRAW_TOOLS)).min(1).describe("The tools the user draws with; rectangle and polygon when left out.").optional(),
+    none: CommonSchemas.DynamicString.describe("Shown while nothing is drawn, worded in the user's language: the queries are asked without a shape."),
+    drawn: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
+    draw: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
+  }).strict().describe("Lets the user draw a shape on the map, which the surface's queries are asked within when Run is pressed."),
+};
+
 export const runApi = {
   name: "Run" as const,
   schema: z.object({
@@ -42,7 +58,7 @@ export const runApi = {
 };
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
-const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = { [choiceApi.name]: ["value"], [runApi.name]: ["run"] };
+const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = { [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw"], [runApi.name]: ["run"] };
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */
 const appState: SurfaceCheck = (messages) => {
@@ -58,7 +74,7 @@ const appState: SurfaceCheck = (messages) => {
     ? {
       reason: reasons.join("; "),
       advice: "Write Choice(options=$<rows of a breakdown>, key=\"<column>\", none=\"<words for none>\"), optionally label and detail,"
-        + " and Run(label=\"<what it does>\"); nothing else.",
+        + " Draw(none=\"<words while nothing is drawn>\"), optionally label and tools, and Run(label=\"<what it does>\"); nothing else.",
     }
     : undefined;
 };
@@ -72,20 +88,25 @@ function choiceReads(component: SurfaceComponent): ItemReads[] {
   return [{ path, bindings: [...new Set(names)].map((name) => ({ componentId: component.id, name })) }];
 }
 
-/** Runs what a Run press sends, its inputs read from the data model as they are now. */
-export async function pressRun(context: ComponentContext): Promise<void> {
-  const run = (context.componentModel.properties as Record<string, unknown>)["run"];
-  if (!run) return;
-  const resolved = context.dataContext.resolveAction(run as never, { userActivation: true });
+/**
+ * Sends the action the app gave an input as `property`, what it reads from the data model read as it is now; `more` is
+ * added to its event's context, such as the tool a Draw press draws with.
+ */
+export async function pressInput(context: ComponentContext, property: "run" | "draw", more: Readonly<Record<string, unknown>> = {}): Promise<void> {
+  const action = (context.componentModel.properties as Record<string, unknown>)[property] as { event?: { context?: Record<string, unknown> } } | undefined;
+  if (!action?.event) return;
+  const sent = { ...action, event: { ...action.event, context: { ...action.event.context, ...more } } };
+  const resolved = context.dataContext.resolveAction(sent as never, { userActivation: true });
   if (resolved !== undefined) await context.dispatchAction(resolved as never);
 }
 
 /** A surface's inputs, as a part any app's catalog may add (`composeCatalog`). */
 export const INPUTS: CatalogPart = {
-  components: [choiceApi, runApi],
+  components: [choiceApi, drawApi, runApi],
   checks: [appState],
   reads: choiceReads,
   instructions: "Choice(options=$<rows of a breakdown>, key=\"<group column>\", none=\"<words for none>\") lets the user choose one"
-    + " group, and Run(label=\"<what it does>\") asks the surface's queries again with it; nothing is asked until Run is pressed."
-    + " Both have no action to write, and stand only in a workspace panel.",
+    + " group, Draw(none=\"<words while nothing is drawn>\") lets the user draw a shape on the map, and Run(label=\"<what it does>\")"
+    + " asks the surface's queries again with them; nothing is asked until Run is pressed. None has an action to write, and"
+    + " each stands only in a workspace panel.",
 };

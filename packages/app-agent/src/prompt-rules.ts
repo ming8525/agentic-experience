@@ -51,8 +51,9 @@ export const SURFACE_RULES = {
   inputs: "A panel may let the user choose before it is asked, without you: query the groups to choose from as a breakdown"
     + " (statistics with groupBy), then what to show within the one chosen, with base \"<id>/chosen\" on the same layer or spatial"
     + " { ref: \"<id>/chosen\" } for another layer's features in or near it. Draw Choice over the breakdown's rows beside Run;"
-    + " until the user chooses and presses Run, those queries are asked without the choice. Use it when the user, or the app's"
-    + " intent, wants to pick one of many and look again, rather than for one answer.",
+    + " until the user chooses and presses Run, those queries are asked without the choice. For a place the user marks by hand"
+    + " (an area they draw, a point to search around), ask with spatial { drawn: true }, and a distance for a point, and draw Draw"
+    + " beside Run. Use either when the user, or the app's intent, wants to pick or mark and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath("r1", "total")}} cases"). This app's data model is written by the app, not by you:`

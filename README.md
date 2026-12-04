@@ -486,6 +486,12 @@ intersecting the five states (618 by state code: six coastal or island towns lie
 pick a city class, and a button that lists the five largest cities of that class" stayed on the cities (`base`): CDP and Run
 gave Honolulu, Arlington, Paradise, Sunrise Manor, Metairie, as REST ranks them; town asked `class = 'town'`.
 
+(12-04, on `eaf58e7`, uncommitted, one run) A drawn shape. "Make me a panel where I can draw an area on the map and press a button
+to count the cities in it, by state" gave one query, cities by state within `spatial: { drawn: true }`, and a Draw (rectangle, polygon)
+with Run: all 51 states with nothing drawn (CA 446 first), "Drawn: none". A rectangle dragged over the Mountain West (about 2,009 km
+across) sent no query; Run sent one service query on it and none to the model: CO 48, UT 44, NM 11 and ten more, as REST counts
+that envelope by state. Clear and Run gave all the states again.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

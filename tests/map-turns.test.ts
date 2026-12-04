@@ -34,7 +34,7 @@ import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
 import { getValue, type Signal } from "@a2ui/web_core/reactivity";
 import type { DataContext } from "@a2ui/web_core/v1_0";
-import { createFakeMap, CRIMES, JUNE_6_2015 } from "./support/fake-map.js";
+import { createFakeMap, CRIMES, DRAWN_RECTANGLE, JUNE_6_2015 } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 
@@ -936,7 +936,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a panel may let its user choose before it is asked: a Choice offers a breakdown's groups, and Run asks the queries within the one chosen again, with no model, saying what was chosen; one in the chat, given what the app sets or missing a part is refused; saved, it keeps the input and opens with none chosen", async () => {
+test("a panel may let its user choose before it is asked: a Choice offers a breakdown's groups, or a Draw a shape drawn on the map, and Run asks the queries within the one chosen or drawn again, with no model, saying what it was; one in the chat, given what the app sets or missing a part is refused; saved, it keeps the input and opens with none chosen", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const place = { key: "by-type", title: "按类型" };
   const BREAKDOWN = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
@@ -968,12 +968,12 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     ]),
   ].map((run) => run.model.seen.join("\n")).join("\n");
   assert.match(refusals, /r2\/chosen is the group of r2 a user chooses, in a panel with Choice over \/results\/r2\/rows and Run; none is chosen now/);
-  assert.match(refusals, /nothing asks with what is chosen: add Run/);
+  assert.match(refusals, /nothing asks with what is chosen or drawn: add Run/);
   assert.match(refusals, /choice "pick" offers options that are not the rows of a breakdown/);
   assert.match(refusals, /r3 is asked within r2\/chosen, the group a user chooses of r2, but no Choice offers r2's rows/);
   assert.match(refusals, /the choice of r2 chooses nothing: no result the surface shows is asked within r2\/chosen/);
   assert.match(refusals, /the surface sets Choice's value, which the app sets/);
-  assert.match(refusals, /Choice and Run ask the surface again with what the user chooses, which only a workspace panel does: give place/);
+  assert.match(refusals, /Choice, Draw and Run ask the surface again with what the user chooses or draws, which only a workspace panel does: give place/);
 
   const { runner, map, model, surfaces } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
   const [chat, panel] = surfaces;
@@ -1031,6 +1031,50 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   const drawn = await openSurface(saved, { session: opened.session, sendUi: answerSendUi(catalog, opened.session), surfaceId: "again" });
   const again = captureSavedSurface(drawn, { key: saved.key, title: saved.title, purpose: saved.purpose }, opened.session);
   assert.deepEqual("saved" in again && again.saved.data, saved.data);
+
+  // A shape the user draws: Draw lets them draw it on the map, with no model, and Run asks within it; Clear lets it go.
+  // Refused: a Draw nothing is asked within, a query within a shape nothing lets them draw.
+  const areaUi = (list: string, draw = 'area = Draw(label="范围", tools=["rectangle", "point"], none="未画范围")') =>
+    `${draw}\ngo = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([area, go, List(_template($/results/${list}/rows, row))])`;
+  const areaWorkspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const area = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "范围内的案件", spatial: { drawn: true }, zoom: false, select: "none" } },
+    { calls: "send_ui", args: { ui: areaUi("r1"), place: { key: "area", title: "范围" } } },
+    { calls: "send_ui", args: { ui: areaUi("r2", 'area = Text("画一个范围")'), place: { key: "area", title: "范围" } } },
+    { calls: "send_ui", args: { ui: areaUi("r2"), place: { key: "area", title: "范围" } } },
+  ], CONNECTION, catalog, undefined, { workspace: areaWorkspace, canPlace: () => true });
+  area.map.rows = [area.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  await area.runner.ask("让我在地图上画个范围");
+  assert.match(area.model.seen.join("\n"), /Draw draws nothing the surface asks within: no result it shows is asked with spatial \{ drawn: true \}/);
+  assert.match(area.model.seen.join("\n"), /r2 is asked within the shape a user draws \(spatial \{ drawn: true \}\), but nothing lets them draw: add Draw/);
+  const areaPanel = area.surfaces.at(-1)!;
+  const drawNode = () => areaPanel.nodes().find((node) => node["type"] === "Draw")!;
+  const areaNote = () => areaWorkspace.getState().panels[0]!.note;
+  assert.deepEqual([drawNode()["drawn"], drawNode()["none"], areaNote()], ["", "未画范围", "Drawn: none"]);
+  assert.equal(area.surfaces[0]!.nodes().find((node) => node["type"] === "Draw")!["draw"], undefined, "the chat's answer draws nothing");
+  const areaCalls = area.model.calls;
+  const areaAsked = area.map.queries().length;
+  const pressArea = async (pressing: () => Promise<void>) => {
+    await pressing();
+    const action = areaPanel.actions.at(-1)!;
+    await area.runner.click(action.name, action.context, action.surfaceId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return [action.name, action.context];
+  };
+  assert.deepEqual(await pressArea(() => areaPanel.pressDraw("area", "rectangle")), ["draw", { tool: "rectangle" }]);
+  assert.deepEqual([area.map.calls.filter((call) => call.method === "draw").at(-1)!.args, drawNode()["drawn"]], [["area", "rectangle"], "Rectangle about 9.8 km across"]);
+  assert.equal(area.map.queries().length, areaAsked, "a shape alone asks nothing");
+  area.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
+  await pressArea(() => areaPanel.pressRun("go"));
+  assert.deepEqual(area.map.queries().at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects" });
+  assert.deepEqual([texts(areaPanel), areaNote()], [["THEFT"], "Drawn: rectangle about 9.8 km across"]);
+  await pressArea(() => areaPanel.pressDraw("area", ""));
+  assert.deepEqual([area.map.drawnShapes.size, drawNode()["drawn"]], [0, ""], "cleared: no longer drawn on the map");
+  area.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  await pressArea(() => areaPanel.pressRun("go"));
+  assert.deepEqual([area.map.queries().at(-1)!.spatial, areaNote()], [undefined, "Drawn: none"]);
+  assert.equal(area.model.calls, areaCalls, "neither a drawing nor a press is a turn");
 });
 
 test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {

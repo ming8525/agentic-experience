@@ -327,9 +327,10 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         }
         // What the user chooses is asked with in a panel, which keeps it: an answer in the chat never changes.
         if (drawsInputs(messages)) {
-          throw new Error(turn.workspace === undefined ? "Choice and Run ask the surface again with what the user chooses, which only a workspace panel does, and this page has none:"
-            + " leave them out, and ask without a choice"
-            : "Choice and Run ask the surface again with what the user chooses, which only a workspace panel does: give place {key, title} to set the surface out as a panel");
+          throw new Error(turn.workspace === undefined ? "Choice, Draw and Run ask the surface again with what the user chooses or draws, which only a workspace panel"
+            + " does, and this page has none: leave them out, and ask without a choice or a shape"
+            : "Choice, Draw and Run ask the surface again with what the user chooses or draws, which only a workspace panel does: give place {key, title}"
+              + " to set the surface out as a panel");
         }
         return {};
       };

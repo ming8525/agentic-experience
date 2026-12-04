@@ -1,13 +1,14 @@
 /**
  * The browser half of `inputs.ts`: a Choice as a dropdown, the option choosing
- * none first, writing the chosen row's ref where the app keeps it; Run as a
- * button. Each draws nothing where the app has not given it what it does.
+ * none first, writing the chosen row's ref where the app keeps it; a Draw as a
+ * button per tool, one to clear, and what is drawn, as the app words it; Run as
+ * a button. Each draws nothing where the app has not given it what it does.
  */
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { createComponentImplementation } from "@a2ui/react";
 
-import { choiceApi, pressRun, runApi } from "./inputs.js";
+import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi } from "./inputs.js";
 import { cellText } from "./table.js";
 
 export const choice = createComponentImplementation(choiceApi, ({ props }) => {
@@ -32,6 +33,34 @@ export const choice = createComponentImplementation(choiceApi, ({ props }) => {
   );
 });
 
+/** Each tool's glyph, drawn as the shape it makes. */
+const TOOL_GLYPHS: Record<(typeof DRAW_TOOLS)[number], ReactNode> = {
+  rectangle: <rect x="3" y="5" width="14" height="10" />,
+  polygon: <path d="M4 15 L3 7 L10 3 L17 8 L14 16 Z" />,
+  circle: <circle cx="10" cy="10" r="7" />,
+  point: <circle cx="10" cy="10" r="2.5" fill="currentColor" />,
+};
+
+export const draw = createComponentImplementation(drawApi, ({ props, context }) => {
+  const id = useId();
+  if (!props.draw || typeof props.drawn !== "string") return null;
+  const tools = props.tools ?? ["rectangle", "polygon"];
+  return (
+    <div className="a2ui-draw" role="group" aria-labelledby={props.label ? id : undefined}>
+      {props.label ? <span id={id} className="a2ui-draw-label">{props.label}</span> : null}
+      <div className="a2ui-draw-tools">
+        {tools.map((tool) => (
+          <button key={tool} type="button" aria-label={`Draw a ${tool}`} title={`Draw a ${tool}`} onClick={() => void pressInput(context, "draw", { tool })}>
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">{TOOL_GLYPHS[tool]}</svg>
+          </button>
+        ))}
+        {props.drawn ? <button type="button" className="a2ui-draw-clear" onClick={() => void pressInput(context, "draw", { tool: "" })}>Clear</button> : null}
+      </div>
+      <span className="a2ui-draw-drawn" aria-live="polite">{props.drawn || props.none}</span>
+    </div>
+  );
+});
+
 export const run = createComponentImplementation(runApi, ({ props, context }) => (
-  props.run ? <button type="button" className="a2ui-run" onClick={() => void pressRun(context)}>{props.label}</button> : null
+  props.run ? <button type="button" className="a2ui-run" onClick={() => void pressInput(context, "run")}>{props.label}</button> : null
 ));

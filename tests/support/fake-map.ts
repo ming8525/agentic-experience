@@ -7,7 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
-import type { Condition, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, DrawnShape, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -51,7 +51,18 @@ export interface FakeMap extends MapPort {
   click(hit: { readonly layerId: string; readonly objectId: number } | null): void;
   /** How many follow the user's clicks now. */
   clickFollowers(): number;
+  /** What the user draws next, when a drawing is started; undefined: they press Escape. */
+  drawNext: DrawnShape | undefined;
+  /** The shapes drawn on the map now, by the key each was drawn for. */
+  drawnShapes: Map<string, DrawnShape>;
 }
+
+/** A rectangle a user drew over the sample map's centre. */
+export const DRAWN_RECTANGLE: DrawnShape = {
+  tool: "rectangle",
+  geometry: { rings: [[[-87.7, 41.85], [-87.6, 41.85], [-87.6, 41.9], [-87.7, 41.9], [-87.7, 41.85]]], spatialReference: { wkid: 4326 } },
+  acrossKm: 9.8,
+};
 
 /** A geocoder's best answer for a landmark near the sample map: a point, with an extent to show it in. */
 export const STATION: PlaceCandidate = {
@@ -157,11 +168,24 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async showPlace(place) {
       calls.push({ method: "showPlace", args: [place] });
     },
+    drawNext: DRAWN_RECTANGLE,
+    drawnShapes: new Map(),
+    async draw(key, tool) {
+      calls.push({ method: "draw", args: [key, tool] });
+      const shape = fake.drawNext && { ...fake.drawNext, tool };
+      if (shape) fake.drawnShapes.set(key, shape);
+      return shape;
+    },
+    undraw(key) {
+      calls.push({ method: "undraw", args: [key] });
+      fake.drawnShapes.delete(key);
+    },
     async reset() {
       calls.push({ method: "reset", args: [] });
       fake.filters.clear();
       fake.hidden.clear();
       fake.hiddenGroups.clear();
+      fake.drawnShapes.clear();
       shownOrHidden();
       extent = VIEW_EXTENT;
     },
