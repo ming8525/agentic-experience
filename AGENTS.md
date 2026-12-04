@@ -70,9 +70,15 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
-- The Host owns the data model, which holds only the session's results and the map's layers (`/layers`, a row each with
-  its legend, asked by no query); a surface that writes it, binds a result the conversation lacks or reads what the layers
-  or a legend lack is refused (also `tests/map-agent.test.ts`).
+- The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
+  its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick); a surface that writes
+  it, binds a result the conversation lacks or reads what the layers or a legend lack is refused (also `tests/map-agent.test.ts`).
+- A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
+  layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
+  queries again within the group chosen, with no model, its note saying what was chosen; until then, and as a saved surface
+  opens, they are asked without it. A Choice, Run or such a query without the others is refused, and so is either in the chat;
+  the model writes neither what is chosen nor what Run sends (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also
+  `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
   nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).
@@ -92,8 +98,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
   `app-agent/src/actions.ts`).
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, `/results/<id>` and handles
-  `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, `/results/<id>`, `/inputs/<id>` and
+  handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
   result's rows, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
   is the theme's), reads a column they lack, fails or reaches for data. Where no engine is given it is refused

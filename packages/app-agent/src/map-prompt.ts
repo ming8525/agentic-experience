@@ -93,7 +93,7 @@ export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, s
       TURN_RULES.base, TURN_RULES.keepNone, RULES.summary,
     ],
     surfaces: [
-      SURFACE_RULES.when, BINDS, SURFACE_RULES.rows, SURFACE_RULES.layers, SURFACE_RULES.bound, SURFACE_RULES.numbers, SURFACE_RULES.buttons, SURFACE_RULES.short,
+      SURFACE_RULES.when, BINDS, SURFACE_RULES.rows, SURFACE_RULES.layers, SURFACE_RULES.inputs, SURFACE_RULES.bound, SURFACE_RULES.numbers, SURFACE_RULES.buttons, SURFACE_RULES.short,
       ...PANEL_RULES,
     ],
   });

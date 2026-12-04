@@ -18,11 +18,11 @@ not written elsewhere.
   not “absent means all”), persisted versions/rollback, author-configured layer scope, an
   audience/scenario field and a locked view. Named conditions (terms): what a word means in an app is
   guidance, read every turn; revisit only if live runs show one meaning applied differently.
-  Widget parameters (a widget-local Choice, built and reverted 11-27): for a group of the same layer
-  `Filter` with `follows` already serves, and seen on the map; a choice local to one widget looked
-  like a Filter yet reached only its panel. If a case for one appears, revisit as named views shared by
-  widgets, as Experience Builder's data source views: each a layer within the map's filter plus a
-  choice, each panel saying its view, choosing one asking again every widget that uses it.
+  Widget parameters (a widget-local Choice, built and reverted 11-27): a choice local to one widget looked
+  like a Filter yet reached only its panel. Revived 12-04 as a surface's inputs, for surfaces used by hand
+  without the chat, as a form is: a staged condition the user sets, then Run, the panel saying what was
+  chosen, so it no longer passes for the map's filter. Inputs stay local to their panel; named views
+  shared by several, as Experience Builder's data source views, only if a case appears.
 - The builder's loop stays on LangChain's `createAgent` with our middleware, not deepagents (12-01). deepagents was
   removed on 11-30 (`74a2a96`): it adds tools and prompt text even with `tools: []`, and its browser build needed Vite
   fixes. What it adds is against this plan: `write_todos` is a list the model writes, where the checklist must be the
@@ -91,6 +91,14 @@ its zoom and Home. A layer list is composed by the model over `/layers/rows` wit
 with `Swatch($symbol)`, alone or under each layer; ramps (visual variables) are not drawn yet.
 Not covered: basemaps, tile or imagery layers, measuring, adding layers. A query may run within the features a statistics row
 counted (`spatial.ref`), for an area of another layer.
+
+Inputs (agreed 2026-12-04): a surface may hold what its user chooses before its queries are asked, and Run asks them with it, with
+no model. The data model has three roots, each with one writer: `/results` and `/layers` the Host's, `/inputs/<id>` the user's pick
+alone, given by the Host only to a panel; the model writes none, and an input is never saved, so a saved surface opens with none
+chosen. An empty input adds no condition. Done: the group of a breakdown, by a dropdown (`Choice`), as a base or a spatial ref. Next,
+as Experience Builder's Query widget has them: typed text, matched against the values the field holds and never spliced; a shape the
+user draws on the map (rectangle, polygon, point with a distance), held by the Host as a spatial source, its description in
+`/inputs`; the view as it is at Run; and a layer's selected features as a source taken at Run rather than followed.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

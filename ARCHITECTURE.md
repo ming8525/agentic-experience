@@ -220,6 +220,17 @@ The Filter control (Experience Builder's Filter widget, but with options from th
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `watch: ["layerFilter"]`, or one click would refresh it down to a single option.
+A panel may let its user choose before it is asked, with no model, as a form would (Experience Builder's Query widget asks for values the same
+way): a query names the group a user chooses of a breakdown, `<id>/chosen`, as its base (its group's comparison added to the query's own
+where, so it stays inside the layer's filter; `RowCondition.group`) or as a spatial ref (that group's features as the place). With nothing
+chosen it is asked without it, as the model's own call and a saved surface opening are; the result keeps what it ran with
+(`MapResult.chosen`), and `MapSession.choose` asks it again with another row, of that breakdown or of one asked as it was. The surface
+draws Choice over the breakdown's rows and Run (`a2ui/inputs.ts`); a panel gives the Choice where its pick is kept, `/inputs/<id>` of its
+own data model, none ("") to begin with, and Run an event whose context binds every input, so a press sends what is chosen then
+(`withInputs`, `app-agent/surface-inputs.ts`). The Host runs it as it runs a refresh, the panel's note saying the group chosen. A pick
+alone asks nothing: what is drawn is always what was asked, and the note says with what. The chat's copy is given neither and draws
+neither. A Choice must offer a breakdown some query the surface shows is asked within, such a query needs its Choice, and both need Run
+(`inputChecks`). Only a choice of a breakdown's group is an input so far; typed text, a drawn shape and the view at Run are not.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.

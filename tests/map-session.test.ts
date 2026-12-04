@@ -377,6 +377,56 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   await assert.rejects(call("setLayerFilter", { layer: "crimes", spatial: { selection: "crimes" } }).then((text) => { throw new Error(text); }), /no feature of layer "crimes" is selected on the map now/);
 });
 
+test("a query may name the group a user chooses of a breakdown (<id>/chosen): asked without it until one is chosen, then within it, inside the layer's filter; asked again it keeps the choice, and moves nothing", async () => {
+  const { map, session, call } = setup();
+  map.filters.set("crimes", { where: "Year = 2015" });
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "THEFT", count: 40 }], [{ FID: 1 }]];
+  await call("queryFeatures", { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] });
+  const unchosen = await call("queryFeatures", { layer: "crimes", description: "所选类型的案件", base: "r1/chosen", zoom: false, select: "none" });
+  assert.match(unchosen, /r1\/chosen is the group of r1 a user chooses, in a panel with Choice over \/results\/r1\/rows and Run; none is chosen now, so it ran without it/);
+  assert.equal(map.queries().at(-1)!.where, "Year = 2015", "nothing chosen adds nothing: inside the layer's filter");
+  assert.deepEqual([session.askedOf("r2")!["base"], session.results.get("r2")!.chosen, session.results.get("r2")!.layerFilter], ["r1/chosen", [{ of: "r1" }], "Year = 2015"]);
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r2/chosen" }), /base "r2\/chosen" is the group a user chooses of r2, which must be a breakdown: .*Breakdowns so far: r1/);
+
+  // Chosen: the row's group is added to the query's own where, so it stays inside the layer's filter.
+  map.rows = [[{ FID: 2 }]];
+  map.calls.length = 0;
+  const theft = await session.choose("r2", new Map([["r1", "r1/2"]]));
+  assert.deepEqual(methods(map), ["query", "count"], "the map stays as it was");
+  assert.equal(map.queries()[0]!.where, "(Year = 2015) AND (Primary_Ty = 'THEFT')");
+  assert.deepEqual([theft.chosen, theft.layerFilter, session.askedOf(theft.id)!["base"]], [[{ of: "r1", ref: "r1/2", group: "Primary_Ty = 'THEFT'" }], "Year = 2015", "r1/chosen"]);
+
+  // A new filter asks it again with the same choice; a row of the breakdown asked again stands for its group too.
+  map.counts["Year = 2016"] = 70;
+  await session.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  map.rows = [[{ FID: 3 }]];
+  const refreshed = await session.requery(theft.id);
+  assert.equal(map.queries().at(-1)!.where, "(Year = 2016) AND (Primary_Ty = 'THEFT')");
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 61 }]];
+  const options = await session.requery("r1");
+  map.rows = [[{ FID: 4 }]];
+  await session.choose(refreshed.id, new Map([["r1", `${options.id}/1`]]));
+  assert.equal(map.queries().at(-1)!.where, "(Year = 2016) AND (Primary_Ty = 'ROBBERY')");
+  await session.choose(refreshed.id, new Map([["r1", null]]));
+  assert.equal(map.queries().at(-1)!.where, "Year = 2016", "none chosen again: without it");
+  await assert.rejects(session.choose(refreshed.id, new Map([["r1", "r2/1"]])), /"r2\/1" is not a row of r1 \(各类型案件数\), nor of a breakdown asked as it was/);
+  await assert.rejects(session.choose("r1", new Map([["r1", "r1/1"]])), /r1 names no group a user chooses/);
+
+  // Of another layer, the chosen group is a place: its features, as a spatial source.
+  const { map: usaMap, session: usaSession, call: usaCall } = usa();
+  usaMap.rows = [[{ state_name: "Nevada", count: 1 }], [{ objectid: 7, areaname: "Reno" }]];
+  await usaCall("queryFeatures", { layer: "states", description: "per state", groupBy: ["state_name"], statistics: [{ type: "count", as: "count" }] });
+  assert.match(await usaCall("queryFeatures", { layer: "cities", description: "x", base: "r1/chosen" }),
+    /base "r1\/chosen" chooses a group of layer "states", not "cities": .*give spatial \{ ref: "r1\/chosen" \} instead/);
+  await usaCall("queryFeatures", { layer: "cities", description: "所选州的城市", spatial: { ref: "r1/chosen" }, zoom: false, select: "none" });
+  assert.equal(usaMap.queries().at(-1)!.spatial, undefined, "nothing chosen: no place");
+  usaMap.counts["state_name = 'Nevada'"] = 1;
+  usaMap.rows = [[{ objectid: 7, areaname: "Reno" }]];
+  const inNevada = await usaSession.choose("r2", new Map([["r1", "r1/1"]]));
+  assert.deepEqual(usaMap.queries().at(-1)!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
+  assert.deepEqual(usaSession.askedOf(inNevada.id)!["spatial"], { ref: "r1/chosen" });
+});
+
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {
   const { map, session } = setup();
   const outcome = await session.act("zoomTo", { layer: "crimes", objectId: "12" });

@@ -18,7 +18,7 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { bindsLayers, handlesOf, parseHandle, resultId, resultsBoundIn } from "@agentic-workspace/map/results.js";
+import { bindsLayers, handlesOf, parseHandle, resultId, resultOf, resultsBoundIn } from "@agentic-workspace/map/results.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -297,7 +297,8 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     const id = resultId(index + 1);
     if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
     if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
-    const later = handlesOf(entry["query"]).find((handle) => (parseHandle(handle)?.n ?? 0) > index);
+    // By the result each names: a row's ref, or the group a user chooses of a breakdown (`r1/chosen`).
+    const later = handlesOf(entry["query"]).find((handle) => (parseHandle(resultOf(handle))?.n ?? 0) > index);
     if (later) throw new AppDefinitionError(`${at}.data[${index}] names ${later}, which is not an earlier query.`);
     return { id, query: entry["query"] };
   });

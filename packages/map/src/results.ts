@@ -20,8 +20,23 @@ export const SAMPLE_ROWS = 10;
 
 export interface RowCondition {
   readonly condition: Condition;
+  /**
+   * A breakdown's row: the comparison choosing its group alone, without its query's where or filter, which a user's choice
+   * of the row adds to a query (`chosenOf`).
+   */
+  readonly group?: string;
   /** The place, as a reply says it, when the condition has one. */
   readonly place?: string;
+}
+
+/**
+ * A surface's input a query names, `<id>/chosen`: the row of breakdown `of` a user chose for it, by `ref`, and the
+ * group it stands for; neither while none is chosen, and the query ran without it.
+ */
+export interface ChosenRow {
+  readonly of: string;
+  readonly ref?: string;
+  readonly group?: string;
 }
 
 /**
@@ -91,6 +106,8 @@ export interface MapResult {
    * again, it runs on the selection as it is then (`MapSession.requery`). Never changed by it.
    */
   readonly selection?: { readonly layerId: string; readonly objectIds: readonly number[] };
+  /** The inputs its query names, with the rows chosen for them when it ran: asked again, it keeps them (`MapSession.choose`). */
+  readonly chosen?: readonly ChosenRow[];
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
@@ -123,6 +140,32 @@ export function parseResultPath(path: string): { readonly id: string; readonly p
   const [id, part, row, column] = path.slice(RESULTS.length).split("/");
   if (!id) return undefined;
   return { id, ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
+}
+
+/** What names a surface's input in a query, after the breakdown it chooses a row of: `r1/chosen`. */
+const CHOSEN = "chosen";
+
+/** The handle of the input that chooses a row of breakdown `id`, as a query names it: `chosenHandle("r1")` is `r1/chosen`. */
+export function chosenHandle(id: string): string {
+  return `${id}/${CHOSEN}`;
+}
+
+/** The breakdown an input's handle chooses a row of, or undefined for any other handle. */
+export function chosenOf(handle: string): string | undefined {
+  const [id, part, more] = handle.trim().split("/");
+  return part === CHOSEN && more === undefined && /^r[1-9]\d*$/.test(id ?? "") ? id : undefined;
+}
+
+/**
+ * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
+ * breakdown it chooses a row of. The Host binds a Choice there; only the user's choice writes it, and no query reads
+ * it until Run takes it.
+ */
+const INPUTS = "/inputs";
+
+/** Where the input choosing a row of breakdown `id` sits in a surface's data model. */
+export function inputPath(id: string): string {
+  return `${INPUTS}/${id}`;
 }
 
 /** The id of the `n`th result, from 1: a store's, and a surface's queries in order. */

@@ -78,7 +78,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
-      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area." },
+      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area;"
+        + " or \"<id>/chosen\", the group of breakdown <id> a panel's user chooses (Choice and Run), none until they do." },
       selection: { type: "string", description: "Source: a layer id — its features selected on the map now, whoever selected them." },
       view: { type: "boolean", description: "Source: the current map view." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
@@ -194,7 +195,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             type: "string",
             description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
               + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
-              + " query the whole layer.",
+              + ' query the whole layer. Or "<id>/chosen": within the group of breakdown <id> a panel\'s user chooses (Choice and Run),'
+              + " inside the layer's filter; until they do, as if base were omitted.",
           },
           ignoreFilter: {
             type: "boolean",

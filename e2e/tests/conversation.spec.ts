@@ -750,6 +750,53 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn", async ({ page }) => {
+  const CHOOSING_UI = [
+    'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
+    'go = Run(label="Show cases")',
+    "row = Text($Case_Numbe)",
+    "root = Column([pick, go, List(_template($/results/r2/rows, row))])",
+  ].join("\n");
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the chosen type", base: "r1/chosen", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
+      // Another answer on its key: the first is back in the chat.
+      { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", say: "The types, listed.", place: { key: "cases", title: "Types" } } },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }],
+  });
+  await ask(page, "Let me pick a type and see its cases.");
+  const panel = page.locator('.workspace-panel[data-panel="cases"]');
+  const choice = panel.getByRole("combobox", { name: "Type" });
+  await expect(choice).toHaveValue("");
+  await expect(choice.locator("option")).toHaveText(["All types", "ROBBERY (3)", "BATTERY (2)"]);
+  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: none");
+  // Asked without the choice: every case, inside the layer's own scope.
+  expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe").get("where")).toBe("1=1");
+
+  const before = stubs.queries.length;
+  await choice.selectOption({ label: "BATTERY (2)" });
+  await expect(choice).toHaveValue("r1/2");
+  expect(stubs.queries.length, "a pick alone asks nothing").toBe(before);
+  await panel.getByRole("button", { name: "Show cases" }).click();
+  await expect.poll(() => stubs.queries.slice(before).map((params) => params.get("where"))).toContain("Primary_Ty = 'BATTERY'");
+  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: Primary_Ty = 'BATTERY'");
+  await choice.selectOption({ label: "All types" });
+  await panel.getByRole("button", { name: "Show cases" }).click();
+  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: none");
+  expect(stubs.modelRequests, "no press is a turn").toHaveLength(3);
+
+  // Back in the chat, which never changes, the answer has neither a choice nor a Run that could not ask again.
+  await ask(page, "Just list the types.");
+  await expect(page.locator(".chat-assistant", { hasText: "The types, listed." }).locator(".chat-placed")).toBeVisible();
+  const first = page.locator(".chat-assistant", { hasText: "Pick a type, then show its cases." }).first();
+  await expect(first.getByText("HY288269")).toBeVisible();
+  await expect(first.getByRole("combobox")).toHaveCount(0);
+  await expect(first.getByRole("button", { name: "Show cases" })).toHaveCount(0);
+});
+
 test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {
   const HIDE = { call: "send_ui", args: { ui: `root = Button(Text("Hide the cases"), action=Event("setLayerVisibility", {layers: ["${LAYER_ID}"], visible: false}))`, say: "It is shown." } } as const;
   const LIST = {

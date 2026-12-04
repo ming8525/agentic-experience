@@ -33,6 +33,7 @@ import { watchProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSurface, type TurnLayout } from "./map-prompt.js";
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
+import { drawsInputs } from "./surface-inputs.js";
 import { deriveSurface, openSurface } from "./surface-kernel.js";
 import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
@@ -323,6 +324,12 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
         if (drawsCheck(messages)) {
           throw new Error(turn.workspace === undefined ? "Check() shows the map's selection or its layers, which only a workspace panel follows, and this page has none: leave Check out"
             : "Check() shows the map's selection or its layers, which only a workspace panel follows: give place {key, title} to set the surface out as a panel, or leave Check out");
+        }
+        // What the user chooses is asked with in a panel, which keeps it: an answer in the chat never changes.
+        if (drawsInputs(messages)) {
+          throw new Error(turn.workspace === undefined ? "Choice and Run ask the surface again with what the user chooses, which only a workspace panel does, and this page has none:"
+            + " leave them out, and ask without a choice"
+            : "Choice and Run ask the surface again with what the user chooses, which only a workspace panel does: give place {key, title} to set the surface out as a panel");
         }
         return {};
       };

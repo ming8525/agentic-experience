@@ -468,6 +468,18 @@ hidden" named the cities; "show all the layers again" and "hide the states" (`se
 the panel's boxes. The same legend requests as on ChicagoCr (12-04): the cities' point and the states' fill drawn, each under its
 layer's title, with no label (both renderers are a single symbol with an empty label, as Map Viewer's legend shows them).
 
+(12-04, on `93b7f41`, uncommitted, one run) Inputs, each panel one turn of two queries. "A panel where I
+can pick a state from a dropdown and press a button to list the ten largest cities in it" gave a breakdown of the states by name
+(51) and the cities' top ten asked within the one chosen on its outline (`spatial.ref`; the cities hold only a state code): a
+Choice of the 51 states, "All states" for none, and Run, the national ten shown with "Chosen: none". Picking Texas sent no
+request; Run sent only the service's queries, no model's: Houston, Dallas, San Antonio…, noted `Chosen: state_name = 'Texas'`
+(the first three as REST ranks them); back to "All states" and Run, the national ten again. "Another panel: let me pick a
+sub-region of the states, and a button that counts the cities that lie in those states" gave the nine sub-regions, each with its
+count of states, and 3,557 with none chosen; Pacific and Run gave 612 (`sub_region = 'Pacific'`), as REST counts cities
+intersecting the five states (618 by state code: six coastal or island towns lie outside the outlines). "One more panel: let me
+pick a city class, and a button that lists the five largest cities of that class" stayed on the cities (`base`): CDP and Run
+gave Honolulu, Arlington, Paradise, Sunrise Manor, Metairie, as REST ranks them; town asked `class = 'town'`.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

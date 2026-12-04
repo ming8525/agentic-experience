@@ -936,6 +936,103 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
+test("a panel may let its user choose before it is asked: a Choice offers a breakdown's groups, and Run asks the queries within the one chosen again, with no model, saying what was chosen; one in the chat, given what the app sets or missing a part is refused; saved, it keeps the input and opens with none chosen", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const place = { key: "by-type", title: "按类型" };
+  const BREAKDOWN = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const CHOICE = 'Choice(label="类型", options=$/results/r2/rows, key="Primary_Ty", detail="count", none="全部类型")';
+  const ui = (choice = CHOICE, list = "r3", run = 'Run(label="查询")') =>
+    `pick = ${choice}\ngo = ${run}\nrow = Text($Primary_Ty)\nroot = Column([pick, go, List(_template($/results/${list}/rows, row))])`;
+  const asking: ScriptStep[] = [
+    ROBBERIES,
+    { calls: "queryFeatures", args: BREAKDOWN },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "所选类型的案件", base: "r2/chosen", zoom: false, select: "none" } },
+  ];
+  const answered = async (sends: readonly ScriptStep[]) => {
+    const run = setup([...asking, ...sends], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+    run.map.rows = [run.map.rows[0]!, [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+    await run.runner.ask("选一类案件看看");
+    return run;
+  };
+  // Refused, each with what to do: no Run, options of features and a query within a group no Choice offers, a Choice
+  // nothing is asked within, a value the model wrote, and one in the chat.
+  const refusals = [
+    await answered([
+      { calls: "send_ui", args: { ui: ui(CHOICE, "r3", 'Text("")'), place } },
+      { calls: "send_ui", args: { ui: ui(CHOICE.replace("r2/rows", "r1/rows").replace(', detail="count"', "")), place } },
+      { calls: "send_ui", args: { ui: ui(CHOICE, "r1"), place } },
+    ]),
+    await answered([
+      { calls: "send_ui", args: { ui: ui(CHOICE.replace(")", ', value="r2/1")')), place } },
+      { calls: "send_ui", args: { ui: ui() } },
+    ]),
+  ].map((run) => run.model.seen.join("\n")).join("\n");
+  assert.match(refusals, /r2\/chosen is the group of r2 a user chooses, in a panel with Choice over \/results\/r2\/rows and Run; none is chosen now/);
+  assert.match(refusals, /nothing asks with what is chosen: add Run/);
+  assert.match(refusals, /choice "pick" offers options that are not the rows of a breakdown/);
+  assert.match(refusals, /r3 is asked within r2\/chosen, the group a user chooses of r2, but no Choice offers r2's rows/);
+  assert.match(refusals, /the choice of r2 chooses nothing: no result the surface shows is asked within r2\/chosen/);
+  assert.match(refusals, /the surface sets Choice's value, which the app sets/);
+  assert.match(refusals, /Choice and Run ask the surface again with what the user chooses, which only a workspace panel does: give place/);
+
+  const { runner, map, model, surfaces } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
+  const [chat, panel] = surfaces;
+  const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
+  const run = (surface: HeadlessSurface) => surface.nodes().find((node) => node["type"] === "Run")!["run"];
+  assert.deepEqual(texts(panel!), ["ROBBERY", "THEFT"]);
+  assert.equal(run(chat!), undefined, "the chat's answer never changes, so its Run sends nothing and draws nothing");
+  assert.notEqual(run(panel!), undefined);
+  const note = () => workspace.getState().panels[0]!.note;
+  assert.equal(note(), "Chosen: none");
+
+  // A pick alone asks nothing; Run asks the queries within the group chosen, with no model, and says what it was.
+  const calls = model.calls;
+  const asked = map.queries().length;
+  await panel!.choose("pick", "r2/2");
+  assert.equal(map.queries().length, asked, "a pick alone changes nothing drawn");
+  const press = async () => {
+    await panel!.pressRun("go");
+    const action = panel!.actions.at(-1)!;
+    await runner.click(action.name, action.context, action.surfaceId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return [action.name, action.context];
+  };
+  map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
+  assert.deepEqual(await press(), ["run", { r2: "r2/2" }]);
+  assert.equal(map.queries().at(-1)!.where, "Primary_Ty = 'THEFT'");
+  assert.deepEqual([texts(panel!), texts(chat!)], [["THEFT"], ["ROBBERY", "THEFT"]]);
+  assert.deepEqual([workspace.getState().panels[0]!.shows, note()], [["r2", "r4"], "Chosen: Primary_Ty = 'THEFT'"]);
+  await panel!.choose("pick", "");
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  await press();
+  assert.deepEqual([map.queries().at(-1)!.where, note()], ["1=1", "Chosen: none"]);
+  assert.equal(model.calls, calls, "a press is not a turn");
+
+  // Saved, it keeps the input as the query named it, renumbered; one naming a later query is refused.
+  const saved = checkSavedSurface({
+    key: "by-type", title: "按类型", purpose: "选一类案件来看", mode: "live",
+    data: [{ id: "r1", query: BREAKDOWN }, { id: "r2", query: { layer: "crimes", description: "所选类型的案件", base: "r1/chosen" } }],
+    ui: ui(CHOICE.replace("r2/rows", "r1/rows"), "r2"),
+  });
+  assert.throws(() => checkSavedSurface({ ...saved, data: [{ id: "r1", query: { ...BREAKDOWN, base: "r1/chosen" } }], ui: ui(CHOICE.replace("r2/rows", "r1/rows"), "r1") }),
+    /data\[0\] names r1\/chosen, which is not an earlier query/);
+  const opened = setup([{ calls: "send_ui", args: { saved: "by-type", say: "按类型。" } }], CONNECTION, catalog, undefined,
+    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } });
+  opened.map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  await opened.runner.ask("按类型");
+  const reopened = opened.surfaces.at(-1)!;
+  assert.deepEqual([opened.map.queries().at(-1)!.where, texts(reopened)], ["1=1", ["ROBBERY"]], "opened with none chosen");
+  await reopened.choose("pick", "r1/1");
+  await reopened.pressRun("go");
+  const action = reopened.actions.at(-1)!;
+  await opened.runner.click(action.name, action.context, action.surfaceId);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(opened.map.queries().at(-1)!.where, "Primary_Ty = 'ROBBERY'");
+  const drawn = await openSurface(saved, { session: opened.session, sendUi: answerSendUi(catalog, opened.session), surfaceId: "again" });
+  const again = captureSavedSurface(drawn, { key: saved.key, title: saved.title, purpose: saved.purpose }, opened.session);
+  assert.deepEqual("saved" in again && again.saved.data, saved.data);
+});
+
 test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const surface = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({
