@@ -69,6 +69,15 @@ export interface OpenOptions {
 /** A date written as a value: what compares a date field to one day. */
 const DATE_LITERAL = /\b(?:DATE|TIMESTAMP)\s*'[^']*'|'\d{4}-\d{2}-\d{2}[^']*'/i;
 
+/**
+ * Whether a where clause compares a date field with a value written in, however it is written (`'2/23/2020'`, epoch
+ * milliseconds), and not with the current date.
+ */
+function comparesDateField(where: string, dateFields: readonly string[]): boolean {
+  return dateFields.some((name) => /^\w+$/.test(name) && new RegExp(`(?:^|[^\\w"])"?${name}"?\\s*`
+    + "(?:[<>]=?|<>|!=|=|\\bNOT\\s+IN\\b|\\bIN\\b|\\bBETWEEN\\b)\\s*\\(?\\s*(?:'|-?\\d)", "i").test(where));
+}
+
 /** The numbers a text states, as digits: "1,250" and "1250" are one. */
 function numbersIn(text: string): string[] {
   return numbersAt(text).map(({ number }) => number);
@@ -126,6 +135,7 @@ function frozenProblems(
 ): string[] {
   const problems: string[] = [];
   const description = (id: string) => String(asked.get(id)?.["description"] ?? id);
+  const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
   for (const [id, args] of asked) {
     const spatial = args["spatial"] as { place?: unknown } | undefined;
     if (spatial?.place !== undefined) {
@@ -148,7 +158,7 @@ function frozenProblems(
       if (key === "where" && typeof value === "string") wheres.push(value);
       return value;
     });
-    const dated = wheres.find((where) => DATE_LITERAL.test(where));
+    const dated = wheres.find((where) => DATE_LITERAL.test(where) || comparesDateField(where, dateFields));
     if (dated) {
       problems.push(`"${description(id)}" compares a date to a fixed day (${dated}), which grows stale.`
         + " Ask relative to the current date, or let a Filter control choose.");
