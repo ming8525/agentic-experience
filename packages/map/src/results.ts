@@ -189,8 +189,9 @@ export function chosenOf(handle: string): string | undefined {
 /**
  * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
  * breakdown it chooses a row of, `/inputs/drawn`, what the shape a user drew is, worded, `/inputs/distance`, how far from it
- * a user asks, or `/inputs/typed`, the text a user typed. The Host binds a Choice, a Draw or a TextBox there; only the user's hand writes it, and no query reads it until Run
- * takes it.
+ * a user asks, or `/inputs/typed`, the text a user typed. The Host binds a Choice, a Draw or a TextBox there; only the user's
+ * hand writes it, and no query reads it until Run takes it. Beside the text, `/inputs/suggested` holds the field's values the
+ * Host suggests for it, which only the Host writes.
  */
 const INPUTS = "/inputs";
 
@@ -202,6 +203,9 @@ export const DISTANCE = "distance";
 
 /** The input of the text a user types. */
 export const TYPED = "typed";
+
+/** Beside it, the values the Host suggests for what is typed so far: the Host's alone, never sent. */
+export const SUGGESTED = "suggested";
 
 /** Where the input choosing a row of breakdown `id`, the shape drawn (`DRAWN`), its distance (`DISTANCE`) or the text typed (`TYPED`), sits in a surface's data model. */
 export function inputPath(id: string): string {

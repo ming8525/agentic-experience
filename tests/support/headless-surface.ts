@@ -43,8 +43,8 @@ export interface HeadlessSurface {
    * TextBox's text, or into what else a component keeps, `property`, such as a Draw's distance.
    */
   choose(componentId: string, value: string, property?: string): Promise<void>;
-  /** Presses a Run, as the page does. */
-  pressRun(componentId: string): Promise<void>;
+  /** Presses a Run, as the page does, or sends what else a component sends, `property`, such as a TextBox's suggest. */
+  pressRun(componentId: string, property?: "run" | "suggest"): Promise<void>;
   /** Presses a Draw's tool, or its Clear for "". */
   pressDraw(componentId: string, tool: string): Promise<void>;
   dispose(): void;
@@ -142,10 +142,10 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
         kept.set(value);
       });
     },
-    pressRun(componentId) {
+    pressRun(componentId, property = "run") {
       const surface = answer.surface;
       if (!surface) throw new Error("no surface");
-      return pressInput(new ComponentContext(surface, componentId), "run");
+      return pressInput(new ComponentContext(surface, componentId), property);
     },
     pressDraw(componentId, tool) {
       const surface = answer.surface;

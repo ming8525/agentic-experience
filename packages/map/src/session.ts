@@ -199,6 +199,13 @@ export interface MapSession {
    * a refusal or a failure is thrown.
    */
   choose(id: string, given: UserInputs): Promise<MapResult>;
+  /**
+   * The values of the field a result's query matches a typed text in (`typed`) that match `text` as it would, or start
+   * with it where it must be the whole value: at most `MAX_SUGGESTIONS`, most common first, within the query's own where
+   * and the layer's filter where it ran inside it, its place and chosen group aside. None for a text shorter than
+   * `LEAST_SUGGESTED`. Nothing on the map moves; a failure is thrown.
+   */
+  suggest(id: string, text: string): Promise<readonly string[]>;
   /** What a query was called with, for the app to keep how a result is made (a `Surface`). */
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
@@ -250,6 +257,9 @@ export interface UserInputs {
 
 /** The most a typed text may be: words to look for, not a document. */
 const MAX_TYPED_CHARACTERS = 200;
+/** Values suggested for a typed text at most, and the least typed before any is. */
+export const MAX_SUGGESTIONS = 8;
+export const LEAST_SUGGESTED = 2;
 
 /**
  * Where a field's value matches a text a user typed, case aside: the text is a quoted value, never part of the clause,
@@ -2003,6 +2013,27 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       let found: MapResult | undefined;
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, given);
       return found!;
+    },
+    async suggest(id, text) {
+      const result = results.get(id);
+      const args = askedWith.get(id);
+      const typed = result?.typed;
+      if (!result || !args || !typed) throw new Error(`${id} names no text a user types, so nothing is suggested for it`);
+      const words = text.replace(/\s+/g, " ").trim().slice(0, MAX_TYPED_CHARACTERS);
+      if (words.length < LEAST_SUGGESTED) return [];
+      const filter = result.layerFilter !== undefined ? port.filterOf(result.layerId) : null;
+      const own = optionalWhere(args)?.trim() || "1=1";
+      const where = [filter?.where ?? "1=1", own, typedCondition(typed.field, typed.match === "is" ? "startsWith" : typed.match, words)].reduce(and);
+      const layer = layerNamed(result.layerId);
+      const rows = await port.query(layer.id, {
+        where,
+        outFields: [typed.field],
+        groupBy: [typed.field],
+        statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+        orderBy: ["count DESC", `${typed.field} ASC`],
+        num: MAX_SUGGESTIONS,
+      });
+      return rows.map((row) => row[typed.field]).filter((value): value is string => typeof value === "string" && value !== "");
     },
     askedOf: (id) => askedWith.get(id),
     async replay(args) {

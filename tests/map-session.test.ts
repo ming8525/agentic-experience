@@ -494,6 +494,19 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), th
   await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", match: "is" }, zoom: false, select: "none" });
   await typed.choose(`r${typed.results.list().length}`, { typed: "theft" });
   assert.equal(typing.queries().at(-1)!.where, "(Year = 2016) AND (UPPER(Primary_Ty) = 'THEFT')");
+  // Values to suggest as it is typed: the field's, matched as the query would, its start where it is the whole value, inside
+  // the filter the query ran in, most common first; nothing for one character.
+  const whole = `r${typed.results.list().length}`;
+  typing.calls.length = 0;
+  assert.deepEqual(await typed.suggest(whole, "t"), []);
+  assert.equal(typing.calls.length, 0, "one character asks nothing");
+  typing.rows = [[{ Primary_Ty: "THEFT", count: 9 }, { Primary_Ty: "THEFT OF SERVICES", count: 2 }, { Primary_Ty: null, count: 1 }]];
+  assert.deepEqual(await typed.suggest(whole, " th "), ["THEFT", "THEFT OF SERVICES"]);
+  assert.deepEqual(methods(typing), ["query"], "the map stays as it was");
+  const suggested = typing.queries().at(-1)!;
+  assert.deepEqual([suggested.where, suggested.groupBy, suggested.orderBy, suggested.num],
+    ["(Year = 2016) AND (UPPER(Primary_Ty) LIKE 'TH%')", ["Primary_Ty"], ["count DESC", "Primary_Ty ASC"], 8]);
+  await assert.rejects(typed.suggest("r1", "th").then(() => typed.suggest(whole.replace(/\d+$/, "999"), "th")), /names no text a user types/);
   // No one writes the text, and it is matched in a string field alone.
   assert.match(await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", text: "THEFT" } }),
     /typed is \{ field, match\? \}: the string field a panel's user types a text to look for in \(TextBox and Run\), which no one writes; fields of "crimes" it may name: Primary_Ty, Location_D, Arrest/);
