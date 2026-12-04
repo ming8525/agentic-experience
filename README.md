@@ -397,6 +397,8 @@ at most 60 areas, the model had split them by name into two queries and listed e
 Opening a saved app whose panel counts per area fetched the 77 areas' shapes in one request (`loadShapes`), not one
 each, and a later turn's count per area fetched none; "which community area had the most robberies" gave Austin 133,
 as the service's own counts per area do.
+Planning the app for district managers, the builder had written a starter on "community area number 25"; told to name
+things as users know them, its first plan asked about "AUSTIN 社区" and named districts and areas by name.
 
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 

@@ -1232,7 +1232,8 @@ test("a surface is made by the author agent in one call, its queries asked with 
   const model = new ScriptedModel([
     surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
-    surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= DATE '2015-06-01'" }),
+    // A day written in any form: a date literal was caught, '6/1/2015' was not.
+    surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= '6/1/2015'" }),
     // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
     { calls: "send_ui", args: { data: [{ id: "r2", query: BY_TYPE }], ui: LIST, key: "types", title: "类型", purpose: "类型" } },
     // Found live: none, one, an asked year shortened ("2015–16"), and a chart's expressions and formats were refused as
@@ -1261,7 +1262,7 @@ test("a surface is made by the author agent in one call, its queries asked with 
   assert.match(told, /a "zoomTo" button names features by their ids/);
   // Said with the words it is in, so the model can find it.
   assert.match(told, /its words state 2 \(in “共 2 起”\), which its queries do not ask for/);
-  assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= DATE '2015-06-01'\)/);
+  assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= '6\/1\/2015'\)/);
   assert.match(told, /data\[0\]\.id must be "r1": data is numbered in order/);
   // Kept: the query as the model called it and the Express as it sent it, numbered from r1.
   assert.ok(outcome.saved);
