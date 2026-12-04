@@ -17,7 +17,8 @@
  * model: only a panel follows it, so it is given there (`withInputs`), and an
  * answer in the chat, which never changes, is refused one (`map-agent.ts`). The
  * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words, and `/inputs/distance` how far from
- * it the user asks, where the queries drawn within name a distance. The text typed is at `/inputs/typed`.
+ * it the user asks, where the queries drawn within name a distance. The text typed is at `/inputs/typed`, and the
+ * field's values the Host suggests for it at `/inputs/suggested`.
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
@@ -25,7 +26,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { choiceApi, drawApi, runApi, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
+import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, SUGGESTED, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
 import { boundResults } from "./result-bindings.js";
 
 /** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
@@ -33,6 +34,9 @@ export const RUN_ACTION = "run";
 
 /** The event a Draw's tool sends, with the tool (`tool`), or "" to clear what is drawn. */
 export const DRAW_ACTION = "draw";
+
+/** The event a TextBox sends as typing pauses, with what is typed (`typed`), for the values to suggest for it. */
+export const SUGGEST_ACTION = "suggest";
 
 const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name, runApi.name];
 
@@ -138,14 +142,16 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
  * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, a
  * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and keeps how far from it at
  * `/inputs/distance` where the queries drawn within name a distance, and a TextBox keeps what is typed at
- * `/inputs/typed`, each none ("") to begin with, the distance the queries' own; each Run, and Enter in a TextBox, sends
- * every one of them, and a Run over none, only the press.
+ * `/inputs/typed`, each none ("") to begin with, the distance the queries' own; a TextBox also shows the values the Host
+ * suggests at `/inputs/suggested` and asks for them with what is typed. Each Run, and Enter in a TextBox, sends every
+ * input, and a Run over none, only the press.
  */
 export function withInputs(messages: readonly AgentToRendererMessage[], store: ResultStore): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
   const components = componentsOf(copy);
   const distance = boundResults(messages).flatMap((id) => store.get(id)?.drawn?.distance ?? [])[0];
   const starts = new Map<string, string>();
+  let suggesting = false;
   const inputs = components.flatMap((component) => {
     if (component.component === drawApi.name) {
       component["drawn"] = { "@path": inputPath(DRAWN) };
@@ -158,6 +164,9 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
     }
     if (component.component === textBoxApi.name) {
       component["value"] = { "@path": inputPath(TYPED) };
+      component["suggestions"] = { "@path": inputPath(SUGGESTED) };
+      component["suggest"] = { event: { name: SUGGEST_ACTION, context: { [TYPED]: { "@path": inputPath(TYPED) } } } };
+      suggesting = true;
       return [TYPED];
     }
     const of = component.component === choiceApi.name ? offered(component) : undefined;
@@ -172,5 +181,6 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];
   return surfaceId === undefined ? copy : [
     ...copy, ...inputs.map((of) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(of), value: starts.get(of) ?? "" } })),
+    ...(suggesting ? [{ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(SUGGESTED), value: [] } }] : []),
   ];
 }

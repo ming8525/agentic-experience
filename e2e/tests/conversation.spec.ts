@@ -750,7 +750,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, which Enter asks with", async ({ page }) => {
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
     'go = Run(label="Show cases")',
@@ -774,7 +774,9 @@ test("a panel's Choice and Run ask its query again within the group the user cho
         },
       },
     ],
-    statistics: () => [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }],
+    statistics: (params) => params.get("groupByFieldsForStatistics") === "Case_Numbe"
+      ? [{ Case_Numbe: "HY284321", count: 1 }, { Case_Numbe: "HY289014", count: 1 }]
+      : [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }],
   });
   await ask(page, "Let me pick a type and see its cases.");
   const panel = page.locator('.workspace-panel[data-panel="cases"]');
@@ -837,8 +839,21 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await area.getByRole("button", { name: "Clear" }).click();
   await expect(area.getByText("No area drawn")).toBeVisible();
   // A text typed: Enter asks with it, matched in its field case aside, the text a quoted value.
-  const number = area.getByRole("searchbox", { name: "Case number" });
+  const number = area.getByRole("combobox", { name: "Case number" });
   await expect(number).toHaveAttribute("placeholder", "Any number");
+  // As typing pauses, the field's values for it are offered under the box; one picked asks as Enter does.
+  const suggestedAsked = () => stubs.queries.filter((params) => params.get("groupByFieldsForStatistics") === "Case_Numbe");
+  await number.fill("hy");
+  await expect(area.locator("datalist option")).toHaveCount(2);
+  expect(await area.locator("datalist option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(["HY284321", "HY289014"]);
+  expect(suggestedAsked().at(-1)!.get("where")).toBe("UPPER(Case_Numbe) LIKE '%HY%'");
+  await expect(area.locator(".workspace-note"), "suggesting asks nothing the panel shows").toHaveText(/ · Typed: none$/);
+  await number.evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "HY289014");
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+  });
+  await expect(area.locator(".workspace-note")).toHaveText("Drawn: none · Typed: “HY289014”");
+  expect(stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY289014%'");
   await number.fill("hy'28");
   await number.press("Enter");
   await expect.poll(() => stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY''28%'");

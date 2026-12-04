@@ -27,6 +27,7 @@
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
+import { TYPED } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
@@ -38,7 +39,7 @@ import { boundResults, withResults } from "@agentic-workspace/app-agent/result-b
 import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
-import { DRAW_ACTION, RUN_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
+import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
 export type { SurfaceRenderer };
 
@@ -240,6 +241,11 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       // A panel's Draw lets its user draw on the map, for its Run, with no model.
       if (name === DRAW_ACTION) {
         if (!surfaceId || !panels.draw(surfaceId, context["tool"])) append({ kind: "error", text: "Draw was pressed on a surface no panel shows, so nothing is drawn." });
+        return;
+      }
+      // A panel's TextBox is given the field's values for what its user types, with no model; elsewhere it suggests nothing.
+      if (name === SUGGEST_ACTION) {
+        if (surfaceId) panels.suggest(surfaceId, context[TYPED]);
         return;
       }
       if (isMapAction(name)) {

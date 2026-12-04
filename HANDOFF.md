@@ -99,9 +99,10 @@ chosen. An empty input adds no condition. Done: the group of a breakdown, by a d
 shape the user draws on the map (`Draw`: rectangle, polygon, circle, point, the query's own relation applying), held by
 the Host per panel as a spatial source, its words at `/inputs/drawn`, and, where the query names a distance from it, the user's own at
 `/inputs/distance`, in the query's units, as the Query widget's buffer; a text the user types (`TextBox`, Enter or Run), matched in a
-string field the query names (`typed`), case aside, as a quoted value, at `/inputs/typed`; the view and the selection taken at Run rather
+string field the query names (`typed`), case aside, as a quoted value, at `/inputs/typed`, the field's values for it suggested as
+typing pauses (`MapSession.suggest`, `/inputs/suggested`); the view and the selection taken at Run rather
 than followed, as Experience Builder's Query widget has them: Run, alone or beside the others, asks again what took either once it has
-changed, the panel saying so until then. Open: a TextBox offers no suggestions from the field's values yet.
+changed, the panel saying so until then.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

@@ -37,7 +37,7 @@ import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
-import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, TYPED } from "@agentic-workspace/map/results.js";
+import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
@@ -98,6 +98,11 @@ export interface SurfacePanels<S extends SurfaceRenderer> {
    * panel's Run in place of the one it held; "" clears it. False when no panel draws it, or the tool is no tool.
    */
   draw(surfaceId: string, tool: unknown): boolean;
+  /**
+   * Typing paused in a TextBox on the panel drawing `surfaceId`: the field's values for what is typed are put where it shows
+   * them, the latest typing's alone. False when no panel draws it.
+   */
+  suggest(surfaceId: string, typed: unknown): boolean;
   /** Stops watching the map: its panels' conversation is over. */
   dispose(): void;
 }
@@ -281,6 +286,25 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     session.port.undraw(key);
   }
 
+  /** Per panel, how many times its user's typing asked for values to suggest: only the latest is shown. */
+  const suggesting = new Map<string, number>();
+
+  /** Puts into a panel's view the values of its typed query's field for `text`; none for a failure, as they are only advice. */
+  async function suggestFor(panel: Panel<S>, text: string): Promise<void> {
+    const asked = (suggesting.get(panel.key) ?? 0) + 1;
+    suggesting.set(panel.key, asked);
+    const id = panel.shows.find((each) => session.results.get(each)?.typed !== undefined);
+    let values: readonly string[] = [];
+    try {
+      if (id !== undefined) values = await session.suggest(id, text);
+    } catch {
+      values = [];
+    }
+    const now = workspace?.getState().panels.find((each) => each.key === panel.key);
+    if (suggesting.get(panel.key) !== asked || now?.view !== panel.view) return;
+    now.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: now.surfaceId, path: inputPath(SUGGESTED), value: values } }]);
+  }
+
   /** What the user draws on the map for the panel showing `surfaceId` now, with `tool`. */
   async function drawFor(panel: Panel<S>, tool: DrawTool): Promise<void> {
     const before = drawnShapes.get(panel.key);
@@ -448,6 +472,12 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       } else {
         void drawFor(panel, tool as DrawTool);
       }
+      return true;
+    },
+    suggest(surfaceId, typed) {
+      const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
+      if (!panel) return false;
+      void suggestFor(panel, typeof typed === "string" ? typed : "");
       return true;
     },
     dispose: () => {

@@ -1085,7 +1085,8 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.deepEqual([area.map.queries().at(-1)!.spatial, areaNote()], [undefined, "Drawn: none"]);
   assert.equal(area.model.calls, areaCalls, "neither a drawing nor a press is a turn");
 
-  // A text the user types: Run, or Enter in the box, asks the queries matching it, with no model.
+  // A text the user types: Run, or Enter in the box, asks the queries matching it, with no model; as typing pauses, the box is
+  // given the field's values for it.
   // Refused: a TextBox nothing is asked with, a query on a text nothing lets them type, a second TextBox.
   const searchUi = (list: string, box = 'name = TextBox(label="地点", none="全部地点")') =>
     `${box}\ngo = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([name, go, List(_template($/results/${list}/rows, row))])`;
@@ -1107,18 +1108,26 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   const searchPanel = search.surfaces.at(-1)!;
   const searchNote = () => searchWorkspace.getState().panels[0]!.note;
   assert.deepEqual([searchPanel.nodes().find((node) => node["type"] === "TextBox")!["value"], searchNote()], ["", "Typed: none"]);
-  assert.equal(search.surfaces[0]!.nodes().find((node) => node["type"] === "TextBox")!["value"], undefined, "the chat's answer keeps no text");
+  assert.deepEqual(["value", "suggestions", "suggest"].map((name) => search.surfaces[0]!.nodes().find((node) => node["type"] === "TextBox")![name]),
+    [undefined, undefined, undefined], "the chat's answer keeps no text, nor suggests any");
   const searchCalls = search.model.calls;
   const searchAsked = search.map.queries().length;
   await searchPanel.choose("name", "street");
   assert.equal(search.map.queries().length, searchAsked, "a text alone asks nothing");
-  const pressSearch = async (componentId: string) => {
-    await searchPanel.pressRun(componentId);
+  const pressSearch = async (componentId: string, property?: "run" | "suggest") => {
+    await searchPanel.pressRun(componentId, property);
     const action = searchPanel.actions.at(-1)!;
     await search.runner.click(action.name, action.context, action.surfaceId);
     await new Promise((resolve) => setTimeout(resolve, 0));
     return [action.name, action.context];
   };
+  const box = () => searchPanel.nodes().find((node) => node["type"] === "TextBox")!;
+  assert.deepEqual(box()["suggestions"], []);
+  search.map.rows = [[{ Location_D: "STREET", count: 5 }, { Location_D: "PARKING LOT/GARAGE(NON.RESID.)", count: 1 }]];
+  assert.deepEqual(await pressSearch("name", "suggest"), ["suggest", { typed: "street" }]);
+  assert.deepEqual([box()["suggestions"], search.map.queries().at(-1)!.where, search.map.queries().at(-1)!.groupBy],
+    [["STREET", "PARKING LOT/GARAGE(NON.RESID.)"], "UPPER(Location_D) LIKE '%STREET%'", ["Location_D"]]);
+  assert.equal(searchNote(), "Typed: none", "suggesting asks nothing the panel shows");
   search.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
   assert.deepEqual(await pressSearch("name"), ["run", { typed: "street" }], "Enter in the box is a press of Run");
   assert.equal(search.map.queries().at(-1)!.where, "UPPER(Location_D) LIKE '%STREET%'");

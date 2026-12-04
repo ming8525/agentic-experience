@@ -11,10 +11,12 @@
  * the column each option shows, or the tools a shape is drawn with, and the app
  * gives a Choice where its pick is kept (`value`, the surface's data model at
  * `/inputs/<id>`, which only the user's pick writes), a TextBox where the text
- * is kept and what Enter sends (`value`, `run`), a Draw what drawing sends
- * (`draw`), where the app words the shape drawn (`drawn`) and, where its queries
- * name a distance from it, where the user's distance is kept and its units
- * (`distance`, `units`), and Run what a press sends (`run`). Where the app gives none, as in an answer drawn once in
+ * is kept and what Enter sends (`value`, `run`), and the values the app
+ * suggests for it and what asks for them as the user types (`suggestions`,
+ * `suggest`), a Draw what drawing sends (`draw`), where the app words the shape
+ * drawn (`drawn`) and, where its queries name a distance from it, where the
+ * user's distance is kept and its units (`distance`, `units`), and Run what a
+ * press sends (`run`). Where the app gives none, as in an answer drawn once in
  * the chat, each draws nothing. Schema here, React half in `InputViews.tsx`.
  */
 
@@ -63,7 +65,10 @@ export const textBoxApi = {
     none: CommonSchemas.DynamicString.describe("Shown in the box while it is empty, worded in the user's language: the queries are asked without a text."),
     value: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
     run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
-  }).strict().describe("Lets the user type a text to look for, which the surface's queries match when Run is pressed, or Enter."),
+    suggestions: CommonSchemas.DynamicValue.describe(SET_BY_THE_APP).optional(),
+    suggest: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
+  }).strict().describe("Lets the user type a text to look for, which the surface's queries match when Run is pressed, or Enter;"
+    + " the app suggests the field's values as they type."),
 };
 
 export const runApi = {
@@ -76,7 +81,7 @@ export const runApi = {
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
 const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
-  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run"], [runApi.name]: ["run"],
+  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run", "suggestions", "suggest"], [runApi.name]: ["run"],
 };
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */
@@ -112,7 +117,7 @@ function choiceReads(component: SurfaceComponent): ItemReads[] {
  * Sends the action the app gave an input as `property`, what it reads from the data model read as it is now; `more` is
  * added to its event's context, such as the tool a Draw press draws with.
  */
-export async function pressInput(context: ComponentContext, property: "run" | "draw", more: Readonly<Record<string, unknown>> = {}): Promise<void> {
+export async function pressInput(context: ComponentContext, property: "run" | "draw" | "suggest", more: Readonly<Record<string, unknown>> = {}): Promise<void> {
   const action = (context.componentModel.properties as Record<string, unknown>)[property] as { event?: { context?: Record<string, unknown> } } | undefined;
   if (!action?.event) return;
   const sent = { ...action, event: { ...action.event, context: { ...action.event.context, ...more } } };

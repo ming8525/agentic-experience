@@ -4,10 +4,11 @@
  * button per tool, one to clear, what is drawn, as the app words it, and, where
  * the app keeps one, a number for how far from it, writing it there; a
  * TextBox as a search box writing what is typed where the app keeps it, Enter
- * pressing Run; Run as a button. Each draws nothing where the app has not given it what it does.
+ * pressing Run, the values the app suggests offered under it as typing pauses,
+ * one picked pressing Run too; Run as a button. Each draws nothing where the app has not given it what it does.
  */
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createComponentImplementation } from "@a2ui/react";
 
 import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi, textBoxApi } from "./inputs.js";
@@ -78,11 +79,18 @@ function DrawDistance(props: { readonly distance: string; readonly units: string
   );
 }
 
+/** How long typing pauses before the app is asked for values to suggest. */
+const SUGGEST_AFTER_MS = 250;
+
 export const textBox = createComponentImplementation(textBoxApi, ({ props, context }) => {
   const id = useId();
+  const listId = useId();
   // Its own while typed, so the caret stays put, and written through to where the app keeps it.
   const [text, setText] = useState(typeof props.value === "string" ? props.value : "");
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(waiting.current), []);
   if (typeof props.value !== "string") return null;
+  const suggestions = Array.isArray(props.suggestions) ? props.suggestions.filter((value): value is string => typeof value === "string") : [];
   return (
     <div className="a2ui-text-box">
       {props.label ? <label htmlFor={id}>{props.label}</label> : null}
@@ -92,9 +100,22 @@ export const textBox = createComponentImplementation(textBoxApi, ({ props, conte
         value={text}
         placeholder={props.none}
         maxLength={200}
-        onChange={(event) => { setText(event.target.value); props.setValue?.(event.target.value); }}
-        onKeyDown={(event) => { if (event.key === "Enter" && props.run) void pressInput(context, "run"); }}
+        list={props.suggest ? listId : undefined}
+        autoComplete="off"
+        onChange={(event) => {
+          setText(event.target.value);
+          props.setValue?.(event.target.value);
+          clearTimeout(waiting.current);
+          // A value picked from the suggestions is sent as Enter would; what is typed asks for them once typing pauses.
+          const native = event.nativeEvent;
+          if (!(native instanceof InputEvent) || native.inputType === "insertReplacementText") {
+            if (props.run && suggestions.includes(event.target.value)) { void pressInput(context, "run"); return; }
+          }
+          if (props.suggest) waiting.current = setTimeout(() => void pressInput(context, "suggest"), SUGGEST_AFTER_MS);
+        }}
+        onKeyDown={(event) => { if (event.key === "Enter" && props.run) { clearTimeout(waiting.current); void pressInput(context, "run"); } }}
       />
+      {props.suggest ? <datalist id={listId}>{suggestions.map((value) => <option key={value} value={value} />)}</datalist> : null}
     </div>
   );
 });

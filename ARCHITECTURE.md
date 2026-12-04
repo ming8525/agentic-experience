@@ -239,7 +239,11 @@ within name a distance from it, all one (`inputChecks`), the Draw starts at it a
 units; Run sends it, and the session asks with it in the query's place, keeping the query as it named its own (`DrawnInput.distance`). A text the user types is one too:
 a query names the string field to look for it in, `typed: { field, match }` (contains, starts with, or is the whole value), and the session
 adds `UPPER(<field>) LIKE '%<TEXT>%'` to its own where, the text upper-cased, quotes doubled and a LIKE's wildcards escaped, so it is only
-ever a value (`MapResult.typed`). A TextBox keeps it at `/inputs/typed`, and Enter in it sends what Run does. The view and the selection
+ever a value (`MapResult.typed`). A TextBox keeps it at `/inputs/typed`, and Enter in it sends what Run does. As typing pauses it
+sends `suggest` with the text, and the panel puts at `/inputs/suggested` the field's values matching it as the query would (its start
+where it must be the whole value), most common first, inside the query's own where and the filter it ran in (`MapSession.suggest`),
+the latest typing's alone and none on a failure, as they are only advice; the box offers them as a `datalist`, and one picked sends
+what Run does. The view and the selection
 are taken at Run rather than followed: a query within the view or on the selection already takes them as they are when asked
 (`MapResult.view`, `MapResult.selection`), so a panel that does not watch them asks again at a press of Run, alone or beside other
 inputs, those of its results that took one which has changed since (`isCurrent`); its event carries nothing for them, as the map is the

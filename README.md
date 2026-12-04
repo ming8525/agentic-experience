@@ -532,6 +532,13 @@ within 50 kilometers"; set to 10, Run sent `distance=10` and gave none; emptied,
 press reached the model. The model wrote 50 into the title and Run's label, which a user's distance leaves wrong; the inputs rule now
 asks for labels without the number, not yet tried live.
 
+(12-04, on `38a47ad`, uncommitted, one run) TextBox suggestions. The saved app's name search (`typed: { field: "areaname" }`,
+contains), opened with no model: typing "spr" key by key sent one query as typing paused, `UPPER(areaname) LIKE '%SPR%'` grouped by
+`areaname`, `count DESC,areaname ASC`, 8 rows, and offered Springfield, Springdale, Spring Valley, Palm Springs, West Springfield,
+Altamonte Springs, Balch Springs, Big Spring under the box, the panel not asked again ("Typed: none"). Enter then asked "spr": 54
+cities. Chrome draws the list outside the page, so Playwright neither shows nor picks from it; a value picked asking as Enter does is
+covered by the journey's simulated pick only.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

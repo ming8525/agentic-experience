@@ -72,7 +72,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
 - The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
   its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, `/inputs/drawn`,
-  the Host's words for what its user drew, `/inputs/distance`, how far from it its user asks, and `/inputs/typed`, what its user typed); a surface that writes it, binds a result the conversation lacks or reads what the
+  the Host's words for what its user drew, `/inputs/distance`, how far from it its user asks, and `/inputs/typed`, what its user typed, with `/inputs/suggested`, the Host's values for it); a surface that writes it, binds a result the conversation lacks or reads what the
   layers or a legend lack is refused (also `tests/map-agent.test.ts`).
 - A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
   layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
@@ -82,7 +82,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. Where those queries name a distance,
   one distance in one unit, the Draw starts at it and its user may set another, in that unit; it is asked with theirs and saved with its own. A query may name a string field to match
   the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
-  aside. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
+  aside. As typing pauses the Host offers under it the field's values matching it, inside the query's own where and the filter it
+  ran in, read with no model; one picked sends what Run does. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
   the panel saying so until then. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
   what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
