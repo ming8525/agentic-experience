@@ -394,6 +394,9 @@ date) is not detected.
 (12-04) "Which 10 community areas had the most robberies in February 2020, by the Community Areas layer" was one
 `groupByArea` over all 77 areas, ranked by the session (Austin 57, North Lawndale 40, Near North Side 32 …), in 26 s. With
 at most 60 areas, the model had split them by name into two queries and listed each half's top five.
+Opening a saved app whose panel counts per area fetched the 77 areas' shapes in one request (`loadShapes`), not one
+each, and a later turn's count per area fetched none; "which community area had the most robberies" gave Austin 133,
+as the service's own counts per area do.
 
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 

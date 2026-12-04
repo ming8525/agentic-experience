@@ -423,30 +423,53 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   /** Source shapes, by source: a conversation asks about the same state or road more than once. */
   const shapes = new Map<string, Promise<Geometry>>();
 
+  type FeaturesSource = Extract<GeometrySource, { layerId: string }>;
+
+  const shapeKey = (source: FeaturesSource) => "objectIds" in source
+    ? `${source.layerId}#${source.objectIds.join(",")}` : JSON.stringify(source);
+
+  function keepShape(key: string, shape: Promise<Geometry>): Promise<Geometry> {
+    shape.catch(() => shapes.delete(key));
+    shapes.set(key, shape);
+    return shape;
+  }
+
+  async function fetchShape(source: FeaturesSource): Promise<Geometry> {
+    const layer = layerOf(source.layerId);
+    const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
+    if ("objectIds" in source) query.objectIds = [...source.objectIds];
+    else query.where = scoped(layer, source.where);
+    const { features } = await executeQueryJSON(endpoint(layer), query);
+    const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
+    if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
+    const combined = geometries.length === 1 ? geometries[0] : unionOperator.unionExecuteMany(geometries);
+    if (!combined) throw new Error(`the shapes of "${layer.title}" could not be combined`);
+    return combined as Geometry;
+  }
+
   /** One geometry for a source, in the view's spatial reference: its features' shapes combined. */
   function shapeOf(source: GeometrySource): Promise<Geometry> {
     if ("extent" in source) return Promise.resolve(Extent.fromJSON(source.extent));
     if ("point" in source) return Promise.resolve(Point.fromJSON(source.point));
     if ("drawn" in source) return Promise.resolve(geometryJson.fromJSON(source.drawn.geometry) as Geometry);
-    const key = JSON.stringify(source);
-    let shape = shapes.get(key);
-    if (!shape) {
-      shape = (async () => {
-        const layer = layerOf(source.layerId);
-        const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
-        if ("objectIds" in source) query.objectIds = [...source.objectIds];
-        else query.where = scoped(layer, source.where);
-        const { features } = await executeQueryJSON(endpoint(layer), query);
-        const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
-        if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
-        const combined = geometries.length === 1 ? geometries[0] : unionOperator.unionExecuteMany(geometries);
-        if (!combined) throw new Error(`the shapes of "${layer.title}" could not be combined`);
-        return combined as Geometry;
-      })();
-      shape.catch(() => shapes.delete(key));
-      shapes.set(key, shape);
+    const key = shapeKey(source);
+    return shapes.get(key) ?? keepShape(key, fetchShape(source));
+  }
+
+  /** Many features' shapes in one request, each kept as its own source's; one the request lacks is fetched alone. */
+  function loadShapes(layerId: string, objectIds: readonly number[]): void {
+    const wanted = objectIds.filter((id) => !shapes.has(shapeKey({ layerId, objectIds: [id] })));
+    if (wanted.length < 2) return;
+    const layer = layerOf(layerId);
+    const query = new Query({ objectIds: wanted, outFields: [layer.objectIdField], returnGeometry: true, outSpatialReference: view.spatialReference });
+    const found = executeQueryJSON(endpoint(layer), query).then(
+      ({ features }) => new Map(features.map((feature) => [feature.attributes[layer.objectIdField] as unknown, feature.geometry as Geometry | null])),
+      () => new Map<unknown, Geometry | null>(),
+    );
+    for (const id of wanted) {
+      const source = { layerId, objectIds: [id] };
+      keepShape(shapeKey(source), found.then((geometries) => geometries.get(id) ?? fetchShape(source)));
     }
-    return shape;
   }
 
   /**
@@ -590,6 +613,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const layer = layerOf(layerId);
       return executeForCount(endpoint(layer), await applySpatial(new Query({ where: scoped(layer, where) }), spatial));
     },
+    loadShapes,
     async setFilter(layerId, filter) {
       const layer = layerOf(layerId);
       const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;

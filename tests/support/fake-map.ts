@@ -108,6 +108,9 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "count", args: [layerId, where, inView] });
       return fake.counts[where] ?? 0;
     },
+    loadShapes(layerId, objectIds) {
+      calls.push({ method: "loadShapes", args: [layerId, objectIds] });
+    },
     async setFilter(layerId, filter) {
       calls.push({ method: "setFilter", args: [layerId, filter] });
       if (filter) fake.filters.set(layerId, filter);
