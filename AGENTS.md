@@ -81,7 +81,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   `queryFeatures` alone) the same way, with a Draw: the Host keeps the shape per panel and draws it on the map, and `/inputs/drawn`
   holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A query may name a string field to match
   the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
-  aside. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
+  aside. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
+  the panel saying so until then. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
   what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an

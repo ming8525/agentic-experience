@@ -507,6 +507,14 @@ in one dock. In Live, "spring" gave 54; TX gave Houston, Dallas…, asked `st = 
 ID 11, MT 7…, with one service query on it. No press reached the model. Saved and opened, each panel opened with none set, and
 "o'fallon" gave both O'Fallons.
 
+(12-04, on `827c1a7`, uncommitted, one run) The view at Run. Asked for a panel of the cities in the current view, largest first, asked
+again only when the user presses its button rather than as the map moves, the builder made one in one turn: a query with
+`spatial: { view: true }`, Run and a table, no `watch`. In Live it opened with all 3,557 and no note; four zooms in over Colorado left it
+at 3,557 with "The view has moved since: Run asks within it"; Run sent one query (and its count) with the view's envelope as its
+geometry and gave 52 (Denver, Colorado Springs, Aurora…), the note gone, no model asked. Before the fix the panel opened already saying
+the view had moved: it was asked before the docks took their room, which narrowed the view's extent, center and height kept. The
+selection at Run is the same path, covered by the unit test only.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

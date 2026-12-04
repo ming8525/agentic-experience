@@ -1136,6 +1136,55 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   await reopenedSearch.runner.click(typedAction.name, typedAction.context, typedAction.surfaceId);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(reopenedSearch.map.queries().at(-1)!.where, "UPPER(Location_D) LIKE '%PARK%'");
+
+  // The view and the selection as they are at Run: Run alone asks again, with no model, what took them, once either has
+  // changed, and until then the panel says it has. Refused: a Run with nothing to ask again.
+  const takenUi = (...lists: string[]) => `go = Run(label="查询")\nrow = Text($Primary_Ty)\n`
+    + `root = Column([go, ${lists.map((list) => `List(_template($/results/${list}/rows, row))`).join(", ")}])`;
+  const takenWorkspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const taken = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "视图内的案件", spatial: { view: true }, zoom: false, select: "none" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "选中的案件", selection: true } },
+    { calls: "send_ui", args: { ui: takenUi("r1"), place: { key: "taken", title: "视图内" } } },
+    { calls: "send_ui", args: { ui: takenUi("r2", "r3"), place: { key: "taken", title: "视图内" } } },
+  ], CONNECTION, catalog, undefined, { workspace: takenWorkspace, canPlace: () => true });
+  taken.map.rows = [taken.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }], []];
+  await taken.runner.ask("等我移好地图再查");
+  assert.match(taken.model.seen.join("\n"), /Run has nothing chosen, drawn or typed to ask with, nor a query within the view or on the selection to ask again/);
+  const takenPanel = taken.surfaces.at(-1)!;
+  const takenNote = () => takenWorkspace.getState().panels[0]!.note ?? "";
+  const pressTaken = async () => {
+    await takenPanel.pressRun("go");
+    const action = takenPanel.actions.at(-1)!;
+    await taken.runner.click(action.name, action.context, action.surfaceId);
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    return [action.name, action.context];
+  };
+  const takenCalls = taken.model.calls;
+  const takenAsked = taken.map.queries().length;
+  assert.deepEqual([await pressTaken(), taken.map.queries().length, takenNote()], [["run", {}], takenAsked, ""], "nothing has changed: nothing asked");
+  // Given less room, as when panels are set out beside the map, its center and height kept: no one moved it, so it is asked again.
+  const room = taken.map.viewExtent();
+  taken.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  taken.map.moveView({ ...room, xmin: room.xmin + 0.05, xmax: room.xmax - 0.05 });
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([taken.map.queries().length - takenAsked, takenWorkspace.getState().panels[0]!.shows, takenNote()], [1, ["r4", "r3"], ""], "resized, not moved");
+  taken.map.moveView({ ...taken.map.viewExtent(), xmin: -87.7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([taken.map.queries().length - takenAsked, takenNote()], [1, "The view has moved since: Run asks within it"], "not followed");
+  taken.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
+  await pressTaken();
+  const takenSpatial = taken.map.queries().at(-1)!.spatial;
+  assert.deepEqual([taken.map.queries().length - takenAsked, takenSpatial && "extent" in takenSpatial.source ? takenSpatial.source.extent.xmin : undefined], [2, -87.7]);
+  assert.deepEqual([texts(takenPanel), takenWorkspace.getState().panels[0]!.shows, takenNote()], [["THEFT"], ["r5", "r3"], ""]);
+  taken.map.click({ layerId: "crimes", objectId: 9 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(takenNote(), "The selection has changed since: Run asks on it");
+  taken.map.rows = [[{ FID: 9, Primary_Ty: "BATTERY" }]];
+  await pressTaken();
+  assert.deepEqual([texts(takenPanel), takenWorkspace.getState().panels[0]!.shows, takenNote()], [["THEFT", "BATTERY"], ["r5", "r6"], ""]);
+  assert.equal(taken.model.calls, takenCalls, "a press is not a turn");
 });
 
 test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {

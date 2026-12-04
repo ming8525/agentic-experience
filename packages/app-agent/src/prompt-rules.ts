@@ -54,7 +54,9 @@ export const SURFACE_RULES = {
     + " until the user chooses and presses Run, those queries are asked without the choice. For a place the user marks by hand"
     + " (an area they draw, a point to search around), ask with spatial { drawn: true }, and a distance for a point, and draw Draw"
     + " beside Run. For a name or words the user types to look for, ask with typed { field: \"<string field>\" } and draw TextBox"
-    + " beside Run. Use them when the user, or the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
+    + " beside Run. Run alone, with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they"
+    + " are when it is pressed, for a user who moves the map or selects first and asks when ready, rather than following each change."
+    + " Use them when the user, or the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath("r1", "total")}} cases"). This app's data model is written by the app, not by you:`
