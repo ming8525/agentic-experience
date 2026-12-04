@@ -238,7 +238,12 @@ the panel gives `MapSession.choose` the shape it holds (a geometry never passes 
 a query names the string field to look for it in, `typed: { field, match }` (contains, starts with, or is the whole value), and the session
 adds `UPPER(<field>) LIKE '%<TEXT>%'` to its own where, the text upper-cased, quotes doubled and a LIKE's wildcards escaped, so it is only
 ever a value (`MapResult.typed`). A TextBox keeps it at `/inputs/typed`, and Enter in it sends what Run does. The view and the selection
-at Run are not inputs yet.
+are taken at Run rather than followed: a query within the view or on the selection already takes them as they are when asked
+(`MapResult.view`, `MapResult.selection`), so a panel that does not watch them asks again at a press of Run, alone or beside other
+inputs, those of its results that took one which has changed since (`isCurrent`); its event carries nothing for them, as the map is the
+user's. Until then its note says the view has moved or the selection changed since, which Run takes (`sinceNote`). A view only given
+more or less room, its center and its width or height kept, as when panels are set out beside the map after it was asked, has not moved
+(`movedFrom`): the Host asks those results again at once, as no user moved it.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.

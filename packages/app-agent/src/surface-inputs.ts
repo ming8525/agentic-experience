@@ -8,7 +8,9 @@
  * TextBox. Each holds only with the others, so a surface is refused that has a
  * Choice, Draw or TextBox no query is asked with, a query within a group no
  * Choice offers, a shape no Draw draws or a text no TextBox takes, or any of
- * them without Run.
+ * them without Run. Run alone asks again the queries within the view or on the
+ * selection (`MapResult.view`, `MapResult.selection`), as they are at the press,
+ * which no one writes either: the map is the user's.
  *
  * What the user chose is the surface's own, at `/inputs/<id>` in its data
  * model: only a panel follows it, so it is given there (`withInputs`), and an
@@ -64,6 +66,7 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
     }
     const drawnIn = bound.filter((id) => store.get(id)?.drawn !== undefined);
     const typedIn = bound.filter((id) => store.get(id)?.typed !== undefined);
+    const takenIn = bound.filter((id) => store.get(id)?.view !== undefined || store.get(id)?.selection !== undefined);
     const setting = choices.length + draws.length + boxes.length;
     if (setting === 0 && runs.length === 0 && named.size === 0 && drawnIn.length === 0 && typedIn.length === 0) return undefined;
     const reasons: string[] = [];
@@ -103,7 +106,10 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
       reasons.push("TextBox takes a text nothing the surface asks with: no result it shows is asked with typed { field }");
     }
     if (setting > 0 && runs.length === 0) reasons.push("nothing asks with what is chosen, drawn or typed: add Run(label=\"<what it does>\")");
-    if (runs.length > 0 && setting === 0) reasons.push("Run has nothing chosen, drawn or typed to ask with: it goes with a Choice, a Draw or a TextBox");
+    if (runs.length > 0 && setting === 0 && takenIn.length === 0) {
+      reasons.push("Run has nothing chosen, drawn or typed to ask with, nor a query within the view or on the selection to ask again:"
+        + " it goes with a Choice, a Draw or a TextBox, or a query with spatial { view: true }, selection or spatial { selection }");
+    }
     return reasons.length > 0
       ? {
         reason: reasons.join("; "),
@@ -112,7 +118,7 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
           + " key=\"<group column>\", none=\"<words for none>\") with Run(label=\"<what it does>\") in the surface. A shape the user"
           + " draws is two: a query asked within it (spatial { drawn: true }), and Draw(none=\"<words while nothing is drawn>\") with Run;"
           + " a text the user types too: a query matching it (typed { field: \"<string field>\" }), and TextBox(none=\"<words while it is"
-          + " empty>\") with Run.",
+          + " empty>\") with Run. Run alone asks again, as they are then, the queries within the view or on the selection.",
       }
       : undefined;
   };
@@ -121,7 +127,8 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
 /**
  * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, a
  * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and a TextBox keeps what is typed at
- * `/inputs/typed`, each none ("") to begin with; each Run, and Enter in a TextBox, sends every one of them.
+ * `/inputs/typed`, each none ("") to begin with; each Run, and Enter in a TextBox, sends every one of them, and a Run
+ * over none, only the press.
  */
 export function withInputs(messages: readonly AgentToRendererMessage[]): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
@@ -142,7 +149,7 @@ export function withInputs(messages: readonly AgentToRendererMessage[]): AgentTo
     return [of];
   });
   for (const component of components) {
-    if ((component.component !== runApi.name && component.component !== textBoxApi.name) || inputs.length === 0) continue;
+    if (component.component !== runApi.name && component.component !== textBoxApi.name) continue;
     component["run"] = { event: { name: RUN_ACTION, context: Object.fromEntries(inputs.map((of) => [of, { "@path": inputPath(of) }])) } };
   }
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];

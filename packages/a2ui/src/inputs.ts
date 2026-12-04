@@ -3,8 +3,9 @@
  * the button that asks them. A Choice offers the groups of a breakdown, one of
  * which the user picks; a Draw lets the user draw a shape on the map; a TextBox
  * takes a text the user types to look for; Run asks the surface's queries again
- * with what was picked, drawn and typed. Nothing is asked until Run, so a pick,
- * a shape or a text alone changes nothing drawn.
+ * with what was picked, drawn and typed, and with the view and the selection as
+ * they are then. Nothing is asked until Run, so a pick, a shape or a text alone
+ * changes nothing drawn.
  *
  * What each does is the app's, not the model's: the model names the rows and
  * the column each option shows, or the tools a shape is drawn with, and the app
@@ -66,7 +67,7 @@ export const runApi = {
   schema: z.object({
     label: CommonSchemas.DynamicString.describe("What a press does, in the user's language, such as the search it runs."),
     run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
-  }).strict().describe("Asks the surface's queries again with what the user chose."),
+  }).strict().describe("Asks the surface's queries again with what the user chose, drew or typed, and with the map's view and selection as they are then."),
 };
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
@@ -122,7 +123,7 @@ export const INPUTS: CatalogPart = {
   reads: choiceReads,
   instructions: "Choice(options=$<rows of a breakdown>, key=\"<group column>\", none=\"<words for none>\") lets the user choose one"
     + " group, Draw(none=\"<words while nothing is drawn>\") lets the user draw a shape on the map, TextBox(none=\"<words while it is"
-    + " empty>\") lets the user type a text to look for, and Run(label=\"<what it does>\") asks the surface's queries again with them;"
-    + " nothing is asked until Run is pressed. None has an action to write, and"
+    + " empty>\") lets the user type a text to look for, and Run(label=\"<what it does>\") asks the surface's queries again with them,"
+    + " and those within the view or on the selection as they are then, alone too; nothing is asked until Run is pressed. None has an action to write, and"
     + " each stands only in a workspace panel.",
 };
