@@ -1435,6 +1435,22 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: false }] });
   assert.deepEqual(await enter([flaky]), { asked: 1, onDemand: [{ key: "again", opens: true }] }, "failed, checked again");
   assert.deepEqual(await enter([flaky]), { asked: 0, onDemand: [{ key: "again", opens: true }] }, "passed, not checked again");
+
+  // Its buttons answer nothing here, so no panel says what its Run would take, however the view moves.
+  const inView: SavedSurface = {
+    key: "view", title: "视图内", purpose: "视图内的案件", mode: "live",
+    data: [{ id: "r1", query: { layer: "crimes", description: "视图内的案件", spatial: { view: true }, zoom: false, select: "none" } }],
+    ui: 'go = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([go, List(_template($/results/r1/rows, row))])',
+  };
+  const viewRoom = createWorkspace<Room>();
+  const viewSession = createMapSession(map);
+  const viewDesign = createDesignView({ session: viewSession, workspace: viewRoom, sendUi: answerSendUi(catalog, viewSession), createSurface: () => createHeadlessSurface(catalog.catalog) });
+  await viewDesign.show({ surfaces: [inView], layout: beside("view") });
+  assert.deepEqual([viewDesign.failed(), viewRoom.getState().panels.map(({ key }) => key)], [[], ["view"]]);
+  map.moveView({ ...map.viewExtent(), xmin: -87.7 });
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(viewRoom.getState().panels[0]!.note ?? "", "", "moved, and no Run to take it");
+  viewDesign.dispose();
 });
 
 test("a tone is set for each row by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {

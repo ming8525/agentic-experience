@@ -539,6 +539,10 @@ Altamonte Springs, Balch Springs, Big Spring under the box, the panel not asked 
 cities. Chrome draws the list outside the page, so Playwright neither shows nor picks from it; a value picked asking as Enter does is
 covered by the journey's simulated pick only.
 
+(12-04, on `7f4b5bb`, uncommitted, one run) Design says nothing of Run. The builder added a panel of the cities in the view, asked
+again at its Run. In Design two zooms left it with no note, its button greyed out; in Live the same two zooms gave "The view has moved
+since: Run asks within it". Before, Design said so too, of a button it does not let be pressed.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

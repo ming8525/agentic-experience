@@ -67,7 +67,8 @@ export function createDesignView<S extends SurfaceRenderer>(options: {
 }): DesignView {
   const { session, workspace, sendUi, checks = new Map() } = options;
   const answers = new Map<string, ConversationSurface>();
-  const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
+  // Its buttons answer nothing, so no panel says what its Run would take.
+  const panels = createSurfacePanels({ session, workspace, answers, pressable: false, createSurface: () => options.createSurface() });
   /** What is shown, or being set out: by value, as the draft is written anew each time. */
   let shown: { readonly surfaces: string; readonly layout: string; readonly made: readonly SavedSurface[] } = { surfaces: "[]", layout: "null", made: [] };
   let failed: readonly SurfaceFailure[] = [];
