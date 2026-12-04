@@ -53,8 +53,9 @@ export const SURFACE_RULES = {
     + " { ref: \"<id>/chosen\" } for another layer's features in or near it. Draw Choice over the breakdown's rows beside Run;"
     + " until the user chooses and presses Run, those queries are asked without the choice. For a place the user marks by hand"
     + " (an area they draw, a point to search around), ask with spatial { drawn: true }, and a distance for a point, and draw Draw"
-    + " beside Run. For a name or words the user types to look for, ask with typed { field: \"<string field>\" } and draw TextBox"
-    + " beside Run. Run alone, with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they"
+    + " beside Run; with a distance, the Draw lets the user set another, in its units, so word its title and labels without the"
+    + " number. For a name or words the user types to look for, ask with typed { field: \"<string field>\" } and draw TextBox beside"
+    + " Run. Run alone, with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they"
     + " are when it is pressed, for a user who moves the map or selects first and asks when ready, rather than following each change."
     + " Use them when the user, or the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"

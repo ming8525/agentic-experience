@@ -1,7 +1,8 @@
 /**
  * The browser half of `inputs.ts`: a Choice as a dropdown, the option choosing
  * none first, writing the chosen row's ref where the app keeps it; a Draw as a
- * button per tool, one to clear, and what is drawn, as the app words it; a
+ * button per tool, one to clear, what is drawn, as the app words it, and, where
+ * the app keeps one, a number for how far from it, writing it there; a
  * TextBox as a search box writing what is typed where the app keeps it, Enter
  * pressing Run; Run as a button. Each draws nothing where the app has not given it what it does.
  */
@@ -58,9 +59,24 @@ export const draw = createComponentImplementation(drawApi, ({ props, context }) 
         {props.drawn ? <button type="button" className="a2ui-draw-clear" onClick={() => void pressInput(context, "draw", { tool: "" })}>Clear</button> : null}
       </div>
       <span className="a2ui-draw-drawn" aria-live="polite">{props.drawn || props.none}</span>
+      {typeof props.distance === "string" && props.units ? <DrawDistance distance={props.distance} units={props.units} set={props.setDistance} /> : null}
     </div>
   );
 });
+
+/** How far from the shape drawn its queries ask, as a number the user may change; its own while typed, so the caret stays put. */
+function DrawDistance(props: { readonly distance: string; readonly units: string; readonly set: ((value: string) => void) | undefined }) {
+  const id = useId();
+  const [text, setText] = useState(props.distance);
+  return (
+    <div className="a2ui-draw-distance">
+      <label htmlFor={id}>Within</label>
+      <input id={id} type="number" min="0" step="any" inputMode="decimal" value={text}
+        onChange={(event) => { setText(event.target.value); props.set?.(event.target.value); }} />
+      <span>{props.units} of it</span>
+    </div>
+  );
+}
 
 export const textBox = createComponentImplementation(textBoxApi, ({ props, context }) => {
   const id = useId();

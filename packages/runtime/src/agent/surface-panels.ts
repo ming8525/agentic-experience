@@ -37,7 +37,7 @@ import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
-import { DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, TYPED } from "@agentic-workspace/map/results.js";
+import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, TYPED } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
@@ -339,7 +339,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const shows = showsOf(answer);
     // Its own copy, on a surface of its own: a renderer keeps the data model it is given, and a panel's may be asked again.
     // What its user chooses it keeps, and its Run sends.
-    const messages = withInputs(answer.messages).map((message) => onSurface(message, own));
+    const messages = withInputs(answer.messages, session.results).map((message) => onSurface(message, own));
     // Its tables and filter controls show what the map has chosen, where the Host puts it.
     for (const { component, index } of selectable(messages, shows)) {
       component["selected"] = { "@path": resultPath(shows[index]!, "selected") };
@@ -428,9 +428,12 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
         return index >= 0 ? [[named[index]!, typeof ref === "string" && ref !== "" ? ref : null] as const] : [];
       }));
       const typed = sent[TYPED];
+      // A distance not a positive number is none: the queries' own.
+      const far = Number(sent[DISTANCE]);
       pressed.set(panel.key, {
         chosen,
         ...(DRAWN in sent ? { drawn: drawnShapes.get(panel.key) ?? null } : {}),
+        ...(DISTANCE in sent ? { distance: typeof sent[DISTANCE] === "string" && Number.isFinite(far) && far > 0 ? far : null } : {}),
         ...(TYPED in sent ? { typed: typeof typed === "string" && typed.trim() !== "" ? typed : null } : {}),
       });
       refresh(panel.key);

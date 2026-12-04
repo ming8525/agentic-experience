@@ -1032,26 +1032,31 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   const again = captureSavedSurface(drawn, { key: saved.key, title: saved.title, purpose: saved.purpose }, opened.session);
   assert.deepEqual("saved" in again && again.saved.data, saved.data);
 
-  // A shape the user draws: Draw lets them draw it on the map, with no model, and Run asks within it; Clear lets it go.
-  // Refused: a Draw nothing is asked within, a query within a shape nothing lets them draw.
+  // A shape the user draws: Draw lets them draw it on the map, with no model, and Run asks within it, as far from it as the
+  // query names or the user sets; Clear lets it go.
+  // Refused: a Draw nothing is asked within, a query within a shape nothing lets them draw, queries drawn within that name
+  // different distances from it.
   const areaUi = (list: string, draw = 'area = Draw(label="范围", tools=["rectangle", "point"], none="未画范围")') =>
     `${draw}\ngo = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([area, go, List(_template($/results/${list}/rows, row))])`;
   const areaWorkspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const area = setup([
     ROBBERIES,
-    { calls: "queryFeatures", args: { layer: "crimes", description: "范围内的案件", spatial: { drawn: true }, zoom: false, select: "none" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "范围内的案件", spatial: { drawn: true, distance: 1, units: "kilometers" }, zoom: false, select: "none" } },
     { calls: "send_ui", args: { ui: areaUi("r1"), place: { key: "area", title: "范围" } } },
     { calls: "send_ui", args: { ui: areaUi("r2", 'area = Text("画一个范围")'), place: { key: "area", title: "范围" } } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "范围附近的案件", spatial: { drawn: true, distance: 2, units: "miles" }, zoom: false, select: "none" } },
+    { calls: "send_ui", args: { ui: areaUi("r2").replace(/\]\)$/, ", List(_template($/results/r3/rows, row))])"), place: { key: "area", title: "范围" } } },
     { calls: "send_ui", args: { ui: areaUi("r2"), place: { key: "area", title: "范围" } } },
   ], CONNECTION, catalog, undefined, { workspace: areaWorkspace, canPlace: () => true });
   area.map.rows = [area.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await area.runner.ask("让我在地图上画个范围");
   assert.match(area.model.seen.join("\n"), /Draw draws nothing the surface asks within: no result it shows is asked with spatial \{ drawn: true \}/);
   assert.match(area.model.seen.join("\n"), /r2 is asked within the shape a user draws \(spatial \{ drawn: true \}\), but nothing lets them draw: add Draw/);
+  assert.match(area.model.seen.join("\n"), /the queries asked within the shape a user draws name different distances from it \(1 kilometers, 2 miles\): a user sets one/);
   const areaPanel = area.surfaces.at(-1)!;
   const drawNode = () => areaPanel.nodes().find((node) => node["type"] === "Draw")!;
   const areaNote = () => areaWorkspace.getState().panels[0]!.note;
-  assert.deepEqual([drawNode()["drawn"], drawNode()["none"], areaNote()], ["", "未画范围", "Drawn: none"]);
+  assert.deepEqual([drawNode()["drawn"], drawNode()["none"], drawNode()["distance"], drawNode()["units"], areaNote()], ["", "未画范围", "1", "kilometers", "Drawn: none"]);
   assert.equal(area.surfaces[0]!.nodes().find((node) => node["type"] === "Draw")!["draw"], undefined, "the chat's answer draws nothing");
   const areaCalls = area.model.calls;
   const areaAsked = area.map.queries().length;
@@ -1067,8 +1072,12 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.equal(area.map.queries().length, areaAsked, "a shape alone asks nothing");
   area.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
   await pressArea(() => areaPanel.pressRun("go"));
-  assert.deepEqual(area.map.queries().at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects" });
-  assert.deepEqual([texts(areaPanel), areaNote()], [["THEFT"], "Drawn: rectangle about 9.8 km across"]);
+  assert.deepEqual(area.map.queries().at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects", distance: { value: 1, units: "kilometers" } });
+  assert.deepEqual([texts(areaPanel), areaNote()], [["THEFT"], "Drawn: rectangle about 9.8 km across, within 1 kilometers"]);
+  await areaPanel.choose("area", "2.5", "distance");
+  assert.equal(area.map.queries().length, areaAsked + 1, "a distance alone asks nothing");
+  await pressArea(() => areaPanel.pressRun("go"));
+  assert.deepEqual([area.map.queries().at(-1)!.spatial?.distance, areaNote()], [{ value: 2.5, units: "kilometers" }, "Drawn: rectangle about 9.8 km across, within 2.5 kilometers"]);
   await pressArea(() => areaPanel.pressDraw("area", ""));
   assert.deepEqual([area.map.drawnShapes.size, drawNode()["drawn"]], [0, ""], "cleared: no longer drawn on the map");
   area.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];

@@ -238,11 +238,13 @@ function record(args: unknown): Record<string, unknown> {
 /**
  * What a surface's user set for its queries' inputs, each null for none, which asks a query without it: the row chosen
  * for each `<id>/chosen`, by the breakdown it chooses of (a row's ref, of that breakdown or of one asked as it was); the
- * shape drawn, for a query naming `spatial: { drawn: true }`; the text typed, for a query naming `typed`.
+ * shape drawn, for a query naming `spatial: { drawn: true }`, and how far from it, for one that also names a distance (null:
+ * the query's own); the text typed, for a query naming `typed`.
  */
 export interface UserInputs {
   readonly chosen?: ReadonlyMap<string, string | null>;
   readonly drawn?: DrawnShape | null;
+  readonly distance?: number | null;
   readonly typed?: string | null;
 }
 
@@ -1187,7 +1189,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const drawing = spatial["drawn"] !== undefined && spatial["drawn"] !== null && spatial["drawn"] !== false;
     if (drawing && spatial["drawn"] !== true) throw new Refusal('spatial.drawn is true: the shape a panel\'s user draws, which no one writes');
     if (drawing && args["groupByArea"] !== undefined) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
-    const drawn: DrawnInput | undefined = drawing ? (shape ? { shape, text: shapeWords(shape) } : {}) : undefined;
+    // How far from the shape a query naming a distance asks: as far as its user set, in its units, else its own.
+    const own = drawing && typeof spatial["distance"] === "number" && typeof spatial["units"] === "string"
+      ? { value: spatial["distance"], units: spatial["units"] as DistanceUnit } : undefined;
+    const far = given.distance ?? null;
+    if (far !== null && !(Number.isFinite(far) && far > 0)) throw new Refusal("the distance a user sets from the shape drawn must be a positive number");
+    const distance = own && far !== null ? { ...own, value: far } : own;
+    const drawn: DrawnInput | undefined = drawing
+      ? { ...(shape ? { shape, text: distance ? `${shapeWords(shape)}, within ${distance.value} ${distance.units}` : shapeWords(shape) } : {}), ...(distance ? { distance } : {}) }
+      : undefined;
     const typed = typedOf(args["typed"], layer, given.typed ?? null);
     return {
       chosen,
@@ -1201,7 +1211,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         ...args,
         ...(base ? { base: undefined } : {}),
         ...(ref ? { spatial: ref.row ? { ...spatial, ref: ref.row.ref } : undefined } : {}),
-        ...(drawn && !drawn.shape ? { spatial: undefined } : {}),
+        ...(drawn && !drawn.shape ? { spatial: undefined } : distance ? { spatial: { ...spatial, distance: distance.value } } : {}),
         typed: undefined,
       } as Record<string, unknown>,
     };
@@ -1257,8 +1267,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   /** What a reply says of the shape a query names: that it ran within it, or without one. */
   function drawnReply(drawn: DrawnInput | undefined): string[] {
     if (!drawn) return [];
-    return drawn.shape ? [`It ran within ${drawnText(drawn.shape)}.`]
-      : ['spatial drawn is the shape a user draws on the map, in a panel with Draw and Run; none is drawn now, so it ran without it, over all of them.'];
+    const far = drawn.distance ? `${drawn.distance.value} ${drawn.distance.units}` : undefined;
+    return drawn.shape ? [`It ran within ${far ? `${far} of ` : ""}${drawnText(drawn.shape)}.`]
+      : ['spatial drawn is the shape a user draws on the map, in a panel with Draw and Run; none is drawn now, so it ran without it, over all of them.'
+        + (far ? ` Its distance, ${far}, is where the user starts: the Draw lets them set another, in ${drawn.distance!.units}.` : "")];
   }
 
   /**
@@ -1272,6 +1284,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const inputs = inputsOf(called, layer, {
       chosen: new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(given.chosen ?? [])]),
       drawn: given.drawn !== undefined ? given.drawn : again?.drawn?.shape ?? null,
+      distance: given.distance !== undefined ? given.distance : again?.drawn?.distance?.value ?? null,
       typed: given.typed !== undefined ? given.typed : again?.typed?.text ?? null,
     });
     const args = inputs.args;

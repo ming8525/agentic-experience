@@ -4,7 +4,8 @@
  * Choice over that breakdown's rows lets the user choose it, and Run asks the
  * queries naming it again with the group chosen, with no model. A query may name
  * the shape a user draws as its place (`spatial: { drawn: true }`) the same way,
- * with a Draw, and a field to match a text a user types in (`typed`), with a
+ * with a Draw, which lets the user set how far from it where the query names a
+ * distance, and a field to match a text a user types in (`typed`), with a
  * TextBox. Each holds only with the others, so a surface is refused that has a
  * Choice, Draw or TextBox no query is asked with, a query within a group no
  * Choice offers, a shape no Draw draws or a text no TextBox takes, or any of
@@ -15,8 +16,8 @@
  * What the user chose is the surface's own, at `/inputs/<id>` in its data
  * model: only a panel follows it, so it is given there (`withInputs`), and an
  * answer in the chat, which never changes, is refused one (`map-agent.ts`). The
- * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words. The text typed is at
- * `/inputs/typed`.
+ * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words, and `/inputs/distance` how far from
+ * it the user asks, where the queries drawn within name a distance. The text typed is at `/inputs/typed`.
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
@@ -24,7 +25,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { choiceApi, drawApi, runApi, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { chosenHandle, DRAWN, inputPath, parseResultPath, resultPath, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
+import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
 import { boundResults } from "./result-bindings.js";
 
 /** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
@@ -94,6 +95,14 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
       reasons.push(`${drawnIn.join(", ")} ${drawnIn.length === 1 ? "is" : "are"} asked within the shape a user draws (spatial { drawn: true }), but nothing lets them`
         + " draw: add Draw(none=\"<words while nothing is drawn>\")");
     }
+    const distances = [...new Set(drawnIn.flatMap((id) => {
+      const distance = store.get(id)?.drawn?.distance;
+      return distance ? [`${distance.value} ${distance.units}`] : [];
+    }))];
+    if (distances.length > 1) {
+      reasons.push(`the queries asked within the shape a user draws name different distances from it (${distances.join(", ")}): a user sets one,`
+        + " so give them the same distance and units");
+    }
     if (draws.length > 0 && drawnIn.length === 0) {
       reasons.push("Draw draws nothing the surface asks within: no result it shows is asked with spatial { drawn: true }");
     }
@@ -116,7 +125,8 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
         advice: "An input is three parts: a breakdown of the groups to choose from, a query asked within the one chosen"
           + " (base \"<id>/chosen\", or spatial { ref: \"<id>/chosen\" } for another layer), and Choice(options=$/results/<id>/rows,"
           + " key=\"<group column>\", none=\"<words for none>\") with Run(label=\"<what it does>\") in the surface. A shape the user"
-          + " draws is two: a query asked within it (spatial { drawn: true }), and Draw(none=\"<words while nothing is drawn>\") with Run;"
+          + " draws is two: a query asked within it (spatial { drawn: true }, and a distance and units for a point, which the user may change),"
+          + " and Draw(none=\"<words while nothing is drawn>\") with Run;"
           + " a text the user types too: a query matching it (typed { field: \"<string field>\" }), and TextBox(none=\"<words while it is"
           + " empty>\") with Run. Run alone asks again, as they are then, the queries within the view or on the selection.",
       }
@@ -126,18 +136,25 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
 
 /**
  * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, a
- * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and a TextBox keeps what is typed at
- * `/inputs/typed`, each none ("") to begin with; each Run, and Enter in a TextBox, sends every one of them, and a Run
- * over none, only the press.
+ * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and keeps how far from it at
+ * `/inputs/distance` where the queries drawn within name a distance, and a TextBox keeps what is typed at
+ * `/inputs/typed`, each none ("") to begin with, the distance the queries' own; each Run, and Enter in a TextBox, sends
+ * every one of them, and a Run over none, only the press.
  */
-export function withInputs(messages: readonly AgentToRendererMessage[]): AgentToRendererMessage[] {
+export function withInputs(messages: readonly AgentToRendererMessage[], store: ResultStore): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
   const components = componentsOf(copy);
+  const distance = boundResults(messages).flatMap((id) => store.get(id)?.drawn?.distance ?? [])[0];
+  const starts = new Map<string, string>();
   const inputs = components.flatMap((component) => {
     if (component.component === drawApi.name) {
       component["drawn"] = { "@path": inputPath(DRAWN) };
       component["draw"] = { event: { name: DRAW_ACTION, context: {} } };
-      return [DRAWN];
+      if (!distance) return [DRAWN];
+      component["distance"] = { "@path": inputPath(DISTANCE) };
+      component["units"] = distance.units;
+      starts.set(DISTANCE, String(distance.value));
+      return [DRAWN, DISTANCE];
     }
     if (component.component === textBoxApi.name) {
       component["value"] = { "@path": inputPath(TYPED) };
@@ -154,6 +171,6 @@ export function withInputs(messages: readonly AgentToRendererMessage[]): AgentTo
   }
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];
   return surfaceId === undefined ? copy : [
-    ...copy, ...inputs.map((of) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(of), value: "" } })),
+    ...copy, ...inputs.map((of) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(of), value: starts.get(of) ?? "" } })),
   ];
 }

@@ -427,27 +427,38 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), th
   assert.deepEqual(usaMap.queries().at(-1)!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
   assert.deepEqual(usaSession.askedOf(inNevada.id)!["spatial"], { ref: "r1/chosen" });
 
-  // The shape a user draws: none drawn, no place; drawn, the place, with the query's own relation and distance.
+  // The shape a user draws: none drawn, no place; drawn, the place, with the query's own relation and distance, or the user's.
   const { map: drawing, session: drawn, call: drawCall } = setup();
   drawing.rows = [[{ FID: 1 }]];
   const undrawn = await drawCall("queryFeatures", { layer: "crimes", description: "画出范围内的案件", spatial: { drawn: true, distance: 1, units: "kilometers" }, zoom: false, select: "none" });
   assert.match(undrawn, /spatial drawn is the shape a user draws on the map, in a panel with Draw and Run; none is drawn now, so it ran without it/);
+  assert.match(undrawn, /Its distance, 1 kilometers, is where the user starts: the Draw lets them set another, in kilometers\./);
   assert.equal(drawing.queries().at(-1)!.spatial, undefined, "nothing drawn: no place");
-  assert.deepEqual(drawn.results.get("r1")!.drawn, {});
+  const own = { value: 1, units: "kilometers" };
+  assert.deepEqual(drawn.results.get("r1")!.drawn, { distance: own });
   drawing.calls.length = 0;
   const within = await drawn.choose("r1", { drawn: DRAWN_RECTANGLE });
   assert.deepEqual(methods(drawing), ["query", "count"], "the map stays as it was");
   assert.deepEqual(drawing.queries()[0]!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects", distance: { value: 1, units: "kilometers" } });
   assert.deepEqual([within.drawn, within.spatial, drawn.askedOf(within.id)!["spatial"]],
-    [{ shape: DRAWN_RECTANGLE, text: "rectangle about 9.8 km across" }, "within 1 kilometers of the shape a user drew (rectangle about 9.8 km across)", { drawn: true, distance: 1, units: "kilometers" }]);
-  // Asked again on a new filter it keeps the shape; null lets it go.
+    [{ shape: DRAWN_RECTANGLE, text: "rectangle about 9.8 km across, within 1 kilometers", distance: own },
+      "within 1 kilometers of the shape a user drew (rectangle about 9.8 km across)", { drawn: true, distance: 1, units: "kilometers" }]);
+  // The user may set how far from it, in the query's units; it is asked with theirs, kept as the query named its own.
+  const farther = await drawn.choose(within.id, { drawn: DRAWN_RECTANGLE, distance: 2.5 });
+  assert.deepEqual(drawing.queries().at(-1)!.spatial?.distance, { value: 2.5, units: "kilometers" });
+  assert.deepEqual([farther.drawn?.text, drawn.askedOf(farther.id)!["spatial"]],
+    ["rectangle about 9.8 km across, within 2.5 kilometers", { drawn: true, distance: 1, units: "kilometers" }]);
+  await assert.rejects(drawn.choose(within.id, { drawn: DRAWN_RECTANGLE, distance: -1 }), /the distance a user sets from the shape drawn must be a positive number/);
+  // Asked again on a new filter it keeps the shape and the distance; null lets either go.
   drawing.counts["Year = 2016"] = 70;
   await drawn.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
-  await drawn.requery(within.id);
-  assert.deepEqual(drawing.queries().at(-1)!.spatial?.source, { drawn: DRAWN_RECTANGLE });
+  await drawn.requery(farther.id);
+  assert.deepEqual([drawing.queries().at(-1)!.spatial?.source, drawing.queries().at(-1)!.spatial?.distance], [{ drawn: DRAWN_RECTANGLE }, { value: 2.5, units: "kilometers" }]);
+  await drawn.choose(farther.id, { distance: null });
+  assert.deepEqual(drawing.queries().at(-1)!.spatial?.distance, own);
   const cleared = await drawn.choose(within.id, { drawn: null });
   assert.equal(drawing.queries().at(-1)!.spatial, undefined);
-  assert.deepEqual(cleared.drawn, {});
+  assert.deepEqual(cleared.drawn, { distance: own });
   // No one writes a shape, and it is a query's alone.
   assert.match(await drawCall("queryFeatures", { layer: "crimes", description: "x", spatial: { drawn: DRAWN_RECTANGLE.geometry } }), /spatial\.drawn is true: the shape a panel's user draws, which no one writes/);
   assert.match(await drawCall("setLayerFilter", { layer: "crimes", spatial: { drawn: true } }), /spatial "drawn" is the shape a panel's user draws, for queryFeatures alone/);
