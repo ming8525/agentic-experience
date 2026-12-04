@@ -192,7 +192,7 @@ A panel draws a surface of its own id, never a chat answer's, so a click names t
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
-While the map has a filter, the Host writes on the panel which filter its data is under (nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
+While the map has a filter, the Host writes on the panel which filter its data is under, in words: as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (a row in its values, `RowCondition.label`), else its where clause (`MapResult.layerFilterWords`; nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
 (no base, no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
@@ -227,7 +227,8 @@ chosen it is asked without it, as the model's own call and a saved surface openi
 (`MapResult.chosen`), and `MapSession.choose` asks it again with another row, of that breakdown or of one asked as it was. The surface
 draws Choice over the breakdown's rows and Run (`a2ui/inputs.ts`); a panel gives the Choice where its pick is kept, `/inputs/<id>` of its
 own data model, none ("") to begin with, and Run an event whose context binds every input, so a press sends what is chosen then
-(`withInputs`, `app-agent/surface-inputs.ts`). The Host runs it as it runs a refresh, the panel's note saying the group chosen. A pick
+(`withInputs`, `app-agent/surface-inputs.ts`). The Host runs it as it runs a refresh, the panel's note saying the group chosen, in its values, and nothing until one is, as for a
+shape drawn or a text typed. A pick
 alone asks nothing: what is drawn is always what was asked, and the note says with what. The chat's copy is given neither and draws
 neither. A Choice must offer a breakdown some query the surface shows is asked within, such a query needs its Choice, and both need Run
 (`inputChecks`). A shape the user draws is an input the same way: a query names it as its place, `spatial: { drawn: true }`, asked without
@@ -248,9 +249,9 @@ are taken at Run rather than followed: a query within the view or on the selecti
 (`MapResult.view`, `MapResult.selection`), so a panel that does not watch them asks again at a press of Run, alone or beside other
 inputs, those of its results that took one which has changed since (`isCurrent`); its event carries nothing for them, as the map is the
 user's. Until then its note says the view has moved or the selection changed since, which Run takes (`sinceNote`); not in the builder's
-Design, whose buttons answer nothing (`pressable: false`). A view only given
-more or less room, its center and its width or height kept, as when panels are set out beside the map after it was asked, has not moved
-(`movedFrom`): the Host asks those results again at once, as no user moved it.
+Design, whose buttons answer nothing (`pressable: false`). A view only given more or less room, its center kept and its width, height or
+both changed by different factors, as when panels are set out beside the map after it was asked, has not moved; a zoom keeps the center
+and the shape but not the size (`movedFrom`): the Host asks those results again at once, as no user moved it.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.

@@ -25,6 +25,8 @@ export interface RowCondition {
    * of the row adds to a query (`chosenOf`).
    */
   readonly group?: string;
+  /** What the row's group or area is called, in its values ("ROBBERY · 2015"), for what a person reads. */
+  readonly label?: string;
   /** The place, as a reply says it, when the condition has one. */
   readonly place?: string;
 }
@@ -37,6 +39,8 @@ export interface ChosenRow {
   readonly of: string;
   readonly ref?: string;
   readonly group?: string;
+  /** The row chosen, in its values (`RowCondition.label`). */
+  readonly label?: string;
 }
 
 /**
@@ -122,6 +126,8 @@ export interface MapResult {
    * with one can be queried again on a new filter (`MapSession.requery`).
    */
   readonly layerFilter?: string;
+  /** That filter in words, for what a person reads: as the model described it, or the result or row it was set by. */
+  readonly layerFilterWords?: string;
   /**
    * The map's view it ran inside, when its place was the view: asked again,
    * it runs inside the view as it is then (`MapSession.requery`).

@@ -239,7 +239,18 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
       "Make the map draw only some features of a layer, and move the view to them: those of a statistics row (ref),"
       + " of an earlier result (result), or those matching where and/or spatial on layer. Replaces any filter the"
       + " layer had. Later queries on the layer run inside it.",
-      { type: "object", properties: { layer: LAYER, where: { type: "string" }, spatial: SPATIAL, ref: REF, result: RESULT } },
+      {
+        type: "object",
+        properties: {
+          layer: LAYER,
+          description: { type: "string", description: "With where or spatial: what the filter keeps, as a short noun phrase in the user's language, keeping every"
+            + " condition; the app's panels name the filter by it. A ref or result is named by its own." },
+          where: { type: "string" },
+          spatial: SPATIAL,
+          ref: REF,
+          result: RESULT,
+        },
+      },
     ),
     contract(
       "clearLayerFilter",
