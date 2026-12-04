@@ -41,6 +41,11 @@ const MAP_NAMES = [
   "Abbeville", "Aberdeen",
   // DC Wards
   "DCWards", "NAMELSAD", "SCHOOL_COUNT",
+  // Chicago Crime, Jan–Feb 2020
+  "Descriptio", "Community_", "DIST_LABEL", "Community Areas", "Police District", "AUSTIN",
+  // Chicago Public Schools, Transit and Parks
+  "Primary_Category", "Overall_Rating", "Is_High_School", "Community_Areas", "LONGNAME", "PARK_CLASS",
+  "CTA", "CPD", "Union Station", "Level 1+", "school", "park",
 ];
 
 test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
