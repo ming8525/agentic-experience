@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, DrawnShape, LayerInfo, MapPort, Row, ViewExtent } from "./port.js";
+import type { Condition, DistanceUnit, DrawnShape, LayerInfo, MapPort, Row, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -41,11 +41,13 @@ export interface ChosenRow {
 
 /**
  * A surface's input a query names as its place, `spatial: { drawn: true }`: the shape a user drew for it on the map, and
- * how a reply and the panel word it; neither while none is drawn, and the query ran without it.
+ * how a reply and the panel word it; neither while none is drawn, and the query ran without it. When the query names a
+ * distance, `distance` is how far from the shape it asks, the user's own or else the query's, in the query's units.
  */
 export interface DrawnInput {
   readonly shape?: DrawnShape;
   readonly text?: string;
+  readonly distance?: { readonly value: number; readonly units: DistanceUnit };
 }
 
 /** How a typed text matches a field's values, case aside: held anywhere in one, at its start, or the whole of it. */
@@ -186,8 +188,8 @@ export function chosenOf(handle: string): string | undefined {
 
 /**
  * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
- * breakdown it chooses a row of, `/inputs/drawn`, what the shape a user drew is, worded, or `/inputs/typed`, the text a user
- * typed. The Host binds a Choice, a Draw or a TextBox there; only the user's hand writes it, and no query reads it until Run
+ * breakdown it chooses a row of, `/inputs/drawn`, what the shape a user drew is, worded, `/inputs/distance`, how far from it
+ * a user asks, or `/inputs/typed`, the text a user typed. The Host binds a Choice, a Draw or a TextBox there; only the user's hand writes it, and no query reads it until Run
  * takes it.
  */
 const INPUTS = "/inputs";
@@ -195,10 +197,13 @@ const INPUTS = "/inputs";
 /** The input of the shape a user draws, beside those named by the breakdown they choose of. */
 export const DRAWN = "drawn";
 
+/** The input of how far from the shape drawn a user asks, where its queries name a distance. */
+export const DISTANCE = "distance";
+
 /** The input of the text a user types. */
 export const TYPED = "typed";
 
-/** Where the input choosing a row of breakdown `id`, the shape drawn (`DRAWN`) or the text typed (`TYPED`), sits in a surface's data model. */
+/** Where the input choosing a row of breakdown `id`, the shape drawn (`DRAWN`), its distance (`DISTANCE`) or the text typed (`TYPED`), sits in a surface's data model. */
 export function inputPath(id: string): string {
   return `${INPUTS}/${id}`;
 }

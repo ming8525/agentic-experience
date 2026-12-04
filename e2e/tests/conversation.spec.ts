@@ -750,7 +750,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within, and a TextBox type a text, which Enter asks with", async ({ page }) => {
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and back in the chat neither is drawn; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, which Enter asks with", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
     'go = Run(label="Show cases")',
@@ -764,7 +764,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
       // Another answer on its key: the first is back in the chat.
       { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", say: "The types, listed.", place: { key: "cases", title: "Types" } } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true, distance: 1, units: "kilometers" }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       {
         call: "send_ui",
         args: {
@@ -823,7 +823,17 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   expect(drawnAsked(), "a shape alone asks nothing").toHaveLength(0);
   await area.getByRole("button", { name: "Show cases here" }).click();
   await expect.poll(() => drawnAsked().length).toBeGreaterThan(0);
-  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across · Typed: none$/);
+  expect([drawnAsked().at(-1)!.get("distance"), drawnAsked().at(-1)!.get("units")]).toEqual(["1", "esriSRUnit_Kilometer"]);
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 1 kilometers · Typed: none$/);
+  // How far from it is the query's to begin with, and the user's to change, in its units.
+  const within = area.getByRole("spinbutton", { name: "Within" });
+  await expect(within).toHaveValue("1");
+  await expect(area.getByText("kilometers of it")).toBeVisible();
+  await within.fill("2.5");
+  await area.getByRole("button", { name: "Show cases here" }).click();
+  await expect.poll(() => drawnAsked().at(-1)!.get("distance")).toBe("2.5");
+  expect(drawnAsked().at(-1)!.get("outSR"), "an output spatial reference in degrees").toBe("4326");
+  await expect(area.locator(".workspace-note")).toHaveText(/^Drawn: rectangle about [\d.]+ km across, within 2\.5 kilometers · Typed: none$/);
   await area.getByRole("button", { name: "Clear" }).click();
   await expect(area.getByText("No area drawn")).toBeVisible();
   // A text typed: Enter asks with it, matched in its field case aside, the text a quoted value.

@@ -12,8 +12,9 @@
  * gives a Choice where its pick is kept (`value`, the surface's data model at
  * `/inputs/<id>`, which only the user's pick writes), a TextBox where the text
  * is kept and what Enter sends (`value`, `run`), a Draw what drawing sends
- * (`draw`) and where the app words the shape drawn (`drawn`), and Run what a
- * press sends (`run`). Where the app gives none, as in an answer drawn once in
+ * (`draw`), where the app words the shape drawn (`drawn`) and, where its queries
+ * name a distance from it, where the user's distance is kept and its units
+ * (`distance`, `units`), and Run what a press sends (`run`). Where the app gives none, as in an answer drawn once in
  * the chat, each draws nothing. Schema here, React half in `InputViews.tsx`.
  */
 
@@ -49,7 +50,10 @@ export const drawApi = {
     none: CommonSchemas.DynamicString.describe("Shown while nothing is drawn, worded in the user's language: the queries are asked without a shape."),
     drawn: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
     draw: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
-  }).strict().describe("Lets the user draw a shape on the map, which the surface's queries are asked within when Run is pressed."),
+    distance: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
+    units: z.string().describe(SET_BY_THE_APP).optional(),
+  }).strict().describe("Lets the user draw a shape on the map, which the surface's queries are asked within when Run is pressed;"
+    + " where they name a distance from it, the user may set another."),
 };
 
 export const textBoxApi = {
@@ -72,7 +76,7 @@ export const runApi = {
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
 const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
-  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw"], [textBoxApi.name]: ["value", "run"], [runApi.name]: ["run"],
+  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run"], [runApi.name]: ["run"],
 };
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */

@@ -72,14 +72,15 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
 - The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
   its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, `/inputs/drawn`,
-  the Host's words for what its user drew, and `/inputs/typed`, what its user typed); a surface that writes it, binds a result the conversation lacks or reads what the
+  the Host's words for what its user drew, `/inputs/distance`, how far from it its user asks, and `/inputs/typed`, what its user typed); a surface that writes it, binds a result the conversation lacks or reads what the
   layers or a legend lack is refused (also `tests/map-agent.test.ts`).
 - A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
   layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
   queries again within the group chosen, with no model, its note saying what was chosen; until then, and as a saved surface
   opens, they are asked without it. A query may name the shape a user draws on the map as its place (`spatial: { drawn: true }`,
   `queryFeatures` alone) the same way, with a Draw: the Host keeps the shape per panel and draws it on the map, and `/inputs/drawn`
-  holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A query may name a string field to match
+  holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. Where those queries name a distance,
+  one distance in one unit, the Draw starts at it and its user may set another, in that unit; it is asked with theirs and saved with its own. A query may name a string field to match
   the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
   aside. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
   the panel saying so until then. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of

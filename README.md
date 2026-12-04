@@ -524,6 +524,14 @@ geometry and gave 52 (Denver, Colorado Springs, Aurora…), the note gone, no mo
 the view had moved: it was asked before the docks took their room, which narrowed the view's extent, center and height kept. The
 selection at Run is the same path, covered by the unit test only.
 
+(12-04, on `6374876`, uncommitted, one run) A drawn point's distance. Asked to add a surface where the user draws a point and sees the
+cities within 50 km of it, largest first, the builder first asked whether to go without each city's distance (none is held), then made
+it: `spatial: { drawn: true, distance: 50, units: "kilometers" }`, a Draw (point), Run and a table. In Live the Draw read "Within [50]
+kilometers of it". A point near Oswego, NY, with Run sent `distance=50`, `esriSRUnit_Kilometer`: Oswego and Fulton, "Drawn: point,
+within 50 kilometers"; set to 10, Run sent `distance=10` and gave none; emptied, Run went back to the query's 50 and the same two. No
+press reached the model. The model wrote 50 into the title and Run's label, which a user's distance leaves wrong; the inputs rule now
+asks for labels without the number, not yet tried live.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
