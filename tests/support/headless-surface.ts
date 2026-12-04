@@ -18,6 +18,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { createAnswerSurface, type ActionPayload, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { clickCheck, isChecked } from "@agentic-workspace/a2ui/check.js";
 import { clickAll } from "@agentic-workspace/a2ui/filter.js";
+import { pressRun } from "@agentic-workspace/a2ui/inputs.js";
 import { clickRow } from "@agentic-workspace/a2ui/table.js";
 
 export interface HeadlessSurface {
@@ -37,6 +38,10 @@ export interface HeadlessSurface {
   clickAll(componentId: string): Promise<void>;
   /** Clicks the row checkbox whose component id and data scope match, as the page does: checked, it unselects. */
   clickCheck(componentId: string, dataPath: string): Promise<void>;
+  /** Picks an option of a choice, by the value it writes (a row's ref, "" for none), as its dropdown does. */
+  choose(componentId: string, value: string): Promise<void>;
+  /** Presses a Run, as the page does. */
+  pressRun(componentId: string): Promise<void>;
   dispose(): void;
 }
 
@@ -123,6 +128,19 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
         const context = new ComponentContext(answer.surface, componentId, dataPath);
         await clickCheck(context, isChecked(context, describe(match)["selected"]));
       });
+    },
+    choose(componentId, value) {
+      return withTree((root) => {
+        const match = flatten(root).find((node) => node.componentId === componentId);
+        const kept = match && (getValue(match.props) as Record<string, unknown>)["value"] as { set?: (value: string) => void } | undefined;
+        if (typeof kept?.set !== "function") throw new Error(`${componentId} keeps no choice`);
+        kept.set(value);
+      });
+    },
+    pressRun(componentId) {
+      const surface = answer.surface;
+      if (!surface) throw new Error("no surface");
+      return pressRun(new ComponentContext(surface, componentId));
     },
     dispose: () => answer.dispose(),
   };

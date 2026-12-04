@@ -863,6 +863,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-filter-option:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-filter-option[aria-pressed="true"] { color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); }
 .a2ui-filter-detail { font-variant-numeric: tabular-nums; opacity: .72; }
+.a2ui-choice { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.a2ui-choice > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
+.a2ui-choice > select { box-sizing: border-box; width: 100%; padding: 6px 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-choice > select:focus-visible, .a2ui-run:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
+.a2ui-run { align-self: flex-start; padding: var(--a2ui-button-padding, 6px 14px); font: inherit; font-weight: 500; color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); border: 0; border-radius: var(--a2ui-button-border-radius, var(--a2ui-border-radius)); cursor: pointer; }
 
 /* The builder's own cards (the builder's model writes no surface): an item a card lists sits on a quiet tile. */
 .builder-conversation .a2ui-light {

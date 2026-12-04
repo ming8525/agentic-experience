@@ -15,6 +15,7 @@ import { arcadeFunction, type ArcadeEngine } from "@agentic-workspace/a2ui/arcad
 import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
 import { CHECK } from "@agentic-workspace/a2ui/check.js";
+import { INPUTS } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
@@ -61,6 +62,7 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     FILTER,
     CHECK,
     SWATCH,
+    INPUTS,
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },

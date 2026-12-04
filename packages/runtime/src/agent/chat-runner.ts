@@ -38,6 +38,7 @@ import { boundResults, withResults } from "@agentic-workspace/app-agent/result-b
 import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
+import { RUN_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
 export type { SurfaceRenderer };
 
@@ -231,6 +232,11 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     ask,
     report: append,
     async click(name, context, surfaceId) {
+      // A panel's Run asks it again with what its user chose, with no model.
+      if (name === RUN_ACTION) {
+        if (!surfaceId || !panels.run(surfaceId, context)) append({ kind: "error", text: "Run was pressed on a surface no panel shows, so nothing was asked." });
+        return;
+      }
       if (isMapAction(name)) {
         const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
         // A panel that watches the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.

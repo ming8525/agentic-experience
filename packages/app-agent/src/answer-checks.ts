@@ -17,6 +17,7 @@ import type { AnswerCatalog } from "./answer-catalog.js";
 import { arcadeCheck, compileArcade } from "./arcade-check.js";
 import { filterOptionChecks, withFilterActions } from "./filter-control.js";
 import { rowCheckChecks, withRowChecks } from "./row-check.js";
+import { inputChecks } from "./surface-inputs.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
 
 /** The send tool's compiler, with every check a map app's surface is held to. */
@@ -25,7 +26,7 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
   return createSendUi(catalog.catalog, {
     macros: catalog.macros,
     checks: [
-      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), knownActions,
+      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions,
       arcadeCheck(store, catalog, catalog.arcade),
     ],
     prepare: (messages) => compileArcade(messages, catalog.arcade),

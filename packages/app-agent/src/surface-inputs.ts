@@ -1,0 +1,107 @@
+/**
+ * A surface's inputs (`a2ui/inputs.ts`) are its queries': a query names the
+ * group a user chooses of a breakdown (`<id>/chosen`, `MapSession.choose`), a
+ * Choice over that breakdown's rows lets the user choose it, and Run asks the
+ * queries naming it again with the group chosen, with no model. Each holds only
+ * with the others, so a surface is refused that has a Choice no query is asked
+ * within, a query within a group no Choice offers, or one without the other's
+ * Run.
+ *
+ * What the user chose is the surface's own, at `/inputs/<id>` in its data
+ * model: only a panel follows it, so it is given there (`withInputs`), and an
+ * answer in the chat, which never changes, is refused one (`map-agent.ts`).
+ */
+
+import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
+import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { choiceApi, runApi } from "@agentic-workspace/a2ui/inputs.js";
+import { boundPath } from "@agentic-workspace/a2ui/table.js";
+import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
+import { chosenHandle, inputPath, parseResultPath, resultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+import { boundResults } from "./result-bindings.js";
+
+/** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
+export const RUN_ACTION = "run";
+
+/** Whether a surface draws an input, which only a panel follows. */
+export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolean {
+  return componentsOf(messages).some((component) => component.component === choiceApi.name || component.component === runApi.name);
+}
+
+/** The breakdown a choice offers the rows of, when its options bind a whole result's rows. */
+function offered(component: Record<string, unknown>): string | undefined {
+  const path = boundPath(component, "options");
+  const named = path === undefined ? undefined : parseResultPath(path);
+  return named?.part === "rows" && named.row === undefined ? named.id : undefined;
+}
+
+/**
+ * A Choice offers a breakdown's groups, a query the surface shows is asked within each, and Run asks them. Which
+ * breakdowns a query is asked within is its result's (`MapResult.chosen`): the session refused one naming anything else.
+ */
+export function inputChecks(store: ResultStore): SurfaceCheck {
+  return (messages) => {
+    const components = componentsOf(messages);
+    const choices = components.filter((component) => component.component === choiceApi.name);
+    const runs = components.filter((component) => component.component === runApi.name);
+    // The inputs the queries it shows are asked within, each with the first result that names it.
+    const named = new Map<string, string>();
+    for (const id of boundResults(messages)) {
+      for (const input of store.get(id)?.chosen ?? []) if (!named.has(input.of)) named.set(input.of, id);
+    }
+    if (choices.length === 0 && runs.length === 0 && named.size === 0) return undefined;
+    const reasons: string[] = [];
+    const wrong = choices.filter((component) => store.get(offered(component) ?? "")?.kind !== "statistics");
+    if (wrong.length > 0) {
+      reasons.push(`choice ${wrong.map((component) => `"${component.id}"`).join(", ")} offers options that are not the rows of a breakdown`
+        + " (a queryFeatures with groupBy and statistics)");
+    }
+    const over = choices.flatMap((component) => offered(component) ?? []);
+    const twice = [...new Set(over.filter((id, index) => over.indexOf(id) !== index))];
+    if (twice.length > 0) reasons.push(`more than one choice offers the rows of ${twice.join(", ")}: one Choice is one input`);
+    for (const [of, id] of named) {
+      if (!over.includes(of)) {
+        reasons.push(`${id} is asked within ${chosenHandle(of)}, the group a user chooses of ${of}, but no Choice offers ${of}'s rows:`
+          + ` add Choice(options=$${resultPath(of, "rows")}, ...)`);
+      }
+    }
+    const idle = [...new Set(over.filter((of) => store.get(of)?.kind === "statistics" && !named.has(of)))];
+    if (idle.length > 0) {
+      reasons.push(`the choice of ${idle.join(", ")} chooses nothing: no result the surface shows is asked within ${idle.map(chosenHandle).join(", ")}`
+        + ` (base "${chosenHandle(idle[0]!)}" on the same layer, or spatial { ref: "${chosenHandle(idle[0]!)}" } in or near it)`);
+    }
+    if (choices.length > 0 && runs.length === 0) reasons.push("nothing asks with what is chosen: add Run(label=\"<what it does>\")");
+    if (runs.length > 0 && choices.length === 0) reasons.push("Run has nothing chosen to ask with: it goes with a Choice");
+    return reasons.length > 0
+      ? {
+        reason: reasons.join("; "),
+        advice: "An input is three parts: a breakdown of the groups to choose from, a query asked within the one chosen"
+          + " (base \"<id>/chosen\", or spatial { ref: \"<id>/chosen\" } for another layer), and Choice(options=$/results/<id>/rows,"
+          + " key=\"<group column>\", none=\"<words for none>\") with Run(label=\"<what it does>\") in the surface.",
+      }
+      : undefined;
+  };
+}
+
+/**
+ * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, none
+ * ("") to begin with, and each Run sends every one of them.
+ */
+export function withInputs(messages: readonly AgentToRendererMessage[]): AgentToRendererMessage[] {
+  const copy = structuredClone(messages) as AgentToRendererMessage[];
+  const components = componentsOf(copy);
+  const inputs = components.flatMap((component) => {
+    const of = component.component === choiceApi.name ? offered(component) : undefined;
+    if (of === undefined) return [];
+    component["value"] = { "@path": inputPath(of) };
+    return [of];
+  });
+  for (const component of components) {
+    if (component.component !== runApi.name || inputs.length === 0) continue;
+    component["run"] = { event: { name: RUN_ACTION, context: Object.fromEntries(inputs.map((of) => [of, { "@path": inputPath(of) }])) } };
+  }
+  const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];
+  return surfaceId === undefined ? copy : [
+    ...copy, ...inputs.map((of) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(of), value: "" } })),
+  ];
+}

@@ -29,7 +29,8 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, type KeptCondition, type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, type ChosenRow, type KeptCondition,
+  type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
@@ -192,6 +193,13 @@ export interface MapSession {
    * a refusal or a failure is thrown.
    */
   requery(id: string): Promise<MapResult>;
+  /**
+   * Asks a result's query again with the rows a surface's user chose for the inputs it names (`<id>/chosen`), each by
+   * the breakdown it chooses of: a row's ref, of that breakdown or of one asked as it was, or null for none, which asks it
+   * without that input. An input not given keeps what the result ran with. A new result; nothing on the map moves. Only
+   * for a result whose query names an input; a refusal or a failure is thrown.
+   */
+  choose(id: string, chosen: ReadonlyMap<string, string | null>): Promise<MapResult>;
   /** What a query was called with, for the app to keep how a result is made (a `Surface`). */
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
@@ -1102,11 +1110,83 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       + ` The user is shown this under the answer. If the question did not ask for it, ${what === "query" ? "query" : "set the filter"} again without it.`];
   }
 
-  /** `again`: the result this asks again, keeping what it kept; `still`: the map is left alone, as it is by `again`. */
-  async function query(args: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again): Promise<Outcome> {
-    const layer = layerNamed(requiredString(args, "layer"));
+  /**
+   * A query's inputs: each `<id>/chosen` it names as its base or spatial ref, checked to name a breakdown, with the row
+   * `choice` gives for it, checked to be one of that breakdown's, or none.
+   */
+  function inputsOf(args: Record<string, unknown>, layer: LayerInfo, choice: ReadonlyMap<string, string | null> | undefined) {
+    const chosen: ChosenRow[] = [];
+    const breakdowns = () => {
+      const ids = results.list().filter((result) => isBreakdown(result.id)).map((result) => result.id);
+      return ids.length > 0 ? quoteList(ids) : "none";
+    };
+    /** The breakdown the input `handle` names as `key` chooses of, with the row chosen if one is; null when `handle` is no input. */
+    const resolve = (handle: unknown, key: string): { readonly of: MapResult; readonly row?: RowCondition & { readonly ref: string } } | null => {
+      const of = typeof handle === "string" ? chosenOf(handle) : undefined;
+      if (of === undefined) return null;
+      const breakdown = results.get(of);
+      if (!breakdown || !isBreakdown(of)) {
+        throw new Refusal(`${key} "${String(handle).trim()}" is the group a user chooses of ${of}, which must be a breakdown: a statistics result`
+          + ` with groupBy (not groupByArea), whose rows are the groups to choose from. Breakdowns so far: ${breakdowns()}`);
+      }
+      const ref = choice?.get(of) ?? null;
+      if (ref === null) {
+        chosen.push({ of });
+        return { of: breakdown };
+      }
+      const handled = parseHandle(ref);
+      const from = handled?.row !== undefined ? results.get(handled.id) : undefined;
+      const row = from && JSON.stringify(askedWith.get(from.id)) === JSON.stringify(askedWith.get(of)) ? from.rowConditions?.[handled!.row! - 1] : undefined;
+      if (!row?.group) throw new Refusal(`"${ref}" is not a row of ${of} (${breakdown.description}), nor of a breakdown asked as it was`);
+      chosen.push({ of, ref, group: row.group });
+      return { of: breakdown, row: { ...row, ref } };
+    };
+    const base = resolve(args["base"], "base");
+    if (base && base.of.layerId !== layer.id) {
+      throw new Refusal(`base "${chosenHandle(base.of.id)}" chooses a group of layer "${base.of.layerId}", not "${layer.id}": for features of`
+        + ` "${layer.id}" in or near the chosen one, give spatial { ref: "${chosenHandle(base.of.id)}" } instead`);
+    }
+    const spatial = record(args["spatial"]);
+    const ref = resolve(spatial["ref"], "spatial.ref");
+    return {
+      chosen,
+      /** What the chosen group adds to the query's own where, when it is its base. */
+      group: base?.row?.group,
+      /** The arguments as they are asked: no input left, the chosen row in its place as a spatial source. */
+      args: {
+        ...args,
+        ...(base ? { base: undefined } : {}),
+        ...(ref ? { spatial: ref.row ? { ...spatial, ref: ref.row.ref } : undefined } : {}),
+      } as Record<string, unknown>,
+    };
+  }
+
+  /** Whether a result is a breakdown a user may choose a group of: a statistics result grouped by fields. */
+  function isBreakdown(id: string): boolean {
+    const asked = askedWith.get(id);
+    const by = asked?.["groupBy"];
+    return results.get(id)?.kind === "statistics" && Array.isArray(by) && by.length > 0 && asked?.["groupByArea"] === undefined;
+  }
+
+  /** What a reply says of a query's inputs: the group each ran within, or that it ran without one. */
+  function chosenText(chosen: readonly ChosenRow[]): string[] {
+    return chosen.map((input) => input.ref
+      ? `It ran within the group of ${input.of} a user chose (${input.ref}): ${input.group}.`
+      : `${chosenHandle(input.of)} is the group of ${input.of} a user chooses, in a panel with Choice over ${resultPath(input.of, "rows")} and Run;`
+        + " none is chosen now, so it ran without it, over all of them.");
+  }
+
+  /**
+   * `again`: the result this asks again, keeping what it kept and the rows chosen for its inputs unless `choice` gives
+   * others; `still`: the map is left alone, as it is by `again`.
+   */
+  async function query(called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, choice?: ReadonlyMap<string, string | null>): Promise<Outcome> {
+    const layer = layerNamed(requiredString(called, "layer"));
+    const inputs = inputsOf(called, layer, new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(choice ?? [])]));
+    const args = inputs.args;
     const description = requiredString(args, "description");
-    const asked = optionalWhere(args);
+    const own = optionalWhere(args);
+    const asked = inputs.group ? and(own?.trim() || "1=1", inputs.group) : own;
     const statistics = statisticsOf(layer, args["statistics"]);
     const groups = groupsOf(layer, args["groupBy"]);
     const groupBy = groups?.names;
@@ -1238,10 +1318,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         rows = await port.query(layer.id, portQuery);
         total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
         if (!features) {
-          rowConditions = rows.map((row) => ({
-            condition: placed(groupBy ? and(where, groupClause(layer, row, groupBy, calculated)) : where, spatial),
-            ...(spatial ? { place: spatial.text } : {}),
-          }));
+          rowConditions = rows.map((row) => {
+            const group = groupBy && groupClause(layer, row, groupBy, calculated);
+            return { condition: placed(group ? and(where, group) : where, spatial), ...(group ? { group } : {}), ...(spatial ? { place: spatial.text } : {}) };
+          });
         }
       }
     } catch (error) {
@@ -1255,7 +1335,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
     // Asked by the model, or asked again as the app keeps it (`again`, `still`): only the first is a question.
     const opened = again ? again.opened : still;
-    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, asked, base?.id, still ? undefined : hooks.replacing?.());
+    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, own, base?.id, still ? undefined : hooks.replacing?.());
     const id = results.nextId();
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
@@ -1278,13 +1358,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
+      ...(inputs.chosen.length > 0 ? { chosen: inputs.chosen } : {}),
       total,
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
       ...(features ? { objectIdField: layer.objectIdField } : {}),
     });
-    askedWith.set(result.id, args);
+    // As it was called: an input is kept by the breakdown it names, never by the row chosen.
+    askedWith.set(result.id, called);
     hooks.onResult?.(result);
 
     let mapNote = "";
@@ -1305,6 +1387,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(shape ? [shape] : []),
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
       ...(ranOn ? [selectionNote(layer, ranOn, onSelection)] : []),
+      ...chosenText(inputs.chosen),
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
@@ -1803,6 +1886,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       let found: MapResult | undefined;
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
+      return found!;
+    },
+    async choose(id, chosen) {
+      const before = results.get(id);
+      const args = askedWith.get(id);
+      if (!before?.chosen || !args) throw new Error(`${id} names no group a user chooses, so a choice would not change it`);
+      let found: MapResult | undefined;
+      await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, chosen);
       return found!;
     },
     askedOf: (id) => askedWith.get(id),
