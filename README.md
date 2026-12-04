@@ -398,8 +398,9 @@ at most 60 areas, the model had split them by name into two queries and listed e
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 
 (12-04) A plan for parents (find schools near home, compare ratings, see what is near a chosen school) read field values
-four times, with no `describeLayer`, and planned a panel drawn on the map's selection; the builder made it once asked to
-list what is within 1 km rather than the nearest. In Live, the two Level 1+ elementary schools within 2 km of Union Station
+four times, with no `describeLayer`, and planned a panel drawn on the map's selection listing what is within 800 m or 1 km
+of the school; asked for the nearest station and park, the builder asked first, saying a query finds what is within a
+distance but measures none, and recommended within 1 km. In Live, the two Level 1+ elementary schools within 2 km of Union Station
 were selected, and the panel listed 5 stations and 8 parks; a click on another school listed 2 and 6, with no model. Each
 matches the parks' own shapes measured from the schools. Without an output spatial reference the parks service had
 answered 54: the parks within 3,281 m.
