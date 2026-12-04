@@ -30,7 +30,7 @@ import {
 } from "./port.js";
 import {
   MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
-  type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition,
+  type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition, TEXT_MATCHES, type TextMatch, type TypedInput,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
@@ -194,13 +194,11 @@ export interface MapSession {
    */
   requery(id: string): Promise<MapResult>;
   /**
-   * Asks a result's query again with the rows a surface's user chose for the inputs it names (`<id>/chosen`), each by
-   * the breakdown it chooses of: a row's ref, of that breakdown or of one asked as it was, or null for none, which asks it
-   * without that input; and with the shape the user drew, for a query that names it (`spatial: { drawn: true }`), or null
-   * for none. An input not given keeps what the result ran with. A new result; nothing on the map moves. Only for a result
-   * whose query names an input; a refusal or a failure is thrown.
+   * Asks a result's query again with what a surface's user set for the inputs it names (`UserInputs`). An input not given
+   * keeps what the result ran with. A new result; nothing on the map moves. Only for a result whose query names an input;
+   * a refusal or a failure is thrown.
    */
-  choose(id: string, chosen: ReadonlyMap<string, string | null>, drawn?: DrawnShape | null): Promise<MapResult>;
+  choose(id: string, given: UserInputs): Promise<MapResult>;
   /** What a query was called with, for the app to keep how a result is made (a `Surface`). */
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
@@ -236,6 +234,35 @@ export interface MapSession {
 function record(args: unknown): Record<string, unknown> {
   return args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
 }
+
+/**
+ * What a surface's user set for its queries' inputs, each null for none, which asks a query without it: the row chosen
+ * for each `<id>/chosen`, by the breakdown it chooses of (a row's ref, of that breakdown or of one asked as it was); the
+ * shape drawn, for a query naming `spatial: { drawn: true }`; the text typed, for a query naming `typed`.
+ */
+export interface UserInputs {
+  readonly chosen?: ReadonlyMap<string, string | null>;
+  readonly drawn?: DrawnShape | null;
+  readonly typed?: string | null;
+}
+
+/** The most a typed text may be: words to look for, not a document. */
+const MAX_TYPED_CHARACTERS = 200;
+
+/**
+ * Where a field's value matches a text a user typed, case aside: the text is a quoted value, never part of the clause,
+ * and a LIKE's wildcards in it stand for themselves.
+ */
+function typedCondition(field: string, match: TextMatch, text: string): string {
+  const upper = text.toUpperCase().replaceAll("'", "''");
+  if (match === "is") return `UPPER(${field}) = '${upper}'`;
+  const wild = /[\\%_]/.test(upper);
+  const literal = wild ? upper.replace(/[\\%_]/g, (character) => `\\${character}`) : upper;
+  return `UPPER(${field}) LIKE '${match === "contains" ? "%" : ""}${literal}%'${wild ? " ESCAPE '\\'" : ""}`;
+}
+
+/** How a reply says a typed text matched. */
+const MATCH_WORDS: Record<TextMatch, string> = { contains: "holds", startsWith: "starts with", is: "is" };
 
 /** One of `choices`, or undefined when not given. */
 function optionalChoice<T extends string>(args: Record<string, unknown>, key: string, choices: readonly T[]): T | undefined {
@@ -1118,10 +1145,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   /**
    * A query's inputs: each `<id>/chosen` it names as its base or spatial ref, checked to name a breakdown, with the row
-   * `choice` gives for it, checked to be one of that breakdown's, or none; and the shape a user draws, when it names it
-   * as its place, with the one `shape` gives, or none.
+   * `given` chooses for it, checked to be one of that breakdown's, or none; the shape a user draws, when it names it as
+   * its place, with the one `given` draws, or none; and the text a user types, when it names a field to match it in.
    */
-  function inputsOf(args: Record<string, unknown>, layer: LayerInfo, choice: ReadonlyMap<string, string | null> | undefined, shape: DrawnShape | null) {
+  function inputsOf(args: Record<string, unknown>, layer: LayerInfo, given: UserInputs) {
+    const choice = given.chosen;
+    const shape = given.drawn ?? null;
     const chosen: ChosenRow[] = [];
     const breakdowns = () => {
       const ids = results.list().filter((result) => isBreakdown(result.id)).map((result) => result.id);
@@ -1159,19 +1188,43 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (drawing && spatial["drawn"] !== true) throw new Refusal('spatial.drawn is true: the shape a panel\'s user draws, which no one writes');
     if (drawing && args["groupByArea"] !== undefined) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
     const drawn: DrawnInput | undefined = drawing ? (shape ? { shape, text: shapeWords(shape) } : {}) : undefined;
+    const typed = typedOf(args["typed"], layer, given.typed ?? null);
     return {
       chosen,
       drawn,
-      /** What the chosen group adds to the query's own where, when it is its base. */
-      group: base?.row?.group,
+      typed,
+      /** What the chosen group and the text typed add to the query's own where. */
+      where: [base?.row?.group, typed?.text === undefined ? undefined : typedCondition(typed.field, typed.match, typed.text)]
+        .filter((part): part is string => part !== undefined),
       /** The arguments as they are asked: no input left, the chosen row in its place as a spatial source; nothing drawn, no place. */
       args: {
         ...args,
         ...(base ? { base: undefined } : {}),
         ...(ref ? { spatial: ref.row ? { ...spatial, ref: ref.row.ref } : undefined } : {}),
         ...(drawn && !drawn.shape ? { spatial: undefined } : {}),
+        typed: undefined,
       } as Record<string, unknown>,
     };
+  }
+
+  /** The text a query names, `typed: { field, match }`, checked to be a string field's, with the text given, or none. */
+  function typedOf(value: unknown, layer: LayerInfo, text: string | null): TypedInput | undefined {
+    if (value === undefined || value === null) return undefined;
+    const spec = record(value);
+    const fields = () => quoteList(layer.fields.filter((field) => field.type === "string" && !field.codes).map((field) => field.name));
+    if (typeof spec["field"] !== "string" || Object.keys(spec).some((key) => key !== "field" && key !== "match")) {
+      throw new Refusal(`typed is { field, match? }: the string field a panel's user types a text to look for in (TextBox and Run), which no one`
+        + ` writes; fields of "${layer.id}" it may name: ${fields()}`);
+    }
+    const field = fieldNamed(layer, spec["field"]);
+    if (field.type !== "string") throw new Refusal(`typed.field "${field.name}" is not a string field; of "${layer.id}" these are: ${fields()}`);
+    if (field.codes) {
+      throw new Refusal(`typed.field "${field.name}" holds codes, which a user would not type: offer its groups with a breakdown and a Choice instead`);
+    }
+    const match = optionalChoice(spec, "match", TEXT_MATCHES) ?? "contains";
+    const words = text?.replace(/\s+/g, " ").trim() ?? "";
+    if (words.length > MAX_TYPED_CHARACTERS) throw new Refusal(`the text typed is longer than ${MAX_TYPED_CHARACTERS} characters`);
+    return { field: field.name, match, ...(words ? { text: words } : {}) };
   }
 
   /** A shape a user drew, as a reply words a place: "the shape a user drew (rectangle about 9.8 km across)". */
@@ -1194,6 +1247,13 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + " none is chosen now, so it ran without it, over all of them.");
   }
 
+  /** What a reply says of the text a query names: what it ran on, or that it ran without one. */
+  function typedReply(typed: TypedInput | undefined): string[] {
+    if (!typed) return [];
+    return typed.text !== undefined ? [`It ran on features whose ${typed.field} ${MATCH_WORDS[typed.match]} "${typed.text}", as a user typed it, case aside.`]
+      : [`typed is the text a user types to look for in ${typed.field}, in a panel with TextBox and Run; none is typed now, so it ran without it, over all of them.`];
+  }
+
   /** What a reply says of the shape a query names: that it ran within it, or without one. */
   function drawnReply(drawn: DrawnInput | undefined): string[] {
     if (!drawn) return [];
@@ -1202,20 +1262,22 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   }
 
   /**
-   * `again`: the result this asks again, keeping what it kept and the rows chosen for its inputs, and the shape drawn,
-   * unless `choice` and `drawn` give others; `still`: the map is left alone, as it is by `again`.
+   * `again`: the result this asks again, keeping what it kept and what its user set for its inputs, unless `given` sets
+   * others; `still`: the map is left alone, as it is by `again`.
    */
   async function query(
-    called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again,
-    choice?: ReadonlyMap<string, string | null>, drawn?: DrawnShape | null,
+    called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, given: UserInputs = {},
   ): Promise<Outcome> {
     const layer = layerNamed(requiredString(called, "layer"));
-    const chosenNow = new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(choice ?? [])]);
-    const inputs = inputsOf(called, layer, chosenNow, drawn !== undefined ? drawn : again?.drawn?.shape ?? null);
+    const inputs = inputsOf(called, layer, {
+      chosen: new Map([...(again?.chosen ?? []).map((input) => [input.of, input.ref ?? null] as const), ...(given.chosen ?? [])]),
+      drawn: given.drawn !== undefined ? given.drawn : again?.drawn?.shape ?? null,
+      typed: given.typed !== undefined ? given.typed : again?.typed?.text ?? null,
+    });
     const args = inputs.args;
     const description = requiredString(args, "description");
     const own = optionalWhere(args);
-    const asked = inputs.group ? and(own?.trim() || "1=1", inputs.group) : own;
+    const asked = inputs.where.length > 0 ? inputs.where.reduce(and, own?.trim() || "1=1") : own;
     const statistics = statisticsOf(layer, args["statistics"]);
     const groups = groupsOf(layer, args["groupBy"]);
     const groupBy = groups?.names;
@@ -1389,6 +1451,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(ranOn ? { selection: ranOn } : {}),
       ...(inputs.chosen.length > 0 ? { chosen: inputs.chosen } : {}),
       ...(inputs.drawn ? { drawn: inputs.drawn } : {}),
+      ...(inputs.typed ? { typed: inputs.typed } : {}),
       total,
       ...(unheld.length > 0 ? { unheld } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
@@ -1419,6 +1482,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(ranOn ? [selectionNote(layer, ranOn, onSelection)] : []),
       ...chosenText(inputs.chosen),
       ...drawnReply(inputs.drawn),
+      ...typedReply(inputs.typed),
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
@@ -1919,12 +1983,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before);
       return found!;
     },
-    async choose(id, chosen, drawn) {
+    async choose(id, given) {
       const before = results.get(id);
       const args = askedWith.get(id);
-      if ((!before?.chosen && !before?.drawn) || !args) throw new Error(`${id} names no input a user sets, so a choice would not change it`);
+      if ((!before?.chosen && !before?.drawn && !before?.typed) || !args) throw new Error(`${id} names no input a user sets, so a choice would not change it`);
       let found: MapResult | undefined;
-      await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, chosen, drawn);
+      await query(args, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, before, true, given);
       return found!;
     },
     askedOf: (id) => askedWith.get(id),

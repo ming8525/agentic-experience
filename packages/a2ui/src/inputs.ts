@@ -1,14 +1,16 @@
 /**
  * A surface's inputs: what the user chooses before its queries are asked, and
  * the button that asks them. A Choice offers the groups of a breakdown, one of
- * which the user picks; a Draw lets the user draw a shape on the map; Run asks
- * the surface's queries again with what was picked and drawn. Nothing is asked
- * until Run, so a pick or a shape alone changes nothing drawn.
+ * which the user picks; a Draw lets the user draw a shape on the map; a TextBox
+ * takes a text the user types to look for; Run asks the surface's queries again
+ * with what was picked, drawn and typed. Nothing is asked until Run, so a pick,
+ * a shape or a text alone changes nothing drawn.
  *
  * What each does is the app's, not the model's: the model names the rows and
  * the column each option shows, or the tools a shape is drawn with, and the app
  * gives a Choice where its pick is kept (`value`, the surface's data model at
- * `/inputs/<id>`, which only the user's pick writes), a Draw what drawing sends
+ * `/inputs/<id>`, which only the user's pick writes), a TextBox where the text
+ * is kept and what Enter sends (`value`, `run`), a Draw what drawing sends
  * (`draw`) and where the app words the shape drawn (`drawn`), and Run what a
  * press sends (`run`). Where the app gives none, as in an answer drawn once in
  * the chat, each draws nothing. Schema here, React half in `InputViews.tsx`.
@@ -49,6 +51,16 @@ export const drawApi = {
   }).strict().describe("Lets the user draw a shape on the map, which the surface's queries are asked within when Run is pressed."),
 };
 
+export const textBoxApi = {
+  name: "TextBox" as const,
+  schema: z.object({
+    label: CommonSchemas.DynamicString.describe("What is typed, in the user's language, shown above the box.").optional(),
+    none: CommonSchemas.DynamicString.describe("Shown in the box while it is empty, worded in the user's language: the queries are asked without a text."),
+    value: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
+    run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
+  }).strict().describe("Lets the user type a text to look for, which the surface's queries match when Run is pressed, or Enter."),
+};
+
 export const runApi = {
   name: "Run" as const,
   schema: z.object({
@@ -58,7 +70,9 @@ export const runApi = {
 };
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
-const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = { [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw"], [runApi.name]: ["run"] };
+const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
+  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw"], [textBoxApi.name]: ["value", "run"], [runApi.name]: ["run"],
+};
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */
 const appState: SurfaceCheck = (messages) => {
@@ -74,7 +88,8 @@ const appState: SurfaceCheck = (messages) => {
     ? {
       reason: reasons.join("; "),
       advice: "Write Choice(options=$<rows of a breakdown>, key=\"<column>\", none=\"<words for none>\"), optionally label and detail,"
-        + " Draw(none=\"<words while nothing is drawn>\"), optionally label and tools, and Run(label=\"<what it does>\"); nothing else.",
+        + " Draw(none=\"<words while nothing is drawn>\"), optionally label and tools, TextBox(none=\"<words while it is empty>\"), optionally"
+        + " label, and Run(label=\"<what it does>\"); nothing else.",
     }
     : undefined;
 };
@@ -102,11 +117,12 @@ export async function pressInput(context: ComponentContext, property: "run" | "d
 
 /** A surface's inputs, as a part any app's catalog may add (`composeCatalog`). */
 export const INPUTS: CatalogPart = {
-  components: [choiceApi, drawApi, runApi],
+  components: [choiceApi, drawApi, textBoxApi, runApi],
   checks: [appState],
   reads: choiceReads,
   instructions: "Choice(options=$<rows of a breakdown>, key=\"<group column>\", none=\"<words for none>\") lets the user choose one"
-    + " group, Draw(none=\"<words while nothing is drawn>\") lets the user draw a shape on the map, and Run(label=\"<what it does>\")"
-    + " asks the surface's queries again with them; nothing is asked until Run is pressed. None has an action to write, and"
+    + " group, Draw(none=\"<words while nothing is drawn>\") lets the user draw a shape on the map, TextBox(none=\"<words while it is"
+    + " empty>\") lets the user type a text to look for, and Run(label=\"<what it does>\") asks the surface's queries again with them;"
+    + " nothing is asked until Run is pressed. None has an action to write, and"
     + " each stands only in a workspace panel.",
 };

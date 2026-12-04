@@ -1,14 +1,15 @@
 /**
  * The browser half of `inputs.ts`: a Choice as a dropdown, the option choosing
  * none first, writing the chosen row's ref where the app keeps it; a Draw as a
- * button per tool, one to clear, and what is drawn, as the app words it; Run as
- * a button. Each draws nothing where the app has not given it what it does.
+ * button per tool, one to clear, and what is drawn, as the app words it; a
+ * TextBox as a search box writing what is typed where the app keeps it, Enter
+ * pressing Run; Run as a button. Each draws nothing where the app has not given it what it does.
  */
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { createComponentImplementation } from "@a2ui/react";
 
-import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi } from "./inputs.js";
+import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi, textBoxApi } from "./inputs.js";
 import { cellText } from "./table.js";
 
 export const choice = createComponentImplementation(choiceApi, ({ props }) => {
@@ -57,6 +58,27 @@ export const draw = createComponentImplementation(drawApi, ({ props, context }) 
         {props.drawn ? <button type="button" className="a2ui-draw-clear" onClick={() => void pressInput(context, "draw", { tool: "" })}>Clear</button> : null}
       </div>
       <span className="a2ui-draw-drawn" aria-live="polite">{props.drawn || props.none}</span>
+    </div>
+  );
+});
+
+export const textBox = createComponentImplementation(textBoxApi, ({ props, context }) => {
+  const id = useId();
+  // Its own while typed, so the caret stays put, and written through to where the app keeps it.
+  const [text, setText] = useState(typeof props.value === "string" ? props.value : "");
+  if (typeof props.value !== "string") return null;
+  return (
+    <div className="a2ui-text-box">
+      {props.label ? <label htmlFor={id}>{props.label}</label> : null}
+      <input
+        id={id}
+        type="search"
+        value={text}
+        placeholder={props.none}
+        maxLength={200}
+        onChange={(event) => { setText(event.target.value); props.setValue?.(event.target.value); }}
+        onKeyDown={(event) => { if (event.key === "Enter" && props.run) void pressInput(context, "run"); }}
+      />
     </div>
   );
 });

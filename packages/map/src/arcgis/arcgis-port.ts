@@ -545,12 +545,15 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
-    draw(key, tool) {
+    draw(key, tool, ready) {
       // One drawing at a time: another started lets the earlier go, as drawing nothing.
       dropDrawing();
       return new Promise((done) => {
-        drawing = { key, tool, done };
+        const entry = { key, tool, done };
+        drawing = entry;
         void sketch.create(tool);
+        // The tool loads before it takes a drag: until it is active, a drag would draw nothing.
+        void reactiveUtils.whenOnce(() => sketch.activeTool === tool).then(() => { if (drawing === entry) ready?.(); });
       });
     },
     undraw(key) {

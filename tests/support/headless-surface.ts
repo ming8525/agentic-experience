@@ -38,7 +38,7 @@ export interface HeadlessSurface {
   clickAll(componentId: string): Promise<void>;
   /** Clicks the row checkbox whose component id and data scope match, as the page does: checked, it unselects. */
   clickCheck(componentId: string, dataPath: string): Promise<void>;
-  /** Picks an option of a choice, by the value it writes (a row's ref, "" for none), as its dropdown does. */
+  /** Picks an option of a choice, by the value it writes (a row's ref, "" for none), as its dropdown does; or types a TextBox's text. */
   choose(componentId: string, value: string): Promise<void>;
   /** Presses a Run, as the page does. */
   pressRun(componentId: string): Promise<void>;

@@ -936,7 +936,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a panel may let its user choose before it is asked: a Choice offers a breakdown's groups, or a Draw a shape drawn on the map, and Run asks the queries within the one chosen or drawn again, with no model, saying what it was; one in the chat, given what the app sets or missing a part is refused; saved, it keeps the input and opens with none chosen", async () => {
+test("a panel may let its user choose before it is asked: a Choice offers a breakdown's groups, a Draw a shape drawn on the map, or a TextBox a text to look for, and Run asks the queries with the one chosen, drawn or typed again, with no model, saying what it was; one in the chat, given what the app sets or missing a part is refused; saved, it keeps the input and opens with none chosen", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const place = { key: "by-type", title: "按类型" };
   const BREAKDOWN = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
@@ -968,12 +968,12 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     ]),
   ].map((run) => run.model.seen.join("\n")).join("\n");
   assert.match(refusals, /r2\/chosen is the group of r2 a user chooses, in a panel with Choice over \/results\/r2\/rows and Run; none is chosen now/);
-  assert.match(refusals, /nothing asks with what is chosen or drawn: add Run/);
+  assert.match(refusals, /nothing asks with what is chosen, drawn or typed: add Run/);
   assert.match(refusals, /choice "pick" offers options that are not the rows of a breakdown/);
   assert.match(refusals, /r3 is asked within r2\/chosen, the group a user chooses of r2, but no Choice offers r2's rows/);
   assert.match(refusals, /the choice of r2 chooses nothing: no result the surface shows is asked within r2\/chosen/);
   assert.match(refusals, /the surface sets Choice's value, which the app sets/);
-  assert.match(refusals, /Choice, Draw and Run ask the surface again with what the user chooses or draws, which only a workspace panel does: give place/);
+  assert.match(refusals, /Choice, Draw, TextBox and Run ask the surface again with what the user chooses, draws or types, which only a workspace panel does: give place/);
 
   const { runner, map, model, surfaces } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
   const [chat, panel] = surfaces;
@@ -1075,6 +1075,67 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   await pressArea(() => areaPanel.pressRun("go"));
   assert.deepEqual([area.map.queries().at(-1)!.spatial, areaNote()], [undefined, "Drawn: none"]);
   assert.equal(area.model.calls, areaCalls, "neither a drawing nor a press is a turn");
+
+  // A text the user types: Run, or Enter in the box, asks the queries matching it, with no model.
+  // Refused: a TextBox nothing is asked with, a query on a text nothing lets them type, a second TextBox.
+  const searchUi = (list: string, box = 'name = TextBox(label="地点", none="全部地点")') =>
+    `${box}\ngo = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([name, go, List(_template($/results/${list}/rows, row))])`;
+  const searchWorkspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const search = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "地点含所输文字的案件", typed: { field: "Location_D" }, zoom: false, select: "none" } },
+    { calls: "send_ui", args: { ui: searchUi("r1"), place: { key: "search", title: "地点" } } },
+    { calls: "send_ui", args: { ui: searchUi("r2", 'name = Text("输入地点")'), place: { key: "search", title: "地点" } } },
+    { calls: "send_ui", args: { ui: searchUi("r2", 'name = Row([TextBox(none="a"), TextBox(none="b")])'), place: { key: "search", title: "地点" } } },
+    { calls: "send_ui", args: { ui: searchUi("r2"), place: { key: "search", title: "地点" } } },
+  ], CONNECTION, catalog, undefined, { workspace: searchWorkspace, canPlace: () => true });
+  search.map.rows = [search.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  await search.runner.ask("让我输入地点来查");
+  const searchSeen = search.model.seen.join("\n");
+  assert.match(searchSeen, /TextBox takes a text nothing the surface asks with: no result it shows is asked with typed \{ field \}/);
+  assert.match(searchSeen, /r2 is asked with the text a user types \(typed \{ field \}\), but nothing lets them type it: add TextBox/);
+  assert.match(searchSeen, /more than one TextBox: what a user types is one input/);
+  const searchPanel = search.surfaces.at(-1)!;
+  const searchNote = () => searchWorkspace.getState().panels[0]!.note;
+  assert.deepEqual([searchPanel.nodes().find((node) => node["type"] === "TextBox")!["value"], searchNote()], ["", "Typed: none"]);
+  assert.equal(search.surfaces[0]!.nodes().find((node) => node["type"] === "TextBox")!["value"], undefined, "the chat's answer keeps no text");
+  const searchCalls = search.model.calls;
+  const searchAsked = search.map.queries().length;
+  await searchPanel.choose("name", "street");
+  assert.equal(search.map.queries().length, searchAsked, "a text alone asks nothing");
+  const pressSearch = async (componentId: string) => {
+    await searchPanel.pressRun(componentId);
+    const action = searchPanel.actions.at(-1)!;
+    await search.runner.click(action.name, action.context, action.surfaceId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return [action.name, action.context];
+  };
+  search.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
+  assert.deepEqual(await pressSearch("name"), ["run", { typed: "street" }], "Enter in the box is a press of Run");
+  assert.equal(search.map.queries().at(-1)!.where, "UPPER(Location_D) LIKE '%STREET%'");
+  assert.deepEqual([texts(searchPanel), searchNote()], [["THEFT"], "Typed: “street”"]);
+  await searchPanel.choose("name", "  ");
+  search.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  await pressSearch("go");
+  assert.deepEqual([search.map.queries().at(-1)!.where, searchNote()], ["1=1", "Typed: none"]);
+  assert.equal(search.model.calls, searchCalls, "neither typing nor a press is a turn");
+  // Saved, it keeps the field it matches, and opens with nothing typed.
+  const savedSearch = checkSavedSurface({
+    key: "search", title: "地点", purpose: "输入地点来查案件", mode: "live",
+    data: [{ id: "r1", query: { layer: "crimes", description: "地点含所输文字的案件", typed: { field: "Location_D" } } }], ui: searchUi("r1"),
+  });
+  const reopenedSearch = setup([{ calls: "send_ui", args: { saved: "search", say: "地点。" } }], CONNECTION, catalog, undefined,
+    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [savedSearch] } });
+  reopenedSearch.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  await reopenedSearch.runner.ask("地点");
+  const searchAgain = reopenedSearch.surfaces.at(-1)!;
+  assert.equal(reopenedSearch.map.queries().at(-1)!.where, "1=1", "opened with nothing typed");
+  await searchAgain.choose("name", "park");
+  await searchAgain.pressRun("name");
+  const typedAction = searchAgain.actions.at(-1)!;
+  await reopenedSearch.runner.click(typedAction.name, typedAction.context, typedAction.surfaceId);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(reopenedSearch.map.queries().at(-1)!.where, "UPPER(Location_D) LIKE '%PARK%'");
 });
 
 test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {

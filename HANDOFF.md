@@ -97,9 +97,10 @@ no model. The data model has three roots, each with one writer: `/results` and `
 alone, given by the Host only to a panel; the model writes none, and an input is never saved, so a saved surface opens with none
 chosen. An empty input adds no condition. Done: the group of a breakdown, by a dropdown (`Choice`), as a base or a spatial ref; a
 shape the user draws on the map (`Draw`: rectangle, polygon, circle, point, the query's own relation and distance applying), held by
-the Host per panel as a spatial source, its words at `/inputs/drawn`. Next, as Experience Builder's Query widget has them: typed text,
-matched against the values the field holds and never spliced; the view as it is at Run; and a layer's selected features as a source
-taken at Run rather than followed. Open: the user cannot set a drawn point's distance; the query's own applies.
+the Host per panel as a spatial source, its words at `/inputs/drawn`; a text the user types (`TextBox`, Enter or Run), matched in a
+string field the query names (`typed`), case aside, as a quoted value, at `/inputs/typed`. Next, as Experience Builder's Query widget has
+them: the view as it is at Run, and a layer's selected features as a source taken at Run rather than followed. Open: the user cannot set
+a drawn point's distance; the query's own applies. A TextBox offers no suggestions from the field's values yet.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport now

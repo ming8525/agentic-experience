@@ -48,6 +48,21 @@ export interface DrawnInput {
   readonly text?: string;
 }
 
+/** How a typed text matches a field's values, case aside: held anywhere in one, at its start, or the whole of it. */
+export type TextMatch = "contains" | "startsWith" | "is";
+
+export const TEXT_MATCHES: readonly TextMatch[] = ["contains", "startsWith", "is"];
+
+/**
+ * A surface's input a query names, `typed: { field, match }`: the text a user typed for it, matched against the string
+ * field's values; none while nothing is typed, and the query ran without it.
+ */
+export interface TypedInput {
+  readonly field: string;
+  readonly match: TextMatch;
+  readonly text?: string;
+}
+
 /**
  * A condition a result keeps from an earlier turn's question: named by its
  * handle (a base, a spatial source, a place found then) or retyped from its
@@ -119,6 +134,8 @@ export interface MapResult {
   readonly chosen?: readonly ChosenRow[];
   /** The shape its query names as its place, as drawn when it ran: asked again, it keeps it (`MapSession.choose`). */
   readonly drawn?: DrawnInput;
+  /** The text its query names, as typed when it ran: asked again, it keeps it (`MapSession.choose`). */
+  readonly typed?: TypedInput;
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
@@ -169,15 +186,19 @@ export function chosenOf(handle: string): string | undefined {
 
 /**
  * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
- * breakdown it chooses a row of, or `/inputs/drawn`, what the shape a user drew is, worded. The Host binds a Choice or
- * a Draw there; only the user's hand writes it, and no query reads it until Run takes it.
+ * breakdown it chooses a row of, `/inputs/drawn`, what the shape a user drew is, worded, or `/inputs/typed`, the text a user
+ * typed. The Host binds a Choice, a Draw or a TextBox there; only the user's hand writes it, and no query reads it until Run
+ * takes it.
  */
 const INPUTS = "/inputs";
 
 /** The input of the shape a user draws, beside those named by the breakdown they choose of. */
 export const DRAWN = "drawn";
 
-/** Where the input choosing a row of breakdown `id`, or the shape drawn (`DRAWN`), sits in a surface's data model. */
+/** The input of the text a user types. */
+export const TYPED = "typed";
+
+/** Where the input choosing a row of breakdown `id`, the shape drawn (`DRAWN`) or the text typed (`TYPED`), sits in a surface's data model. */
 export function inputPath(id: string): string {
   return `${INPUTS}/${id}`;
 }

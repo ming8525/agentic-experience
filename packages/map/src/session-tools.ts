@@ -6,7 +6,7 @@
  */
 
 import { type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
-import { MAX_RESULT_ROWS } from "./results.js";
+import { MAX_RESULT_ROWS, TEXT_MATCHES } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
 export const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
@@ -201,6 +201,16 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
               + ' query the whole layer. Or "<id>/chosen": within the group of breakdown <id> a panel\'s user chooses (Choice and Run),'
               + " inside the layer's filter; until they do, as if base were omitted.",
+          },
+          typed: {
+            type: "object",
+            description: "Only features whose string field matches the text a panel's user types (TextBox and Run), case aside;"
+              + " until they type one, as if typed were omitted. Never the text itself: no one but the user writes it.",
+            properties: {
+              field: { type: "string", description: "The string field the text is looked for in." },
+              match: { type: "string", enum: [...TEXT_MATCHES], description: "contains (the default), startsWith, or is: the whole value." },
+            },
+            required: ["field"],
           },
           ignoreFilter: {
             type: "boolean",

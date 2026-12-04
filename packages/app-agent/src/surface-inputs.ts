@@ -4,22 +4,25 @@
  * Choice over that breakdown's rows lets the user choose it, and Run asks the
  * queries naming it again with the group chosen, with no model. A query may name
  * the shape a user draws as its place (`spatial: { drawn: true }`) the same way,
- * with a Draw. Each holds only with the others, so a surface is refused that has
- * a Choice or Draw no query is asked within, a query within a group no Choice
- * offers or a shape no Draw draws, or either without Run.
+ * with a Draw, and a field to match a text a user types in (`typed`), with a
+ * TextBox. Each holds only with the others, so a surface is refused that has a
+ * Choice, Draw or TextBox no query is asked with, a query within a group no
+ * Choice offers, a shape no Draw draws or a text no TextBox takes, or any of
+ * them without Run.
  *
  * What the user chose is the surface's own, at `/inputs/<id>` in its data
  * model: only a panel follows it, so it is given there (`withInputs`), and an
  * answer in the chat, which never changes, is refused one (`map-agent.ts`). The
- * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words.
+ * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words. The text typed is at
+ * `/inputs/typed`.
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { choiceApi, drawApi, runApi } from "@agentic-workspace/a2ui/inputs.js";
+import { choiceApi, drawApi, runApi, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { chosenHandle, DRAWN, inputPath, parseResultPath, resultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+import { chosenHandle, DRAWN, inputPath, parseResultPath, resultPath, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
 import { boundResults } from "./result-bindings.js";
 
 /** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
@@ -28,7 +31,7 @@ export const RUN_ACTION = "run";
 /** The event a Draw's tool sends, with the tool (`tool`), or "" to clear what is drawn. */
 export const DRAW_ACTION = "draw";
 
-const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, runApi.name];
+const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name, runApi.name];
 
 /** Whether a surface draws an input, which only a panel follows. */
 export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolean {
@@ -51,6 +54,7 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
     const components = componentsOf(messages);
     const choices = components.filter((component) => component.component === choiceApi.name);
     const draws = components.filter((component) => component.component === drawApi.name);
+    const boxes = components.filter((component) => component.component === textBoxApi.name);
     const runs = components.filter((component) => component.component === runApi.name);
     // The inputs the queries it shows are asked within, each with the first result that names it.
     const named = new Map<string, string>();
@@ -59,7 +63,9 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
       for (const input of store.get(id)?.chosen ?? []) if (!named.has(input.of)) named.set(input.of, id);
     }
     const drawnIn = bound.filter((id) => store.get(id)?.drawn !== undefined);
-    if (choices.length === 0 && draws.length === 0 && runs.length === 0 && named.size === 0 && drawnIn.length === 0) return undefined;
+    const typedIn = bound.filter((id) => store.get(id)?.typed !== undefined);
+    const setting = choices.length + draws.length + boxes.length;
+    if (setting === 0 && runs.length === 0 && named.size === 0 && drawnIn.length === 0 && typedIn.length === 0) return undefined;
     const reasons: string[] = [];
     const wrong = choices.filter((component) => store.get(offered(component) ?? "")?.kind !== "statistics");
     if (wrong.length > 0) {
@@ -88,25 +94,34 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
     if (draws.length > 0 && drawnIn.length === 0) {
       reasons.push("Draw draws nothing the surface asks within: no result it shows is asked with spatial { drawn: true }");
     }
-    const setting = choices.length + draws.length;
-    if (setting > 0 && runs.length === 0) reasons.push("nothing asks with what is chosen or drawn: add Run(label=\"<what it does>\")");
-    if (runs.length > 0 && setting === 0) reasons.push("Run has nothing chosen or drawn to ask with: it goes with a Choice or a Draw");
+    if (boxes.length > 1) reasons.push("more than one TextBox: what a user types is one input");
+    if (typedIn.length > 0 && boxes.length === 0) {
+      reasons.push(`${typedIn.join(", ")} ${typedIn.length === 1 ? "is" : "are"} asked with the text a user types (typed { field }), but nothing lets them`
+        + " type it: add TextBox(none=\"<words while it is empty>\")");
+    }
+    if (boxes.length > 0 && typedIn.length === 0) {
+      reasons.push("TextBox takes a text nothing the surface asks with: no result it shows is asked with typed { field }");
+    }
+    if (setting > 0 && runs.length === 0) reasons.push("nothing asks with what is chosen, drawn or typed: add Run(label=\"<what it does>\")");
+    if (runs.length > 0 && setting === 0) reasons.push("Run has nothing chosen, drawn or typed to ask with: it goes with a Choice, a Draw or a TextBox");
     return reasons.length > 0
       ? {
         reason: reasons.join("; "),
         advice: "An input is three parts: a breakdown of the groups to choose from, a query asked within the one chosen"
           + " (base \"<id>/chosen\", or spatial { ref: \"<id>/chosen\" } for another layer), and Choice(options=$/results/<id>/rows,"
           + " key=\"<group column>\", none=\"<words for none>\") with Run(label=\"<what it does>\") in the surface. A shape the user"
-          + " draws is two: a query asked within it (spatial { drawn: true }), and Draw(none=\"<words while nothing is drawn>\") with Run.",
+          + " draws is two: a query asked within it (spatial { drawn: true }), and Draw(none=\"<words while nothing is drawn>\") with Run;"
+          + " a text the user types too: a query matching it (typed { field: \"<string field>\" }), and TextBox(none=\"<words while it is"
+          + " empty>\") with Run.",
       }
       : undefined;
   };
 }
 
 /**
- * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, and a
- * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, each none ("") to begin with; each Run
- * sends every one of them.
+ * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, a
+ * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and a TextBox keeps what is typed at
+ * `/inputs/typed`, each none ("") to begin with; each Run, and Enter in a TextBox, sends every one of them.
  */
 export function withInputs(messages: readonly AgentToRendererMessage[]): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
@@ -117,13 +132,17 @@ export function withInputs(messages: readonly AgentToRendererMessage[]): AgentTo
       component["draw"] = { event: { name: DRAW_ACTION, context: {} } };
       return [DRAWN];
     }
+    if (component.component === textBoxApi.name) {
+      component["value"] = { "@path": inputPath(TYPED) };
+      return [TYPED];
+    }
     const of = component.component === choiceApi.name ? offered(component) : undefined;
     if (of === undefined) return [];
     component["value"] = { "@path": inputPath(of) };
     return [of];
   });
   for (const component of components) {
-    if (component.component !== runApi.name || inputs.length === 0) continue;
+    if ((component.component !== runApi.name && component.component !== textBoxApi.name) || inputs.length === 0) continue;
     component["run"] = { event: { name: RUN_ACTION, context: Object.fromEntries(inputs.map((of) => [of, { "@path": inputPath(of) }])) } };
   }
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];

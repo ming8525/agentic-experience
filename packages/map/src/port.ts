@@ -228,10 +228,10 @@ export interface MapPort {
   showPlace(place: PlaceCandidate): Promise<void>;
   /**
    * Lets the user draw a shape on the map with `tool`, kept drawn under `key` in place of the one it held; undefined when
-   * the drawing is cancelled (Escape, or another drawing started). While a drawing is under way, a click on the map
-   * selects nothing.
+   * the drawing is cancelled (Escape, or another drawing started). `ready` is called once the map takes the drawing, so
+   * nothing says to draw before a drag would draw. While a drawing is under way, a click on the map selects nothing.
    */
-  draw(key: string, tool: DrawTool): Promise<DrawnShape | undefined>;
+  draw(key: string, tool: DrawTool, ready?: () => void): Promise<DrawnShape | undefined>;
   /** Takes away the shape drawn under `key`, or the drawing under way for it. */
   undraw(key: string): void;
   /**

@@ -492,6 +492,21 @@ with Run: all 51 states with nothing drawn (CA 446 first), "Drawn: none". A rect
 across) sent no query; Run sent one service query on it and none to the model: CO 48, UT 44, NM 11 and ten more, as REST counts
 that envelope by state. Clear and Run gave all the states again.
 
+(12-04, on `2e928ad`, uncommitted, one run) A typed text. "Make me a panel where I can type part of a city's name and press a button
+to list the matching cities, largest first" gave one query on the cities, `typed: { field: "areaname" }` (contains), largest first,
+and a TextBox, Run and a table: 3,557 cities with nothing typed, "Typed: none". Typing sent nothing; Enter in the box sent only the
+service's queries, none to the model: "spring" asked `UPPER(areaname) LIKE '%SPRING%'`, 54 cities (Colorado Springs, three
+Springfields, Coral Springs…), as REST counts `areaname` holding Spring, spring or SPRING. "o'fallon" gave both O'Fallons (MO, IL),
+the quote doubled inside the value; "%" and "_" were sent escaped (`ESCAPE '\'`, which the MapServer took) and matched none, where
+an unescaped `%` matches all 3,557. Emptied, Run gave every city again.
+
+(12-04, same, one run) The builder makes all three. Before, it read a typed name as chat guidance (its prompt said "no forms" and
+"a surface cannot depend on one user"). Asked for three panels (a name typed, a state from a dropdown, an area drawn), it planned
+three, and Build this made all three: a TextBox, a Choice over the states' codes (51) and a Draw (rectangle, polygon), each with Run,
+in one dock. In Live, "spring" gave 54; TX gave Houston, Dallas…, asked `st = 'TX'`; a rectangle about 1,529 km across gave UT 42,
+ID 11, MT 7…, with one service query on it. No press reached the model. Saved and opened, each panel opened with none set, and
+"o'fallon" gave both O'Fallons.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

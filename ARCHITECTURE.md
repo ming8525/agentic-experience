@@ -234,8 +234,11 @@ neither. A Choice must offer a breakdown some query the surface shows is asked w
 it while nothing is drawn (`MapResult.drawn`). A Draw's tool asks the map to let the user draw (`MapPort.draw`, the SDK's sketch on a layer
 of its own, a click selecting nothing meanwhile); the panel keeps the shape under its key, drawn on the map until it is cleared, drawn
 again or the panel is drawn afresh, and puts its words at `/inputs/drawn`, which the Draw shows. Run sends `drawn` with the choices, and
-the panel gives `MapSession.choose` the shape it holds (a geometry never passes through the data model). Typed text and the view at Run
-are not inputs yet.
+the panel gives `MapSession.choose` the shape it holds (a geometry never passes through the data model). A text the user types is one too:
+a query names the string field to look for it in, `typed: { field, match }` (contains, starts with, or is the whole value), and the session
+adds `UPPER(<field>) LIKE '%<TEXT>%'` to its own where, the text upper-cased, quotes doubled and a LIKE's wildcards escaped, so it is only
+ever a value (`MapResult.typed`). A TextBox keeps it at `/inputs/typed`, and Enter in it sends what Run does. The view and the selection
+at Run are not inputs yet.
 Where a new panel goes without `at` is decided by the Host from its content, on the layout (`placedNew`, `ui/workspace.ts`): one with a table goes below the map
 (shrunk to its content when that is short), others to the right. The next on the same edge splits the largest panel there (stacked down the side, side by
 side below) while both halves keep a quarter of the workspace; past that it becomes a tab beside the panel last placed.
