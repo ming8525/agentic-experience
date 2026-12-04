@@ -1397,6 +1397,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (areas) {
         const areaLayer = areas.layer;
         const ofRow = new Map<Row, RowCondition>();
+        port.loadShapes(areaLayer.id, areas.rows.map((area) => area[areaLayer.objectIdField]).filter((id): id is number => typeof id === "number"));
         const perArea = await eachLimited(areas.rows, async (area) => {
           const objectId = area[areaLayer.objectIdField];
           if (typeof objectId !== "number") return [];

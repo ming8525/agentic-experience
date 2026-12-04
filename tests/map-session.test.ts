@@ -942,7 +942,7 @@ test("the top of each group is one query per group, written by the session, not 
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", top: { groupBy: ["st"] } }), /"top" needs "orderBy"/);
 });
 
-test("a statistic per area is one query per area feature, labelled, and sorted by the session; a row's ref is its area", async () => {
+test("a statistic per area is one query per area feature, their shapes fetched together, labelled, and sorted by the session; a row's ref is its area", async () => {
   const { map, session, produced, call } = usa();
   map.counts["1=1"] = 2;
   map.rows = [
@@ -958,6 +958,7 @@ test("a statistic per area is one query per area feature, labelled, and sorted b
   });
 
   const [, ...perArea] = map.queries();
+  assert.deepEqual(map.calls.find((entry) => entry.method === "loadShapes")?.args, ["states", [1, 2]], "the areas' shapes in one request");
   assert.deepEqual(perArea.map((query) => query.spatial), [
     { source: { layerId: "states", objectIds: [1] }, relation: "intersects" },
     { source: { layerId: "states", objectIds: [2] }, relation: "intersects" },

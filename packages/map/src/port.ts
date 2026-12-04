@@ -183,6 +183,11 @@ export interface MapPort {
   /** Attribute rows; a feature row always carries the layer's object id field. */
   query(layerId: string, query: PortQuery): Promise<readonly Row[]>;
   count(layerId: string, where: string, spatial?: SpatialCondition): Promise<number>;
+  /**
+   * Fetches these features' shapes in one request, for the spatial sources about to name them one each
+   * (`{ layerId, objectIds: [id] }`); a shape it does not bring is fetched on its own when named.
+   */
+  loadShapes(layerId: string, objectIds: readonly number[]): void;
   /** Sets or clears (null) what the layer draws, within its scope: a where clause and a place. */
   setFilter(layerId: string, filter: Condition | null): Promise<void>;
   /** The filter this conversation set. The web map's own expression is the layer's scope, not a filter. */
