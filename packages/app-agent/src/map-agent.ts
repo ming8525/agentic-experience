@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspa
 import {
   EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, WATCH, checkPanelKey, checkPanelTitle, checkWatch, type Watch, type SavedSurface, type SurfaceData,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, checkSides, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, withPlaced, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
 import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSurface, type TurnLayout } from "./map-prompt.js";
@@ -76,21 +76,20 @@ export interface Placement {
 /** Where a panel goes, as `place.at` and `arrangePanels` take it. */
 const AT_PARAMETER = {
   type: "object",
-  description: "Where the panel goes: {side, of, share?, pane?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
+  description: "Where the panel goes: {side, of, share?, pane?, collapsed?} splits the map or an open panel (of: \"map\" or its key) and puts the panel"
     + ` on that side of it, taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new dock with pane: true; {tabWith} adds it`
-    + " as a tab beside an open panel, in its dock when it is in one; {edge} puts it in the sidebar on that side of the app, full"
-    + " height, made if there is none, and shows it there, the sidebar collapsed to its rail with collapsed: true, expanded with false,"
-    + ` else as it is; {controller} puts it in the launcher at that place on the map. With pane: ${NEW_PANE}`
-    + " place puts one panel, so it starts a dock only with tabWith; arrangePanels moves several in one call. A dock and a sidebar"
-    + " never share a side of the map.",
+    + " as a tab beside an open panel, in its dock when it is in one; {edge} puts it in the dock at that edge of the app, full"
+    + ` height, made if there is none, and shows it there; {controller} puts it in the launcher at that place on the map. ${NEW_PANE}`
+    + " A panel already in a dock given that dock again (its edge, or tabWith one beside it) stays there, shown, the dock opening as"
+    + " collapsed says. arrangePanels moves several in one call.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string", description: "\"map\", or the key of an open panel." },
     share: { type: "integer", minimum: MIN_SHARE, maximum: MAX_SHARE },
     pane: { type: "boolean", enum: [true], description: "With side and of: start a dock there, which the others given the same at in this call join; with tabWith: make that panel's group a dock." },
     tabWith: { type: "string", description: "The key of an open panel, never \"map\": a tab beside it, in its dock when it is in one. To sit beside the map, give {side, of: \"map\"}." },
-    edge: { type: "string", enum: [...EDGE_SIDES], description: "A side of the app: in the sidebar there, made if there is none." },
-    collapsed: { type: "boolean", description: "With edge: collapse the sidebar to its icon rail (true) or expand it (false); an open panel given its own edge again stays there." },
+    edge: { type: "string", enum: [...EDGE_SIDES], description: "A side of the app: in the dock there, full height, made if there is none." },
+    collapsed: { type: "boolean", description: "Into a dock (pane: true, edge, or tabWith a panel in one): fold the dock to its icon rail (true) or expand it (false)." },
     controller: { type: "string", enum: [...MAP_CORNERS], description: "A place on the map: in the launcher there, made if there is none." },
   },
   additionalProperties: false,
@@ -242,14 +241,7 @@ function openedOf(args: unknown, surfaces: readonly SavedSurface[]): SavedSurfac
 function atOf(args: unknown, key: string, layout: TurnLayout | undefined): { readonly at?: PanelAt } {
   const at = ((args as { place?: unknown } | null)?.place as { at?: unknown } | null | undefined)?.at;
   if (at === undefined || at === null || !layout) return {};
-  const checked = checkPanelAt(at, layout.current(), key, "place.at");
-  if ("side" in checked && checked.pane) {
-    throw new Error("place.at: this one would be alone in a new dock, and a dock holds two panels or more. Give {tabWith: <an open panel>, pane: true}"
-      + " to make that panel's group a dock with this one; or place it without pane, then give it and another the same {side, of, pane: true}"
-      + " at in one arrangePanels call; or leave pane out.");
-  }
-  checkSides(withPlaced(layout.current(), key, checked), "place.at");
-  return { at: checked };
+  return { at: checkPanelAt(at, layout.current(), key, "place.at") };
 }
 
 /** The placement a call asks for; throws what to fix when it is malformed. */
@@ -267,7 +259,7 @@ function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
     description: "Move or resize open workspace panels: a side of the map or of another panel, a new dock, a tab beside one or in its dock,"
-      + " a sidebar of the app (or collapse or expand one, giving a panel in it its own edge), a launcher on the map, or a width or height."
+      + " the dock at an edge of the app (or fold or expand a dock, giving a panel in it its own dock again), a launcher on the map, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
     func: async (args: unknown) => {

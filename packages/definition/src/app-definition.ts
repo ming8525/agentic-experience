@@ -44,10 +44,10 @@ export interface MapAppDefinition {
  * A workspace's arrangement, ours rather than a layout library's: the map once,
  * surfaces by key in tab groups (the first tab shown) or panes, and splits
  * between them, each part with its share of the split in percent; and, taking
- * no room, controllers on the map's corners. Outside them all, edge panes, one
- * on each side of the app at most, full height. The root is a split, or the
- * map alone with a controller or an edge pane: the map is always there and a
- * layout without a surface is no layout.
+ * no room, controllers on the map's corners. A pane at a side of the root row
+ * is at the app's edge, full height. The root is a split, or the map alone
+ * with a controller: the map is always there and a layout without a surface is
+ * no layout.
  *
  * Containers only arrange: what a surface is stays its data and Express.
  */
@@ -56,26 +56,21 @@ export interface LayoutMap {
   readonly map: true;
   /** Rows of icon buttons on the map's corners, each corner once: a click opens that panel over the map. */
   readonly controllers?: readonly LayoutController[];
-  /** The app's edge panes, each side once; held on the map as its controllers are, since the map is always there. */
-  readonly edges?: readonly LayoutEdgePane[];
   readonly share?: number;
 }
 /**
- * Panels sharing one area. A pane draws an icon rail beside it instead of tabs, and always shows one: `shown` when
- * the app opens. Which a user shows after that is theirs.
+ * Panels sharing one area. A pane, a dock to the author, draws an icon rail beside it instead of tabs, always shows one,
+ * and may hold one panel; it folds to its rail and back. `shown` and `collapsed` are how it opens; what a user's hand
+ * does to them after is theirs, never kept. One at a side of the whole grid is at the app's edge, full height.
  */
-export interface LayoutTabs { readonly tabs: readonly string[]; readonly pane?: { readonly shown: string }; readonly share?: number }
+export interface LayoutTabs { readonly tabs: readonly string[]; readonly pane?: DockOpening; readonly share?: number }
+/** How a dock opens: the panel it shows, and whether it is folded to its rail. */
+export interface DockOpening { readonly shown: string; readonly collapsed?: true }
 /** Which of its panels is open over the map is the user's, and not kept: each opens with the app, folded to its icon. */
 export interface LayoutController { readonly corner: MapCorner; readonly keys: readonly string[] }
 export const MAP_CORNERS = ["top-left", "top-right", "bottom-center", "bottom-left", "bottom-right"] as const;
 export type MapCorner = (typeof MAP_CORNERS)[number];
-/**
- * A pane on an edge of the app, full height, outside the map and the panels around it: on the left, the app's far left;
- * on the right, between them and the app's chat. Its icon rail shows one of its panels at a time, and folds the pane
- * to the rail's width and back. It may hold one panel. `shown` and `collapsed` are how it opens; what the user's hand
- * does to them after is theirs, never kept.
- */
-export interface LayoutEdgePane { readonly side: EdgeSide; readonly keys: readonly string[]; readonly shown: string; readonly collapsed?: true }
+/** The app's edges a dock may be put at, full height: the left of the whole grid, and its right, beside the chat. */
 export const EDGE_SIDES = ["left", "right"] as const;
 export type EdgeSide = (typeof EDGE_SIDES)[number];
 /** Parts side by side (`row`) or one above another (`column`); a part is never split the same way as its parent. */
@@ -155,9 +150,10 @@ export function distinctIcons(icons: readonly (SurfaceIcon | undefined)[], fallb
   });
 }
 
-/** How a dock (a pane in the grid) is made, as a schema and a refusal say it: a dock holds two panels or more. */
-export const NEW_PANE = "a dock holds two panels or more. To start one, give the same {side, of, share?, pane: true} at to two or more"
-  + " panels in one call; or give one {tabWith: an open panel, pane: true}, making that panel's group a dock with it.";
+/** How a dock (a pane in the grid) is made, as a schema says it. */
+export const NEW_PANE = "a dock holds one panel or more. To start one, give {side, of, share?, pane: true}, the same to each panel in one call"
+  + " that shares it; give {tabWith: an open panel, pane: true} to make that panel's group a dock with it; or give {edge} for the dock at"
+  + " that edge of the app, full height. With any of these, collapsed: true opens the dock folded to its icon rail, false expanded.";
 
 /** What a surface may be asked again on: its layers' filters, the map's view, the map's selection. */
 export type Watch = "layerFilter" | "view" | "selection";
@@ -351,9 +347,9 @@ export function checkWatch(value: unknown, at: string): Watch[] | undefined {
 /**
  * A layout as it will be saved: the map once, each key one of the app's
  * surfaces and in it once, every split of two parts or more whose shares are
- * whole percents adding up to 100; a pane showing one of its own keys,
- * controllers of at least one key, each on a corner of its own, and edge panes
- * of at least one key, one a side, each showing one of its own.
+ * whole percents adding up to 100; a pane showing one of its own keys, and
+ * controllers of at least one key, each on a corner of its own. One saved with
+ * edge panes, which are docks now, is refused.
  */
 export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): LayoutNode {
   let maps = 0;
@@ -382,22 +378,6 @@ export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): 
       return { corner: corner as MapCorner, keys: keysAt(controller["keys"], `${where}.keys`) };
     });
   };
-  const edgesAt = (value: unknown, at: string): LayoutEdgePane[] => {
-    if (!Array.isArray(value) || value.length === 0) throw new AppDefinitionError(`${at} must be a list of {side, keys, shown, collapsed?}, one a side.`);
-    const sides = new Set<string>();
-    return value.map((pane, index) => {
-      const where = `${at}[${index}]`;
-      if (!isRecord(pane) || Object.keys(pane).some((name) => !["side", "keys", "shown", "collapsed"].includes(name))) throw new AppDefinitionError(`${where} is not {side, keys, shown, collapsed?}.`);
-      const { side, shown, collapsed } = pane;
-      if (typeof side !== "string" || !(EDGE_SIDES as readonly string[]).includes(side)) throw new AppDefinitionError(`${where}.side must be one of ${EDGE_SIDES.join(", ")}.`);
-      if (sides.has(side)) throw new AppDefinitionError(`${at} has a sidebar on the ${side} more than once: one sidebar a side.`);
-      sides.add(side);
-      const keys = keysAt(pane["keys"], `${where}.keys`);
-      if (typeof shown !== "string" || !keys.includes(shown)) throw new AppDefinitionError(`${where}.shown must be one of its keys: ${keys.map((key) => `"${key}"`).join(", ")}.`);
-      if (collapsed !== undefined && collapsed !== true) throw new AppDefinitionError(`${where}.collapsed must be true, or left out for a sidebar that opens expanded.`);
-      return { side: side as EdgeSide, keys, shown, ...(collapsed ? { collapsed: true as const } : {}) };
-    });
-  };
   const check = (node: unknown, at: string, share: boolean): LayoutNode => {
     if (!isRecord(node)) throw new AppDefinitionError(`${at} is not a map, a tab group, a dock or a split.`);
     const { share: given, ...rest } = node;
@@ -405,24 +385,25 @@ export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): 
       throw new AppDefinitionError(share ? `${at}.share must be a whole percent of its split, from 1 to 99.` : `${at} is not in a split, so it has no share.`);
     }
     const shared = share ? { share: given as number } : {};
-    const { controllers, edges, ...mapRest } = rest;
+    const { controllers, ...mapRest } = rest;
+    if (mapRest["map"] === true && "edges" in mapRest) {
+      throw new AppDefinitionError(`${at}.edges: a sidebar is a dock now, at a side of the whole grid ({tabs, pane}); this app was saved before.`);
+    }
     if (mapRest["map"] === true && Object.keys(mapRest).length === 1) {
       maps++;
-      return {
-        map: true, ...(controllers === undefined ? {} : { controllers: controllersAt(controllers, `${at}.controllers`) }),
-        ...(edges === undefined ? {} : { edges: edgesAt(edges, `${at}.edges`) }), ...shared,
-      };
+      return { map: true, ...(controllers === undefined ? {} : { controllers: controllersAt(controllers, `${at}.controllers`) }), ...shared };
     }
     const { pane, ...tabsRest } = rest;
     if (Array.isArray(tabsRest["tabs"]) && Object.keys(tabsRest).length === 1) {
       if (tabsRest["tabs"].length === 0) throw new AppDefinitionError(`${at}.tabs is empty.`);
       const tabs = keysAt(tabsRest["tabs"], `${at}.tabs`);
       if (pane === undefined) return { tabs, ...shared };
-      const shown = isRecord(pane) && Object.keys(pane).length === 1 ? pane["shown"] : undefined;
-      if (typeof shown !== "string" || !tabs.includes(shown)) {
-        throw new AppDefinitionError(`${at}.pane must be {shown}, one of its tabs: ${tabs.map((key) => `"${key}"`).join(", ")}.`);
+      const { shown, collapsed, ...paneRest } = isRecord(pane) ? pane : { shown: undefined };
+      if (typeof shown !== "string" || !tabs.includes(shown) || Object.keys(paneRest).length > 0) {
+        throw new AppDefinitionError(`${at}.pane must be {shown, collapsed?}, shown one of its tabs: ${tabs.map((key) => `"${key}"`).join(", ")}.`);
       }
-      return { tabs, pane: { shown }, ...shared };
+      if (collapsed !== undefined && collapsed !== true) throw new AppDefinitionError(`${at}.pane.collapsed must be true, or left out for a dock that opens expanded.`);
+      return { tabs, pane: { shown, ...(collapsed ? { collapsed: true as const } : {}) }, ...shared };
     }
     const { split, parts } = rest;
     if ((split !== "row" && split !== "column") || !Array.isArray(parts) || Object.keys(rest).length !== 2) {
@@ -438,18 +419,10 @@ export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): 
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
   if (seen.size > MAX_OPEN_SURFACES) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
-  const lone = paneOfOne(layout);
-  if (lone) throw new AppDefinitionError(`layout has "${lone}" alone in a dock: ${NEW_PANE} Or put an open one with it ({tabWith: "${lone}"}), or leave pane out.`);
-  if (!("split" in layout) && !("map" in layout && (layout.controllers || layout.edges))) {
-    throw new AppDefinitionError("layout must set out at least one surface: split from the map, in a launcher on it, or in a sidebar.");
+  if (!("split" in layout) && !("map" in layout && layout.controllers)) {
+    throw new AppDefinitionError("layout must set out at least one surface: split from the map, or in a launcher on it.");
   }
   return layout;
-}
-
-/** The key alone in a pane, if a pane holds only one. */
-function paneOfOne(node: LayoutNode): string | undefined {
-  if ("tabs" in node) return node.pane && node.tabs.length < 2 ? node.tabs[0] : undefined;
-  return "split" in node ? node.parts.map(paneOfOne).find(Boolean) : undefined;
 }
 
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */

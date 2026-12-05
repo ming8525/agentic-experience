@@ -20,7 +20,7 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { checkStarters, MAX_OPEN_SURFACES, tooManyOpen, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
-import { checkPanelAt, checkPanes, describeLayout, placeOf, sharedPaneAt, surfaceAdded, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, placeOf, sharedPaneAt, surfaceAdded, withPanel } from "@agentic-workspace/definition/layout.js";
 
 export const PROPOSE_PLAN_TOOL = "proposePlan";
 export const BUILD_PLAN_ACTION = "buildPlan";
@@ -175,7 +175,6 @@ export function checkPlan(args: unknown, id: string, mapId: string, reads: reado
     names.push(own);
     return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}), basis: rests };
   });
-  checkPanes(laid.layout, "The plan's layout");
   return {
     id, mapId, intent: intent.trim(), starters: questions, layout: describeLayout(laid.layout, quoted),
     surfaces: planned.map((surface) => ({ ...surface, where: placeOf(laid.layout, surface.name, quoted) })),

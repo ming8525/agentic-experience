@@ -18,10 +18,10 @@
  * where its layout says. A turn's model moves open ones (`arrange`).
  */
 
-import type { EdgeSide, LayoutNode, Surface, Watch, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, Surface, Watch, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, checkPanes, sharedPaneAt, describeContainers, describeLayout, edgeOf, edgesOf, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
-  resizedPanel, sameLayout, withEdgeState, withNewPanel, withPanel, type PanelAt, type PanelSize,
+  checkPanelAt, checkPanelSize, sharedPaneAt, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
+  resizedPanel, sameLayout, withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
@@ -86,8 +86,6 @@ export interface WorkspaceState<S> {
   readonly closed: readonly ClosedPanel[];
   /** Where the open panels sit around the map, each once; none while only the map is out. */
   readonly layout?: LayoutNode;
-  /** Edge panes the user's hand collapsed or expanded in this conversation, until a turn's model places into or opens them. */
-  readonly folded?: readonly EdgeSide[];
   /**
    * How `layout` is drawn, when the workspace has too little room for it and neighbouring panels share a tab group
    * there (`fittedLayout`); none when it is drawn as it is. Only what is drawn: `layout` is kept, and drawn as it is
@@ -120,13 +118,8 @@ export interface Workspace<S> {
   arranged(layout: LayoutNode | undefined, by: "hand" | "page", dragged?: readonly string[]): void;
   /** How the layout is drawn: folded for lack of room, or `undefined` once it is drawn as it is. */
   drew(layout: LayoutNode | undefined): void;
-  /** Brings an open panel forward, as placing it again would: in an edge pane, shown there and expanded. */
+  /** Brings an open panel forward, as placing it again would: in a dock, shown there and expanded. */
   show(key: string): void;
-  /**
-   * The user's hand on an edge pane's rail: another panel shown, the pane expanded to show it; or the pane collapsed or
-   * expanded. What it collapses or expands is told to the next turn.
-   */
-  edge(side: EdgeSide, change: { readonly shown?: string; readonly collapsed?: boolean }): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
   refreshed(key: string, changes: Pick<Panel<S>, "shows" | "note">): void;
   close(key: string): void;
@@ -151,15 +144,6 @@ function placedAt(state: WorkspaceState<unknown>, key: string, edge: Panel<unkno
   return (usable && withPanel(state.layout, key, usable)) ?? placedNew(state.layout, key, edge, others, focused);
 }
 
-/** The sides a turn's model has now placed into or opened, no longer as the user's hand left them. */
-function unfolded(folded: readonly EdgeSide[] | undefined, sides: readonly (EdgeSide | undefined)[]): { readonly folded?: readonly EdgeSide[] } {
-  const left = (folded ?? []).filter((side) => !sides.includes(side));
-  return left.length ? { folded: left } : {};
-}
-
-/** The edge side an at names, if it names one. */
-const edgeAt = (at: unknown): EdgeSide | undefined => (at && typeof at === "object" && "edge" in at ? (at as { edge: EdgeSide }).edge : undefined);
-
 export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
   let state: WorkspaceState<S> = { panels: [], closed: [] };
   /** The panel last brought forward, while it is open: a new panel goes beside it. */
@@ -179,8 +163,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
   /** The layout keeping only what is still open. */
   const without = (keys: readonly string[]) => {
     const layout = normalLayout(state.layout, (key) => !keys.includes(key));
-    const sides = edgesOf(layout).map((pane) => pane.side);
-    return { ...(layout ? { layout } : {}), ...unfolded(state.folded?.filter((side) => sides.includes(side)), []) };
+    return layout ? { layout } : {};
   };
 
   return {
@@ -200,12 +183,8 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       const { byHand: _, ...own } = given;
       const panel: Panel<S> = before?.byHand !== undefined && !at ? { ...own, byHand: before.byHand } : own;
       const panels = before ? state.panels.map((each) => (each === before ? panel : each)) : [...state.panels, panel];
-      const placed = placedAt(state, panel.key, panel.edge, at, focused);
-      // Placed again where it is, in an edge pane, it is the one the pane shows.
-      const held = edgeOf(placed, panel.key);
-      const layout = held && !at ? withEdgeState(placed, held.side, { shown: panel.key }) : placed;
+      const layout = placedAt(state, panel.key, panel.edge, at, focused);
       update({
-        ...unfolded(state.folded, [edgeAt(at)]),
         panels,
         closed: state.closed.filter((each) => each.key !== panel.key),
         ...(layout ? { layout } : {}),
@@ -239,14 +218,12 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         }
         next = at === undefined ? resizedPanel(next, panel, checkPanelSize(width, height, where)) : movedPanel(next, panel, sharedPaneAt(panes, checkPanelAt(at, next, panel, `${where}.at`), panel, next));
       });
-      checkPanes(next, "The arrangement");
       // What the model moved is no longer where the user's hand put it.
       const asked = moves.map((move) => (move as { panel: string }).panel);
       const panels = state.panels.map((each) => (each.byHand !== undefined && asked.includes(each.key) ? unmarked(each) : each));
-      const folded = unfolded(state.folded, moves.map((move) => edgeAt((move as { at?: unknown }).at)));
-      if (!sameLayout(next, state.layout) || panels.some((each, index) => each !== state.panels[index]) || (folded.folded?.length ?? 0) !== (state.folded?.length ?? 0)) {
-        const { folded: _, ...rest } = state;
-        update({ ...rest, ...folded, ...(next ? { layout: next } : {}), panels });
+      if (!sameLayout(next, state.layout) || panels.some((each, index) => each !== state.panels[index])) {
+        const { layout: _, ...rest } = state;
+        update({ ...rest, ...(next ? { layout: next } : {}), panels });
       }
       return state.layout;
     },
@@ -273,19 +250,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     },
     show(key) {
       if (!state.panels.some((each) => each.key === key)) return;
-      const held = edgeOf(state.layout, key);
-      const layout = held ? withEdgeState(state.layout, held.side, { shown: key, collapsed: false }) : state.layout;
-      const { folded: _, layout: __, ...rest } = state;
-      update({ ...rest, ...unfolded(state.folded, [held?.side]), ...(layout ? { layout } : {}) }, { key, shown: true });
-    },
-    edge(side, change) {
-      const pane = edgesOf(state.layout).find((each) => each.side === side);
-      if (!pane) return;
-      const layout = withEdgeState(state.layout, side, change.shown === undefined ? change : { ...change, collapsed: change.collapsed ?? false });
-      const turned = (pane.collapsed === true) !== (edgesOf(layout).find((each) => each.side === side)?.collapsed === true);
-      const folded = turned ? [...new Set([...state.folded ?? [], side])] : state.folded ?? [];
-      const { folded: _, layout: __, ...rest } = state;
-      update({ ...rest, ...(folded.length ? { folded } : {}), ...(layout ? { layout } : {}) });
+      update(state, { key, shown: true });
     },
     refreshed(key, changes) {
       if (!state.panels.some((each) => each.key === key)) return;
@@ -354,9 +319,6 @@ export function describeWorkspace(state: WorkspaceState<unknown>, layerOf: (resu
       : []),
     ...(byHand.length
       ? [`Put where they are by the user's hand: ${byHand.map((panel) => `"${panel.key}"`).join(", ")}.`]
-      : []),
-    ...(state.folded?.length
-      ? [`Collapsed or expanded by the user's hand, as the arrangement says: the ${state.folded.join(" and ")} sidebar${state.folded.length > 1 ? "s" : ""}.`]
       : []),
     ...(state.closed.length
       ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]
