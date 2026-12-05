@@ -61,7 +61,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
-  checkPanelAt, checkPanelSize, checkSides, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept, withPlaced,
+  checkPanelAt, checkPanelSize, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept,
   NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
@@ -102,12 +102,11 @@ const SURFACE_ENTRY = {
 /** Where a surface goes around the map, as `draftSurface` and `arrangeSurfaces` take it. */
 const AT_SCHEMA = {
   type: "object",
-  description: "{side, of, share?, pane?} splits the map or a surface that opens with the app (of: \"map\" or its key) and puts this one on that side,"
+  description: "{side, of, share?, pane?, collapsed?} splits the map or a surface that opens with the app (of: \"map\" or its key) and puts this one on that side,"
     + ` taking share percent of it (${MIN_SHARE}–${MAX_SHARE}), in a new dock with pane: true; {tabWith} adds it as a tab beside one, in its dock`
-    + " when it is in one; {edge} puts it in the sidebar on that side of the app, full height, made if there is none, and"
-    + " shows it there, the sidebar opening collapsed to its rail with collapsed: true, expanded with false, else as it was (expanded"
-    + ` when new); {controller} puts it in the launcher at that place on the map, made if there is none. With pane: ${NEW_PANE.replaceAll("panel", "surface")}`
-    + " Surfaces given the same new-dock at in one call share that one dock. A dock and a sidebar never share a side of the map.",
+    + " when it is in one; {edge} puts it in the dock at that edge of the app, full height, made if there is none, and"
+    + ` shows it there; {controller} puts it in the launcher at that place on the map, made if there is none. ${NEW_PANE.replaceAll("panel", "surface")}`
+    + " Surfaces given the same new-dock at in one call share that one dock.",
   properties: {
     side: { type: "string", enum: ["left", "right", "top", "bottom"] },
     of: { type: "string" },
@@ -115,7 +114,7 @@ const AT_SCHEMA = {
     pane: { type: "boolean", enum: [true] },
     tabWith: { type: "string", description: "A surface, never \"map\": a tab beside it, in its dock when it is in one. To sit beside the map, give {side, of: \"map\"}." },
     edge: { type: "string", enum: [...EDGE_SIDES] },
-    collapsed: { type: "boolean", description: "With edge: whether the sidebar opens collapsed to its icon rail." },
+    collapsed: { type: "boolean", description: "Into a dock (pane: true, edge, or tabWith a surface in one): whether the dock opens folded to its icon rail." },
     controller: { type: "string", enum: [...MAP_CORNERS] },
   },
   additionalProperties: false,
@@ -414,26 +413,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         // Its shape is checked now, as if by the map; where it goes, once the named one is written.
         if (field === "of") checkPanelAt({ ...given, of: "map" }, draft.get().layout, key, where);
         else if (given["pane"] !== undefined && given["pane"] !== true) throw new Error(`${where}.pane must be true, to make the group a dock, or left out.`);
-        else if (Object.keys(given).some((name) => name !== "tabWith" && name !== "pane")) throw new Error(`${where}: give one of {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
+        else if (given["collapsed"] !== undefined && typeof given["collapsed"] !== "boolean") throw new Error(`${where}.collapsed must be true or false, or left out.`);
+        else if (Object.keys(given).some((name) => !["tabWith", "pane", "collapsed"].includes(name))) throw new Error(`${where}: give one of {side, of, share?, pane?, collapsed?}, {tabWith, pane?, collapsed?}, {edge, collapsed?} or {controller}.`);
         byName[index] = { index: target, field, at: given };
         return undefined;
       });
-      // A new pane holds two surfaces or more: one asked into a new pane needs another asked with the same at, or placed by its name.
-      const alone = asked.findIndex((_, index) => newPane(index) !== undefined
-        && asked.filter((__, other) => newPane(other) === newPane(index)).length < 2 && !byName.some((each) => each?.index === index));
-      if (alone >= 0) {
-        throw new Error(`surfaces[${alone}].at starts a dock no other surface in this call joins: ${NEW_PANE.replaceAll("panel", "surface")}`
-          + " Or leave pane out.");
-      }
-      // Where the places asked put them, before any is made: a dock and a sidebar never share a side.
-      let placed = draft.get().layout;
-      const joined = new Map<string, string>();
-      asked.forEach(({ key, name }, index) => {
-        const at = places[index];
-        const own = key ?? name ?? `surfaces[${index}]`;
-        if (at) placed = withPlaced(placed, own, sharedPaneAt(joined, at, own, placed));
-      });
-      checkSides(placed, "The layout these places make");
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       reportRefusal({ conversation: "builder", agent: "builder", tool, reason });
@@ -905,7 +889,6 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         layout = open.includes(key) ? movedPanel(layout, key, place) : surfacePutBack({ surfaces, layout }, key, { ...PLACING, at: place });
       }
     });
-    checkSides(layout, "The arrangement");
     return layout && checkLayout(layout, surfaces);
   }
 

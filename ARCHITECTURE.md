@@ -111,27 +111,24 @@ hand's, and what it leaves, folds included, is the layout. A panel is a size con
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
 height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
 
-Three containers only arrange, so a surface stays data and Express. To the author and every model they are a dock, a sidebar and a launcher; the code
-and the saved format call them a pane, an edge pane and a controller. A pane (`{tabs, pane: {shown}}`) is a tab group drawn with no tabs: dockview draws its group
+Two containers only arrange, so a surface stays data and Express. To the author and every model they are a dock and a launcher; the code
+and the saved format call them a pane and a controller. A pane (`{tabs, pane: {shown, collapsed?}}`) is a tab group drawn with no tabs: dockview draws its group
 headerless, and each of its panels draws the pane's icon rail on its side away from the map (`mapSideOf`), so it always shows one; a click on the icon
 shown collapses it to its rail by the user's hand, read back at the size it had, so never saved (`Folds`, `Workspace.tsx`); it folds like a tab group, a pane still, and its rail
-adds to its least width (`PANE_RAIL`). A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
+adds to its least width (`PANE_RAIL`). It may hold one panel. `shown` and `collapsed` are how it opens: set out anew, the page folds the panes that open
+collapsed, or that the user's hand left folded in this conversation until a turn says again how they open, and a layout read back keeps each pane's
+`collapsed` (`withDockOpenings`). The map's group takes the room a split gains or loses first (its dockview priority, set in `holdMap`), so a folded pane
+gives its room to the map wherever it is. A pane at a side of the root row is at the app's edge, full height (`edgeDockOf`): `{edge, collapsed?}` places
+into it, made as the outermost part on that side if there is none (`withPanel`), or, for a panel already there, shows it and opens the pane as asked
+(`movedPanel`), as `{tabWith}` of its own pane does. An app saved with sidebars (`edges`), which this replaced, is refused. A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
 map's own panel draws its icons on that corner and the one panel open over the map. Its surfaces open with the app, folded; which one is open, like which
 panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
 workspace (`withOffGrid`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
 has no size. Every `at` (`place.at`, `arrangePanels`, `draftSurface`, `arrangeSurfaces`) also takes `pane: true` with a side, to
 start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
 pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: corner}`, made on that corner if there is none; a move
-out is any other `at`. `checkPanelAt` names the open panels, the panes and the corners when it refuses; both agents are told what each
-place is (`CONTAINER_USES`), with no order among them: which fits is theirs to choose for each app. A pane holds two panels or more, which is enforced: a write or move leaving one
-alone is refused (`checkLayout`, `checkPanes`), and a close that leaves one turns it back into a plain panel. An edge pane
-(`edges: [{side, keys, shown, collapsed?}]` on the map node, like the controllers) is outside the grid, full height: the page draws the left one before
-dockview's element and the right one after it, so it sits between the map with its panels and the chat, at the screen's edge when there is no chat. It may hold one panel, one
-a side; its rail shows one panel at a time and collapses it to the rail's width. `{edge, collapsed?}` places into it, or, for a panel already there, shows it
-and opens the pane as asked (`movedPanel`); how it opens is saved. The user's hand on the rail goes to the workspace (`Workspace.edge`), never to the app's
-layout, and a turn is told which panes the hand collapsed or expanded (`WorkspaceState.folded`) until the model places into them. A pane and an edge pane
-never share a side of the map, as two rails there read as one (`checkSides`, run with `checkPanes` and on every placement); it is not a check of a stored
-app, which loads as saved. A panel's icon is its saved surface's, from the Host's set (`SURFACE_ICONS`, drawn from `SURFACE_ICON_PATHS`), or the Host's pick from what it draws.
+out is any other `at`; into a pane, `collapsed` says how it opens. `checkPanelAt` names the open panels, the panes, the app's edges and the corners when it
+refuses; both agents are told what each place is (`CONTAINER_USES`), with no order among them: which fits is theirs to choose for each app. A panel's icon is its saved surface's, from the Host's set (`SURFACE_ICONS`, drawn from `SURFACE_ICON_PATHS`), or the Host's pick from what it draws.
 Surfaces (`definition/app-definition.ts`, `app-agent/surface-kernel.ts`): a chat answer, a workspace panel and a saved surface are one `Surface`, how it
 is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, r1…rn in order), its Express (`ui`), what it is asked again
 on (`watch`: `"layerFilter"`, `"view"`, `"selection"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it

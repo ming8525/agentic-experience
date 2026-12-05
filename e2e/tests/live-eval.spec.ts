@@ -258,16 +258,16 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
-  // The grid's panels: in the workspace's frame, in no edge pane or controller. Dockview draws the grid with classes of
-  // its own, and none of ours on its root.
-  const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.edge-pane *, .map-controller *)";
+  // The grid's panels: in the workspace's frame, in no controller. Dockview draws the grid with classes of its own, and
+  // none of ours on its root.
+  const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.map-controller *)";
   progress.step = "wait for the surfaces to be made";
   // Design draws the map first and the surfaces once it has loaded, and says it is making them only once it has mounted:
-  // so the surfaces the draft lists are waited for, each drawn somewhere (a pane and an edge pane show one at a time, by
-  // their rails), set on demand, or said not to open.
+  // so the surfaces the draft lists are waited for, each drawn somewhere (a dock shows one at a time, by its rail), set
+  // on demand, or said not to open.
   const placed = () => page.locator([
     `.builder-preview ${GRID}:not(.workspace-pane *)`,
-    ".builder-preview .workspace-pane-rail button", ".builder-preview .edge-pane-rail button", ".builder-preview .map-controller-icons button",
+    ".builder-preview .workspace-pane-rail button", ".builder-preview .map-controller-icons button",
   ].join(", ")).count();
   await expect(async () => {
     expect(await builder.getByText("Making the surfaces…").count()).toBe(0);
@@ -296,30 +296,19 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   // The grid's panels: those dockview draws around the map, plain or in a grid pane.
   const grid = await drawn(pane, GRID);
   const inGridPanes = await pane.locator(".workspace-pane .workspace-panel[data-panel]").count();
-  // Edge panes as they open: the side, how many surfaces, collapsed or expanded. Each member is shown in turn to read what
-  // it draws, then the pane is left as it opened: in Design the hand changes nothing saved.
-  const edgePanes = pane.locator(".edge-pane");
+  // Docks at the app's edges as they open, by where each is drawn: the side, how many surfaces, collapsed or expanded.
+  // Their panels are the grid's, read above.
+  const frameBox = (await pane.locator(".workspace-frame").boundingBox())!;
+  const docks = pane.locator(".workspace-pane").filter({ visible: true });
+  const edgeDocks: { side: string; dock: ReturnType<Page["locator"]> }[] = [];
+  for (const dock of await docks.all()) {
+    const at = (await dock.boundingBox())!;
+    const side = Math.abs(at.x - frameBox.x) < 2 ? "left" : Math.abs(at.x + at.width - frameBox.x - frameBox.width) < 2 ? "right" : undefined;
+    if (side && Math.abs(at.height - frameBox.height) < 2) edgeDocks.push({ side, dock });
+  }
   const edges: { side: string; surfaces: number; collapsed: boolean; panels: Drawn[] }[] = [];
-  for (const edge of await edgePanes.all()) {
-    const side = (await edge.getAttribute("data-side"))!;
-    const collapsed = (await edge.getAttribute("data-collapsed")) !== null;
-    const icons = edge.locator(".edge-pane-rail button");
-    const shownAt = await icons.evaluateAll((buttons) => buttons.findIndex((button) => button.getAttribute("aria-current") === "true"));
-    const panels: Drawn[] = [];
-    const expanded = async () => (await edge.getAttribute("data-collapsed")) === null;
-    for (let index = 0; index < await icons.count(); index += 1) {
-      // Another icon shows that one, expanding the pane; the one shown expands it when collapsed.
-      if (await icons.nth(index).getAttribute("aria-current") !== "true" || !await expanded()) await icons.nth(index).click();
-      await expect(edge.locator(".workspace-panel[data-panel]")).toHaveCount(1);
-      // Read once the member shown is the one clicked, not the one before it.
-      const before = panels.at(-1)?.key;
-      if (before !== undefined) await expect(edge.locator(".workspace-panel[data-panel]")).not.toHaveAttribute("data-panel", before);
-      panels.push(...await drawn(edge));
-    }
-    // Back as it opened: showing what it showed, collapsed if it was.
-    if (await icons.nth(shownAt).getAttribute("aria-current") !== "true") await icons.nth(shownAt).click();
-    if (collapsed) await icons.nth(shownAt).click();
-    edges.push({ side, surfaces: await icons.count(), collapsed, panels });
+  for (const { side, dock } of edgeDocks) {
+    edges.push({ side, surfaces: await dock.locator(".workspace-pane-rail button").count(), collapsed: (await dock.getAttribute("data-collapsed")) !== null, panels: [] });
   }
   // Controllers by their place, each surface opened in turn to read what it draws, then folded.
   const controllers: { position: string; surfaces: number; panels: Drawn[] }[] = [];
@@ -351,15 +340,15 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   const mainKeys = panels.filter(main).map((each) => each.key);
   const inControllers = controllers.flatMap((controller) => controller.panels.map((each) => each.key));
   const mainAllInControllers = mainKeys.length > 0 && mainKeys.every((key) => inControllers.includes(key));
-  // The map's share of the workspace's width as it opens, and with every edge pane expanded, then collapsed.
+  // The map's share of the workspace's width as it opens, and with every dock at an edge expanded, then collapsed.
   const box = async (selector: string) => (await pane.locator(selector).first().boundingBox()) ?? { width: 0, height: 0 };
   const shares = async () => {
     const [frame, mapBox] = [await box(".workspace-frame"), await box(".workspace-map")];
     return { width: frame.width ? Math.round((100 * mapBox.width) / frame.width) : 100, height: frame.height ? Math.round((100 * mapBox.height) / frame.height) : 100 };
   };
   const setEdges = async (collapsed: boolean) => {
-    for (const edge of await edgePanes.all()) {
-      if (((await edge.getAttribute("data-collapsed")) !== null) !== collapsed) await edge.locator('.edge-pane-rail button[aria-current="true"]').click();
+    for (const { dock } of edgeDocks) {
+      if (((await dock.getAttribute("data-collapsed")) !== null) !== collapsed) await dock.locator('.workspace-pane-rail button[aria-current="true"]').click();
     }
     await page.waitForTimeout(300);
   };
@@ -369,9 +358,8 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   if (edges.length > 0) {
     await setEdges(false); expandedShare = (await shares()).width;
     await setEdges(true); collapsedShare = (await shares()).width;
-    for (const edge of edges) {
-      const element = pane.locator(`.edge-pane[data-side="${edge.side}"]`);
-      if (!edge.collapsed) await element.locator('.edge-pane-rail button[aria-current="true"]').click();
+    for (const [index, edge] of edges.entries()) {
+      if (!edge.collapsed) await edgeDocks[index]!.dock.locator('.workspace-pane-rail button[aria-current="true"]').click();
     }
   }
   const rows = await surfaceRows();

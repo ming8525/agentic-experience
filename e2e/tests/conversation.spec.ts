@@ -1249,7 +1249,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(shownPanes.locator(".workspace-panel canvas, .workspace-panel svg").first()).toBeVisible();
   // A pane only arranges: it has no close.
   await expect(shownPanes.getByRole("button", { name: /^Close / })).toHaveCount(0);
-  // Right of the map, its rail is on its outer side, away from the map, as a sidebar's is.
+  // Right of the map, its rail is on its outer side, away from the map.
   expect((await rail.boundingBox())!.x).toBeGreaterThan((await shownPanes.boundingBox())!.x);
   const labels = (buttons: ReturnType<Page["locator"]>) => buttons.evaluateAll((each) => each.map((button) => button.getAttribute("aria-label")));
   expect(await labels(rail.getByRole("button"))).toEqual(["Cases by type", "Collapse Chart of types", "Type count"]);
@@ -1344,7 +1344,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
 });
 
-test("edge panes run the app's full height, the left at its far left and the right between the map and the chat; a rail click collapses, expands or switches a pane; a bottom-center controller opens above its icons, clear of the map's own controls and the panes", async ({ page }, testInfo) => {
+test("docks at the app's edges run its full height, the left at its far left and the right between the map and the chat, drawn and dragged as any dock; one saved folded opens folded; a rail click collapses, expands or switches a dock; a bottom-center controller opens above its icons, clear of the map's own controls and the docks", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/edges";
   const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
@@ -1356,48 +1356,55 @@ test("edge panes run the app's full height, the left at its far left and the rig
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       id: "edges", savedAt: new Date().toISOString(), version: 1,
       definition: { title: "Edges", intent: "Help residents follow cases.", map, surfaces,
-        layout: { map: true, controllers: [{ corner: "bottom-center", keys: ["where"] }], edges: [
-          { side: "left", keys: ["types", "fewest"], shown: "types" }, { side: "right", keys: ["top"], shown: "top" },
+        layout: { split: "row", parts: [
+          { tabs: ["types", "fewest"], pane: { shown: "types" }, share: 25 },
+          { map: true, controllers: [{ corner: "bottom-center", keys: ["where"] }], share: 50 },
+          { tabs: ["top"], pane: { shown: "top", collapsed: true }, share: 25 },
         ] } },
     }));
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?app=edges");
 
-  const left = page.getByRole("complementary", { name: "Left sidebar" });
-  const right = page.getByRole("complementary", { name: "Right sidebar" });
+  const dock = (name: RegExp) => page.locator(".workspace-pane").filter({ visible: true }).filter({ has: page.getByRole("button", { name }) });
+  const left = dock(/Cases by type|Fewest types/);
+  const right = dock(/Top types/);
   await expect(left.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
-  await expect(right.locator('.workspace-panel[data-panel="top"]'), "a pane of one").toContainText("BATTERY");
   const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
+  // Saved folded, the right dock of one opens as its rail; a click on its icon expands it.
+  await expect(right.getByRole("button", { name: "Expand Top types" })).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => (await box(right)).width).toBeLessThan(50);
+  await right.getByRole("button", { name: "Expand Top types" }).click();
+  await expect(right.locator('.workspace-panel[data-panel="top"]'), "a dock of one").toContainText("BATTERY");
   const [body, chat, map] = [await box(page.locator(".map-app-body")), await box(page.locator(".map-app-chat")), await box(page.locator(".workspace-map"))];
-  // The left pane at the app's far left, full height; the right one between the map and the chat, never past it.
+  // The left dock at the app's far left, full height; the right one between the map and the chat, never past it.
   const [leftBox, rightBox] = [await box(left), await box(right)];
-  expect(leftBox.x).toBe(body.x);
+  expect(leftBox.x).toBeCloseTo(body.x, 0);
   expect(leftBox.height).toBeCloseTo(body.height, 0);
   expect(map.x).toBeGreaterThanOrEqual(leftBox.x + leftBox.width - 1);
   expect(rightBox.x).toBeGreaterThanOrEqual(map.x + map.width - 1);
   expect(rightBox.x + rightBox.width).toBeLessThanOrEqual(chat.x + 1);
   expect(rightBox.height).toBeCloseTo(body.height, 0);
   await page.screenshot({ path: testInfo.outputPath("edges-1440x900.png") });
+  // Dragged by its edge, as any dock is, it is wider and the map narrower.
+  await page.mouse.move(leftBox.x + leftBox.width + 1, leftBox.y + leftBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(leftBox.x + leftBox.width + 81, leftBox.y + leftBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await box(left)).width).toBeGreaterThan(leftBox.width + 60);
 
-  // A click on the shown panel's icon collapses the pane to its rail, and the map takes the room; again, it expands.
-  const rail = left.getByRole("navigation", { name: "Left sidebar panels" });
-  await rail.getByRole("button", { name: "Collapse Cases by type" }).click();
-  await expect(left.locator(".workspace-panel")).toHaveCount(0);
-  expect((await box(left)).width).toBeLessThanOrEqual(44);
-  await expect.poll(async () => (await box(page.locator(".workspace-map"))).width).toBeGreaterThan(map.width + 100);
-  await rail.getByRole("button", { name: "Expand Cases by type" }).click();
+  // A click on the shown panel's icon collapses the dock to its rail, and the map takes the room; again, it expands.
+  const wide = (await box(page.locator(".workspace-map"))).width;
+  await left.getByRole("button", { name: "Collapse Cases by type" }).click();
+  await expect.poll(async () => (await box(left)).width).toBeLessThan(50);
+  await expect.poll(async () => (await box(page.locator(".workspace-map"))).width).toBeGreaterThan(wide + 100);
+  await left.getByRole("button", { name: "Expand Cases by type" }).click();
   await expect(left.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
   // A click on another icon shows that one instead.
-  await rail.getByRole("button", { name: "Fewest types" }).click();
+  await left.getByRole("button", { name: "Fewest types" }).click();
   await expect(left.getByRole("region", { name: "Fewest types" })).toBeVisible();
   await expect(left.locator('.workspace-panel[data-panel="fewest"]')).toContainText("ROBBERY");
-  await expect(left.locator('.workspace-panel[data-panel="types"]')).toHaveCount(0);
   await expect(left.getByRole("button", { name: /^Close / })).toHaveCount(0);
-  // Collapsed from a switched panel, it expands on any icon, showing that one.
-  await left.getByRole("button", { name: "Collapse the left sidebar" }).click();
-  await rail.getByRole("button", { name: "Cases by type" }).click();
-  await expect(left.locator('.workspace-panel[data-panel="types"]')).toBeVisible();
 
   // The bottom-center controller: its icons centred at the map's foot, its panel opening above them.
   const controller = page.getByRole("toolbar", { name: "Launcher, bottom center" });
@@ -1423,10 +1430,10 @@ test("edge panes run the app's full height, the left at its far left and the rig
     expect(overlaps(bar, control), "the controller clear of the map's own controls").toBe(false);
   }
   for (const pane of [await box(left), await box(right)]) {
-    expect(overlaps(bar, pane) || overlaps(opened, pane), "the controller clear of the edge panes").toBe(false);
+    expect(overlaps(bar, pane) || overlaps(opened, pane), "the controller clear of the docks").toBe(false);
   }
 
-  // The app's chat, open on its own page, closes: the right pane is then at the screen's edge; opened, the chat is back.
+  // The app's chat, open on its own page, closes: the right dock is then at the screen's edge; opened, the chat is back.
   await page.getByRole("button", { name: "Close the app's chat" }).click();
   await expect(page.locator(".map-app-chat")).toBeHidden();
   await expect.poll(async () => { const now = await box(right); return Math.round(now.x + now.width); }).toBe(Math.round(body.x + body.width));
@@ -1472,7 +1479,7 @@ test("the builder arranges surfaces into a new pane and a controller, saved as t
   // The change's card says, a row per surface, where each went, in words.
   const change = builder.locator('[data-surface="builder-change-1"]');
   await expect(change.getByText("Put back · On the map, bottom right", { exact: true })).toBeAttached();
-  await expect(change.getByText("Moved · Right of the map, in a dock with “Cases types”, “Cases top”", { exact: true })).toBeAttached();
+  await expect(change.getByText("Moved · Right of the map, full height, in a dock with “Cases types”, “Cases top”", { exact: true })).toBeAttached();
 
   // Design draws them as arranged: a pane of three, and the fourth, on demand before, in a controller.
   const rail = page.getByRole("navigation", { name: "Dock panels" }).filter({ visible: true });

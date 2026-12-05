@@ -277,8 +277,8 @@ test("a new app is written only from the plan the author built: its surfaces the
   // the most common with their counts. The layout itself is the builder's, not on the card.
   const planTexts = surfaces[planCard]!.nodes().map((each) => each["text"]);
   const words = planTexts.filter((text): text is string => typeof text === "string" && text !== "Leave out");
-  assert.deepEqual(words.slice(words.indexOf("类型"), words.indexOf("类型") + 4), ["类型", "各类型案件数", "Right of the map, in a dock with “逮捕”", "Data: Primary_Ty, 2 values: ROBBERY 2 · THEFT 5"]);
-  assert.deepEqual(words.slice(words.indexOf("逮捕"), words.indexOf("逮捕") + 4), ["逮捕", "是否逮捕", "Right of the map, in a dock with “类型”", "Data: Arrest, 2 values: Y 2 · N 5"]);
+  assert.deepEqual(words.slice(words.indexOf("类型"), words.indexOf("类型") + 4), ["类型", "各类型案件数", "Right of the map, full height, in a dock with “逮捕”", "Data: Primary_Ty, 2 values: ROBBERY 2 · THEFT 5"]);
+  assert.deepEqual(words.slice(words.indexOf("逮捕"), words.indexOf("逮捕") + 4), ["逮捕", "是否逮捕", "Right of the map, full height, in a dock with “类型”", "Data: Arrest, 2 values: Y 2 · N 5"]);
   assert.ok(!words.some((text) => text.includes("60%")));
   assert.equal(node("build")?.["isValid"], true);
 
@@ -308,8 +308,8 @@ test("a new app is written only from the plan the author built: its surfaces the
   const revised = surfaces.length - 1;
   assert.equal(node("build", planCard)?.["isValid"], false, "a newer plan replaces it");
   assert.equal(node("build", revised)?.["isValid"], true);
-  // The card says each surface's place, and that its sidebar opens folded.
-  assert.ok(surfaces[revised]!.nodes().some((each) => each["text"] === "Left sidebar, folded"));
+  // The card says each surface's place, and that its dock opens folded.
+  assert.ok(surfaces[revised]!.nodes().some((each) => each["text"] === "Left of the map, full height, in a dock, folded"));
   await runner.ask("建吧");
   const notBuilt = [...model.seen.join("\n").matchAll(/the author has not built the latest plan \((p\d+)\)/g)].map((match) => match[1]);
   assert.ok(notBuilt.length >= 2 && notBuilt.at(-1) !== "p1", "the plan to build is the revised one");
@@ -349,18 +349,18 @@ test("the author edits the latest plan on its card with no model: each edit a ne
   const card = surfaces.length - 1;
   const calls = model.calls;
   // Where each surface the plan opens with sits.
-  const shown = () => texts(card).filter((text) => /^(Right of the map|Left sidebar)/.test(text));
+  const shown = () => texts(card).filter((text) => /^(Right|Left) of the map/.test(text));
 
   // Left out, a surface is listed to put back, in its place in the plan; the plan keeps one at least. One placed by a surface
   // left out takes that one's place.
   await click("leave", "/plan/surfaces/0", card);
-  assert.deepEqual(shown(), ["Right of the map", "Left sidebar, folded"]);
+  assert.deepEqual(shown(), ["Right of the map", "Left of the map, full height, in a dock, folded"]);
   await click("leave", "/plan/surfaces/0", card);
-  assert.deepEqual(shown(), ["Left sidebar, folded"]);
+  assert.deepEqual(shown(), ["Left of the map, full height, in a dock, folded"]);
   assert.equal(node("leave", card)?.["isValid"], false, "the last one stays");
   assert.deepEqual(texts(card).filter((text) => text === "类型" || text === "逮捕"), ["类型", "逮捕"], "left out, under Left out");
   await click("putBack", "/plan/left/1", card);
-  assert.deepEqual(shown(), ["Right of the map", "Left sidebar, folded"]);
+  assert.deepEqual(shown(), ["Right of the map", "Left of the map, full height, in a dock, folded"]);
 
   // The starters, rewritten in the card's fields: none is refused and said; the fields keep what was typed.
   await click("editStarters", undefined, card);
@@ -377,13 +377,13 @@ test("the author edits the latest plan on its card with no model: each edit a ne
 
   // The next turn is told the plan as it stands, and what the author changed.
   await runner.ask("看起来可以");
-  assert.match(model.seen.at(-1)!, /The latest plan: Plan p1\.\d+ \(shown with a Build this button; not built; the author edited p1 into it by hand: left out “类型”; rewrote the starters\): 辖区案件的类型、逮捕和地区\nOpens with: “逮捕” — 是否逮捕 \(Right of the map; rests on Primary_Ty on layer "crimes"\); “地区” — 各地区案件数 \(Left sidebar, folded; at \{"edge":"left","collapsed":true\}; rests on Primary_Ty on layer "crimes"\)\.\nLayout: [^\n]*\. Starters: "哪种案件最多？"\./);
+  assert.match(model.seen.at(-1)!, /The latest plan: Plan p1\.\d+ \(shown with a Build this button; not built; the author edited p1 into it by hand: left out “类型”; rewrote the starters\): 辖区案件的类型、逮捕和地区\nOpens with: “逮捕” — 是否逮捕 \(Right of the map; rests on Primary_Ty on layer "crimes"\); “地区” — 各地区案件数 \(Left of the map, full height, in a dock, folded; at \{"edge":"left","collapsed":true\}; rests on Primary_Ty on layer "crimes"\)\.\nLayout: [^\n]*\. Starters: "哪种案件最多？"\./);
   assert.match(model.seen.at(-1)!, /Fields read with getFieldValues in this conversation: Primary_Ty on layer "crimes"\./, "a later turn names the reads a basis may name");
 
   // Built, it is what builds, without the surface left out, and no longer edited.
   const built = id();
   await click("build", undefined, card);
-  assert.equal(describeLayout(state.layout), 'left sidebar("types"; showing "types"; collapsed) | row(map 60%, "arrests" 40%)');
+  assert.equal(describeLayout(state.layout), 'row(dock("types"; showing "types"; opens collapsed) 25%, map 45%, "arrests" 30%)');
   assert.match(model.seen.join("\n"), new RegExp(`Plan ${built.replace(".", "\\.")} \\(the author clicked Build this`));
   assert.equal(node("leave", card)?.["isValid"], false);
   await click("leave", "/plan/surfaces/0", card);
@@ -627,9 +627,7 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
     { says: "放进左边栏了。" },
     { calls: "arrangeSurfaces", args: { moves: [{ surface: "arrests", at: { edge: "left", collapsed: false } }] } },
     { calls: "arrangeSurfaces", args: { moves: [{ surface: "types", at: { side: "right", of: "map", pane: true } }, { surface: "arrests", at: { side: "right", of: "map", pane: true } }] } },
-    { calls: "draftSurface", args: { surfaces: [{ instructions: "右边栏", at: { edge: "right" } }] } },
     { says: "放回来了。" },
-    { calls: "draftSurface", args: { surfaces: [{ instructions: "丁", at: { side: "left", of: "map", pane: true } }] } },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, surfaces: [{ key: "types" }, { instructions: "甲", at: { side: "left", of: "map", pane: true } }, { instructions: "乙", at: { side: "left", of: "map", pane: true } }, { instructions: "丙", at: { controller: "bottom-left" } }] } },
     surfaceMade("crimes", "Primary_Ty", "first"), surfaceMade("crimes", "Primary_Ty", "second"), surfaceMade("crimes", "Arrest", "third"),
     { calls: "draftSurface", args: { surfaces: [{ instructions: "己", at: { tabWith: "later" } }, { instructions: "庚", name: "later" }] } },
@@ -647,7 +645,7 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
   assert.equal(describeLayout(state.layout), 'row(map 60%, "types" 40%)');
   // Where it asks, checked against what opens with the app before anything is made.
   await runner.ask("在地图左边加一个是否逮捕的组件");
-  assert.match(model.seen[3]!, /draftSurface was refused: surfaces\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; a sidebar: left, right; or a launcher: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
+  assert.match(model.seen[3]!, /draftSurface was refused: surfaces\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; an edge of the app: left, right; or a launcher: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
   assert.equal(describeLayout(state.layout), 'row("arrests" 15%, map 45%, "types" 40%)');
 
   // Told the layout; a move naming no surface moves nothing; the rest are made together, as one change with an Undo.
@@ -677,20 +675,17 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
   await runner.ask("再加一个逮捕情况，放右上角");
   assert.equal(describeLayout(state.layout), 'row(map 60% with launcher top-right("where"), dock("types", "arrests"; showing "types") 40%)');
   assert.deepEqual(checkLayout(state.layout, state.surfaces), state.layout, "held to what Save checks");
-  // Into the left edge pane, one panel or more, opening collapsed or expanded as asked: saved with the app.
+  // Into the dock at the left edge, full height, opening collapsed or expanded as asked: saved with the app.
   await runner.ask("两个放到左边栏，收起来");
-  assert.equal(describeLayout(state.layout), 'left sidebar("types", "arrests"; showing "arrests"; collapsed) | map with launcher top-right("where")');
-  assert.deepEqual(checkLayout(state.layout, state.surfaces), state.layout, "an edge pane and how it opens are saved");
+  assert.equal(describeLayout(state.layout), 'row(dock("types", "arrests"; showing "arrests"; opens collapsed) 36%, map 64% with launcher top-right("where"))');
+  assert.deepEqual(checkLayout(state.layout, state.surfaces), state.layout, "a dock at the edge and how it opens are saved");
   await runner.ask("展开，再放回右边");
-  assert.match(model.seen.join("\n"), /Arranged: left sidebar\("types", "arrests"; showing "arrests"; expanded\) \| map with launcher top-right\("where"\)\./);
-  assert.equal(describeLayout(state.layout), 'row(map 60% with launcher top-right("where"), dock("types", "arrests"; showing "types") 40%)');
-  // A sidebar on the dock's side is refused before any surface is made: one set of icons a side.
-  assert.match(model.seen.join("\n"), /draftSurface was refused: The layout these places make has a dock \("types", "arrests"\) right of the map and the right sidebar \("surfaces\[0\]"\): one set of icons a side\./);
+  assert.match(model.seen.join("\n"), /Arranged: row\(dock\("types", "arrests"; showing "arrests"\) 36%, map 64% with launcher top-right\("where"\)\)\./);
+  assert.equal(describeLayout(state.layout), 'row(map 59% with launcher top-right("where"), dock("types", "arrests"; showing "types") 41%)');
 
   // Written whole: new surfaces asked together with one new pane share it, and one goes to a controller.
   await runner.ask("重写，左边放一个面板组");
-  assert.match(model.seen.join("\n"), /draftSurface was refused: surfaces\[0\]\.at starts a dock no other surface in this call joins: a dock holds two surfaces or more\. To start one, give the same \{side, of, share\?, pane: true\} at to two or more surfaces in one call; or give one \{tabWith: an open surface, pane: true\}/);
-  assert.equal(describeLayout(state.layout), 'row(dock("first", "second"; showing "first") 24%, map 36% with launcher bottom-left("third"), "types" 40%)', "the pane left with one by the rewrite is a plain panel");
+  assert.equal(describeLayout(state.layout), 'row(dock("first", "second"; showing "first") 24%, map 35% with launcher bottom-left("third"), dock("types"; showing "types") 41%)', "the dock left with one by the rewrite is still a dock");
 
   // Beside one asked earlier in the same call, by the name it was given before its key was known; one asked later is refused.
   await runner.ask("加两个，放在一个面板组");

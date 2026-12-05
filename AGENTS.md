@@ -62,7 +62,7 @@ Each names its check; `(no check yet)` marks one without.
 - Read back only through `parseDefinition`, which refuses rather than guesses
   (`tests/app-store.test.ts`). It reads one format, with no versions in development: `surfaces`, each
   `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`, data empty only where the ui binds the
-  map's layers; an app saved as `widgets` is refused.
+  map's layers; an app saved as `widgets`, or with sidebars (`edges`), is refused.
 
 ### Surfaces
 
@@ -133,26 +133,23 @@ Checked by `tests/map-turns.test.ts` unless named.
 - Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
   it. Each turn is told it, and which panels the user's hand put where they are, until the model moves them
   (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
-- The containers have one name each, the author's and every model's: a dock (a pane in the grid), a sidebar (an edge
-  pane) and a launcher (a controller). The code's names and the saved format keep `pane`, `edges` and `controllers`
-  (`tests/layout.test.ts`).
+- The containers have one name each, the author's and every model's: a dock (a pane in the grid) and a launcher (a
+  controller). The code's names and the saved format keep `pane` and `controllers` (`tests/layout.test.ts`).
 - The model moves panels only through `place.at` and `arrangePanels`, into and out of docks and launchers too,
   checked against what is open, all or none; a refusal names the open panels, the docks and the launchers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
   conversation. The builder arranges the app's surfaces through `draftSurface`'s `at` and `arrangeSurfaces`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
 - No panel has a close button, wherever it sits: a tab only shows and drags it (`e2e/tests/conversation.spec.ts`); a way to remove
-  one by hand is still to come. Docks, sidebars and launchers only arrange. A dock holds two panels or more: a lone one is refused,
-  and one a close leaves alone is a plain panel. A sidebar may hold one; there is at most one a side, full height,
-  the left at the app's far left and the right between the map with its panels and the chat, never right of it. A dock and
-  a sidebar never share a side of the map (`checkSides`): a placement or arrangement that would is refused, naming both;
-  a saved app that has them still loads. A dock's rail is on its side away from the map. How a sidebar
-  opens, expanded or collapsed, is set by `at`, `arrangeSurfaces` and `writeApp` and saved; the user's hand on its rail
-  is never saved, and the next turn is told it. Which panel a dock shows after opening, whether it is collapsed to its rail, and which
-  launcher panel is open, is the user's and never saved; a launcher, on a corner of the map or its bottom center, takes no room, so
-  nothing goes beside it and it has no size, as nothing does beside a sidebar's panels (`tests/layout.test.ts`;
-  `e2e/tests/conversation.spec.ts`).
+  one by hand is still to come. Docks and launchers only arrange. A dock holds one panel or more, is part of the grid, sized and
+  dragged like any part, and its rail is on its side away from the map. One at a side of the whole grid is at the app's edge,
+  full height: the left at the app's far left, the right between the map with its panels and the chat, never right of it;
+  `{edge}` places into it, made there if there is none. How a dock opens, the panel it shows and whether it is collapsed to its
+  rail, is set by `at`, `arrangeSurfaces` and `writeApp` and saved, and a layout read back from the screen keeps it; what the
+  user's hand shows or folds after, and which launcher panel is open, is the user's and never saved. A folded dock gives its
+  room to the map. A launcher, on a corner of the map or its bottom center, takes no room, so nothing goes beside it and it has
+  no size (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
 - A saved surface's icon is a name from the Host's set (`SURFACE_ICONS`), refused otherwise with the set; the Host draws it,
-  picks one when none is given, and draws no two of one dock, sidebar or launcher alike (`distinctIcons`; `tests/layout.test.ts`,
+  picks one when none is given, and draws no two of one dock or launcher alike (`distinctIcons`; `tests/layout.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 
 ### The map

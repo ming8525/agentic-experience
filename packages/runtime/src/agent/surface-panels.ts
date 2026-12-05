@@ -513,7 +513,7 @@ function onSurface(message: AgentToRendererMessage, surfaceId: string): AgentToR
 /**
  * Whether the view has moved from `then`: panned, which moves its center, or zoomed, which keeps its center and its shape
  * but not its size; rather than only given more or less room, which keeps its center and changes its width, its height or
- * both, by different factors: a sidebar set beside the map and a panel taken from under it at once change both.
+ * both, by different factors: a dock set beside the map and a panel taken from under it at once change both.
  */
 export function movedFrom(then: ViewExtent, now: ViewExtent): boolean {
   const near = (a: number, b: number, span: number) => Math.abs(a - b) <= span * 1e-6;
