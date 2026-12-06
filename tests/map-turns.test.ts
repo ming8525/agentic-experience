@@ -18,8 +18,8 @@ import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { movedFrom } from "@agentic-workspace/runtime/agent/surface-panels.js";
-import { createMapAgent } from "@agentic-workspace/app-agent/map-agent.js";
-import { createAuthorAgent } from "@agentic-workspace/app-agent/author-agent.js";
+import { createAppAgent } from "@agentic-workspace/app-agent/app-agent.js";
+import { createSurfaceAgent } from "@agentic-workspace/app-agent/surface-agent.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS, checkSavedSurface, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
@@ -90,7 +90,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     readConnection: () => connection,
     createAgent: (settings, hooks) => {
       built.push(settings.model);
-      return createMapAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
+      return createAppAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
     ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
@@ -1215,7 +1215,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.equal(taken.model.calls, takenCalls, "a press is not a turn");
 });
 
-test("a surface is made by the author agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+test("a surface is made by the surface agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const surface = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({
     calls: "send_ui", args: { data: queries.map((query) => ({ query })), ui, key, title, purpose: `${title}，按类型` },
@@ -1248,8 +1248,8 @@ test("a surface is made by the author agent in one call, its queries asked with 
     { calls: "send_ui", args: { data: [{ query: PICKED }], ui: LIST, key: "picked", title: "选中的案件", purpose: "选中的案件", watch: ["selection"] } },
   ]);
   const charted = answerCatalog(["chart"]);
-  const author = createAuthorAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
-  const outcome = await author.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
+  const surfaceAgent = createSurfaceAgent({ catalog: charted, session: createMapSession(map, { still: true }), intent: "芝加哥案件", model });
+  const outcome = await surfaceAgent.generate({ instructions: "各类型案件数，可筛选", schema: "", mapState: "", surfaceId: "w", have: [] });
 
   // The map is the app's users': not filtered, zoomed or moved, and no place is found.
   assert.equal(model.boundTools.some((name) => ["setLayerFilter", "clearLayerFilter", "zoomTo", "setLayerVisibility", "findPlace"].includes(name)), false);
@@ -1272,12 +1272,12 @@ test("a surface is made by the author agent in one call, its queries asked with 
   assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count missing from the fake row");
   assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
   map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
-  const guessed = await author.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
+  const guessed = await surfaceAgent.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
   assert.equal(guessed.saved, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
   // On the selection: no ids kept, only that it asks for what is selected; empty while drafting, as nothing is, which is no flag.
   map.rows = [[]];
-  const picked = await author.generate({ instructions: "用户选中的案件", schema: "", mapState: "", surfaceId: "w3", have: [outcome.saved] });
+  const picked = await surfaceAgent.generate({ instructions: "用户选中的案件", schema: "", mapState: "", surfaceId: "w3", have: [outcome.saved] });
   assert.deepEqual([picked.saved?.data, picked.saved?.watch, picked.measure?.flags], [[{ id: "r1", query: PICKED }], ["selection"], []]);
 
   // Opening: made again with no model and nothing moved on the map; a surface whose query fails is left out, and said.

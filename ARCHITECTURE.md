@@ -44,13 +44,13 @@ definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
 map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
-app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), map-agent and map-prompt (the answer agent),
-            author-agent and author-prompt (the author agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
+app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), app-agent and app-prompt (the app agent, which answers),
+            surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
             saved-surfaces (the layout opened, reopened), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
-            surfaces drafted by the app's author agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
+            surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
             Takes only the app's page from runtime
 ```
 
@@ -72,7 +72,7 @@ Clicking a button in a surface:
 
 A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`) may be
 `arcade("<expression>")`, an Arcade expression whose `$feature` is the row of the List template it is in. The SDK runs it
-(`map/src/arcgis/arcade.ts`); the page hands that engine to the catalog (`pageCatalog`, and the builder's author agent), and where none is
+(`map/src/arcgis/arcade.ts`); the page hands that engine to the catalog (`pageCatalog`, and the builder's surface agent), and where none is
 given an `arcade` value is refused. `send_ui` compiles each expression first (`SendUi.prepare`, as compiling is async), then runs it on
 the rows it will draw (`app-agent/src/arcade-check.ts`): it must give a tone name for every row, never a colour, read only columns the rows
 have and reach for no data. Drawn, it runs again when its row changes. The theme colours each tone (`--a2ui-tone-*`).
@@ -142,7 +142,7 @@ turn sees it by handle, is again a `HeldSurface`. The kernel is the one place th
 surface from a drawn one (`captureSurface`, `capturePanel`), opens one again with no model (`openSurface`), checks what a saved surface may not hold and
 makes it (`captureSavedSurface`, the persistence gate), and derives a new surface from a change to a panel's current one (`deriveSurface`);
 `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for surfaces in the builder's conversation; `draftSurface` runs the
-app's author agent (`author-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and a brief the
+surface agent (`surface-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and a brief the
 Host builds (`SurfaceBrief`): the builder's instructions, the author's own words that turn, a planned surface's plan entry and
 the values its fields were read to hold, never the builder's transcript. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
 queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
@@ -264,7 +264,7 @@ Builder writes: every write tool runs the save-time checks, and keeps each catal
 (`writeApp`): its parts at once, then the surfaces it opens with as they are made; the part tools (`setIntent`, `setGuidance`, `setTitle`, `setCatalogs`,
 `setStarters`) refuse until the draft is written for the open map. A new surface opens where `draftSurface`'s `at` says, else where a new panel goes
 (`surfaceAdded`, a table below the map); `arrangeSurfaces` moves, resizes, takes out of the opening layout or puts back the app's surfaces, all or none,
-held to `checkLayout`, and replies with the layout. Each builder turn is told the layout (`describeLayout`), and a change's card shows it, by title. The author agent's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
+held to `checkLayout`, and replies with the layout. Each builder turn is told the layout (`describeLayout`), and a change's card shows it, by title. The surface agent's still session, and the one each builder turn reads values through, offers only the tools `OFFERED_STILL` names
 (`map/session-tools.ts`): nothing that changes the map or finds a place; a click is refused, and the user's clicks on the map select nothing. Each is let go when its work is done.
 Design and Live (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the Live toggle in the header (off is
 Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's surfaces set out as the app opens them (`runtime/agent/design-view.ts`), with no

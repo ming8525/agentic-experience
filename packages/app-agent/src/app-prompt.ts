@@ -1,6 +1,6 @@
 /**
- * What a map app's answer agent is told: once per conversation, and once per
- * turn. The rules it shares with the author agent are
+ * What the app agent is told: once per conversation, and once per
+ * turn. The rules it shares with the surface agent are
  * `prompt-rules.ts`'s; these are its own, about a conversation with a user:
  * the map it changes in front of them, the turns before, and where an answer
  * goes.
@@ -69,7 +69,7 @@ const PANEL_RULES: readonly string[] = [
   + " a new surface when little of the panel would stay.",
 ];
 
-export interface MapSystemPromptOptions {
+export interface AppSystemPromptOptions {
   readonly intent: string;
   readonly guidance?: string;
   /** The send tool's name. */
@@ -80,7 +80,7 @@ export interface MapSystemPromptOptions {
   readonly shapes?: readonly CatalogExample[];
 }
 
-export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, shapes }: MapSystemPromptOptions): string {
+export function buildAppSystemPrompt({ intent, guidance, sendTool, uiContract, shapes }: AppSystemPromptOptions): string {
   return systemPromptOf({
     role: "You are a map app. The user sees a map beside this conversation; what you do to the map happens on it, in front of them.",
     intent, guidance, sendTool, uiContract, shapes,
@@ -99,7 +99,7 @@ export function buildMapSystemPrompt({ intent, guidance, sendTool, uiContract, s
   });
 }
 
-export interface MapTurnContext {
+export interface AppTurnContext {
   readonly userText: string;
   readonly reply?: { readonly quote: AnswerQuote; readonly targets: readonly string[] };
   /** Earlier turns, oldest first. */
@@ -162,7 +162,7 @@ function offerSaved(surfaces: readonly SavedSurface[], notes: Readonly<Record<st
   ].join("\n");
 }
 
-export function buildMapTurnMessage(turn: MapTurnContext): string {
+export function buildAppTurnMessage(turn: AppTurnContext): string {
   return [
     ...(turn.history.length > 0
       ? ["Conversation so far:", ...turn.history.map((message) =>

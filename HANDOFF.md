@@ -37,7 +37,11 @@ Renamed 2026-12-03, with no change of behaviour: answers, panels and widgets are
 (`SavedSurface`, saved under `surfaces`) and a source a surface (`queries`/`args` are `data`/`query`, `follows` and
 `place.refreshOn` are `watch`, `"filter"` is `"layerFilter"`). The source kernel is now the surface kernel
 (`app-agent/surface-kernel.ts`), the widget agent the author agent (`author-agent.ts`), and `draftWidget`/`arrangeWidgets`/
-`removeWidget` are `draftSurface`/`arrangeSurfaces`/`removeSurface`; `send_ui`'s `widget` is `saved`. The record below keeps the names of its time.
+`removeWidget` are `draftSurface`/`arrangeSurfaces`/`removeSurface`; `send_ui`'s `widget` is `saved`. Renamed again
+2026-12-07, with no change of behaviour: the map agent (the answer agent, `map-agent.ts`, `map-prompt.ts`) is the app agent
+(`app-agent.ts`, `app-prompt.ts`), the author agent (`author-agent.ts`, `author-prompt.ts`) the surface agent
+(`surface-agent.ts`, `surface-prompt.ts`), and the harness both share `createSurfaceTurn` (`surface-turn.ts`); model usage
+is labelled `agent: "app"` and `"surface"`, was `"answer"` and `"author"`. The record below keeps the names of its time.
 
 An app is a map, what it is for, and what it can show without being asked. The middle between a
 predefined dashboard and a blank chat: the author's widgets take part in the conversation, and the

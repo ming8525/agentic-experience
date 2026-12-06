@@ -61,7 +61,7 @@ import { APP_CARD_ID, appCard, appCardUpdate, appSummary, PUT_BACK_ACTION, TOGGL
 import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
-/** What the app's `arcade` values run on as its author agent makes a surface; the preview's page has its own (`pageCatalog`). */
+/** What the app's `arcade` values run on as its surface agent makes a surface; the preview's page has its own (`pageCatalog`). */
 const ARCADE = arcadeEngine(compileArcade);
 
 /**

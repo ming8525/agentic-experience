@@ -1,9 +1,9 @@
 /**
- * What the author agent (`author-agent.ts`) is told: once per
+ * What the surface agent (`surface-agent.ts`) is told: once per
  * saved surface, the same for every one of an app so it is cached, and once per
  * run, a brief the Host builds: the builder's instructions, and of the builder's
  * conversation only the author's own words that turn, the plan's entry and the
- * values read, never its transcript. The rules it shares with the answer agent are
+ * values read, never its transcript. The rules it shares with the app agent are
  * `prompt-rules.ts`'s; these are its own.
  */
 
@@ -41,7 +41,7 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   + " you chose. If the map's data cannot make what is asked, say so in words and send nothing.",
 ];
 
-export interface AuthorSystemPromptOptions {
+export interface SurfaceSystemPromptOptions {
   readonly intent: string;
   readonly guidance?: string;
   readonly sendTool: string;
@@ -49,7 +49,7 @@ export interface AuthorSystemPromptOptions {
   readonly shapes?: readonly CatalogExample[];
 }
 
-export function buildAuthorSystemPrompt({ intent, guidance, sendTool, uiContract, shapes }: AuthorSystemPromptOptions): string {
+export function buildSurfaceSystemPrompt({ intent, guidance, sendTool, uiContract, shapes }: SurfaceSystemPromptOptions): string {
   return systemPromptOf({
     role: "You are a map app's assistant, making a saved surface for the app's author: a surface the app shows beside its map"
       + " without being asked, made again from the map's data each time it opens.",
@@ -75,8 +75,8 @@ export interface SurfaceBrief {
   readonly reads?: readonly ValuesRead[];
 }
 
-/** One surface asked of the authoring agent. */
-export interface AuthorRequest {
+/** One surface asked of the surface agent. */
+export interface SurfaceRequest {
   /** The builder's instructions, in words. */
   readonly instructions: string;
   readonly brief?: SurfaceBrief;
@@ -123,7 +123,7 @@ function briefOf({ authorSaid, planned, reads }: SurfaceBrief): string[] {
   ];
 }
 
-export function buildAuthorTurnMessage({ instructions, brief, schema, mapState, have, revise }: AuthorRequest): string {
+export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState, have, revise }: SurfaceRequest): string {
   return [
     schema,
     "",

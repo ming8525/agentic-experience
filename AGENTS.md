@@ -37,9 +37,10 @@ Each names its check; `(no check yet)` marks one without.
 - Only `packages/map/src/arcgis/` imports `@arcgis/core`; decisions live in `map/src/session.ts`,
   tested against `tests/support/fake-map.ts`.
 - Only `packages/a2ui` imports `@a2ui/*`.
-- `packages/app-agent` holds both app agents (`map-agent.ts` answers, `author-agent.ts` authors
-  saved surfaces), their prompts, the surface kernel, checks and catalog, and no page. The runtime never
-  imports the builder; the builder takes only the app's page from the runtime.
+- `packages/app-agent` holds the app agent (`app-agent.ts`, which answers), the surface agent that builds on
+  the same code (`surface-agent.ts`, which makes saved surfaces), their prompts, the surface kernel, checks and
+  catalog, and no page. The runtime never imports the builder; the builder takes only the app's page from the
+  runtime.
 - Only the surface kernel (`app-agent/src/surface-kernel.ts`) re-asks a kept query, reads how a result was
   asked, renumbers data or makes a `SavedSurface`.
 
@@ -69,11 +70,11 @@ Each names its check; `(no check yet)` marks one without.
 Checked by `tests/map-turns.test.ts` unless named.
 
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
-  (`a2ui/src/express.ts`) before rendering (also `tests/map-agent.test.ts`).
+  (`a2ui/src/express.ts`) before rendering (also `tests/app-agent.test.ts`).
 - The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
   its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, `/inputs/drawn`,
   the Host's words for what its user drew, `/inputs/distance`, how far from it its user asks, and `/inputs/typed`, what its user typed, with `/inputs/suggested`, the Host's values for it); a surface that writes it, binds a result the conversation lacks or reads what the
-  layers or a legend lack is refused (also `tests/map-agent.test.ts`).
+  layers or a legend lack is refused (also `tests/app-agent.test.ts`).
 - A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
   layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
   queries again within the group chosen, with no model, its note saying what was chosen; until then, and as a saved surface
@@ -189,7 +190,7 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 - Each turn's writes are one change with a model-free Undo; Save is the one confirmation. A turn that makes surfaces
   draws its build card as they start, one row each, set by the Host from what each making returned, never a model's
   word; when the turn ends it is the change's card.
-- A surface's measure is advice, never a refusal: the author agent is told its flags once and may send again or keep it
+- A surface's measure is advice, never a refusal: the surface agent is told its flags once and may send again or keep it
   (`tests/map-turns.test.ts`); one still flagged gives the builder one more round, once a turn, and what is still flagged
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
 - A new app (no intent, no surfaces) is written only from the latest plan the author built with its card's Build this, a
@@ -200,7 +201,7 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   turn is told what changed. A planned surface not made holds back the intent and starters
   written for it, so the app has no intent until they are given again; the Host tells the author which and why, and
   that Save waits while either is held back.
-- The author agent drafts saved surfaces on a still session, given the definition and a brief the Host
+- The surface agent drafts saved surfaces on a still session, given the definition and a brief the Host
   builds: the builder's instructions, labelled as the builder's; the author's own words that turn, when typed; a
   planned surface's entry in the plan built; the values read of the fields it rests on, without counts, cut and said;
   a changed one's surface. Never the builder's transcript, its replies or tool output (also

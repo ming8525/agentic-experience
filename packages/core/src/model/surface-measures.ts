@@ -1,8 +1,8 @@
 /**
- * Each surface the author agent made, measured on the results it opened with
+ * Each surface the surface agent made, measured on the results it opened with
  * (`measureSurface`, `app-agent/src/surface-kernel.ts`), for whoever is watching in
  * development: how much it holds, and flags for what is likely weak. Advice,
- * never a refusal: the author agent is told it once, and may send again.
+ * never a refusal: the surface agent is told it once, and may send again.
  *
  * Reported only while someone listens, as refusals are (`refusals.ts`): the
  * app installs a listener in development alone
@@ -48,7 +48,7 @@ export interface SurfaceMeasure {
 export interface SurfaceMeasured extends SurfaceMeasure {
   readonly key: string;
   readonly title: string;
-  /** The flags the author agent was advised on and sent it again for. */
+  /** The flags the surface agent was advised on and sent it again for. */
   readonly advised?: readonly SurfaceFlag[];
 }
 

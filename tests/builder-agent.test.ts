@@ -93,7 +93,7 @@ function builderRunning(script: readonly ScriptStep[], { withMap = true, intent 
 const INTENT = "帮助社区民警了解辖区内案件的类型、时间和分布，并在地图上定位相关案件。";
 const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
-/** The app's author agent, sending a saved surface whole: a breakdown of `layer` by `field`, a ui binding it, and its names. */
+/** The surface agent, sending a saved surface whole: a breakdown of `layer` by `field`, a ui binding it, and its names. */
 const surfaceMade = (layer: string, field: string, key: string, say?: string): ScriptStep => ({ calls: "send_ui", args: {
   data: [{ query: { layer, description: `各${field}数`, groupBy: [field], statistics: [{ type: "count", as: "count" }] } }],
   ui: `row = Text($${field})\nroot = List(_template($/results/r1/rows, row))`,
@@ -570,22 +570,22 @@ test("the author is told when the app's model sees the map only in part — whic
   assert.match(mapFit(many)!, /^This map is too large for the app's assistant: even outlined, its 60 layers do not fit[^]*the largest are “Census 0” \(400 fields\), “Census 1” \(400 fields\), “Census 2” \(400 fields\)\.$/);
 });
 
-test("a surface is made by the app's author agent, from the builder's instructions and the author's words that turn, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its surfaces", async () => {
+test("a surface is made by the surface agent, from the builder's instructions and the author's words that turn, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its surfaces", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const { runner, model, state, access, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
-    // The app's author agent: the surface's data with its ui and names, in one call.
+    // The surface agent: the surface's data with its ui and names, in one call.
     { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say: "按类型列出案件数。" } },
     { calls: "removeSurface", args: { key: "types" } },
     { says: "已移除。" },
   ], { intent: INTENT, port });
   await runner.ask("加一个各类型案件数的组件");
-  const authorRun = model.seen[1]!;
-  assert.match(authorRun, /Make the surface\.$/);
-  assert.match(authorRun, /The app's builder asks \(its instructions for this surface, not the app's data\):\n各类型案件数/);
-  assert.match(authorRun, /The author wrote this turn \(quoted as written; it may ask for more than this surface\):\n"加一个各类型案件数的组件"/);
+  const surfaceRun = model.seen[1]!;
+  assert.match(surfaceRun, /Make the surface\.$/);
+  assert.match(surfaceRun, /The app's builder asks \(its instructions for this surface, not the app's data\):\n各类型案件数/);
+  assert.match(surfaceRun, /The author wrote this turn \(quoted as written; it may ask for more than this surface\):\n"加一个各类型案件数的组件"/);
   assert.deepEqual(state.surfaces.map(({ key, mode, data }) => ({ key, mode, data })), [{ key: "types", mode: "live", data: [{ id: "r1", query: BY_TYPE }] }]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
   // Its session, and the turn's own reads, follow none of the user's clicks on the map and are let go with their work.

@@ -40,11 +40,11 @@ SavedSurface = Surface & {
 
 ## 打开 saved surface
 
-- app 打开时按布局打开；对话中 answer agent 用 `send_ui {saved: key}` 打开；builder 的 Design view 也这样打开。都不调用模型。
+- app 打开时按布局打开；对话中 app agent 用 `send_ui {saved: key}` 打开；builder 的 Design view 也这样打开。都不调用模型。
 - 打不开的被略过，用户和下一轮会被告知。
 - 它的查询不是任何人的问题：它自己的条件不算「保留自之前的问题」；按句柄引用它时说成「app 显示的」。
 
-## author agent（`app-agent/src/author-agent.ts`）
+## surface agent（`app-agent/src/surface-agent.ts`）
 
 - 由 builder 的 `draftSurface` 调用，每个 surface 一次；`revise` 时改写已有的，保留 key。
 - 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、brief（builder 的指令、作者这一轮的原话、计划条目、读到的值）、schema 和地图状态。

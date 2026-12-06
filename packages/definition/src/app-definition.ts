@@ -163,7 +163,7 @@ export const PANEL_KEY = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_PANEL_TITLE = 60;
 export const MAX_SURFACES = 12;
 /**
- * The most surfaces an app opens with, on demand ones apart. Each is made by its own run of the author agent (about 1.3
+ * The most surfaces an app opens with, on demand ones apart. Each is made by its own run of the surface agent (about 1.3
  * requests and 12k input tokens, side by side) and asks the map again whenever the app opens; at 1440×900 the map keeps
  * half the workspace with two or three panels in sight beside it and a pane and a controller of a few each.
  */

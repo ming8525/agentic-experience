@@ -1,6 +1,6 @@
 /**
- * One run of an agent that answers through `send_ui`: the app's answer agent
- * (`map-agent.ts`) and its author agent (`author-agent.ts`). What is
+ * One run of an agent that answers through `send_ui`: the app agent
+ * (`app-agent.ts`) and the surface agent (`surface-agent.ts`). What is
  * the same for both is here: the turn harness (`createTurnAgent`), the
  * session's tools, the compile-and-check of `send_ui` and its repair within
  * the run. What a call is accepted as is each agent's own.
@@ -35,7 +35,7 @@ import { surfaceTargets } from "./result-bindings.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
 /** What either agent is made with. */
-export interface SurfaceAgentOptions {
+export interface SurfaceTurnOptions {
   /** What answers are drawn with; the agent needs its schemas, not its implementations. */
   readonly catalog: ComposedCatalog<ComponentApi>;
   readonly session: MapSession;
@@ -94,13 +94,13 @@ export interface PlayedRun<T> {
   readonly advised?: { readonly advice: string; readonly sentAgain: boolean; readonly reply?: string };
 }
 
-export interface SurfaceAgent {
+export interface SurfaceTurn {
   readonly sendUi: SendUi;
   play<T>(run: SurfaceRun<T>, systemPrompt: string, signal?: AbortSignal): Promise<PlayedRun<T>>;
 }
 
-/** The harness both agents run on, for `what` ("a map agent") as a missing connection names it, its turns labelled `usage`. */
-export function createSurfaceAgent(options: SurfaceAgentOptions, what: string, usage: UsageLabel): SurfaceAgent {
+/** The harness both agents run on, for `what` ("an app agent") as a missing connection names it, its turns labelled `usage`. */
+export function createSurfaceTurn(options: SurfaceTurnOptions, what: string, usage: UsageLabel): SurfaceTurn {
   const { session } = options;
   const sendUi = answerSendUi(options.catalog, session);
   const model = modelFor(options.model, options.connection, what);

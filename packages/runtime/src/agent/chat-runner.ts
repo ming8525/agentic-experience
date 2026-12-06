@@ -33,11 +33,11 @@ import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js"
 import type { OpeningSurface } from "../ui/opening.js";
 import { captureSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { describeWorkspace, watchingOf, type Workspace } from "../ui/workspace.js";
-import type { MapAgent } from "@agentic-workspace/app-agent/map-agent.js";
+import type { AppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
-import type { TurnLayout } from "@agentic-workspace/app-agent/map-prompt.js";
+import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
@@ -50,7 +50,7 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   /** A fresh surface runtime for one answer. */
   createSurface(): S;
   /** Built once, the first time a turn has a connection; it may load the model's code then. */
-  createAgent(connection: ConnectionSettings, hooks: TurnHooks): MapAgent | Promise<MapAgent>;
+  createAgent(connection: ConnectionSettings, hooks: TurnHooks): AppAgent | Promise<AppAgent>;
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
   readonly opening?: OpeningSurface;
@@ -89,7 +89,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   const { append } = transcript;
   // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
   const references = new WeakMap<AnswerQuote, readonly string[]>();
-  let agent: { readonly model: string; readonly agent: Promise<MapAgent> } | undefined;
+  let agent: { readonly model: string; readonly agent: Promise<AppAgent> } | undefined;
   let turns = 0;
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
@@ -118,7 +118,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   });
 
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
-  function agentFor(connection: ConnectionSettings): Promise<MapAgent> {
+  function agentFor(connection: ConnectionSettings): Promise<AppAgent> {
     if (agent?.model !== connection.model) {
       // What a turn abandoned still reports is not written down.
       const hooks = turnHooks(transcript);

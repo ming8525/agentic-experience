@@ -9,7 +9,7 @@
  * the credential or what the model wrote. It is how an evaluation counts which
  * checks a run had to repair.
  *
- * A surface the builder asked for and the author agent made none of is reported
+ * A surface the builder asked for and the surface agent made none of is reported
  * the same way, as `notMade`: not a refusal the model could repair in its turn,
  * but what the run ended without.
  *

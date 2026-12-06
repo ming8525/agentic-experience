@@ -71,7 +71,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 | | 在哪里 | 生命周期 | 装什么 |
 |---|---|---|---|
 | 结果存储 | `createMapSession` 闭包里的 `createResultStore()`（`session.ts`、`results.ts`），每个 session 一份 | 一次对话（run）：新对话就是新 session，`r1` 重新编号 | 所有结果，完整：行、列、条件、总数、kept… |
-| surface 的 data model | 该 surface 的 `createSurface.dataModel`，由 `withResults` 复制（`chat-runner.ts`） | 该 surface | 只有它绑定的结果：本轮的，加上它绑定的之前的（`map-agent.ts`） |
+| surface 的 data model | 该 surface 的 `createSurface.dataModel`，由 `withResults` 复制（`chat-runner.ts`） | 该 surface | 只有它绑定的结果：本轮的，加上它绑定的之前的（`app-agent.ts`） |
 | 保存的 app | `surfaces[].data` | 持久 | 只有查询，没有行 |
 
 - 每个 surface 有自己的一份复制，所以聊天回答在之后的轮次里不会变。
