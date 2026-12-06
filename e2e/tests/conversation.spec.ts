@@ -127,7 +127,7 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);
 });
 
-test("replying to an older answer locates its three features after another result became the focus", async ({ page }) => {
+test("replying to an older answer locates its three features after another result became what \"these\" refers to", async ({ page }) => {
   const first = "List three records.", second = "Now show five.";
   const list = (limit: number): Step => ({ call: "queryFeatures", args: {
     layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, select: "none", zoom: false,
@@ -322,7 +322,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
 
-  // The click left the row as the focus; the next turn is told so, and a query
+  // The click left the row as what "these" refers to; the next turn is told so, and a query
   // with base sends the row's condition and the new one, not a retyped where.
   // The user picks another model beside the composer: it answers from the next message on.
   expect(stubs.modelRequests.every((request) => request.url === MODEL_URL)).toBe(true);

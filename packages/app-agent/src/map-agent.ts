@@ -50,7 +50,7 @@ export interface MapTurnOutcome {
   readonly ui?: string;
   /** What the surface's data model holds: this turn's results, in order, then any earlier one it binds. */
   readonly results: readonly MapResult[];
-  /** What this answer presents, or the successful operations behind a text answer. Never the incidental map focus. */
+  /** What this answer presents, or the successful operations behind a text answer. Never what "these" happens to refer to on the map. */
   readonly targets: readonly string[];
   readonly called: readonly string[];
   /** Conditions of earlier questions that what this answer presents keeps (`MapResult.kept`). */

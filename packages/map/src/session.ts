@@ -75,7 +75,7 @@ const WEAK_MATCH = 80;
  * What "these" refers to next: the result or row the last query produced or
  * the last action by ref or result aimed at. A query's `base` names it.
  */
-interface Focus {
+interface Referent {
   /** A result id or a row's ref. */
   readonly id: string;
   readonly text: string;
@@ -86,12 +86,12 @@ interface Focus {
 
 /**
  * What an operation did, said explicitly rather than written into the
- * session's state from inside it: the text its caller reads, and the focus it
+ * session's state from inside it: the text its caller reads, and the referent it
  * leaves — `null` clears it, absent leaves it as it was.
  */
 interface Outcome {
   readonly text: string;
-  readonly focus?: Focus | null;
+  readonly referent?: Referent | null;
   /** A filter's conditions of earlier questions; a query's are on its result. */
   readonly kept?: readonly KeptCondition[];
 }
@@ -706,7 +706,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const filterPlaces = new Map<string, string>();
   /** Each layer's filter in words, as the model described it or the result or row it was set by. */
   const filterWords = new Map<string, string>();
-  let focus: Focus | null = null;
+  let referent: Referent | null = null;
   /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
   const places: FoundPlace[] = [];
   /** What each result was asked with, to ask it again. */
@@ -1543,7 +1543,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         ? sampleOf(presented)
         : ["No rows.", ...unheld]),
     ].join("\n");
-    return { text, focus: { id: result.id, text: description, layerId: layer.id } };
+    return { text, referent: { id: result.id, text: description, layerId: layer.id } };
   }
 
   /** What a reply says of a query on the selection: what it held, and that the query follows it and never changes it. */
@@ -1721,7 +1721,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return target;
   }
 
-  /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its focus. */
+  /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its referent. */
   function handleOf(named: { readonly ref: string } | { readonly result: string }, key: string): Target {
     const said = key === "base" || key === "spatial.ref" ? `${key} ` : "";
     const ref = "ref" in named ? named.ref : undefined;
@@ -1752,8 +1752,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     };
   }
 
-  /** The focus an action by ref or result leaves; one by a written condition or by object ids leaves none. */
-  function focusOf(target: Target, byFilter = false): Focus | undefined {
+  /** The referent an action by ref or result leaves; one by a written condition or by object ids leaves none. */
+  function referentOf(target: Target, byFilter = false): Referent | undefined {
     const { id } = target;
     return id ? { id, text: target.from ?? id, layerId: target.layer.id, ...(byFilter ? { byFilter } : {}) } : undefined;
   }
@@ -1762,7 +1762,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   async function setFilter(args: Record<string, unknown>, earlier?: Earlier): Promise<Outcome> {
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
-    const aimed = focusOf(target, true);
+    const aimed = referentOf(target, true);
     let matched: number;
     try {
       matched = await port.count(layer.id, condition.where, condition.spatial);
@@ -1782,7 +1782,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (matched > 0) await port.goTo(layer.id, condition);
     const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
     return {
-      ...(aimed ? { focus: aimed } : {}),
+      ...(aimed ? { referent: aimed } : {}),
       ...(kept.length > 0 ? { kept } : {}),
       text: `Filter on "${layer.title}" set to ${conditionText(condition, place)}${from ? ` (${from})` : ""}: ${matched} of ${all} features drawn.`
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
@@ -1800,7 +1800,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     filterPlaces.delete(layer.id);
     filterWords.delete(layer.id);
     return {
-      ...(focus?.byFilter && focus.layerId === layer.id ? { focus: null } : {}),
+      ...(referent?.byFilter && referent.layerId === layer.id ? { referent: null } : {}),
       text: previousText ? `Filter ${previousText} cleared on "${layer.title}"; every feature is drawn.` : `"${layer.title}" had no filter.`,
     };
   }
@@ -1860,16 +1860,16 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     }
     // A row or a result stands for features by condition: they are found again, and zoomed to.
     const { layer, condition, from } = target;
-    const aimed = focusOf(target);
+    const aimed = referentOf(target);
     const found = await featuresOf(target);
-    if (found.matched === 0) return { ...(aimed ? { focus: aimed } : {}), text: `No feature of "${layer.title}" is in ${from} now; the map did not move.` };
+    if (found.matched === 0) return { ...(aimed ? { referent: aimed } : {}), text: `No feature of "${layer.title}" is in ${from} now; the map did not move.` };
     const selected = selecting === "none" ? "The selection was left as it was."
       : found.ids ? await select(selecting, layer.id, found.ids, from)
       : `They are more than ${MAX_SELECTED}, so the selection was left as it was.`;
     if (!stay) await port.goTo(layer.id, condition);
     const text = [stay ? `The ${found.matched} feature(s) of "${layer.title}" in ${from}; the view stayed.` : `Zoomed to the ${found.matched} feature(s) of "${layer.title}" in ${from}.`,
       selected, ...hiddenNote(layer)].join(" ");
-    return { ...(aimed ? { focus: aimed } : {}), text };
+    return { ...(aimed ? { referent: aimed } : {}), text };
   }
 
   /** The features a row or a result stands for now: how many match, and their ids when there are few enough to select. */
@@ -1893,12 +1893,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       return { text: [`${ids.length} feature(s) of "${layer.title}":`, await select(how, layer.id, ids, `objectId ${ids.join(", ")}`), ...hiddenNote(layer)].join(" ") };
     }
     const { layer, from } = target;
-    const aimed = focusOf(target);
+    const aimed = referentOf(target);
     const found = await featuresOf(target);
     const text = found.matched === 0 ? `No feature of "${layer.title}" is in ${from} now; the selection was left as it was.`
       : !found.ids ? `The ${found.matched} features of "${layer.title}" in ${from} are more than ${MAX_SELECTED}; the selection was left as it was.`
       : [`The ${found.matched} feature(s) of "${layer.title}" in ${from}:`, await select(how, layer.id, found.ids, from), ...hiddenNote(layer)].join(" ");
-    return { ...(aimed ? { focus: aimed } : {}), text };
+    return { ...(aimed ? { referent: aimed } : {}), text };
   }
 
   /** A layer's fields in full, or the ones named, within what one reply carries. */
@@ -1947,8 +1947,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   async function guarded(name: string, run: () => Promise<Outcome>, onTarget?: (handle: string) => void): Promise<{ ok: boolean; text: string }> {
     try {
       const outcome = await run();
-      if (outcome.focus !== undefined) focus = outcome.focus;
-      if (outcome.focus) onTarget?.(outcome.focus.id);
+      if (outcome.referent !== undefined) referent = outcome.referent;
+      if (outcome.referent) onTarget?.(outcome.referent.id);
       return { ok: true, text: outcome.text };
     } catch (error) {
       if (error instanceof Refusal) return { ok: false, text: `${name} was refused: ${error.message}` };
@@ -2135,7 +2135,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
-      if (!selected && focus) lines.push(`Focus ("these", "of them"; a query's base): ${focus.id} — ${focus.text}.`);
+      if (!selected && referent) lines.push(`What "these" and "of them" refer to (a query's base): ${referent.id} — ${referent.text}.`);
       const earlier = selected
         ? results.list().filter(result => selected.some(handle => resultOf(handle) === result.id))
         : results.list().slice(-8);

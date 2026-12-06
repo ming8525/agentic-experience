@@ -173,16 +173,16 @@ test("statistics group, order by their own outputs, format a date extreme, and t
 
   // What the row was filtered to is what "these" means next; clearing that
   // filter clears it. A query with base runs within the row's features — the
-  // layer's filter does not apply on top — and becomes the focus itself.
-  assert.match(await session.describeState(), /Focus \("these", "of them"; a query's base\): r1\/1 — row 1 of result r1 \(各类型案件数\)\./);
+  // layer's filter does not apply on top — and is then what "these" refers to.
+  assert.match(await session.describeState(), /What "these" and "of them" refer to \(a query's base\): r1\/1 — row 1 of result r1 \(各类型案件数\)\./);
   await session.act("clearLayerFilter", { layer: "crimes" });
-  assert.doesNotMatch(await session.describeState(), /Focus/);
+  assert.doesNotMatch(await session.describeState(), /refer to/);
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ FID: 4, Arrest: "false" }]];
   const narrowed = await call("queryFeatures", { layer: "crimes", description: "其中未逮捕的", base: "r1/1", where: "Arrest = 'false'" });
   assert.equal(map.queries().at(-1)!.where, "(Primary_Ty = 'ROBBERY') AND (Arrest = 'false')");
   assert.match(narrowed, /It ran within row 1 of result r1 \(各类型案件数\) rather than the layer's filter/);
-  assert.match(await session.describeState(), /Focus \("these", "of them"; a query's base\): r2 — 其中未逮捕的\./);
+  assert.match(await session.describeState(), /What "these" and "of them" refer to \(a query's base\): r2 — 其中未逮捕的\./);
   assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r7" }), /base "r7" is not a result\. Results so far: r1, r2/);
 });
 

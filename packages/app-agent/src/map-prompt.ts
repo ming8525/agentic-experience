@@ -30,7 +30,7 @@ const TURN_RULES = {
     + " ignoreFilter rather than clearing a filter the user set.",
   findPlace: "A place the user names that no layer holds — an address, a landmark — is found with findPlace, when it is offered,"
     + " never placed from memory. It is a point: near it takes a distance; in an area needs a layer whose features are that area.",
-  base: "A follow-up about \"these\", \"of them\", \"among them\" queries with base: the focus the map state names, or the"
+  base: "A follow-up about \"these\", \"of them\", \"among them\" queries with base: what the map state says they refer to, or the"
     + " earlier result or row the user means. One about all features, or the whole layer, omits base. Never retype an"
     + " earlier result's where clause to narrow it.",
   keepNone: "A question that does not refer to an earlier one keeps none of its conditions — a time, a place, a value: it is about"

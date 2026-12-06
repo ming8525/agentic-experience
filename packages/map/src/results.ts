@@ -366,7 +366,7 @@ export interface ResultStore {
 }
 
 /** A reply can use the selected answer's handles and any results it creates itself.
- * The session's other results and its actual map focus are left alone. */
+ * The session's other results and what "these" refers to on the map are left alone. */
 export function replyScope(store: ResultStore, targets: readonly string[]) {
   const earlier = new Set(store.list().map(result => result.id));
   const allowed = new Set(targets);

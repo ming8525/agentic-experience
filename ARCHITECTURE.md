@@ -66,7 +66,7 @@ One turn:
 
 Clicking a button in a surface:
 - `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
-  These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, focus).
+  These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, what "these" refers to).
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.
 
