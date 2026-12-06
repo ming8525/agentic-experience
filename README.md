@@ -555,6 +555,13 @@ million" was told r5 and asked `base: "r5"` with `POP2000 > 1000000`: Houston, D
 cities, a click on FL's row button (269 selected), "of them, which had over 300,000" was told `r7/2` and asked `base: "r7/2"`, sent as
 `(st = 'FL') AND (POP2000 > 300000)`: Jacksonville, Miami, Tampa. Both as a REST query gives; each drawn with what it kept.
 
+(12-06, on `9f1f939`, one run) What the open panels cost a turn. With 7 panels in a dock, a change to one ("only the top three") was
+one request of 17,312 input tokens (13,221 cached), the turn message 11.2k characters of them. "Panels you can change" took 6,550
+(656–1,197 a panel): ui 3,790, data 2,210, keys 260. The change kept the panel and drew Houston, Dallas, San Antonio. Not bounded by
+a budget yet: at ~930 characters a panel the section reaches the schema's 16k at ~17 panels, and a cut panel would save ~650
+characters a turn while each change to it costs a round (~10 s here). Worth it once the builder opens more than ~12 or conversations
+keep that many; the gate then also covers placing on a cut panel's key, as `send_ui` can redraw there without its ui.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
