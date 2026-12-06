@@ -40,7 +40,7 @@ import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/po
 import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
-import type { PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
+import type { PanelSurface } from "@agentic-workspace/app-agent/app-prompt.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { DRAW_TOOLS, runApi } from "@agentic-workspace/a2ui/inputs.js";

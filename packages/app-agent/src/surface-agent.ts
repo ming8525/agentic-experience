@@ -1,6 +1,6 @@
 /**
- * The app's author agent: makes one saved surface for the app's author, from
- * the builder's instructions and the Host's brief (`author-prompt.ts`), on the harness it shares with the answer agent
+ * The surface agent: makes one saved surface for the app's author, from
+ * the builder's instructions and the Host's brief (`surface-prompt.ts`), on the harness it shares with the app agent
  * (`surface-turn.ts`). The builder drafts every surface with it.
  *
  * Its `send_ui` names the surface and comes with the data the surface binds,
@@ -26,10 +26,10 @@ import {
 import { bindsLayers, resultId } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { captureSavedSurface, measureDrawn, MOSTLY_NULL_SHARE, openSurface } from "./surface-kernel.js";
-import { createSurfaceAgent, type SurfaceAgentOptions } from "./surface-turn.js";
-import { buildAuthorSystemPrompt, buildAuthorTurnMessage, type AuthorRequest } from "./author-prompt.js";
+import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";
+import { buildSurfaceSystemPrompt, buildSurfaceTurnMessage, type SurfaceRequest } from "./surface-prompt.js";
 
-export type { AuthorRequest };
+export type { SurfaceRequest };
 
 /** What names a saved surface, beside its ui and data. */
 const NAMED_PARAMETERS = {
@@ -65,7 +65,7 @@ const DATA_PARAMETER = {
 };
 
 /** `send_ui`'s parameters for a saved surface: its ui, its data and what names it. */
-export function authorSendParameters(sendUi: SendUi): object {
+export function surfaceSendParameters(sendUi: SendUi): object {
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
   return {
     ...base, properties: { ...base.properties, data: DATA_PARAMETER, ...NAMED_PARAMETERS },
@@ -104,10 +104,10 @@ function namedOf(args: unknown): Pick<SavedSurface, "key" | "title" | "purpose" 
 /** The Express a call gives, as a string or under `ui`. */
 const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
 
-export type AuthorAgentOptions = SurfaceAgentOptions;
+export type SurfaceAgentOptions = SurfaceTurnOptions;
 
 /** A surface made, with what the model said of it; or only what it said, when it made none. */
-export interface AuthorOutcome {
+export interface SurfaceOutcome {
   readonly text: string;
   readonly saved?: SavedSurface;
   /** What its results held when it was made. */
@@ -151,19 +151,19 @@ export function measureLines({ results }: SurfaceMeasure): string[] {
   }));
 }
 
-export interface AuthorAgent {
+export interface SurfaceAgent {
   readonly systemPrompt: string;
-  generate(request: AuthorRequest, signal?: AbortSignal): Promise<AuthorOutcome>;
+  generate(request: SurfaceRequest, signal?: AbortSignal): Promise<SurfaceOutcome>;
 }
 
-export function createAuthorAgent(options: AuthorAgentOptions): AuthorAgent {
+export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
   const { session } = options;
   // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
-  if (!session.still) throw new Error("An author agent needs a still session (createMapSession's `still`).");
-  const agent = createSurfaceAgent(options, "an author agent", { conversation: "builder", agent: "author" });
+  if (!session.still) throw new Error("A surface agent needs a still session (createMapSession's `still`).");
+  const agent = createSurfaceTurn(options, "a surface agent", { conversation: "builder", agent: "surface" });
   const { sendUi } = agent;
-  const parameters = authorSendParameters(sendUi);
-  const systemPrompt = buildAuthorSystemPrompt({
+  const parameters = surfaceSendParameters(sendUi);
+  const systemPrompt = buildSurfaceSystemPrompt({
     intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,
   });
 
@@ -173,7 +173,7 @@ export function createAuthorAgent(options: AuthorAgentOptions): AuthorAgent {
       // What the surface advice was given on held, before it was sent again.
       let firstFlags: readonly SurfaceFlag[] = [];
       const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure }>({
-        message: buildAuthorTurnMessage(request),
+        message: buildSurfaceTurnMessage(request),
         parameters,
         /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
         accept: async (args, ask) => {

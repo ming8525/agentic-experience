@@ -128,7 +128,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     }),
     readConnection: () => connection().read(),
     // The model's code loads with the first question, not with the map.
-    createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/map-agent.js")).createMapAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
+    createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
     opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
     workspace,
     canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,

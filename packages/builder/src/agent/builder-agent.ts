@@ -22,7 +22,7 @@
  * confirmation.
  *
  * Surfaces are made by the app's own assistant, not by this one: `draftSurface`
- * runs the app's author agent, once per surface asked and all at once, (`app-agent/author-agent.ts`) on a session
+ * runs the surface agent, once per surface asked and all at once, (`app-agent/surface-agent.ts`) on a session
  * of the open map that leaves it still, given the definition and a brief the
  * Host builds: the builder's instructions, the author's own words this turn, a
  * planned surface's plan entry and the values read of the fields it rests on;
@@ -56,8 +56,8 @@ import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { createAuthorAgent, measureLines } from "@agentic-workspace/app-agent/author-agent.js";
-import type { SurfaceBrief } from "@agentic-workspace/app-agent/author-prompt.js";
+import { createSurfaceAgent, measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
+import type { SurfaceBrief } from "@agentic-workspace/app-agent/surface-prompt.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_SURFACES, MAX_SURFACES, tooManyOpen, type AppCatalogName, type LayoutNode, type SavedSurface,
@@ -208,7 +208,7 @@ export interface BuilderAgentOptions {
   readonly draft: BuilderDraft;
   /** What the builder's surfaces draw with; schemas alone by default. */
   readonly catalog?: ComposedCatalog<ComponentApi>;
-  /** What the app's `arcade` values run on as its author agent makes a surface: the SDK's, in the page; without one they are refused. */
+  /** What the app's `arcade` values run on as its surface agent makes a surface: the SDK's, in the page; without one they are refused. */
   readonly arcade?: ArcadeEngine;
   readonly connection?: ConnectionSettings;
   /** The fixed ideas button has no author-written text from which to infer a language. */
@@ -337,7 +337,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   const surfaceKeys = () => draft.get().surfaces.map((surface) => `"${surface.key}" (${surface.title})`).join(", ") || "none";
 
   /**
-   * The app's author agent making one surface from `instructions` — or changing `revise` — for the app
+   * The surface agent making one surface from `instructions` — or changing `revise` — for the app
    * `app` says, told its surfaces `have`: the surface, and what it said; or why it made none.
    */
   async function makeSurface(
@@ -348,7 +348,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the surface is made.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
-    const agent = createAuthorAgent({
+    const agent = createSurfaceAgent({
       catalog: answerCatalog(app.catalogs, [], options.arcade), session, intent: app.intent,
       ...(app.guidance ? { guidance: app.guidance } : {}),
       ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),

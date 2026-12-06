@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "An app's model at work on a map: the answer agent, the author agent, the checks every surface is held to, and the surface kernel that captures and opens what surfaces are made of. Shared by the app and the builder, which drafts surfaces with the authoring agent.",
+  "description": "An app's model at work on a map: the app agent, the surface agent, the checks every surface is held to, and the surface kernel that captures and opens what surfaces are made of. Shared by the app and the builder, which drafts surfaces with the surface agent.",
   "exports": {
     "./*.js": "./src/*.ts"
   },

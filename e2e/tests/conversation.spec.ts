@@ -990,7 +990,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
   const stubs = await stub(page, {
     model: [
       { call: "draftSurface", args: { surfaces: [{ instructions: "How many cases there are of each type." }] } },
-      // The app's author agent: the surface's data with its ui and names, in one call.
+      // The surface agent: the surface's data with its ui and names, in one call.
       { call: "send_ui", args: { data: [{ query: byType }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } },
       { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
       { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
@@ -1022,10 +1022,10 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await expect(appCard(page).getByText("“Which type of case is most common?”")).toBeVisible();
   await expect(builder.getByRole("button", { name: "Undo" })).toBeVisible();
   // The app's assistant was given the builder's instructions and the author's words that turn, quoted, not the builder's conversation.
-  const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
-  expect(authoring).toContain("How many cases there are of each type.");
-  expect(authoring).toContain("The author wrote this turn");
-  expect(authoring).toContain("Show the cases per type beside the map.");
+  const surfaceInput = JSON.stringify(stubs.modelRequests[1]!.body.input);
+  expect(surfaceInput).toContain("How many cases there are of each type.");
+  expect(surfaceInput).toContain("The author wrote this turn");
+  expect(surfaceInput).toContain("Show the cases per type beside the map.");
   // Design shows the app as it will be saved, with the surface made again.
   await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
   const panel = preview.locator('.workspace-panel[data-panel="types"]');
@@ -1724,7 +1724,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
 test("a draft is planned, then written whole when the author builds the plan, and opens in Design at once, its surface made into it; its change folds with its Undo in sight; Live puts the builder's chat away, a builder write is shown in Design and the next Live run starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
-  // The app's author agent, making the surface the app opens with; on the other map, from its layer.
+  // The surface agent, making the surface the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
   const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };

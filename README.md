@@ -164,7 +164,9 @@ loading with the real SDK and stubbed services.
 
 **Live**: the real UI on devext with GPT-6 Astra after a human sign-in, one run each, answers
 checked against independent REST queries. Observations, not rates; the date is when each was
-last seen.
+last seen. They keep the names of their time: since 12-07 the answer (or map) agent is the app agent and the author
+(or widget) agent the surface agent, and `modelUsage` labels them `agent: "app"` and `"surface"`, was `"answer"` and
+`"author"`.
 
 ### Builder evaluation set — ChicagoCr and US Major Cities
 

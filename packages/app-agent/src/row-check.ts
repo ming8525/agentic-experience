@@ -9,7 +9,7 @@
  * in here once the surface is accepted, so no click can run anything else.
  *
  * Only a panel follows the selection: an answer in the chat never changes, so
- * a checkbox there could not show its click, and is refused (`map-agent.ts`).
+ * a checkbox there could not show its click, and is refused (`app-agent.ts`).
  * One the chat draws anyway, a panel's answer back once the panel shows
  * another or a saved surface opened there on a narrow page, has no box
  * (`check.ts`).

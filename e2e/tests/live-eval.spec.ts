@@ -13,7 +13,7 @@
  * panes (each side's and how it opens), grid panes and controllers (by
  * place) they are in (`containers`), the map's width share as it opens and
  * with its edge panes expanded and collapsed, the ones
- * that did not open, those the author agent made none of (`notMade`, with
+ * that did not open, those the surface agent made none of (`notMade`, with
  * why), the builder's tool calls, time, the model usage the dev
  * build keeps (`window.modelUsage`, numbers only), what the checks refused,
  * with the Host's reasons (`.refusals`), so a repaired run is told from one that
@@ -21,7 +21,7 @@
  * each was sent, and the tool replies over the long-reply bound (`.longReplies`),
  * and each surface left in the app measured on the results it was made with
  * (`.measures`: rows, distinct values, nulls, and the flags `empty`, `single`
- * and `mostlyNull`, advice the author agent is given once; `fixed` counts those
+ * and `mostlyNull`, advice the surface agent is given once; `fixed` counts those
  * it sent again without the flag). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
@@ -474,10 +474,10 @@ function summarise(runs: readonly unknown[]) {
     beforeRead: mean(list, (run) => run.plan.beforeRead),
     heldBack: mean(list, (run) => (run.plan.heldBack ? 1 : 0)),
     builderRequests: mean(list, (run) => run.usage["builder"]?.requests ?? 0),
-    authorRequests: mean(list, (run) => run.usage["author"]?.requests ?? 0),
-    authorInputK: mean(list, (run) => (run.usage["author"]?.input ?? 0) / 1000),
-    authorOutputK: mean(list, (run) => (run.usage["author"]?.output ?? 0) / 1000),
-    authorRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "author").length),
+    surfaceRequests: mean(list, (run) => run.usage["surface"]?.requests ?? 0),
+    surfaceInputK: mean(list, (run) => (run.usage["surface"]?.input ?? 0) / 1000),
+    surfaceOutputK: mean(list, (run) => (run.usage["surface"]?.output ?? 0) / 1000),
+    surfaceRefused: mean(list, (run) => run.refused.filter((each) => each.agent === "surface").length),
     rejected: mean(list, (run) => run.rejected.length),
     longReplies: mean(list, (run) => run.longReplies.length),
     requests: mean(list, (run) => total(run, "requests")),

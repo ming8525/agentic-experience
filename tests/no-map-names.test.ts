@@ -18,11 +18,11 @@ import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type PanelSurface } from "@agentic-workspace/app-agent/map-prompt.js";
-import { answerSendParameters } from "@agentic-workspace/app-agent/map-agent.js";
+import { buildAppSystemPrompt, buildAppTurnMessage, type PanelSurface } from "@agentic-workspace/app-agent/app-prompt.js";
+import { answerSendParameters } from "@agentic-workspace/app-agent/app-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { authorSendParameters } from "@agentic-workspace/app-agent/author-agent.js";
-import { buildAuthorSystemPrompt, buildAuthorTurnMessage } from "@agentic-workspace/app-agent/author-prompt.js";
+import { surfaceSendParameters } from "@agentic-workspace/app-agent/surface-agent.js";
+import { buildSurfaceSystemPrompt, buildSurfaceTurnMessage } from "@agentic-workspace/app-agent/surface-prompt.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const MAP_NAMES = [
@@ -60,13 +60,13 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),
-    buildMapSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
-    buildMapTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: { have: [surface] }, panels: [panel] }),
+    buildAppSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: { have: [surface] }, panels: [panel] }),
     JSON.stringify(answerSendParameters(sendUi, [surface], true)),
-    // The author agent: its prompt, what each run is told besides the map, and its send_ui.
-    buildAuthorSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
-    buildAuthorTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),
-    JSON.stringify(authorSendParameters(sendUi)),
+    // The surface agent: its prompt, what each run is told besides the map, and its send_ui.
+    buildSurfaceSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
+    buildSurfaceTurnMessage({ instructions: "", schema: "", mapState: "", have: [], surfaceId: "w" }),
+    JSON.stringify(surfaceSendParameters(sendUi)),
     ...session.tools().map((tool) => `${tool.name} ${tool.description} ${JSON.stringify(tool.schema)}`),
     sendUi.description,
     JSON.stringify(sendUi.parameters),

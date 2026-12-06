@@ -40,7 +40,7 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 ### 持久化是模型输出之外的关卡（已实现，名字已改）
 
-保存进 app 是对 live surface 的额外检查（`captureSavedSurface`）：自包含（依赖的查询一并带上，重新编号 `r1…rn`）、`purpose`、`icon`、与地图图层和组件目录一致。不通过就拒绝，由 author agent 改写。
+保存进 app 是对 live surface 的额外检查（`captureSavedSurface`）：自包含（依赖的查询一并带上，重新编号 `r1…rn`）、`purpose`、`icon`、与地图图层和组件目录一致。不通过就拒绝，由 surface agent 改写。
 
 ### 冻结检查按原因分两组（未实现）
 
@@ -62,17 +62,19 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 每个声明的列（`outFields` 和 `groupBy` 的字段、统计量、计算列）一条规则：先原名，再忽略大小写，再按顺序匹配 `EXPR_n`；仍找不到就拒绝这次查询，而不是画成空白。
 
-### Agent（部分实现）
+### Agent（已实现）
 
-决定：app 只有一个 agent，两种 run，共用 harness。
+决定：三个有名字的 agent。app agent 和 surface agent 建在同一份代码上，共用 harness `surface-turn.ts`（`createSurfaceTurn`），只在上下文、session 和接受条件上不同；builder agent 是 builder 对话自己的。
 
 ```
-answer run  — 对话上下文，live session → 一个 surface（slice 或 live）
-author run  — definition + brief（builder 指令、作者原话、计划条目、读到的值），still session → live surface + key/title/purpose/icon，过持久化关卡
-              （由 builder 的 draftSurface 调用；以后运行时「保存这个面板」被关卡拒绝时也调用）
+app agent      — 对话上下文，live session → 一个 surface（slice 或 live）                    app-agent.ts
+surface agent  — definition + brief（builder 指令、作者原话、计划条目、读到的值），still session
+                 → live surface + key/title/purpose/icon，过持久化关卡                      surface-agent.ts
+                 （由 builder 的 draftSurface 调用；以后运行时「保存这个面板」被关卡拒绝时也调用）
+builder agent  — builder 对话 → 写 app 的定义，自己不写 surface                              builder-agent.ts
 ```
 
-已实现的只是改名：widget agent → author agent（`author-agent.ts`），它仍是一个独立的 agent，没有并入 app agent 的一种 run。
+名字（2026-12-07）：map agent（answer agent）→ app agent，author agent → surface agent。「map」是整个产品的领域，挨着 map session 又像地图层的一部分；「author」指人，author agent 读起来像 builder agent。模型读到的文字没有变：提示词里一直叫「the app's assistant」。
 
 ### 命名（已实现）
 
@@ -87,5 +89,8 @@ author run  — definition + brief（builder 指令、作者原话、计划条�
 | `Answer`、`WorkspacePanel`、`TurnSurface` | `ConversationSurface`、`Panel`、`SurfaceRenderer` |
 | `send_ui` 的 `widget` | `saved` |
 | `draftWidget`、`arrangeWidgets`、`removeWidget` | `draftSurface`、`arrangeSurfaces`、`removeSurface` |
+| map agent（answer agent）：`map-agent.ts`、`map-prompt.ts`、`createMapAgent` | app agent：`app-agent.ts`、`app-prompt.ts`、`createAppAgent` |
+| author agent：`author-agent.ts`、`author-prompt.ts`、`createAuthorAgent`、`AuthorRequest` | surface agent：`surface-agent.ts`、`surface-prompt.ts`、`createSurfaceAgent`、`SurfaceRequest` |
+| `surface-turn.ts` 的 `createSurfaceAgent` | `createSurfaceTurn` |
 
 记录也已合并（#119，2026-12-03）：聊天回答 `ConversationSurface` 就是它画的 `HeldSurface`（`surface` 加 `held`），面板 `Panel` 持有同一个 `surface`，都不再复制 `ui`、`watch`、`mode`；面板只留自己的东西（key、title、当前的 `shows`、`boundAt`、渲染器、图标、note）。

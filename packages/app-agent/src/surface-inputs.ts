@@ -15,7 +15,7 @@
  *
  * What the user chose is the surface's own, at `/inputs/<id>` in its data
  * model: only a panel follows it, so it is given there (`withInputs`), and an
- * answer in the chat, which never changes, is refused one (`map-agent.ts`). The
+ * answer in the chat, which never changes, is refused one (`app-agent.ts`). The
  * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words, and `/inputs/distance` how far from
  * it the user asks, where the queries drawn within name a distance. The text typed is at `/inputs/typed`, and the
  * field's values the Host suggests for it at `/inputs/suggested`.

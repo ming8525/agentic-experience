@@ -2,11 +2,11 @@
 
 聊天回答永不改变，保有自己的 surface 和 data model；面板画自己的 surface，对面板的修改是同一 key 上的一个新回答。布局是工作区的唯一真相：dockview 只负责画，用户的手动操作被读回布局。
 
-## answer agent 的面板工具
+## app agent 的面板工具
 
 | 参数 / 工具 | 作用 | 位置 |
 |---|---|---|
-| `send_ui` 的 `place {key, title, at?, watch?}` | 把 surface 放进面板而不是聊天；同一 key 替换原面板 | `map-agent.ts` |
+| `send_ui` 的 `place {key, title, at?, watch?}` | 把 surface 放进面板而不是聊天；同一 key 替换原面板 | `app-agent.ts` |
 | `place.at` | 放在地图或某个面板的某一侧（占比 `share`）、新 dock、某面板旁的标签页、sidebar、launcher | `AT_PARAMETER` |
 | `place.watch` | `["layerFilter"]`：结果所在图层的过滤器变化时重新查询；`["view"]`：视野停在新位置时重新查询 | `checkWatch`、`watchProblem` |
 | `send_ui` 的 `change {panel, data?, title?}` | 修改一个打开的面板：`data` 是 `[{id, query}]` 列表，部分数据换查询、换 Express 但保留数据，或都换；由 `deriveSurface` 推出新 surface | `changeOf` |
@@ -119,7 +119,7 @@ Put where they are by the user's hand: "top-areas".
 |---|---|---|
 | key、title、`showing r3`、watch | 给 | `describeWorkspace` |
 | 位置 | 给 | `describeWorkspace`（`Arranged around the map: …`） |
-| 数据：每个结果按句柄的**查询** | 给 | `offerChanges`（`map-prompt.ts`） |
+| 数据：每个结果按句柄的**查询** | 给 | `offerChanges`（`app-prompt.ts`） |
 | **Express ui** 全文 | 给 | `offerChanges` |
 | 结果摘要（描述、总数、where） | 给 | 地图状态「Results earlier…」（最近 8 个） |
 | **data model**（`/results/r3/rows` 的值） | **不给** | 留在面板的渲染器（`Panel.view`）里 |

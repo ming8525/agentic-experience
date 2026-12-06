@@ -26,7 +26,7 @@
 | [Map session 与结果句柄](tech/03-map-session.zh.md) | 工具；`r1`…；句柄→条件；六条地图规则 |
 | [Surface 与 data model](tech/04-surface-data-model.zh.md) | Host 映射；列；绑定；`send_ui` 检查；例子 |
 | [面板与布局](tech/05-panels-and-layout.zh.md) | `place`、`change`、`watch`、`arrangePanels`；slice 与 live；布局是唯一真相 |
-| [Surface 与 surface kernel](tech/06-surface-kernel.zh.md) | Surface 与 saved surface 的组成；打开；author agent；度量建议 |
+| [Surface 与 surface kernel](tech/06-surface-kernel.zh.md) | Surface 与 saved surface 的组成；打开；surface agent；度量建议 |
 
 ## 设计讨论
 
@@ -38,4 +38,4 @@
 
 术语对照：Host = 我们的代码（页面、session、检查）；模型 = LLM；dock / sidebar / launcher 是产品名，代码与存储格式里仍叫 `pane` / `edges` / `controllers`。
 
-2026-12-03 起（#116），回答、面板和 widget 统一为 `Surface`，各页已用新名字。旧名对照：widget → saved surface（`SavedSurface`，存于 `surfaces`）；source → surface；`queries`/`args` → `data`/`query`；`follows`、`place.refreshOn` → `watch`；`"filter"` → `"layerFilter"`；source kernel（`source.ts`）→ surface kernel（`surface-kernel.ts`）；widget agent → author agent；`send_ui` 的 `widget` → `saved`；`draftWidget`/`arrangeWidgets`/`removeWidget` → `draftSurface`/`arrangeSurfaces`/`removeSurface`；`Answer` → `ConversationSurface`，`WorkspacePanel` → `Panel`，`TurnSurface` → `SurfaceRenderer`。#118、#119 之后：`WorkspaceState.moved` → `Panel.byHand`，`focus` → `onFocus` 事件，`Panel.drawn` → `boundAt`，`Panel` 和 `ConversationSurface` 持有 `surface`。
+2026-12-03 起（#116），回答、面板和 widget 统一为 `Surface`，各页已用新名字。旧名对照：widget → saved surface（`SavedSurface`，存于 `surfaces`）；source → surface；`queries`/`args` → `data`/`query`；`follows`、`place.refreshOn` → `watch`；`"filter"` → `"layerFilter"`；source kernel（`source.ts`）→ surface kernel（`surface-kernel.ts`）；widget agent → author agent（2026-12-07 起叫 surface agent）；`send_ui` 的 `widget` → `saved`；`draftWidget`/`arrangeWidgets`/`removeWidget` → `draftSurface`/`arrangeSurfaces`/`removeSurface`；`Answer` → `ConversationSurface`，`WorkspacePanel` → `Panel`，`TurnSurface` → `SurfaceRenderer`。#118、#119 之后：`WorkspaceState.moved` → `Panel.byHand`，`focus` → `onFocus` 事件，`Panel.drawn` → `boundAt`，`Panel` 和 `ConversationSurface` 持有 `surface`。2026-12-07 起：map agent（answer agent，`map-agent.ts`、`map-prompt.ts`）→ app agent（`app-agent.ts`、`app-prompt.ts`）；author agent（`author-agent.ts`、`author-prompt.ts`）→ surface agent（`surface-agent.ts`、`surface-prompt.ts`）；harness 的 `createSurfaceAgent` → `createSurfaceTurn`；用量标签 `agent: "answer"` → `"app"`，`"author"` → `"surface"`。

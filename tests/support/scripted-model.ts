@@ -7,7 +7,7 @@
  * forced tool choice — instead of inside a live call that may also be wrong for
  * reasons of its own.
  *
- * Written for the author agent first and generalised when the builder agent
+ * Written for the surface agent first and generalised when the builder agent
  * needed the same thing; the only difference between the two uses is which tool
  * a step calls, so that is what a step carries.
  */

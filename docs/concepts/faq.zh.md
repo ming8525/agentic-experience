@@ -1,6 +1,6 @@
 # 问答
 
-设计评审中值得保留的问题。每条标明【产品】或【技术】。问题按当时的说法保留，答案用 2026-12-03 改名后的名字（widget → saved surface，widget agent → author agent，refreshOn → watch）。
+设计评审中值得保留的问题。每条标明【产品】或【技术】。问题按当时的说法保留，答案用改名后的名字（2026-12-03：widget → saved surface，refreshOn → watch；2026-12-07：map agent → app agent，widget agent 与后来的 author agent → surface agent）。
 
 ### 【技术】surface 的 data model 只能引用地图数据吗？
 
@@ -32,11 +32,11 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【技术】app 里只有一个 map agent 吗？它会调用 widget agent 吗？
 
-运行时只有 answer agent（即 map agent），不调用 author agent（原 widget agent）。author agent 只由 builder 的 `draftSurface` 调用。打开 saved surface 不需要模型。原因见 [Agents](tech/02-agents.zh.md)。
+运行时只有 app agent（原 map agent），不调用 surface agent（原 widget agent）。surface agent 只由 builder 的 `draftSurface` 调用。打开 saved surface 不需要模型。原因见 [Agents](tech/02-agents.zh.md)。
 
 ### 【技术】按最新的 Surface 定义，还需要 widget agent 吗？
 
-需要它做的事（只给 Host 拼的 brief、不给 builder 对话，still session，为持久化关卡而写），但不需要它作为独立概念：它是 app agent 的 author run。目前只改了名（author agent），还是独立的 agent。
+需要它做的事（只给 Host 拼的 brief、不给 builder 对话，still session，为持久化关卡而写），它现在是 surface agent：和 app agent 建在同一份代码上（`surface-turn.ts`），但有自己的名字、提示词和接受条件，是三个 agent 之一（见 [已决定的设计](decided-design.zh.md) 的 Agent）。
 
 ### 【技术】用户每问一句，agent 知道的所有状态都发给模型吗？
 
@@ -52,7 +52,7 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【技术】`highlight`、`filter`、`spatial`、`findPlace`、`base`、`keepNone` 这些规则是做什么的？
 
-都是 answer agent 关于用地图的偏好，各自防止一类错误；必须成立的部分由代码强制或显示出来。见 [Map session 与结果句柄](tech/03-map-session.zh.md) 的六条地图规则。
+都是 app agent 关于用地图的偏好，各自防止一类错误；必须成立的部分由代码强制或显示出来。见 [Map session 与结果句柄](tech/03-map-session.zh.md) 的六条地图规则。
 
 ### 【技术】surface 渲染用的数据会整个发给模型吗？
 

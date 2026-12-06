@@ -1,7 +1,7 @@
 /**
- * The app's answer agent: plays one turn of a conversation about a map. The
+ * The app agent: plays one turn of a conversation about a map. The
  * model calls map tools, then answers in a sentence, a surface, or both, on the
- * harness it shares with the author agent (`surface-turn.ts`).
+ * harness it shares with the surface agent (`surface-turn.ts`).
  *
  * Where an accepted surface is shown is the Host's: the model may ask for a
  * workspace panel (`place`), and gets one only while the page has a workspace
@@ -30,19 +30,19 @@ import {
 import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
-import { buildMapSystemPrompt, buildMapTurnMessage, type MapTurnContext, type PanelSurface, type TurnLayout } from "./map-prompt.js";
+import { buildAppSystemPrompt, buildAppTurnMessage, type AppTurnContext, type PanelSurface, type TurnLayout } from "./app-prompt.js";
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { drawsInputs } from "./surface-inputs.js";
 import { deriveSurface, openSurface } from "./surface-kernel.js";
-import { createSurfaceAgent, type Ask, type SurfaceAgentOptions } from "./surface-turn.js";
+import { createSurfaceTurn, type Ask, type SurfaceTurnOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
 export { TurnError };
 
-export type MapAgentOptions = SurfaceAgentOptions;
+export type AppAgentOptions = SurfaceTurnOptions;
 
-export interface MapTurnOutcome {
+export interface AppTurnOutcome {
   readonly text: string;
   /** The surface to draw — a `createSurface` with its components — or empty when the turn answered in words. */
   readonly surface: readonly AgentToRendererMessage[];
@@ -278,9 +278,9 @@ function arrangeTool(layout: TurnLayout): ContractTool {
   });
 }
 
-export interface MapAgent {
+export interface AppAgent {
   readonly systemPrompt: string;
-  generate(turn: MapTurnContext, signal?: AbortSignal): Promise<MapTurnOutcome>;
+  generate(turn: AppTurnContext, signal?: AbortSignal): Promise<AppTurnOutcome>;
 }
 
 /** What an accepted call made, beyond its surface. */
@@ -289,17 +289,17 @@ interface Answered {
   /** The key of the app's saved surface it opened. */
   readonly opened?: string;
   /** The panel it changed. */
-  readonly changed?: NonNullable<MapTurnOutcome["changed"]>;
+  readonly changed?: NonNullable<AppTurnOutcome["changed"]>;
 }
 
 /** The Express a call gives, as a string or under `ui`. */
 const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
 
-export function createMapAgent(options: MapAgentOptions): MapAgent {
+export function createAppAgent(options: AppAgentOptions): AppAgent {
   const { session } = options;
-  const agent = createSurfaceAgent(options, "a map agent", { conversation: "app", agent: "answer" });
+  const agent = createSurfaceTurn(options, "an app agent", { conversation: "app", agent: "app" });
   const { sendUi } = agent;
-  const systemPrompt = buildMapSystemPrompt({
+  const systemPrompt = buildAppSystemPrompt({
     intent: options.intent, ...(options.guidance ? { guidance: options.guidance } : {}), sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: options.catalog.examples,
   });
 
@@ -366,7 +366,7 @@ export function createMapAgent(options: MapAgentOptions): MapAgent {
       }
 
       const played = await agent.play<Answered>({
-        message: buildMapTurnMessage(turn),
+        message: buildAppTurnMessage(turn),
         parameters: answerSendParameters(sendUi, surfaces, turn.workspace !== undefined),
         scope: turn.reply && replyScope(session.results, turn.reply.targets),
         accept: async (args, ask) => {

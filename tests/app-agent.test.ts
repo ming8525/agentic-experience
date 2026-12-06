@@ -14,8 +14,8 @@ import test from "node:test";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { MAX_ATTEMPTS, TURN_STEP_LIMIT } from "@agentic-workspace/core/model/turn-agent.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { createMapAgent, TurnError } from "@agentic-workspace/app-agent/map-agent.js";
-import type { MapTurnContext } from "@agentic-workspace/app-agent/map-prompt.js";
+import { createAppAgent, TurnError } from "@agentic-workspace/app-agent/app-agent.js";
+import type { AppTurnContext } from "@agentic-workspace/app-agent/app-prompt.js";
 import { composeCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
@@ -25,7 +25,7 @@ import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
 const SURFACE_ID = "turn-1";
 const catalog = answerCatalog();
 
-const TURN: MapTurnContext = { userText: "一共多少起？", history: [], schema: "Layers: crimes", mapState: "Map view: …", surfaceId: SURFACE_ID };
+const TURN: AppTurnContext = { userText: "一共多少起？", history: [], schema: "Layers: crimes", mapState: "Map view: …", surfaceId: SURFACE_ID };
 
 const surface = (ui: string): ScriptStep => ({ calls: "send_ui", args: { ui } });
 
@@ -34,7 +34,7 @@ const SLIDER = surface("root = Slider(3)");
 
 function agentRunning(script: readonly ScriptStep[]) {
   const model = new ScriptedModel(script);
-  const agent = createMapAgent({ catalog, session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
+  const agent = createAppAgent({ catalog, session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
   return { agent, model };
 }
 
@@ -44,7 +44,7 @@ test("a rejected surface is repaired inside the same turn, on the upstream wordi
   const unwatch = watchRefusals((each) => refused.push(each));
   const result = await agent.generate(TURN).finally(unwatch);
   assert.equal(refused.length, 1);
-  assert.deepEqual({ ...refused[0], reason: undefined }, { conversation: "app", agent: "answer", tool: "send_ui", reason: undefined });
+  assert.deepEqual({ ...refused[0], reason: undefined }, { conversation: "app", agent: "app", tool: "send_ui", reason: undefined });
   assert.match(refused[0]!.reason, /Component 'Slider' is not defined in the catalog/);
   assert.doesNotMatch(refused[0]!.reason, /\n/, "one line, for a log");
 
@@ -123,7 +123,7 @@ test("an app's catalogs decide what the model is told and what compiles; the sur
   assert.match(plain.model.seen[1]!, /Function 'formatDate' is not defined in the catalog/);
 
   const model = new ScriptedModel([dated]);
-  const agent = createMapAgent({ catalog: answerCatalog(["format"]), session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
+  const agent = createAppAgent({ catalog: answerCatalog(["format"]), session: createMapSession(createFakeMap()), intent: "芝加哥案件", model });
   assert.match(agent.systemPrompt, /• formatDate\(/);
   const result = await agent.generate(TURN);
   assert.equal((result.surface[0] as { createSurface: { catalogId: string } }).createSurface.catalogId, "map-app+format");
