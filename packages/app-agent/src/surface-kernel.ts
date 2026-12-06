@@ -15,6 +15,10 @@
  *   only the day it was made (`savedSurfaceProblems`): words that state a
  *   number its queries do not ask, a fixed date, features or a row chosen by
  *   id, a place found in that conversation;
+ * - **start**: what a surface made for the app starts from when its author
+ *   refers to an answer (`surfaceStart`): the answer's data and Express as a
+ *   saved surface would hold them, or, where they hold what only that
+ *   conversation had, why not and what it asked, in words;
  * - **measure**: how much a drawn surface's results hold (`measureSurface`):
  *   rows, distinct values, nulls, and flags for what is likely weak. Advice
  *   for whoever made it, never a refusal;
@@ -129,13 +133,15 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
   return words;
 }
 
-/** What in a surface would be true only when it was made, each with what to do instead. */
-function frozenProblems(
-  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+/** What a query is asked as, in its own words. */
+const describedAs = (asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string) => String(asked.get(id)?.["description"] ?? id);
+
+/** What in a surface only its conversation had, a place it found, its results' features or rows by id or position, each with what to do instead. */
+function conversationProblems(
+  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
 ): string[] {
   const problems: string[] = [];
-  const description = (id: string) => String(asked.get(id)?.["description"] ?? id);
-  const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
+  const description = (id: string) => describedAs(asked, id);
   for (const [id, args] of asked) {
     const spatial = args["spatial"] as { place?: unknown } | undefined;
     if (spatial?.place !== undefined) {
@@ -153,16 +159,6 @@ function frozenProblems(
       problems.push(`"${description(id)}" is within the features one row (${ref.trim()}) of an earlier answer counted, chosen by its position.`
         + " Ask within them by spatial { layer, where } with that row's condition.");
     }
-    const wheres: string[] = [];
-    JSON.stringify(args, (key, value: unknown) => {
-      if (key === "where" && typeof value === "string") wheres.push(value);
-      return value;
-    });
-    const dated = wheres.find((where) => DATE_LITERAL.test(where) || comparesDateField(where, dateFields));
-    if (dated) {
-      problems.push(`"${description(id)}" compares a date to a fixed day (${dated}), which grows stale.`
-        + " Ask relative to the current date, or let a Filter control choose.");
-    }
   }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
@@ -173,6 +169,28 @@ function frozenProblems(
       } else if (key === "place" && typeof value === "string") {
         problems.push(`a "${name}" button names a place found in this conversation, which is not found again when the surface opens.`);
       }
+    }
+  }
+  return problems;
+}
+
+/** What in a surface would be true only when it was made, each with what to do instead. */
+function frozenProblems(
+  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+): string[] {
+  const problems = conversationProblems(surface, asked, session);
+  const description = (id: string) => describedAs(asked, id);
+  const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
+  for (const [id, args] of asked) {
+    const wheres: string[] = [];
+    JSON.stringify(args, (key, value: unknown) => {
+      if (key === "where" && typeof value === "string") wheres.push(value);
+      return value;
+    });
+    const dated = wheres.find((where) => DATE_LITERAL.test(where) || comparesDateField(where, dateFields));
+    if (dated) {
+      problems.push(`"${description(id)}" compares a date to a fixed day (${dated}), which grows stale.`
+        + " Ask relative to the current date, or let a Filter control choose.");
     }
   }
   // A number in words is something the answer saw, unless the question asked it: its arguments, or its description,
@@ -258,6 +276,23 @@ export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "da
 export function savedSurfaceProblems(surface: DrawnSurface, said: readonly string[], session: MapSession): string[] {
   const { asked, problems } = askedBehind(surface.shows, session);
   return [...new Set([...problems, ...frozenProblems(surface, said, asked, session)])];
+}
+
+/**
+ * What a surface made for the app starts from when its author refers to a drawn answer: its data and Express,
+ * renumbered as a saved surface's; or, where they hold what only its conversation had, why, and what each query asked,
+ * in its own words. What is true only today (a fixed date, a number in its words) is left for the persistence gate.
+ */
+export type SurfaceStart =
+  | Pick<Surface, "data" | "ui">
+  | { readonly asked: readonly string[]; readonly problems: readonly string[] };
+
+export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession): SurfaceStart {
+  const { asked, problems } = askedBehind(drawn.shows, session);
+  const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session)])];
+  if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held };
+  const { data, ui } = renumbered(asked, drawn.ui);
+  return { data, ui };
 }
 
 /**

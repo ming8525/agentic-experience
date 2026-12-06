@@ -11,6 +11,7 @@ import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { describeSurfaces, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
+import type { SurfaceStart } from "./surface-kernel.js";
 
 /** How a saved surface's ui binds the results of the data it comes with. */
 const BINDS = `A surface's ui binds its data's results, r1, r2… in the order of data, at ${RESULT}/rows, ${RESULT}/total`
@@ -73,6 +74,8 @@ export interface SurfaceBrief {
   readonly planned?: { readonly name: string; readonly shows: string };
   /** What the fields it rests on held when the builder read them, or what that turn read. */
   readonly reads?: readonly ValuesRead[];
+  /** An answer the author referenced from Live: its question, and what the surface kernel makes of it (`surfaceStart`). */
+  readonly referenced?: { readonly question: string; readonly start: SurfaceStart };
 }
 
 /** One surface asked of the surface agent. */
@@ -110,7 +113,17 @@ function readLine({ layer, field, values, more }: ValuesRead): string {
   return `- ${field.name}${field.label && field.label !== field.name ? ` (${field.label})` : ""} on layer "${layer.id}": ${shown.join(", ")}${tail}`;
 }
 
-function briefOf({ authorSaid, planned, reads }: SurfaceBrief): string[] {
+/** An answer the author referenced, as a starting point: its data and ui, or, where they held what only its conversation had, what it asked. */
+function referencedLines({ question, start }: NonNullable<SurfaceBrief["referenced"]>): string[] {
+  const asked = `The author referenced an answer from the app's Live preview, to ${JSON.stringify(question)}`;
+  return "data" in start
+    ? [`${asked}. Its data and ui, as a saved surface would hold them (its data's results are r1, r2… in this order), a starting point`
+      + " where it is what this surface should show; ask its queries again under this run's ids:", JSON.stringify({ data: start.data, ui: start.ui }), ""]
+    : [`${asked}. Its queries are not given: they held what only that conversation had (${start.problems.join(" ")}). What it asked:`
+      + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.`, ""];
+}
+
+function briefOf({ authorSaid, planned, reads, referenced }: SurfaceBrief): string[] {
   const latest = [...new Map((reads ?? []).map((read) => [`${read.layer.id}/${read.field.name}`, read])).values()].slice(-BRIEF_READS);
   return [
     ...(latest.length > 0 ? [
@@ -119,6 +132,7 @@ function briefOf({ authorSaid, planned, reads }: SurfaceBrief): string[] {
       "",
     ] : []),
     ...(planned ? [`The plan the author built names this surface ${JSON.stringify(planned.name)}: it shows ${planned.shows}`, ""] : []),
+    ...(referenced ? referencedLines(referenced) : []),
     ...(authorSaid ? ["The author wrote this turn (quoted as written; it may ask for more than this surface):", JSON.stringify(authorSaid), ""] : []),
   ];
 }
@@ -141,7 +155,7 @@ export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState,
     "The app's builder asks (its instructions for this surface, not the app's data):",
     instructions,
     "",
-    ...(brief?.planned || brief?.authorSaid
+    ...(brief?.planned || brief?.authorSaid || brief?.referenced
       ? ["The builder's instructions say which surface this is; where the plan or the author's own words ask more of it, do that too.", ""]
       : []),
     revise ? "Change the surface." : "Make the surface.",

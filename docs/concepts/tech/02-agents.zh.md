@@ -13,7 +13,7 @@
 ## 谁调用谁
 
 - runtime 只创建 app agent：`AppPage.tsx` 的 `createAppAgent`，每个会话一个，换模型时才重建（`chat-runner.ts` 的 `agentFor`）。
-- surface agent 只由 builder 调用：`draftSurface` → `makeSurface` → `createSurfaceAgent`。每个 saved surface 一次，各用一个独立的 still session，可以并行；它拿到 app definition 和 Host 拼的 brief：builder 写的指令（标明是 builder 的）、作者这一轮亲手打的话、计划里这个 surface 的条目、它依据的字段读到的值（不带计数，超长截断并注明）；看不到 builder 对话本身（回复、工具输出、更早的轮次）。
+- surface agent 只由 builder 调用：`draftSurface` → `makeSurface` → `createSurfaceAgent`。每个 saved surface 一次，各用一个独立的 still session，可以并行；它拿到 app definition 和 Host 拼的 brief：builder 写的指令（标明是 builder 的）、作者这一轮亲手打的话、计划里这个 surface 的条目、它依据的字段读到的值（不带计数，超长截断并注明）、作者从 Live 引用的回答（问题，加上 surface kernel 重做的起点 `surfaceStart`：数据和 Express；若其中有只属于那次对话的东西——按行或按要素的句柄、找到的地点——就只给原因和它问了什么，不给回答那句话）；看不到 builder 对话本身（回复、工具输出、更早的轮次）。
 - app agent 和 surface agent 共用 harness `surface-turn.ts`（`createSurfaceTurn`）：LangChain 循环、session 工具、`send_ui` 的编译与检查、同一轮内的修复。两者只在上下文、session 和 `accept` 上不同。
 - 打开 saved surface 不需要模型：`openSurface`（`surface-kernel.ts`）重跑保存的查询，再让保存的 Express 通过 `send_ui` 的检查。
 

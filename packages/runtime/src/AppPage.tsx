@@ -31,6 +31,7 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
+import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
@@ -222,7 +223,7 @@ function AppConversation({ runner, workspace, connection, review }: Pick<MapAppP
             onClick={() => runner.pin(surface.id)}
           />}
         </>,
-        exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example)} />,
+        exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example, runner.startOf(example))} />,
       })}
     />
   </>);
@@ -245,7 +246,8 @@ function PinButton({ pinned, onClick }: { readonly pinned: boolean; readonly onC
 export interface MapAppProps {
   /** Optional authoring controls, separate from replying within the app conversation. */
   readonly review?: {
-    readonly select: (answer: AnswerExample) => void;
+    /** An answer referenced, with what a surface made from it starts from. */
+    readonly select: (answer: AnswerExample, start?: SurfaceStart) => void;
     readonly disabled: boolean;
   };
   /** A binding alone shows the browsable map. An app adds its conversation to the same view. */

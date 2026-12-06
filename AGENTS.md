@@ -204,7 +204,9 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 - The surface agent drafts saved surfaces on a still session, given the definition and a brief the Host
   builds: the builder's instructions, labelled as the builder's; the author's own words that turn, when typed; a
   planned surface's entry in the plan built; the values read of the fields it rests on, without counts, cut and said;
-  a changed one's surface. Never the builder's transcript, its replies or tool output (also
+  an answer the author referenced from Live, by its question and as the surface kernel makes it again (`surfaceStart`:
+  its data and Express, or, where they held what only its conversation had, why and what it asked, in words), never its
+  sentence; a changed one's surface. Never the builder's transcript, its replies or tool output (also
   `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Live reaches the draft
   or a model, except an answer the author explicitly references.

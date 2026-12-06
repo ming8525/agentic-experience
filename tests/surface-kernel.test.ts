@@ -1,7 +1,8 @@
 /**
  * The surface kernel's `deriveSurface`: a new surface from a panel's current one
  * and a change, opened as any surface is. A turn offers it through `send_ui`'s
- * `change` (`tests/map-turns.test.ts`).
+ * `change` (`tests/map-turns.test.ts`). And `surfaceStart`: what a surface made
+ * for the app starts from when its author refers to an answer.
  */
 
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSurface, deriveSurface, measureSurface, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSurface, deriveSurface, measureSurface, surfaceStart, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";
@@ -74,6 +75,19 @@ test("a change to a surface's Express alone keeps its data, asked again as new r
 function held(kind: MapResult["kind"], columns: readonly string[], rows: readonly Record<string, unknown>[], total = rows.length): MapResult {
   return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
 }
+
+test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why", async () => {
+  const { session, sendUi } = await answered();
+  const ui = LIST.replace("r1", "r3");
+  assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "r1", query: BY_TYPE }], ui: LIST });
+  // Within one row of that answer, by its position: its query, not asked again, and what it asked, in words.
+  await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "其中的案件", base: "r3/1", outFields: ["Primary_Ty"] });
+  const within = "row = Text($Primary_Ty)\nroot = List(_template($/results/r4/rows, row))";
+  const start = surfaceStart({ ui: within, shows: ["r4"], messages: sendUi.parse({ ui: within }, "turn-2") }, session);
+  assert.ok("problems" in start, JSON.stringify(start));
+  assert.deepEqual(start.asked, ["其中的案件", "各类型的案件数"]);
+  assert.match(start.problems.join(" "), /"其中的案件" is within one row \(r3\/1\) of an earlier answer, chosen by its position/);
+});
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {
   const grouped = { groupBy: ["Type"] };

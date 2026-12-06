@@ -37,6 +37,7 @@
  */
 
 import { askedText, createTranscript, turnHooks, type AnswerExample, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ActionPayload } from "@agentic-workspace/a2ui/surface.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -85,7 +86,8 @@ export interface BuilderRunnerOptions<S extends BuilderSurface> {
 }
 
 export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extends ChatSource<S> {
-  ask(text: string, example?: AnswerExample): Promise<void>;
+  /** What the author typed, with an answer they referenced from Live and what a surface made from it starts from. */
+  ask(text: string, example?: AnswerExample, start?: SurfaceStart): Promise<void>;
   /** A button in the opening or an answer. */
   click(action: Pick<ActionPayload, "name" | "context" | "surfaceId">): Promise<void>;
   /** Messages for the opening's surface, such as a change to its data model. */
@@ -295,7 +297,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     };
   }
 
-  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "exploreIdeas" | "typed"> = {}): Promise<void> {
+  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "start" | "exploreIdeas" | "typed"> = {}): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
@@ -386,7 +388,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   return {
     getState: transcript.getState,
     subscribe: transcript.subscribe,
-    ask: (text, example) => runTurn(text, { example, typed: true }),
+    ask: (text, example, start) => runTurn(text, { example, ...(example && start ? { start } : {}), typed: true }),
     updateOpening: (messages) => opening?.ingest(messages),
     draftChanged: refreshCards,
     earlier: () => earlier,

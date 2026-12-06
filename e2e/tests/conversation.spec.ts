@@ -1967,6 +1967,8 @@ test("an author changes an app from one selected answer, retries its question an
   const selected = stubs.modelRequests[3]!;
   const input = JSON.stringify(selected.body.input);
   for (const included of [question, "These records can be located.", "queryFeatures: Result r1", "IconButton", "zoomTo"]) expect(input).toContain(included);
+  // What a surface made from it would start from crossed with it: here its queries and ui, which hold nothing only that run had.
+  expect(input).toContain("given that answer's queries and ui as a starting point");
   for (const omitted of ["Unrelated question.", "A previous, unrelated preview answer.", "HY288269"]) expect(input).not.toContain(omitted);
   expect(selected.body.tools?.map(tool => tool.name)).toContain("setGuidance");
   const save = page.getByRole("button", { name: /^Save \(/ });
