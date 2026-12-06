@@ -107,7 +107,7 @@ Nothing leaves the machine and no credential is needed:
 Covered, one journey per rule: sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 `base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
-saved app's opening and starters; a surface drafted in the builder from the instructions only and
+saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
 opened with the saved app before any model call; a surface dragged below the map in Design
 opening there, one closed there on demand, shown to still open and put back by hand, with no model call,
 and opened by key by the preview's assistant; choosing a map with no model call, app ideas, and a
@@ -561,6 +561,16 @@ one request of 17,312 input tokens (13,221 cached), the turn message 11.2k chara
 a budget yet: at ~930 characters a panel the section reaches the schema's 16k at ~17 panels, and a cut panel would save ~650
 characters a turn while each change to it costs a round (~10 s here). Worth it once the builder opens more than ~12 or conversations
 keep that many; the gate then also covers placing on a cut panel's key, as `send_ui` can redraw there without its ui.
+
+(12-07, Chicago Crime, one run each, `c49cafb` before, the surface brief after) What the author agent is given of the builder's
+conversation. Two preferences, each on both code: before the plan, "only the 5 most common, as a horizontal bar chart"; on a
+written app, "fewest first, as a table, not a chart, and name its tab 'Quiet districts'". The builder carried both every time:
+into the plan's `shows` ("Horizontal bar chart ranking only the five most common…") and its instructions, though these are told
+"not how to draw it", and every surface kept them (five bars, horizontal; a table, fewest first, titled Quiet districts). So the
+brief is a net, not a fix of something seen lost; no earlier turn's words need quoting yet. Its cost: the first request of a
+surface went from 11.2k input tokens to 11.4–11.6k (a read of 30 values and one of 23 in it). Requests per surface fell, plan
+path 3.0 to 1.7 (69k to 58k input tokens for 2 surfaces, then 3), the table 5 to 1 (61k to 11k), the before runs reading
+values or querying first; with one run each that is a hint, not a measure.
 
 ## Dependencies
 

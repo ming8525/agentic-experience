@@ -200,8 +200,11 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   turn is told what changed. A planned surface not made holds back the intent and starters
   written for it, so the app has no intent until they are given again; the Host tells the author which and why, and
   that Save waits while either is held back.
-- The author agent drafts saved surfaces on a still session, given only the definition and the
-  author's instructions (also `tests/map-session.test.ts`).
+- The author agent drafts saved surfaces on a still session, given the definition and a brief the Host
+  builds: the builder's instructions, labelled as the builder's; the author's own words that turn, when typed; a
+  planned surface's entry in the plan built; the values read of the fields it rests on, without counts, cut and said;
+  a changed one's surface. Never the builder's transcript, its replies or tool output (also
+  `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Live reaches the draft
   or a model, except an answer the author explicitly references.
 

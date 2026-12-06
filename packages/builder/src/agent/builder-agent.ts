@@ -23,8 +23,10 @@
  *
  * Surfaces are made by the app's own assistant, not by this one: `draftSurface`
  * runs the app's author agent, once per surface asked and all at once, (`app-agent/author-agent.ts`) on a session
- * of the open map that leaves it still, given the definition and the
- * instructions only, never this conversation. What it accepts is held to what
+ * of the open map that leaves it still, given the definition and a brief the
+ * Host builds: the builder's instructions, the author's own words this turn, a
+ * planned surface's plan entry and the values read of the fields it rests on;
+ * never this conversation's transcript. What it accepts is held to what
  * a surface must be — nothing true only today — and is written to the draft at
  * once, like any part, with an Undo; the Design view then opens it as the app will.
  * A new one opens with the app where the builder asked (`at`), or where a new
@@ -55,6 +57,7 @@ import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createAuthorAgent, measureLines } from "@agentic-workspace/app-agent/author-agent.js";
+import type { SurfaceBrief } from "@agentic-workspace/app-agent/author-prompt.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
   MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_SURFACES, MAX_SURFACES, tooManyOpen, type AppCatalogName, type LayoutNode, type SavedSurface,
@@ -275,6 +278,8 @@ interface Submission {
   reviewed: boolean;
   /** The plan the author built, which a new app's surfaces were written from. */
   readonly built?: Plan;
+  /** What the author typed this turn, which each surface's brief quotes. */
+  readonly authorSaid?: string;
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -337,7 +342,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
    */
   async function makeSurface(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
-    instructions: string, revise: SavedSurface | undefined, have: readonly SavedSurface[],
+    instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[],
   ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
@@ -351,7 +356,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     });
     try {
       const outcome = await agent.generate({
-        instructions, schema: await schema.describe(instructions), mapState: await session.describeState(),
+        instructions, brief, schema: await schema.describe(instructions), mapState: await session.describeState(),
         surfaceId: "builder-surface", have, ...(revise ? { revise } : {}),
       });
       if (!outcome.saved) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
@@ -454,7 +459,15 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }
     }));
     async function makeOne(instructions: string, revised: string | undefined, index: number, wrote: (key: string) => void) {
-      const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, have.find((surface) => surface.key === revised), have);
+      // Its brief: the author's own words this turn, and, for one of the plan the author built, its entry and the reads it
+      // rests on; otherwise what the turn read.
+      const planned = revised === undefined ? submission.built?.surfaces.find((surface) => surface.name === asked[index]!.name) : undefined;
+      const reads = planned?.basis ?? submission.reads;
+      const brief: SurfaceBrief = {
+        ...(submission.authorSaid ? { authorSaid: submission.authorSaid } : {}),
+        ...(planned ? { planned: { name: planned.name, shows: planned.shows } } : {}), ...(reads.length > 0 ? { reads } : {}),
+      };
+      const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have);
       if ("problem" in outcome) {
         setRow(index, { state: "notMade", name: submission.rows[slots[index]!]!.name, problem: outcome.problem });
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
@@ -636,7 +649,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
               type: "object",
               properties: {
                 name: { type: "string", maxLength: MAX_SURFACE_NAME, description: "A short name, unique in the plan, in the author's language: writeApp gives each surface its plan name." },
-                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists, and what its users set for it, if anything." },
+                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists, what its users set for it, if anything, and what the author asked of it (an order, a limit, how it is drawn); the app's assistant makes it from this." },
                 at: { ...AT_SCHEMA, description: `Where it sits; leave it out for where a new panel goes. ${AT_SCHEMA.description} A surface at names is one before it in the plan, by name.` },
                 basis: {
                   type: "array", minItems: 1, maxItems: MAX_SURFACE_BASIS,
@@ -907,6 +920,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const submission: Submission = {
         surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [], reads: [],
         reviewed: false, ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
+        ...(turn.typed && turn.userText.trim() ? { authorSaid: turn.userText.trim() } : {}),
       };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({

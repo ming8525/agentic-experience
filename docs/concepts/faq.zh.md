@@ -36,7 +36,7 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【技术】按最新的 Surface 定义，还需要 widget agent 吗？
 
-需要它做的事（隔离上下文、still session、为持久化关卡而写），但不需要它作为独立概念：它是 app agent 的 author run。目前只改了名（author agent），还是独立的 agent。
+需要它做的事（只给 Host 拼的 brief、不给 builder 对话，still session，为持久化关卡而写），但不需要它作为独立概念：它是 app agent 的 author run。目前只改了名（author agent），还是独立的 agent。
 
 ### 【技术】用户每问一句，agent 知道的所有状态都发给模型吗？
 

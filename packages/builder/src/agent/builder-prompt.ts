@@ -121,6 +121,8 @@ export interface BuilderMapContext {
 
 export interface BuilderTurnContext {
   readonly userText: string;
+  /** The author typed `userText`; otherwise it is the Host's words for a click (Build this, Try again, a card's choice). */
+  readonly typed?: boolean;
   readonly example?: AnswerExample;
   readonly history: readonly DialogueMessage[];
   readonly map: BuilderMapContext | null;
