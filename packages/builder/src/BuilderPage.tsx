@@ -33,6 +33,7 @@ import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
 import { actionCard, renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import type { AnswerExample } from "@agentic-workspace/chat/transcript.js";
+import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference } from "@agentic-workspace/chat/MessageReference.js";
 import {
@@ -105,7 +106,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const [selected, setSelected] = useState<{ example: AnswerExample; mapId: string; parts: DraftParts } | null>(null);
+  const [selected, setSelected] = useState<{ example: AnswerExample; start?: SurfaceStart; mapId: string; parts: DraftParts } | null>(null);
   /** Which mode the app is shown in, and Live's runs so far: each time it is turned on is a new one. */
   const [mode, setMode] = useState<{ readonly previewing: boolean; readonly run: number }>({ previewing: false, run: 0 });
   /** The map chip, which the map modal gives focus back to. */
@@ -352,7 +353,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             />}
             onSend={(text) => {
               setSelected(null);
-              void conversation.ask(text, example);
+              void conversation.ask(text, example, example && selected?.start);
             }}
             renderSurface={renderSurface}
             composerTools={<ModelPicker connection={connection} />}
@@ -369,9 +370,9 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
             review={{
               disabled: busy || !openedMap,
               // Back to Design, with the answer referenced in the builder's composer.
-              select: (answer) => {
+              select: (answer, start) => {
                 if (!openedMap || busy) return;
-                setSelected({ example: answer, mapId: openedMap.itemId, parts });
+                setSelected({ example: answer, ...(start ? { start } : {}), mapId: openedMap.itemId, parts });
                 focusComposer.current = true;
                 setMode((now) => now.previewing ? { ...now, previewing: false } : now);
                 if (!mode.previewing) composer.current?.focus();

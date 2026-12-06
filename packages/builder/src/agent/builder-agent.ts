@@ -25,8 +25,9 @@
  * runs the surface agent, once per surface asked and all at once, (`app-agent/surface-agent.ts`) on a session
  * of the open map that leaves it still, given the definition and a brief the
  * Host builds: the builder's instructions, the author's own words this turn, a
- * planned surface's plan entry and the values read of the fields it rests on;
- * never this conversation's transcript. What it accepts is held to what
+ * planned surface's plan entry, the values read of the fields it rests on, and
+ * an answer the author referenced from Live as the surface kernel makes it
+ * again (`surfaceStart`); never this conversation's transcript. What it accepts is held to what
  * a surface must be — nothing true only today — and is written to the draft at
  * once, like any part, with an Undo; the Design view then opens it as the app will.
  * A new one opens with the app where the builder asked (`at`), or where a new
@@ -280,6 +281,8 @@ interface Submission {
   readonly built?: Plan;
   /** What the author typed this turn, which each surface's brief quotes. */
   readonly authorSaid?: string;
+  /** The answer the author referenced from Live this turn, and what a surface made from it starts from. */
+  readonly referenced?: SurfaceBrief["referenced"];
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -464,7 +467,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const planned = revised === undefined ? submission.built?.surfaces.find((surface) => surface.name === asked[index]!.name) : undefined;
       const reads = planned?.basis ?? submission.reads;
       const brief: SurfaceBrief = {
-        ...(submission.authorSaid ? { authorSaid: submission.authorSaid } : {}),
+        ...(submission.authorSaid ? { authorSaid: submission.authorSaid } : {}), ...(submission.referenced ? { referenced: submission.referenced } : {}),
         ...(planned ? { planned: { name: planned.name, shows: planned.shows } } : {}), ...(reads.length > 0 ? { reads } : {}),
       };
       const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have);
@@ -921,6 +924,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [], reads: [],
         reviewed: false, ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
         ...(turn.typed && turn.userText.trim() ? { authorSaid: turn.userText.trim() } : {}),
+        ...(turn.example && turn.start ? { referenced: { question: turn.example.question, start: turn.start } } : {}),
       };
       const { writtenFor, ...parts } = draft.get();
       const message = buildBuilderTurnMessage({

@@ -68,7 +68,7 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 ```
 app agent      — 对话上下文，live session → 一个 surface（slice 或 live）                    app-agent.ts
-surface agent  — definition + brief（builder 指令、作者原话、计划条目、读到的值），still session
+surface agent  — definition + brief（builder 指令、作者原话、计划条目、读到的值、引用回答的起点），still session
                  → live surface + key/title/purpose/icon，过持久化关卡                      surface-agent.ts
                  （由 builder 的 draftSurface 调用；以后运行时「保存这个面板」被关卡拒绝时也调用）
 builder agent  — builder 对话 → 写 app 的定义，自己不写 surface                              builder-agent.ts

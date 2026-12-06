@@ -574,6 +574,16 @@ surface went from 11.2k input tokens to 11.4–11.6k (a read of 30 values and on
 path 3.0 to 1.7 (69k to 58k input tokens for 2 surfaces, then 3), the table 5 to 1 (61k to 11k), the before runs reading
 values or querying first; with one run each that is a hint, not a measure.
 
+(12-07, Chicago Crime, one run each) An answer referenced from Live as a surface's start (`surfaceStart`). "For each crime type,
+how many incidents led to an arrest? Top 8 as a chart", referenced with "Add this to the app as a panel it opens with": the
+builder was told the surface gets its queries and ui, and the surface agent was given both (one query, `Arrest = 'TRUE'`, top 8;
+a bar chart). The panel made was that answer's: the same eight types, chart and title. It took 3 requests, 34k input tokens: a
+`getFieldValues` on Arrest the start had answered, then a refusal of "2020" in its purpose, words from the builder's
+instructions. "In the first of those districts, which crime types were most common?", asked within `r6/1`, a row of the top-5
+districts: its queries were not given; the builder and the surface agent were told why (within one row, by position) and what
+each asked. The surface agent asked `District = 11` and a district × type breakdown, made none (a saved surface cannot carry
+"the top district" from one query into another), and the builder asked the author: a district officers choose, or a fixed one.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

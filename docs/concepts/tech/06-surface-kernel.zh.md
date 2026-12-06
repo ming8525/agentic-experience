@@ -42,11 +42,16 @@ SavedSurface = Surface & {
 
 - app 打开时按布局打开；对话中 app agent 用 `send_ui {saved: key}` 打开；builder 的 Design view 也这样打开。都不调用模型。
 - 打不开的被略过，用户和下一轮会被告知。
+
+## 作者引用的回答作为起点（`surfaceStart`）
+
+- 作者在 Live 里把一个回答引用到 builder 时，chat runner 在回答画出时就用 kernel 算好它的起点，随引用一起交给 builder，再进每个这轮做的 surface 的 brief。
+- 起点是它的数据和 Express，像 saved surface 那样重新编号 r1…rn；若查询或按钮里有只属于那次对话的东西（按行或按要素的 `base`、`spatial.ref` 的行、找到的地点、按位置或 id 指定的按钮），就退回文字：原因和每个查询问了什么。固定日期、文字里的数字留给持久化关卡去拒绝。
 - 它的查询不是任何人的问题：它自己的条件不算「保留自之前的问题」；按句柄引用它时说成「app 显示的」。
 
 ## surface agent（`app-agent/src/surface-agent.ts`）
 
 - 由 builder 的 `draftSurface` 调用，每个 surface 一次；`revise` 时改写已有的，保留 key。
-- 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、brief（builder 的指令、作者这一轮的原话、计划条目、读到的值）、schema 和地图状态。
+- 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、brief（builder 的指令、作者这一轮的原话、计划条目、读到的值、引用回答的起点）、schema 和地图状态。
 - 一次 `send_ui` 平铺地带上 `data[]`、`ui`、`key`、`title`、`purpose`、`watch`、`icon`；`data[i].id` 按顺序是 `r1, r2…`（可省略）。`accept` = `openSurface` → `captureSavedSurface` → 度量。
 - 度量有标记时给一次建议（`advise`）：模型可以改了再发，也可以用一句话保留原样。仍有标记的让 builder 多一轮，之后交给作者（Try again / Remove）。

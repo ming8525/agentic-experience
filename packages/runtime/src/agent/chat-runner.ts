@@ -25,13 +25,13 @@
  */
 
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
-import { askedText, createTranscript, turnHooks, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { TYPED } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
-import { captureSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSurface, surfaceStart, type SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { describeWorkspace, watchingOf, type Workspace } from "../ui/workspace.js";
 import type { AppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
@@ -75,6 +75,8 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
   pin(surfaceId: string): void;
   /** Whether an answer may be set out: it binds a result, as one the model places must. */
   canPin(surfaceId: string): boolean;
+  /** What a surface made for the app starts from, for one of this conversation's answers its author refers to (`surfaceStart`). */
+  startOf(example: AnswerExample): SurfaceStart | undefined;
   /**
    * Ends the conversation at once, for a page that goes on without it: a turn running is abandoned, its answer never
    * shown or set out, and nothing more is placed. The session is its owner's to let go.
@@ -89,6 +91,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   const { append } = transcript;
   // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
   const references = new WeakMap<AnswerQuote, readonly string[]>();
+  // Read as the answer is drawn, while its results are the ones it was asked with.
+  const starts = new WeakMap<AnswerExample, SurfaceStart>();
   let agent: { readonly model: string; readonly agent: Promise<AppAgent> } | undefined;
   let turns = 0;
   let openingView: S | undefined;
@@ -179,6 +183,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         ...(changeable.length > 0 ? { panels: changeable } : {}),
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
+      let startsFrom: SurfaceStart | undefined;
       // The page may have narrowed while the turn ran.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
       const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
@@ -193,6 +198,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const shows = boundResults(outcome.surface);
         const held = captureSurface({ ui: outcome.ui ?? "", shows }, session, { mode: placed || opened ? "live" : "slice", ...(watch ? { watch } : {}) });
         if ("problems" in held) throw new Error(`its surface cannot be held: ${held.problems.join("; ")}`);
+        if (options.captureExamples) startsFrom = surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session);
         answers.set(surfaceId, {
           ...held, messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId,
           ...(opened ? { saved: opened.key } : {}), ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
@@ -210,6 +216,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         components: [...new Set(components.map(c => c.component))],
         actions: [...new Set(eventNames(components))],
       } : undefined;
+      if (example && startsFrom) starts.set(example, startsFrom);
       // A follow-up may mean an earlier question's condition or not; either way the user sees that it was kept.
       const caveats = outcome.kept.map((entry) => `${entry.opened ? "Kept from what the app showed" : "Kept from an earlier question"}: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
       append({
@@ -232,6 +239,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     subscribe: transcript.subscribe,
     ask,
     report: append,
+    startOf: (example) => starts.get(example),
     async click(name, context, surfaceId) {
       // A panel's Run asks it again with what its user chose, with no model.
       if (name === RUN_ACTION) {
