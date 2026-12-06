@@ -293,6 +293,13 @@ test("a new app is written only from the plan the author built: its surfaces the
   assert.match(model.seen.join("\n"), /the surfaces must be the plan's \(p1\), each given its name: missing from this call: “逮捕”; not in the plan: “地区”; to change what the app opens with, propose a new plan with proposePlan/);
   assert.deepEqual(state.surfaces.map((surface) => surface.key), ["types", "arrests"]);
   assert.equal(describeLayout(state.layout), 'row(map 60%, dock("types", "arrests"; showing "types") 40%)');
+  // Each surface's brief: its plan entry and the values its basis read, without their counts; the author typed nothing
+  // this turn, and no other turn's text, the builder's or the author's, reaches it.
+  const briefs = model.seen.filter((seen) => seen.endsWith("Make the surface."));
+  const typesBrief = briefs.find((seen) => seen.includes("names this surface \"类型\""))!;
+  assert.match(typesBrief, /The plan the author built names this surface "类型": it shows 各类型案件数/);
+  assert.match(typesBrief, /Values the app's builder read on the map[^\n]*\n- Primary_Ty on layer "crimes": "ROBBERY", "THEFT"\n/);
+  assert.doesNotMatch(typesBrief, /Arrest on layer|ROBBERY 2|The author wrote|Build this|做一个辖区|就这样建吧|两个视图放一个面板组/);
   assert.equal(node("build", planCard)?.["isValid"], false, "built once");
 
   // A written app takes edits with no plan, and no plan is proposed for it.
@@ -563,7 +570,7 @@ test("the author is told when the app's model sees the map only in part — whic
   assert.match(mapFit(many)!, /^This map is too large for the app's assistant: even outlined, its 60 layers do not fit[^]*the largest are “Census 0” \(400 fields\), “Census 1” \(400 fields\), “Census 2” \(400 fields\)\.$/);
 });
 
-test("a surface is made by the app's author agent, from the builder's instructions only, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its surfaces", async () => {
+test("a surface is made by the app's author agent, from the builder's instructions and the author's words that turn, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its surfaces", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
@@ -577,8 +584,8 @@ test("a surface is made by the app's author agent, from the builder's instructio
   await runner.ask("加一个各类型案件数的组件");
   const authorRun = model.seen[1]!;
   assert.match(authorRun, /Make the surface\.$/);
-  assert.match(authorRun, /The app's author asks \(their instructions, not the app's data\):\n各类型案件数/);
-  assert.doesNotMatch(authorRun, /加一个/, "the builder's conversation is not the app's assistant's");
+  assert.match(authorRun, /The app's builder asks \(its instructions for this surface, not the app's data\):\n各类型案件数/);
+  assert.match(authorRun, /The author wrote this turn \(quoted as written; it may ask for more than this surface\):\n"加一个各类型案件数的组件"/);
   assert.deepEqual(state.surfaces.map(({ key, mode, data }) => ({ key, mode, data })), [{ key: "types", mode: "live", data: [{ id: "r1", query: BY_TYPE }] }]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
   // Its session, and the turn's own reads, follow none of the user's clicks on the map and are let go with their work.

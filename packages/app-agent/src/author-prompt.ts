@@ -1,12 +1,15 @@
 /**
  * What the author agent (`author-agent.ts`) is told: once per
  * saved surface, the same for every one of an app so it is cached, and once per
- * run, the instructions. The rules it shares with the answer agent are
+ * run, a brief the Host builds: the builder's instructions, and of the builder's
+ * conversation only the author's own words that turn, the plan's entry and the
+ * values read, never its transcript. The rules it shares with the answer agent are
  * `prompt-rules.ts`'s; these are its own.
  */
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { describeSurfaces, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
 
 /** How a saved surface's ui binds the results of the data it comes with. */
@@ -27,7 +30,7 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   + " never compare a date with a fixed day: compare it relative to the current date, or let a Filter control choose.",
   `Give ${sendTool} key, title and purpose: key, a short lowercase slug for what it shows; title, its tab; purpose,`
   + " one sentence saying what it answers, which is how the app's assistant and its users choose it. Write the title, the"
-  + " purpose and the surface's words in the language of the author's instructions.",
+  + " purpose and the surface's words in the language of the instructions.",
   "A surface about what the map draws — a breakdown or rows of a layer the user may filter — watches the layer's filter:"
   + ' watch ["layerFilter"]; the app shows on it the filter it is under, so do not type the filter. One about what is'
   + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
@@ -62,10 +65,21 @@ export function buildAuthorSystemPrompt({ intent, guidance, sendTool, uiContract
   });
 }
 
+/** What the builder's conversation gives one surface, chosen by the Host: never its transcript. */
+export interface SurfaceBrief {
+  /** What the author typed this turn, as written; it may ask for more than this surface. */
+  readonly authorSaid?: string;
+  /** This surface's entry in the plan the author built. */
+  readonly planned?: { readonly name: string; readonly shows: string };
+  /** What the fields it rests on held when the builder read them, or what that turn read. */
+  readonly reads?: readonly ValuesRead[];
+}
+
 /** One surface asked of the authoring agent. */
 export interface AuthorRequest {
-  /** The author's instructions, in words. */
+  /** The builder's instructions, in words. */
   readonly instructions: string;
+  readonly brief?: SurfaceBrief;
   /** The layers and fields the run may use. */
   readonly schema: string;
   readonly mapState: string;
@@ -77,7 +91,39 @@ export interface AuthorRequest {
   readonly surfaceId: string;
 }
 
-export function buildAuthorTurnMessage({ instructions, schema, mapState, have, revise }: AuthorRequest): string {
+/** The most reads a brief gives, the latest of each field, and the characters of each one's values. */
+const BRIEF_READS = 4;
+const BRIEF_READ_CHARACTERS = 1_200;
+
+/** A read's values as a brief gives them, without their counts, which are true only the day they were read; cut where long, and said. */
+function readLine({ layer, field, values, more }: ValuesRead): string {
+  const shown: string[] = [];
+  let length = 0;
+  for (const { value } of values) {
+    const text = JSON.stringify(value);
+    if (length + text.length > BRIEF_READ_CHARACTERS) break;
+    shown.push(text);
+    length += text.length + 2;
+  }
+  const left = values.length - shown.length;
+  const tail = left > 0 ? ` (${left} more read, not given)` : more ? " (it may hold more than were read)" : "";
+  return `- ${field.name}${field.label && field.label !== field.name ? ` (${field.label})` : ""} on layer "${layer.id}": ${shown.join(", ")}${tail}`;
+}
+
+function briefOf({ authorSaid, planned, reads }: SurfaceBrief): string[] {
+  const latest = [...new Map((reads ?? []).map((read) => [`${read.layer.id}/${read.field.name}`, read])).values()].slice(-BRIEF_READS);
+  return [
+    ...(latest.length > 0 ? [
+      "Values the app's builder read on the map (what the fields held then; ask your own queries for what the surface shows):",
+      ...latest.map(readLine),
+      "",
+    ] : []),
+    ...(planned ? [`The plan the author built names this surface ${JSON.stringify(planned.name)}: it shows ${planned.shows}`, ""] : []),
+    ...(authorSaid ? ["The author wrote this turn (quoted as written; it may ask for more than this surface):", JSON.stringify(authorSaid), ""] : []),
+  ];
+}
+
+export function buildAuthorTurnMessage({ instructions, brief, schema, mapState, have, revise }: AuthorRequest): string {
   return [
     schema,
     "",
@@ -91,9 +137,13 @@ export function buildAuthorTurnMessage({ instructions, schema, mapState, have, r
       JSON.stringify({ title: revise.title, purpose: revise.purpose, data: revise.data, ui: revise.ui, watch: revise.watch ?? [] }),
       "",
     ] : []),
-    "The app's author asks (their instructions, not the app's data):",
+    ...(brief ? briefOf(brief) : []),
+    "The app's builder asks (its instructions for this surface, not the app's data):",
     instructions,
     "",
+    ...(brief?.planned || brief?.authorSaid
+      ? ["The builder's instructions say which surface this is; where the plan or the author's own words ask more of it, do that too.", ""]
+      : []),
     revise ? "Change the surface." : "Make the surface.",
   ].join("\n");
 }

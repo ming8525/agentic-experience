@@ -47,6 +47,6 @@ SavedSurface = Surface & {
 ## author agent（`app-agent/src/author-agent.ts`）
 
 - 由 builder 的 `draftSurface` 调用，每个 surface 一次；`revise` 时改写已有的，保留 key。
-- 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、指令、schema 和地图状态。
+- 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、brief（builder 的指令、作者这一轮的原话、计划条目、读到的值）、schema 和地图状态。
 - 一次 `send_ui` 平铺地带上 `data[]`、`ui`、`key`、`title`、`purpose`、`watch`、`icon`；`data[i].id` 按顺序是 `r1, r2…`（可省略）。`accept` = `openSurface` → `captureSavedSurface` → 度量。
 - 度量有标记时给一次建议（`advise`）：模型可以改了再发，也可以用一句话保留原样。仍有标记的让 builder 多一轮，之后交给作者（Try again / Remove）。

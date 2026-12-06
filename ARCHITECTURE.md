@@ -142,8 +142,9 @@ turn sees it by handle, is again a `HeldSurface`. The kernel is the one place th
 surface from a drawn one (`captureSurface`, `capturePanel`), opens one again with no model (`openSurface`), checks what a saved surface may not hold and
 makes it (`captureSavedSurface`, the persistence gate), and derives a new surface from a change to a panel's current one (`deriveSurface`);
 `tests/boundaries.test.ts` keeps opening and capturing there. The author asks for surfaces in the builder's conversation; `draftSurface` runs the
-app's author agent (`author-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and the
-instructions only. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
+app's author agent (`author-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and a brief the
+Host builds (`SurfaceBrief`): the builder's instructions, the author's own words that turn, a planned surface's plan entry and
+the values its fields were read to hold, never the builder's transcript. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
 queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
 opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
 renumbered r1…rn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do

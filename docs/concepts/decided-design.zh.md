@@ -68,7 +68,7 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 ```
 answer run  — 对话上下文，live session → 一个 surface（slice 或 live）
-author run  — definition + 指令，still session → live surface + key/title/purpose/icon，过持久化关卡
+author run  — definition + brief（builder 指令、作者原话、计划条目、读到的值），still session → live surface + key/title/purpose/icon，过持久化关卡
               （由 builder 的 draftSurface 调用；以后运行时「保存这个面板」被关卡拒绝时也调用）
 ```
 

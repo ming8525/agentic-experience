@@ -295,7 +295,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     };
   }
 
-  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "exploreIdeas"> = {}): Promise<void> {
+  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "exploreIdeas" | "typed"> = {}): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
@@ -386,7 +386,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
   return {
     getState: transcript.getState,
     subscribe: transcript.subscribe,
-    ask: (text, example) => runTurn(text, { example }),
+    ask: (text, example) => runTurn(text, { example, typed: true }),
     updateOpening: (messages) => opening?.ingest(messages),
     draftChanged: refreshCards,
     earlier: () => earlier,

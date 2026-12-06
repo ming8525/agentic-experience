@@ -984,7 +984,7 @@ test("a saved app opens with what its map holds and its starters, before any mod
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a surface the author asks the builder for is made by the app's assistant from the instructions only, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
+test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/surfaces";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
@@ -1021,10 +1021,11 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await appCard(page).getByRole("button", { name: "Show the starter" }).click();
   await expect(appCard(page).getByText("“Which type of case is most common?”")).toBeVisible();
   await expect(builder.getByRole("button", { name: "Undo" })).toBeVisible();
-  // The app's assistant was given the instructions, not the builder's conversation.
+  // The app's assistant was given the builder's instructions and the author's words that turn, quoted, not the builder's conversation.
   const authoring = JSON.stringify(stubs.modelRequests[1]!.body.input);
   expect(authoring).toContain("How many cases there are of each type.");
-  expect(authoring).not.toContain("Show the cases per type beside the map.");
+  expect(authoring).toContain("The author wrote this turn");
+  expect(authoring).toContain("Show the cases per type beside the map.");
   // Design shows the app as it will be saved, with the surface made again.
   await expect(page.getByRole("region", { name: "Design", exact: true })).toBeVisible();
   const panel = preview.locator('.workspace-panel[data-panel="types"]');
@@ -1039,6 +1040,10 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await expect(preview.locator(".dv-tab", { hasText: "Fewest first" })).toBeVisible();
   await expect(panel).toHaveAttribute("data-kept", "yes");
   expect(statistics() - before, "the app's assistant's query and the new surface's, not the open one's again").toBe(2);
+  // Its brief quotes this turn's words, never an earlier turn's.
+  const second = JSON.stringify(stubs.modelRequests[3]!.body.input);
+  expect(second).toContain("And the same, fewest first.");
+  expect(second).not.toContain("Show the cases per type beside the map.");
 
   await page.getByRole("button", { name: /^Save \(/ }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);

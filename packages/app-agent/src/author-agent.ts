@@ -1,6 +1,6 @@
 /**
  * The app's author agent: makes one saved surface for the app's author, from
- * their instructions, on the harness it shares with the answer agent
+ * the builder's instructions and the Host's brief (`author-prompt.ts`), on the harness it shares with the answer agent
  * (`surface-turn.ts`). The builder drafts every surface with it.
  *
  * Its `send_ui` names the surface and comes with the data the surface binds,
@@ -34,7 +34,7 @@ export type { AuthorRequest };
 /** What names a saved surface, beside its ui and data. */
 const NAMED_PARAMETERS = {
   key: { type: "string", description: "What the surface shows, as a short lowercase slug: letters, digits and hyphens." },
-  title: { type: "string", description: `Its tab, in the language of the author's instructions; at most ${MAX_PANEL_TITLE} characters.` },
+  title: { type: "string", description: `Its tab, in the language of the instructions; at most ${MAX_PANEL_TITLE} characters.` },
   purpose: { type: "string", description: `What it answers, in one sentence; at most ${MAX_SURFACE_PURPOSE} characters.` },
   watch: {
     type: "array",
