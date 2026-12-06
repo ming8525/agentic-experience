@@ -197,7 +197,7 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   assert.deepEqual(surfaces[1]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]).slice(0, 2), ["2015 年的抢劫案", "2015-06-06"]);
 });
 
-test("an answer reference belongs to its session and names the displayed result rather than intermediate queries or unrelated focus", async () => {
+test("an answer reference belongs to its session and names the displayed result rather than intermediate queries or what \"these\" refers to", async () => {
   const { runner, model } = setup([
     ROBBERIES, { says: "Found two." },
     ROBBERIES, listSurface("r1", "zoomTo", "The earlier list."),
@@ -219,7 +219,7 @@ test("an answer reference belongs to its session and names the displayed result 
   assert.match(model.seen[6]!, /"r2" is not from the selected answer/);
   await runner.ask("Explain.", words);
   assert.match(model.seen[7]!, /Selected map handles: none\./);
-  assert.doesNotMatch(model.seen[7]!, /Focus \("these"/);
+  assert.doesNotMatch(model.seen[7]!, /What "these" and "of them" refer to/);
 
   const other = setup([ROBBERIES, { says: "Different records, also r1." }]);
   await other.runner.ask("Find records.");

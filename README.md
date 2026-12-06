@@ -549,6 +549,12 @@ covered by the journey's simulated pick only.
 again at its Run. In Design two zooms left it with no note, its button greyed out; in Live the same two zooms gave "The view has moved
 since: Run asks within it". Before, Design said so too, of a button it does not let be pressed.
 
+(12-06, on `5915ea3`, uncommitted, one run) What "these" refers to, by that name. The map state's line now reads `What "these" and
+"of them" refer to (a query's base): …` rather than `Focus (…)`. After TX cities over 500,000 (r5, 6), "which of these are over a
+million" was told r5 and asked `base: "r5"` with `POP2000 > 1000000`: Houston, Dallas, San Antonio. After the five states with the most
+cities, a click on FL's row button (269 selected), "of them, which had over 300,000" was told `r7/2` and asked `base: "r7/2"`, sent as
+`(st = 'FL') AND (POP2000 > 300000)`: Jacksonville, Miami, Tampa. Both as a REST query gives; each drawn with what it kept.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
