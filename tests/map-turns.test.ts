@@ -1295,19 +1295,22 @@ test("a surface is made by the author agent in one call, its queries asked with 
   const note = opened.runner.getState().entries.find((entry) => entry.kind === "note");
   assert.match(note?.kind === "note" ? note.text : "", /The surface "旧组件" did not open: "已删除的图层" could not be asked/);
 
-  // Then its panel is the conversation's: the turn is told it, and the surface that did not open.
+  // Then its panel is the conversation's: the turn is told it, as the saved surface it draws, and the surface that did not open.
   await opened.runner.ask("这些是什么？");
-  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", showing r1/);
+  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", from saved surface "types", showing r1/);
+  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型" — 前 10 种案件类型，按类型 \(open as a panel\)/);
   assert.match(opened.model.seen[0]!, /Arranged around the map: row\(map 60%, "types" 40%\)\./);
   assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
 
   // Closed, it is on demand: asked for, a turn opens it by key, made again from its data with no ui written.
   room.close("types");
   await opened.runner.ask("再看看各类型");
+  assert.match(opened.model.seen[1]!, /Closed by the user:\n- key "types": "前 10 种案件类型", from saved surface "types"/);
+  assert.match(opened.model.seen[1]!, /— 前 10 种案件类型，按类型 \(closed by the user\)/);
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
-test("a turn is told the app's saved surfaces and opens one by key, made again with no ui written; what a turn draws on a saved surface's key is that panel's latest, as on any key, and nothing more is noted of the saved one", async () => {
+test("a turn is told the app's saved surfaces and opens one by key, made again with no ui written; what a turn draws on a saved surface's key is that panel's latest, as on any key, and no longer told as the saved one; each saved surface is told how it stands", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
@@ -1327,7 +1330,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
 
   // Told the saved surfaces and how to show one; a key that is none of them, or ui written too, is refused with what to do.
   await runner.ask("有哪些类型？");
-  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数\n.*send_ui with saved, its key/);
+  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数 \(not opened\)\n.*send_ui with saved, its key/);
   assert.match(model.seen.join("\n"), /saved "nope" is not one of the app's saved surfaces: "types"/);
   assert.match(model.seen.join("\n"), /give either ui, to draw a surface, or saved/);
   // Opened by key, it is the answer, made again from its data and set out under its own key.
@@ -1336,14 +1339,19 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.equal(answered?.kind === "assistant" ? answered.text : "", "各类型的案件数。");
 
   // A surface the conversation draws on the saved surface's key is that panel's latest.
+  const drawn = model.seen.length;
   await runner.ask("只看抢劫案");
+  assert.match(model.seen[drawn]!, /- key "types": "案件类型", from saved surface "types", showing r1/);
+  assert.match(model.seen[drawn]!, /— 各类型的案件数 \(open as a panel\)/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
 
-  // Closed, the saved surface is told as its author made it, with nothing noted; opened by key, it is its author's again.
+  // That panel closed was the model's, not the saved surface, which is back in the chat its turn answered; opened by key,
+  // it is its author's again.
   room.close("types");
   const asked = model.seen.length;
   await runner.ask("还原");
-  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数\n/);
+  assert.match(model.seen[asked]!, /Closed by the user:\n- key "types": "抢劫案", showing r2\n/);
+  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数 \(shown in the chat\)\n/);
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-3", title: "案件类型" }]);
 });

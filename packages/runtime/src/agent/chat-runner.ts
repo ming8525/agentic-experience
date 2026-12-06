@@ -175,7 +175,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
-        ...(have.length > 0 ? { saved: { have, notes: saved.notes() } } : {}),
+        ...(have.length > 0 ? { saved: { have, notes: saved.notes(told !== undefined) } } : {}),
         ...(changeable.length > 0 ? { panels: changeable } : {}),
       }, life.signal));
       let surface: { id: string; view: S } | undefined;

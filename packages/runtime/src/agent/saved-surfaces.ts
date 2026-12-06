@@ -72,8 +72,12 @@ export interface SavedSurfaces {
   /** The app's surfaces as they are now. */
   list(): readonly SavedSurface[];
   savedOf(key: string): SavedSurface | undefined;
-  /** What a turn is told of the surfaces, by key: one that did not open with the app. */
-  notes(): Record<string, string>;
+  /**
+   * What a turn is told of each surface, by key: how it stands in this conversation. Open as a panel, closed by the user,
+   * shown in the chat (an answer it opened, not in a panel), did not open with the app, or not opened. Without `placing`,
+   * as when the page has no room for the workspace, its panels are not told.
+   */
+  notes(placing: boolean): Record<string, string>;
 }
 
 export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
@@ -139,10 +143,17 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     ready: () => started,
     list: () => saved?.surfaces ?? [],
     savedOf,
-    notes: () => Object.fromEntries([
-      // Until it opens after all.
-      ...failed.filter(({ key }) => ![...answers.values()].some((answer) => answer.saved === key))
-        .map(({ key, reason }) => [key, `it did not open with the app: ${reason}`]),
-    ]),
+    notes: (placing) => {
+      const { panels = [], closed = [] } = (placing && workspace?.getState()) || {};
+      const inChat = transcript.getState().entries.flatMap((entry) => (entry.kind === "assistant" && entry.surface ? answers.get(entry.surface.id)?.saved ?? [] : []));
+      return Object.fromEntries((saved?.surfaces ?? []).map(({ key }) => {
+        const failure = failed.find((each) => each.key === key);
+        return [key, panels.some((panel) => panel.saved === key) ? "open as a panel"
+          : closed.some((panel) => panel.saved === key) ? "closed by the user"
+            : inChat.includes(key) ? "shown in the chat"
+              : failure ? `it did not open with the app: ${failure.reason}`
+                : "not opened"];
+      }));
+    },
   };
 }

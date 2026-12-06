@@ -53,6 +53,8 @@ export interface Panel<S> {
   readonly note?: string;
   /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its saved surface's, or the Host's pick. */
   readonly icon?: SurfaceIcon;
+  /** The key of the app's saved surface it draws, while it draws one: not once another surface took its key. */
+  readonly saved?: string;
   /** Which edge of the map it first goes to, as the Host chose for what it shows (wide things below). Right when absent. */
   readonly edge?: "bottom";
   /**
@@ -78,7 +80,7 @@ export function watchingOf(panel: Pick<Panel<unknown>, "surface" | "shows">, lay
 }
 
 /** A panel the user closed, as the model is told it: what was there, not the surface. */
-export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows">;
+export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved">;
 
 export interface WorkspaceState<S> {
   readonly panels: readonly Panel<S>[];
@@ -261,10 +263,10 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (!panel) return;
       panel.view.dispose();
       if (focused === key) focused = undefined;
-      const { title, shows } = panel;
+      const { title, shows, saved } = panel;
       update({
         panels: state.panels.filter((each) => each !== panel),
-        closed: [{ key, title, shows }, ...state.closed.filter((each) => each.key !== key)],
+        closed: [{ key, title, shows, ...(saved ? { saved } : {}) }, ...state.closed.filter((each) => each.key !== key)],
         ...without([key]),
       });
     },
@@ -301,7 +303,7 @@ export function describeWorkspace(state: WorkspaceState<unknown>, layerOf: (resu
   const byHand = state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
   const line = (panel: ClosedPanel & Partial<Pick<Panel<unknown>, "surface">>) => {
     const watching = panel.surface && watchingOf({ surface: panel.surface, shows: panel.shows }, layerOf);
-    return `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
+    return `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.saved ? `, from saved surface "${panel.saved}"` : ""}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
       + (watching?.on.includes("layerFilter") ? `, asked again when the filter of ${watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
       + (watching?.on.includes("view") ? ", asked again when the view moves" : "");
   };

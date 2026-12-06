@@ -375,7 +375,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const edge = edgeOf(answer.messages);
     return {
       key: answer.key, title: answer.title, surface: answer.surface, view, from: surfaceId, surfaceId: own, boundAt: shows, shows,
-      icon: answer.icon ?? iconOf(answer.messages), ...(edge ? { edge } : {}), ...noted(answer.surface, runsIn(surfaceId), shows),
+      icon: answer.icon ?? iconOf(answer.messages), ...(edge ? { edge } : {}), ...(answer.saved ? { saved: answer.saved } : {}), ...noted(answer.surface, runsIn(surfaceId), shows),
     };
   }
 
@@ -389,8 +389,11 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const panel = answer && workspace?.getState().panels.find((each) => each.key === answer.key);
     const shows = answer && showsOf(answer);
     if (!answer || !shows || !panel || panel.from !== dataOf || panel.boundAt.length !== shows.length) return undefined;
-    const { note: _note, ...kept } = panel;
-    const next: Panel<S> = { ...kept, from: surfaceId, title: answer.title, surface: answer.surface, shows, ...noted(answer.surface, runsIn(surfaceId), shows) };
+    const { note: _note, saved: _saved, ...kept } = panel;
+    const next: Panel<S> = {
+      ...kept, from: surfaceId, title: answer.title, surface: answer.surface, shows, ...(answer.saved ? { saved: answer.saved } : {}),
+      ...noted(answer.surface, runsIn(surfaceId), shows),
+    };
     putResults(next, shows.map((id, index) => [index, id]));
     return next;
   }
