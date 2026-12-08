@@ -184,7 +184,8 @@ function answerQuery(params: URLSearchParams, options: StubOptions): unknown {
       const attributes: Record<string, unknown> = {};
       for (const field of outFields) {
         if (field === "*") Object.assign(attributes, row.attributes);
-        else if (/\s+AS\s+/i.test(field)) attributes[field.split(/\s+AS\s+/i)[1]!] = (row.attributes["FID"] as number) / 10;
+        // Named after its last AS: the expression may hold its own, as a CAST(… AS FLOAT) does.
+        else if (/\s+AS\s+/i.test(field)) attributes[field.split(/\s+AS\s+/i).at(-1)!] = (row.attributes["FID"] as number) / 10;
         else if (field in row.attributes) attributes[field] = row.attributes[field];
       }
       return geometry ? { attributes, geometry: row.geometry } : { attributes };

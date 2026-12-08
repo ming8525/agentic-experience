@@ -220,11 +220,9 @@ function serviceOrderTerm(layer: FeatureLayer, term: string, spec: PortQuery): s
 const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find((entry) => entry.as === name);
 
 /**
- * The row under the names the query gave its columns. A service names a group
- * over an expression `EXPR_1`, `EXPR_2`… in the order the expressions were
- * grouped by; and it may return a named statistic or expression in another
- * case — found live: a service asked for `school_count` answered
- * `SCHOOL_COUNT`, and an answer bound to the asked name drew blanks.
+ * The row under the names the query gave the groups it calculates: a service names a group over an expression `EXPR_1`,
+ * `EXPR_2`… in the order the expressions were grouped by. A column answered in another case (found live: a service asked
+ * for `school_count` answered `SCHOOL_COUNT`) is read by the session, for every port (`rowsAsAsked`).
  */
 function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row {
   if (spec.statistics && spec.groupBy) {
@@ -234,13 +232,6 @@ function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row
       attributes[name] = attributes[serviceName];
       delete attributes[serviceName];
     });
-  }
-  for (const name of [...(spec.statistics ?? []).map((stat) => stat.as), ...(spec.calculated ?? []).map((column) => column.as)]) {
-    if (name in attributes) continue;
-    const serviceName = Object.keys(attributes).find((key) => key.toLowerCase() === name.toLowerCase());
-    if (serviceName === undefined) continue;
-    attributes[name] = attributes[serviceName];
-    delete attributes[serviceName];
   }
   return attributes;
 }

@@ -68,9 +68,10 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
   }, layers: readonly LayerInfo[] = [CRIMES]) {
   const map = createFakeMap(layers);
+  // Feature rows, with a count for a query grouped by type: a service answers only the columns asked.
   map.rows = [[
-    { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" },
-    { FID: 9, Date: Date.UTC(2015, 4, 2), Primary_Ty: "ROBBERY" },
+    { FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 },
+    { FID: 9, Date: Date.UTC(2015, 4, 2), Primary_Ty: "ROBBERY", count: 1 },
   ]];
   map.counts["Year = 2015 AND Primary_Ty = 'ROBBERY'"] = 2;
   const session = createMapSession(map);
@@ -971,7 +972,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   ];
   const answered = async (sends: readonly ScriptStep[]) => {
     const run = setup([...asking, ...sends], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
-    run.map.rows = [run.map.rows[0]!, [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+    run.map.rows = [run.map.rows[0]!, [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY", count: 1 }, { FID: 7, Primary_Ty: "THEFT", count: 1 }]];
     await run.runner.ask("选一类案件看看");
     return run;
   };
@@ -1018,13 +1019,13 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     await new Promise((resolve) => setTimeout(resolve, 0));
     return [action.name, action.context];
   };
-  map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];
+  map.rows = [[{ FID: 7, Primary_Ty: "THEFT", count: 1 }]];
   assert.deepEqual(await press(), ["run", { r2: "r2/2" }]);
   assert.equal(map.queries().at(-1)!.where, "Primary_Ty = 'THEFT'");
   assert.deepEqual([texts(panel!), texts(chat!)], [["THEFT"], ["ROBBERY", "THEFT"]]);
   assert.deepEqual([workspace.getState().panels[0]!.shows, note()], [["r2", "r4"], "Chosen: THEFT"]);
   await panel!.choose("pick", "");
-  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 1 }, { FID: 7, Primary_Ty: "THEFT", count: 1 }]];
   await press();
   assert.deepEqual([map.queries().at(-1)!.where, note()], ["1=1", ""]);
   assert.equal(model.calls, calls, "a press is not a turn");
@@ -1039,7 +1040,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     /data\[0\] names d1\/chosen, which is not an earlier query/);
   const opened = setup([{ calls: "send_ui", args: { saved: "by-type", say: "按类型。" } }], CONNECTION, catalog, undefined,
     { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } });
-  opened.map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  opened.map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY", count: 1 }]];
   await opened.runner.ask("按类型");
   const reopened = opened.surfaces.at(-1)!;
   assert.deepEqual([opened.map.queries().at(-1)!.where, texts(reopened)], ["1=1", ["ROBBERY"]], "opened with none chosen");
@@ -1226,7 +1227,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   taken.map.click({ layerId: "crimes", objectId: 9 });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(takenNote(), "The selection has changed since: Run asks on it");
-  taken.map.rows = [[{ FID: 9, Primary_Ty: "BATTERY" }]];
+  taken.map.rows = [[{ FID: 9, Primary_Ty: "BATTERY", count: 1 }]];
   await pressTaken();
   assert.deepEqual([texts(takenPanel), takenWorkspace.getState().panels[0]!.shows, takenNote()], [["THEFT", "BATTERY"], ["r5", "r6"], ""]);
   assert.equal(taken.model.calls, takenCalls, "a press is not a turn");
@@ -1240,7 +1241,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // A number the question asked, said in its description, is not one the answer saw.
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
-  map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
+  map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: null }]];
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))";
   const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
@@ -1286,9 +1287,9 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // A thin surface is advice, once, never a refusal: by the surface's own id, never a value.
   assert.match(told, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./);
   assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
-  assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count missing from the fake row");
+  assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count null in the fake row");
   assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
-  map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
+  map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 }]];
   const guessed = await surfaceAgent.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
   assert.equal(guessed.saved, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);

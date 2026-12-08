@@ -29,7 +29,7 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, askedColumns, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, rowsAsAsked, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
   type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition, TEXT_MATCHES, type TextMatch, type TypedInput,
 } from "./results.js";
 import {
@@ -657,7 +657,7 @@ type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "select" | "goTo" | "
 
 /**
  * The map as a session moves it: once the session is let go (`stopped`), what it would still do is dropped, and what it
- * started is counted until it settles.
+ * started is counted until it settles. What it asks is read under the names it asked by (`rowsAsAsked`).
  */
 /** What the service was sent, by the error it failed with: a rejected query is reported with it (`refusals.ts`). */
 const sentBy = new WeakMap<object, Record<string, unknown>>();
@@ -686,7 +686,12 @@ function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promis
     showPlace: (place) => track(() => port.showPlace(place)),
   };
   const asks: Pick<MapPort, "query" | "count"> = {
-    query: (layerId, query) => sending({ call: "query", layerId, ...query }, () => port.query(layerId, query)),
+    // Every answer read under the names its query asked by, or refused where it cannot be: a column drawn blank says nothing.
+    query: (layerId, query) => sending({ call: "query", layerId, ...query }, () => port.query(layerId, query)).then((rows) => {
+      const read = rowsAsAsked(askedColumns(query, port.layers.find((layer) => layer.id === layerId)?.objectIdField), rows);
+      if ("problem" in read) throw new Refusal(`layer "${layerId}" cannot be read as asked: ${read.problem}.`);
+      return read.rows;
+    }),
     count: (layerId, where, spatial) => sending({ call: "count", layerId, where, ...(spatial ? { spatial } : {}) }, () => port.count(layerId, where, spatial)),
   };
   const own: Record<string, unknown> = { ...moves, ...asks };
