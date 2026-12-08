@@ -295,35 +295,19 @@ function unmarked<S>({ byHand: _, ...panel }: Panel<S>): Panel<S> {
   return panel;
 }
 
-/** How many closed panels a turn is told of. */
-const CLOSED_TOLD = 5;
-
-/** The workspace as a turn is told it: what each panel is and shows, where it sits, and what the user moved. */
-export function describeWorkspace(state: WorkspaceState<unknown>, layerOf: (result: string) => string | undefined): string {
+/** Where the workspace's panels sit as a turn is told it, and which the user's hand put there; nothing while none is open. */
+export function describeArrangement(state: WorkspaceState<unknown>): string {
+  if (state.panels.length === 0) return "";
   const byHand = state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
-  const line = (panel: ClosedPanel & Partial<Pick<Panel<unknown>, "surface">>) => {
-    const watching = panel.surface && watchingOf({ surface: panel.surface, shows: panel.shows }, layerOf);
-    return `- key "${panel.key}": ${JSON.stringify(panel.title)}${panel.saved ? `, from saved surface "${panel.saved}"` : ""}${panel.shows.length ? `, showing ${panel.shows.join(", ")}` : ""}`
-      + (watching?.on.includes("layerFilter") ? `, asked again when the filter of ${watching.layers.map((layer) => `layer "${layer}"`).join(" or ")} changes` : "")
-      + (watching?.on.includes("view") ? ", asked again when the view moves" : "");
-  };
   return [
-    state.panels.length
-      ? ["Workspace panels beside the map, which the user sees while the chat goes on:", ...state.panels.map(line)].join("\n")
-      : "The workspace beside the map has no panels.",
-    ...(state.panels.length
-      ? [`Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
-        + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."
-        + (describeContainers(state.layout) ? ` ${describeContainers(state.layout)}` : "")]
-      : []),
-    ...(state.panels.length && state.drawn
+    `Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
+      + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."
+      + (describeContainers(state.layout) ? ` ${describeContainers(state.layout)}` : ""),
+    ...(state.drawn
       ? [`Drawn now, as the screen has too little room for it: ${describeLayout(state.drawn)}. The arrangement above is kept, and drawn as it is once there is room.`]
       : []),
     ...(byHand.length
       ? [`Put where they are by the user's hand: ${byHand.map((panel) => `"${panel.key}"`).join(", ")}.`]
-      : []),
-    ...(state.closed.length
-      ? [["Closed by the user:", ...state.closed.slice(0, CLOSED_TOLD).map(line)].join("\n")]
       : []),
   ].join("\n");
 }

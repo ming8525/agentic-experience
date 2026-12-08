@@ -40,9 +40,8 @@ import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/po
 import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
-import type { PanelSurface } from "@agentic-workspace/app-agent/app-prompt.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import type { HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { DRAW_TOOLS, runApi } from "@agentic-workspace/a2ui/inputs.js";
 import { withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
@@ -84,8 +83,6 @@ export interface SurfacePanels<S extends SurfaceRenderer> {
    * where it goes, as the model asked.
    */
   place(surfaceId: string, dataOf?: string, at?: PanelAt): Panel<S> | undefined;
-  /** The open panels a turn may change, each with the surface it shows now and the answer that is. */
-  surfaces(): (PanelSurface & { readonly from: string })[];
   /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
   settle(panel: Panel<S>): void;
   /**
@@ -438,12 +435,6 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       settle(panel);
       return panel;
     },
-    surfaces: () => (workspace?.getState().panels ?? []).flatMap((panel) => {
-      const answer = answers.get(panel.from);
-      if (!answer) return [];
-      const captured = capturePanel(answer, showsOf(answer), panel.shows, session);
-      return "problems" in captured ? [] : [{ key: panel.key, title: panel.title, from: panel.from, ...captured }];
-    }),
     settle,
     run(surfaceId, sent) {
       const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);

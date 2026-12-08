@@ -11,12 +11,11 @@ import test from "node:test";
 import { checkLayout, distinctIcons, MAX_OPEN_SURFACES, parseDefinition, SURFACE_ICONS, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { checkPanelAt, controllerKeys, mapSideOf, gridKeys, movedPanel, PANE_RAIL, withOffGrid, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, placeOf, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
-import { createWorkspace, describeWorkspace, type Panel } from "@agentic-workspace/runtime/ui/workspace.js";
+import { createWorkspace, describeArrangement, type Panel } from "@agentic-workspace/runtime/ui/workspace.js";
 
 /** A panel's surface, where what it draws does not matter: live, and watching nothing. */
 const STILL = { data: [], ui: "", mode: "live" } as const;
 /** A workspace's panels show no results here, so none is on a layer. */
-const noLayer = () => undefined;
 
 test("a layout is set out with the surfaces that opened, fitted to the workspace's pixels, read back as the app's surfaces only in whole percents, and changed with no screen", () => {
   const layout: LayoutNode = { split: "row", parts: [
@@ -58,10 +57,10 @@ test("a layout is set out with the surfaces that opened, fitted to the workspace
   room.drew(fittedLayout(crowded, narrow));
   assert.equal(describeLayout(room.getState().layout), describeLayout(crowded));
   assert.deepEqual(foldedKeys(room.getState().layout, room.getState().drawn), ["b1", "b2"]);
-  assert.match(describeWorkspace(room.getState(), noLayer), /Drawn now, as the screen has too little room for it: row\(column\(map 60%, tabs\("b1", "b2"\) 40%\) 65%, "r" 35%\)\. The arrangement above is kept/);
+  assert.match(describeArrangement(room.getState()), /Drawn now, as the screen has too little room for it: row\(column\(map 60%, tabs\("b1", "b2"\) 40%\) 65%, "r" 35%\)\. The arrangement above is kept/);
   room.drew(fittedLayout(crowded, { width: 1100, height: 700 }));
   assert.equal(room.getState().drawn, undefined, "drawn as it is: nothing told beside it");
-  assert.doesNotMatch(describeWorkspace(room.getState(), noLayer), /Drawn now/);
+  assert.doesNotMatch(describeArrangement(room.getState()), /Drawn now/);
 
   // Narrower than the map and one panel: nothing left to fold, so the least sizes give way to the workspace.
   const tiny = dockviewLayout(crowded, new Map([["b1", "B1"], ["b2", "B2"], ["r", "R"]]), { width: 400, height: 700 })!;
@@ -136,7 +135,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
     { split: "column", share: 60, parts: [{ map: true, share: 65 }, { tabs: ["t"], share: 35 }] },
     { split: "column", share: 40, parts: [{ tabs: ["a"], share: 50 }, { tabs: ["b"], share: 50 }] },
   ] }, "beside the map, then splitting the panel there; something wide below the map");
-  assert.match(describeWorkspace(room.getState(), noLayer), /Arranged around the map: row\(column\(map 65%, "t" 35%\) 60%, column\("a" 50%, "b" 50%\) 40%\)\. A row sets its parts side by side, left to right/);
+  assert.match(describeArrangement(room.getState()), /Arranged around the map: row\(column\(map 65%, "t" 35%\) 60%, column\("a" 50%, "b" 50%\) 40%\)\. A row sets its parts side by side, left to right/);
   // Split while both halves keep a quarter of the height, then a tab beside the panel last placed.
   for (const key of ["c", "d", "e"]) room.place(panel(key));
   assert.equal(describeLayout(room.getState().layout), 'row(column(map 65%, "t" 35%) 60%, column("a" 25%, "c" 25%, "b" 25%, tabs("d", "e") 25%) 40%)');
@@ -162,16 +161,16 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   // A drag puts only what it moved; the panel beside it, shifted, was not put anywhere. A sash puts what it resized.
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 30 }, { map: true, share: 70 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand", ["f", "b"]);
   // Told in the order the hand put them, not the panels' ("a", "b", "f").
-  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b"\./);
+  assert.match(describeArrangement(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
   const read = room.getState();
   room.arranged(room.getState().layout, "hand", ["f"]);
   assert.equal(room.getState(), read, "a drag told after its layout was read");
   room.arranged({ split: "row", parts: [{ split: "column", share: 70, parts: [{ tabs: ["a"], share: 40 }, { map: true, share: 60 }] }, { tabs: ["f", "b"], share: 30 }] }, "hand");
-  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b", "a"\./);
+  assert.match(describeArrangement(room.getState()), /Put where they are by the user's hand: "f", "b", "a"\./);
   room.arrange([{ panel: "a", height: 40 }]);
-  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f", "b"\./);
+  assert.match(describeArrangement(room.getState()), /Put where they are by the user's hand: "f", "b"\./);
   room.place(panel("b"), { side: "right", of: "map", share: 30 });
-  assert.match(describeWorkspace(room.getState(), noLayer), /Put where they are by the user's hand: "f"\./);
+  assert.match(describeArrangement(room.getState()), /Put where they are by the user's hand: "f"\./);
   // The mark is the panel's: placed again where it is, with no at, it keeps it.
   room.place(panel("f"));
   assert.deepEqual(byHand(), ["f"]);
@@ -182,7 +181,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.equal(describeLayout(room.getState().layout), 'row(map 49%, "b" 21%, "f" 30%)');
   // Closed, its mark goes with it: set out anew, it is not where the hand put it.
   room.close("f");
-  assert.doesNotMatch(describeWorkspace(room.getState(), noLayer), /by the user's hand/);
+  assert.doesNotMatch(describeArrangement(room.getState()), /by the user's hand/);
   room.place(panel("f"));
   assert.deepEqual(byHand(), []);
 
@@ -240,7 +239,7 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   const panel = (key: string) => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] }) as Panel<{ dispose(): void }>;
   room.open(["a", "b", "c", "d", "e"].map(panel), layout);
   assert.deepEqual(room.getState().layout, layout, "a controller's surfaces open with the app");
-  assert.match(describeWorkspace(room.getState(), noLayer), /dock\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map; folded, it is only its rail, and the user expands it with a click\. One first or last in the outermost row is at the app's edge, full height\. A launcher is a row of icons on a corner of the map or at its bottom center, taking no room/);
+  assert.match(describeArrangement(room.getState()), /dock\(\.\.\.\) is one area showing one of its panels at a time, the user choosing which by an icon rail on its outer side, away from the map; folded, it is only its rail, and the user expands it with a click\. One first or last in the outermost row is at the app's edge, full height\. A launcher is a row of icons on a corner of the map or at its bottom center, taking no room/);
 
   // Dockview draws the parts that take room: a pane as a group with no tabs showing its shown key; no controller panel.
   const laid = dockviewLayout(layout, new Map(["a", "b", "c"].map((key) => [key, key])), { width: 1000, height: 600 })!;
@@ -355,7 +354,7 @@ test("a dock may sit at the app's edge, full height, and hold one panel; how it 
   room.open(["a", "b", "c", "d"].map(panel), both!);
   room.place(panel("x"), { edge: "left", collapsed: false });
   assert.match(describeLayout(room.getState().layout), /^row\(dock\("a", "b", "x"; showing "x"\) 19%/);
-  assert.match(describeWorkspace(room.getState(), noLayer), /One first or last in the outermost row is at the app's edge, full height\./);
+  assert.match(describeArrangement(room.getState()), /One first or last in the outermost row is at the app's edge, full height\./);
   room.arrange([{ panel: "c", at: { edge: "right", collapsed: true } }]);
   assert.match(describeLayout(room.getState().layout), /dock\("c"; showing "c"; opens collapsed\) 25%\)$/);
   // A dock may hold one panel, placed into one of its own by a turn.
