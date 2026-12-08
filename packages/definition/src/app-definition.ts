@@ -18,7 +18,7 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { bindsLayers, handlesOf, parseHandle, resultId, resultOf, resultsBoundIn } from "@agentic-workspace/map/results.js";
+import { bindsLayers, dataId, handlesOf, parseDataId, resultsBoundIn } from "@agentic-workspace/map/results.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -78,9 +78,9 @@ export interface LayoutSplit { readonly split: "row" | "column"; readonly parts:
 
 /**
  * A surface: how to make what an answer, a panel or an app shows, never what it showed — the data it binds and its
- * Express, needing nothing outside itself. Its data is numbered r1…rn in the order it is asked, so that asking it in
- * order mints the same ids; a query may name an earlier one by its `base` or `spatial.result`, and the Express binds
- * them. Whether a query or the surface still holds is checked each time it is made, against the map as it is then, by
+ * Express, needing nothing outside itself. Its data is numbered d1…dn in the order it is asked, its own ids, never the
+ * session's results (r1, r2…) it stands for while drawn; a query may name an earlier one by its `base` or
+ * `spatial.result`, and the Express binds them. Whether a query or the surface still holds is checked each time it is made, against the map as it is then, by
  * the checks a turn's own are held to.
  *
  * A `slice` is drawn once, in the chat; a `live` one is drawn in the workspace and made again on what it watches.
@@ -290,16 +290,16 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries: a surface shows what it asks, or the map's layers.`);
   }
   const checkedData = data.map((entry, index): SurfaceData => {
-    const id = resultId(index + 1);
+    const id = dataId(index + 1);
     if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
     if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
-    // By the result each names: a row's ref, or the group a user chooses of a breakdown (`r1/chosen`).
-    const later = handlesOf(entry["query"]).find((handle) => (parseHandle(resultOf(handle))?.n ?? 0) > index);
+    // By the data each names: itself, a row's ref, or the group a user chooses of a breakdown (`d1/chosen`).
+    const later = handlesOf(entry["query"]).find((handle) => (parseDataId(handle) ?? Infinity) > index);
     if (later) throw new AppDefinitionError(`${at}.data[${index}] names ${later}, which is not an earlier query.`);
     return { id, query: entry["query"] };
   });
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);
-  const unknown = resultsBoundIn(ui).find((id) => (parseHandle(id)?.n ?? Infinity) > checkedData.length);
+  const unknown = resultsBoundIn(ui).find((id) => (parseDataId(id) ?? Infinity) > checkedData.length);
   if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its data does not make.`);
   return { key, title, purpose, mode: "live", data: checkedData, ui, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) };
 }

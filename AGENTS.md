@@ -63,7 +63,8 @@ Each names its check; `(no check yet)` marks one without.
 - Read back only through `parseDefinition`, which refuses rather than guesses
   (`tests/app-store.test.ts`). It reads one format, with no versions in development: `surfaces`, each
   `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`, data empty only where the ui binds the
-  map's layers; an app saved as `widgets`, or with sidebars (`edges`), is refused.
+  map's layers, its ids its own, d1, d2… in order, never the session's r1, r2…; an app saved as `widgets`, with sidebars (`edges`),
+  or with data numbered r1, r2…, is refused.
 
 ### Surfaces
 
