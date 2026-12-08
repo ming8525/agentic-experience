@@ -2,7 +2,8 @@
  * A filter control: the groups of a breakdown as options, one of which the
  * map draws, and an option for all of them. Its state is the map's
  * (`selected`, `unfiltered`): the option the layer's filter is set to, whoever
- * set it, so it never claims a choice the map does not have.
+ * set it, so it never claims a choice the map does not have. Only a panel follows it; in the chat, which never changes,
+ * it is given none, and its options claim no state.
  *
  * What a click does is the app's, not the model's: the model names the rows
  * and the column each option shows, and the app gives the control its actions

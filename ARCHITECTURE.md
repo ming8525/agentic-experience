@@ -224,7 +224,8 @@ which never changes and so could not show a click; where the chat draws one anyw
 the page narrowed during the turn), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
-(`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.
+(`MapSession.chosenRows`), and "All" when there is no filter, whoever set it, shown only in a panel: in the chat, which never changes, the Host
+gives it no choice, and its options are plain buttons with no pressed state. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `watch: ["layerFilter"]`, or one click would refresh it down to a single option.
 A panel may let its user choose before it is asked, with no model, as a form would (Experience Builder's Query widget asks for values the same
 way): a query names the group a user chooses of a breakdown, `<id>/chosen`, as its base (its group's comparison added to the query's own
