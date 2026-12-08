@@ -40,7 +40,7 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 ### 持久化是模型输出之外的关卡（已实现，名字已改）
 
-保存进 app 是对 live surface 的额外检查（`captureSavedSurface`）：自包含（依赖的查询一并带上，重新编号 `r1…rn`）、`purpose`、`icon`、与地图图层和组件目录一致。不通过就拒绝，由 surface agent 改写。
+保存进 app 是对 live surface 的额外检查（`captureSavedSurface`）：自包含（依赖的查询一并带上，重新编号为它自己的 `d1…dn`，不同于会话结果的 `r1…`）、`purpose`、`icon`、与地图图层和组件目录一致。不通过就拒绝，由 surface agent 改写。
 
 ### 冻结检查按原因分两组（未实现）
 

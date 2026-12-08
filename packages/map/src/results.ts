@@ -224,9 +224,23 @@ export function shapeWords(shape: DrawnShape): string {
   return km === undefined ? shape.tool : `${shape.tool} about ${km < 10 ? km.toFixed(1) : Math.round(km)} km across`;
 }
 
-/** The id of the `n`th result, from 1: a store's, and a surface's queries in order. */
+/** The id of the `n`th result, from 1, as a store keeps them. */
 export function resultId(n: number): string {
   return `r${n}`;
+}
+
+/**
+ * The id of a surface's `n`th data, from 1, in order: a surface names its own data d1, d2…, apart from the session's
+ * results it stands for.
+ */
+export function dataId(n: number): string {
+  return `d${n}`;
+}
+
+/** Which of a surface's data a handle names, by number: `d2`, or a row or the input of it (`d2/3`, `d2/chosen`). Undefined for anything else. */
+export function parseDataId(handle: string): number | undefined {
+  const match = /^d([1-9]\d*)(?:\/[^/]+)?$/.exec(handle.trim());
+  return match ? Number(match[1]) : undefined;
 }
 
 /** A handle read back: a result's id, or a statistics row's ref (`r1/3`, rows from 1). Undefined for anything else. */
@@ -261,10 +275,11 @@ export function renamedHandles(args: Readonly<Record<string, unknown>>, to: Read
   return copy;
 }
 
-const RESULT_IN_PATH = /(\/results\/)(r\d+)(?![\w])/g;
-const QUOTED_RESULT = /(["'])(r\d+)\1/g;
+/** A result's id or a surface's data id, at its path or quoted. */
+const RESULT_IN_PATH = /(\/results\/)([rd]\d+)(?![\w])/g;
+const QUOTED_RESULT = /(["'])([rd]\d+)\1/g;
 
-/** The results a surface's source binds at their paths. */
+/** The results a surface's source binds at their paths, by the session's ids or its own data ids. */
 export function resultsBoundIn(ui: string): string[] {
   return [...new Set([...ui.matchAll(RESULT_IN_PATH)].map((match) => match[2]!))];
 }

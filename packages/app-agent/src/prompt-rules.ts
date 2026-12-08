@@ -11,7 +11,7 @@
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { LAYER_COLUMNS, LEGEND_COLUMNS, layersPath, resultPath } from "@agentic-workspace/map/results.js";
+import { LAYER_COLUMNS, LEGEND_COLUMNS, layersPath, resultId, resultPath } from "@agentic-workspace/map/results.js";
 import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
 export const RESULT = `$${resultPath("<id>")}`;
@@ -33,15 +33,16 @@ export const RULES = {
  * are also checked when a surface is sent — results the session holds, paths
  * a result has, no data written, buttons that something answers. Those
  * checks are where the app stands today, not fixed rules: change them with
- * what live runs show.
+ * what live runs show. Its examples bind results as `id` numbers them: the
+ * session's for a turn, a saved surface's own data for the surface agent.
  */
-export const SURFACE_RULES = {
+export const surfaceRules = (id: (n: number) => string) => ({
   when: "Draw a surface when there is something to look at or act on: rows, a breakdown, a set of choices. A single number,"
     + " or a confirmation that the map changed, can be a sentence alone — but a turn that set a filter should draw a"
     + " button that clears it.",
   rows: `To show rows, repeat one template over the rows array: row = Row([...]) and List(_template(${RESULT}/rows, row)).`
     + " Inside the template, paths are relative to the row: $Year, $objectId. One row's value is"
-    + ` ${RESULT}/rows/<n>/<column>, e.g. a single statistic: $${resultPath("r2", "rows", 0, "count")}.`,
+    + ` ${RESULT}/rows/<n>/<column>, e.g. a single statistic: $${resultPath(id(2), "rows", 0, "count")}.`,
   layers: `The map's layers are at $${layersPath("rows")}, bound as a result's rows are but asked by no query: a row each, with`
     + ` ${LAYER_COLUMNS.join(", ")} (its id, its title, the group layer holding it or "", whether it is drawn, its legend). A list of them with`
     + " Check() in its template is a layer list: the Check shows and hides its layer, with no action to write, and the list keeps"
@@ -60,7 +61,7 @@ export const SURFACE_RULES = {
     + " Use them when the user, or the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
-    + ` values, use formatString("\${${resultPath("r1", "total")}} cases"). This app's data model is written by the app, not by you:`
+    + ` values, use formatString("\${${resultPath(id(1), "total")}} cases"). This app's data model is written by the app, not by you:`
     + " never assign to it ($/path = ...), whatever the Express rules below say about populating it.",
   numbers: "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
     + ' decimals, a large count grouped. Inside formatString: "${formatNumber(value:${<column>}, decimals:1)}%";'
@@ -69,7 +70,10 @@ export const SURFACE_RULES = {
     + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
     + " Map actions run on the map at once, without you.",
   short: "Keep the sentence a surface says short, and do not restate what the surface shows.",
-} as const;
+}) as const;
+
+/** How a turn draws, its examples binding the session's results. */
+export const SURFACE_RULES = surfaceRules(resultId);
 
 const SHAPE_NOTES: readonly string[] = [
   "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"

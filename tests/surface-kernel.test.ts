@@ -17,7 +17,7 @@ import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";
 
 const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
-const LIST = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+const LIST = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
 
 /** A conversation's answer, as a turn leaves it: its query asked by the model, its surface accepted; and what it is made from, live. */
 async function answered() {
@@ -28,7 +28,7 @@ async function answered() {
   // Two questions before it, so the session's ids are not the surface's.
   for (const description of ["一", "二"]) await session.replay({ ...BY_TYPE, description });
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ ...BY_TYPE });
-  const ui = LIST.replace("r1", "r3");
+  const ui = LIST.replace("d1", "r3");
   const messages = sendUi.parse({ ui }, "turn-1");
   const captured = captureSurface({ ui, shows: boundResults(messages) }, session, { mode: "live" });
   assert.ok("surface" in captured);
@@ -37,12 +37,12 @@ async function answered() {
 
 test("a change to a surface's query alone keeps its Express, and asks the query again as a new result", async () => {
   const { map, session, sendUi, current } = await answered();
-  assert.deepEqual(current, { data: [{ id: "r1", query: BY_TYPE }], ui: LIST, mode: "live" }, "any panel's surface, numbered from r1");
+  assert.deepEqual(current, { data: [{ id: "d1", query: BY_TYPE }], ui: LIST, mode: "live" }, "any panel's surface, numbered from d1");
   const arrested = { ...BY_TYPE, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 4 }]];
-  const derived = await deriveSurface(current, { data: [{ id: "r1", query: arrested }] }, { session, sendUi, surfaceId: "derived" });
+  const derived = await deriveSurface(current, { data: [{ id: "d1", query: arrested }] }, { session, sendUi, surfaceId: "derived" });
   assert.ok("surface" in derived, JSON.stringify(derived));
-  assert.deepEqual(derived.surface, { data: [{ id: "r1", query: arrested }], ui: LIST, mode: "live" } satisfies Surface);
+  assert.deepEqual(derived.surface, { data: [{ id: "d1", query: arrested }], ui: LIST, mode: "live" } satisfies Surface);
   assert.deepEqual(derived.drawn.shows, ["r4"], "a new result, not the one it came from");
   assert.equal(session.results.get("r4")?.rows[0]?.["count"], 4);
 });
@@ -50,20 +50,20 @@ test("a change to a surface's query alone keeps its Express, and asks the query 
 test("a change whose query no longer gives the columns the Express binds is refused, naming what it binds and what the query now gives, in the surface's ids; one giving a piece of data two queries is refused", async () => {
   const { session, sendUi, current } = await answered();
   const byArrest = { ...BY_TYPE, description: "各逮捕情况的案件数", groupBy: ["Arrest"] };
-  const derived = await deriveSurface(current, { data: [{ id: "r1", query: byArrest }] }, { session, sendUi, surfaceId: "derived" });
+  const derived = await deriveSurface(current, { data: [{ id: "d1", query: byArrest }] }, { session, sendUi, surfaceId: "derived" });
   assert.ok("problems" in derived);
-  assert.match(derived.problems.join("\n"), /reads "Primary_Ty" from each row of \/results\/r1\/rows, which its rows do not have \(each row has: ref, Arrest, count\)/);
+  assert.match(derived.problems.join("\n"), /reads "Primary_Ty" from each row of \/results\/d1\/rows, which its rows do not have \(each row has: ref, Arrest, count\)/);
   // One piece of data given two new queries is refused before either is asked.
   const asked = session.results.list().length;
-  const twice = await deriveSurface(current, { data: [{ id: "r1", query: byArrest }, { id: "r1", query: BY_TYPE }] }, { session, sendUi, surfaceId: "twice" });
+  const twice = await deriveSurface(current, { data: [{ id: "d1", query: byArrest }, { id: "d1", query: BY_TYPE }] }, { session, sendUi, surfaceId: "twice" });
   assert.ok("problems" in twice);
-  assert.match(twice.problems.join("\n"), /it changes r1 more than once: give each of its data one new query/);
+  assert.match(twice.problems.join("\n"), /it changes d1 more than once: give each of its data one new query/);
   assert.equal(session.results.list().length, asked);
 });
 
 test("a change to a surface's Express alone keeps its data, asked again as new results", async () => {
   const { session, sendUi, current } = await answered();
-  const chart = "row = Text($count)\nroot = Column([Text($/results/r1/description), List(_template($/results/r1/rows, row))])";
+  const chart = "row = Text($count)\nroot = Column([Text($/results/d1/description), List(_template($/results/d1/rows, row))])";
   const derived = await deriveSurface(current, { ui: chart }, { session, sendUi, surfaceId: "derived" });
   assert.ok("surface" in derived, JSON.stringify(derived));
   assert.deepEqual(derived.surface.data, current.data);
@@ -78,8 +78,8 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
 
 test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why", async () => {
   const { session, sendUi } = await answered();
-  const ui = LIST.replace("r1", "r3");
-  assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "r1", query: BY_TYPE }], ui: LIST });
+  const ui = LIST.replace("d1", "r3");
+  assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
   // Within one row of that answer, by its position: its query, not asked again, and what it asked, in words.
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "其中的案件", base: "r3/1", outFields: ["Primary_Ty"] });
   const within = "row = Text($Primary_Ty)\nroot = List(_template($/results/r4/rows, row))";

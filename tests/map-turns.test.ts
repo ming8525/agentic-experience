@@ -606,13 +606,13 @@ test("what an answer keeps is only an earlier question's, named as that question
   const ARRESTED = { ...TYPES, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
   const arrestsOf = (where: string, description: string) => ({ layer: "crimes", description, where, statistics: [COUNT] });
   const types: SavedSurface = {
-    key: "types", title: "案件类型", purpose: "各类型的案件数", mode: "live", data: [{ id: "r1", query: TYPES }],
-    ui: "root = List(_template($/results/r1/rows, Text($count)))",
+    key: "types", title: "案件类型", purpose: "各类型的案件数", mode: "live", data: [{ id: "d1", query: TYPES }],
+    ui: "root = List(_template($/results/d1/rows, Text($count)))",
   };
   const arrests: SavedSurface = {
     key: "arrests", title: "逮捕状态", purpose: "有无逮捕的案件数",
-    mode: "live", data: [{ id: "r1", query: arrestsOf("Arrest = 'true'", "有逮捕的案件数") }, { id: "r2", query: arrestsOf("Arrest = 'false'", "无逮捕的案件数") }],
-    ui: "root = Column([List(_template($/results/r1/rows, Text($count))), List(_template($/results/r2/rows, Text($count)))])",
+    mode: "live", data: [{ id: "d1", query: arrestsOf("Arrest = 'true'", "有逮捕的案件数") }, { id: "d2", query: arrestsOf("Arrest = 'false'", "无逮捕的案件数") }],
+    ui: "root = Column([List(_template($/results/d1/rows, Text($count))), List(_template($/results/d2/rows, Text($count)))])",
   };
   const change = (panel: string, args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel, ...args } } });
   const room = createWorkspace<Room>();
@@ -1015,11 +1015,11 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   // Saved, it keeps the input as the query named it, renumbered; one naming a later query is refused.
   const saved = checkSavedSurface({
     key: "by-type", title: "按类型", purpose: "选一类案件来看", mode: "live",
-    data: [{ id: "r1", query: BREAKDOWN }, { id: "r2", query: { layer: "crimes", description: "所选类型的案件", base: "r1/chosen" } }],
-    ui: ui(CHOICE.replace("r2/rows", "r1/rows"), "r2"),
+    data: [{ id: "d1", query: BREAKDOWN }, { id: "d2", query: { layer: "crimes", description: "所选类型的案件", base: "d1/chosen" } }],
+    ui: ui(CHOICE.replace("r2/rows", "d1/rows"), "d2"),
   });
-  assert.throws(() => checkSavedSurface({ ...saved, data: [{ id: "r1", query: { ...BREAKDOWN, base: "r1/chosen" } }], ui: ui(CHOICE.replace("r2/rows", "r1/rows"), "r1") }),
-    /data\[0\] names r1\/chosen, which is not an earlier query/);
+  assert.throws(() => checkSavedSurface({ ...saved, data: [{ id: "d1", query: { ...BREAKDOWN, base: "d1/chosen" } }], ui: ui(CHOICE.replace("r2/rows", "d1/rows"), "d1") }),
+    /data\[0\] names d1\/chosen, which is not an earlier query/);
   const opened = setup([{ calls: "send_ui", args: { saved: "by-type", say: "按类型。" } }], CONNECTION, catalog, undefined,
     { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } });
   opened.map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
@@ -1144,7 +1144,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   // Saved, it keeps the field it matches, and opens with nothing typed.
   const savedSearch = checkSavedSurface({
     key: "search", title: "地点", purpose: "输入地点来查案件", mode: "live",
-    data: [{ id: "r1", query: { layer: "crimes", description: "地点含所输文字的案件", typed: { field: "Location_D" } } }], ui: searchUi("r1"),
+    data: [{ id: "d1", query: { layer: "crimes", description: "地点含所输文字的案件", typed: { field: "Location_D" } } }], ui: searchUi("d1"),
   });
   const reopenedSearch = setup([{ calls: "send_ui", args: { saved: "search", say: "地点。" } }], CONNECTION, catalog, undefined,
     { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [savedSearch] } });
@@ -1224,21 +1224,21 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY" }]];
-  const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))";
+  const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))";
   const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
-    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
+    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/d1/rows, row))])',
       (ROBBERIES as { readonly args: object }).args),
     // A day written in any form: a date literal was caught, '6/1/2015' was not.
     surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= '6/1/2015'" }),
     // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
-    { calls: "send_ui", args: { data: [{ id: "r2", query: BY_TYPE }], ui: LIST, key: "types", title: "类型", purpose: "类型" } },
+    { calls: "send_ui", args: { data: [{ id: "d2", query: BY_TYPE }], ui: LIST, key: "types", title: "类型", purpose: "类型" } },
     // Found live: none, one, an asked year shortened ("2015–16"), and a chart's expressions and formats were refused as
     // numbers seen; they are not.
     surface("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
-      + 'chart = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
+      + 'chart = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
       + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
-      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/r1/rows, row)), chart])', BY_TYPE),
+      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/d1/rows, row)), chart])', BY_TYPE),
     // Advised once that it holds one group, it is kept as sent with a sentence.
     { says: "这两年只有一种类型，照原样保留。" },
     // Another run: a value guessed in a where clause.
@@ -1260,14 +1260,14 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // Said with the words it is in, so the model can find it.
   assert.match(told, /its words state 2 \(in “共 2 起”\), which its queries do not ask for/);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= '6\/1\/2015'\)/);
-  assert.match(told, /data\[0\]\.id must be "r1": data is numbered in order/);
-  // Kept: the query as the model called it and the Express as it sent it, numbered from r1.
+  assert.match(told, /data\[0\]\.id must be "d1": data is numbered in order/);
+  // Kept: the query as the model called it and the Express as it sent it, its data numbered from d1.
   assert.ok(outcome.saved);
-  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "r1", query: BY_TYPE }]]);
+  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "d1", query: BY_TYPE }]]);
   assert.deepEqual([outcome.saved.key, outcome.saved.title, outcome.saved.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
-  assert.match(outcome.saved.ui, /_template\(\$\/results\/r1\/rows, row\)/);
-  // A thin surface is advice, once, never a refusal: by handle, never a value.
-  assert.match(told, /The surface would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./);
+  assert.match(outcome.saved.ui, /_template\(\$\/results\/d1\/rows, row\)/);
+  // A thin surface is advice, once, never a refusal: by the surface's own id, never a value.
+  assert.match(told, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./);
   assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
   assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count missing from the fake row");
   assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
@@ -1278,10 +1278,10 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // On the selection: no ids kept, only that it asks for what is selected; empty while drafting, as nothing is, which is no flag.
   map.rows = [[]];
   const picked = await surfaceAgent.generate({ instructions: "用户选中的案件", schema: "", mapState: "", surfaceId: "w3", have: [outcome.saved] });
-  assert.deepEqual([picked.saved?.data, picked.saved?.watch, picked.measure?.flags], [[{ id: "r1", query: PICKED }], ["selection"], []]);
+  assert.deepEqual([picked.saved?.data, picked.saved?.watch, picked.measure?.flags], [[{ id: "d1", query: PICKED }], ["selection"], []]);
 
   // Opening: made again with no model and nothing moved on the map; a surface whose query fails is left out, and said.
-  const gone: SavedSurface = { key: "gone", title: "旧组件", purpose: "已删除的图层", mode: "live", data: [{ id: "r1", query: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
+  const gone: SavedSurface = { key: "gone", title: "旧组件", purpose: "已删除的图层", mode: "live", data: [{ id: "d1", query: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))" };
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
   const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [outcome.saved, gone], layout } });
@@ -1314,8 +1314,8 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
-    mode: "live", data: [{ id: "r1", query: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
-    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
+    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   };
   const room = createWorkspace<Room>();
   const { model, runner } = setup([
@@ -1387,8 +1387,8 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const made = (key: string, description: string, layer = "crimes"): SavedSurface => ({
     key, title: description, purpose: description,
-    mode: "live", data: [{ id: "r1", query: { layer, description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
-    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))",
+    mode: "live", data: [{ id: "d1", query: { layer, description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   });
   const types = made("types", "各类型"), again = made("again", "再一次"), gone = made("gone", "旧组件", "deleted");
   const beside = (...tabs: string[]): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs, share: 40 }] });
@@ -1458,8 +1458,8 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   // Its buttons answer nothing here, so no panel says what its Run would take, however the view moves.
   const inView: SavedSurface = {
     key: "view", title: "视图内", purpose: "视图内的案件", mode: "live",
-    data: [{ id: "r1", query: { layer: "crimes", description: "视图内的案件", spatial: { view: true }, zoom: false, select: "none" } }],
-    ui: 'go = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([go, List(_template($/results/r1/rows, row))])',
+    data: [{ id: "d1", query: { layer: "crimes", description: "视图内的案件", spatial: { view: true }, zoom: false, select: "none" } }],
+    ui: 'go = Run(label="查询")\nrow = Text($Primary_Ty)\nroot = Column([go, List(_template($/results/d1/rows, row))])',
   };
   const viewRoom = createWorkspace<Room>();
   const viewSession = createMapSession(map);
@@ -1519,7 +1519,7 @@ test("a tone is set for each row by an Arcade expression, run on the rows it is 
   assert.throws(() => plain.parse({ ui: list(LATER) }, "check"), /arcade\(\.\.\.\) cannot be run here/);
 
   // Saved, its threshold is the author's rule for a tone, not a number the surface saw.
-  const drawn = await openSurface({ data: [{ id: "r1", query: (ROBBERIES as { readonly args: Record<string, unknown> }).args }], ui: list("IIf($feature.objectId > 100000, 'danger', 'neutral')"), mode: "live" },
+  const drawn = await openSurface({ data: [{ id: "d1", query: (ROBBERIES as { readonly args: Record<string, unknown> }).args }], ui: list("IIf($feature.objectId > 100000, 'danger', 'neutral')").replace("/results/r1/", "/results/d1/"), mode: "live" },
     { session, sendUi, surfaceId: "saved" });
   const taken = captureSavedSurface(drawn, { key: "robberies", title: "抢劫案", purpose: "抢劫案" }, session);
   assert.ok("saved" in taken, "problems" in taken ? taken.problems.join("; ") : "");

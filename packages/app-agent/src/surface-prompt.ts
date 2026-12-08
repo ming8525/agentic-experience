@@ -10,11 +10,15 @@
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
-import { describeSurfaces, RESULT, RULES, SURFACE_RULES, systemPromptOf } from "./prompt-rules.js";
+import { dataId } from "@agentic-workspace/map/results.js";
+import { describeSurfaces, RESULT, RULES, surfaceRules, systemPromptOf } from "./prompt-rules.js";
 import type { SurfaceStart } from "./surface-kernel.js";
 
+/** How a saved surface draws, its examples binding its own data. */
+const SAVED_SURFACE_RULES = surfaceRules(dataId);
+
 /** How a saved surface's ui binds the results of the data it comes with. */
-const BINDS = `A surface's ui binds its data's results, r1, r2… in the order of data, at ${RESULT}/rows, ${RESULT}/total`
+const BINDS = `A surface's ui binds its data's results, d1, d2… in the order of data, at ${RESULT}/rows, ${RESULT}/total`
   + ` and ${RESULT}/description. A row has, as columns: for a feature query, objectId, its outFields (all fields without`
   + " them) and each calculated column's as; for statistics, ref, the groupByArea label field, the groupBy fields and each"
   + " statistic's as. Dates come as text.";
@@ -57,11 +61,11 @@ export function buildSurfaceSystemPrompt({ intent, guidance, sendTool, uiContrac
     intent, guidance, sendTool, uiContract, shapes,
     run: "A run goes: look first only at what you need and have not seen — getFieldValues for a string value a where clause"
       + ` compares — then call ${sendTool} once with the surface's data (each {query: queryFeatures' arguments}, in order), its ui`
-      + " binding their results as r1, r2…, its key, title and purpose and, as its say, one short sentence. The app asks the"
+      + " binding their results as d1, d2…, its key, title and purpose and, as its say, one short sentence. The app asks the"
       + ` queries as your own calls would be, and the run ends when the surface is accepted. If ${sendTool} refuses, read what`
       + " it says, fix that, and call it again.",
     rules: [RULES.fromData, RULES.language, RULES.fieldValues, RULES.spatial, RULES.summary],
-    surfaces: [SURFACE_RULES.when, BINDS, SURFACE_RULES.rows, SURFACE_RULES.layers, SURFACE_RULES.inputs, SURFACE_RULES.bound, SURFACE_RULES.numbers, SURFACE_RULES.buttons, SURFACE_RULES.short],
+    surfaces: [SAVED_SURFACE_RULES.when, BINDS, SAVED_SURFACE_RULES.rows, SAVED_SURFACE_RULES.layers, SAVED_SURFACE_RULES.inputs, SAVED_SURFACE_RULES.bound, SAVED_SURFACE_RULES.numbers, SAVED_SURFACE_RULES.buttons, SAVED_SURFACE_RULES.short],
     more: { title: "Saved surfaces", rules: SAVED_RULES(sendTool) },
   });
 }
@@ -117,8 +121,8 @@ function readLine({ layer, field, values, more }: ValuesRead): string {
 function referencedLines({ question, start }: NonNullable<SurfaceBrief["referenced"]>): string[] {
   const asked = `The author referenced an answer from the app's Live preview, to ${JSON.stringify(question)}`;
   return "data" in start
-    ? [`${asked}. Its data and ui, as a saved surface would hold them (its data's results are r1, r2… in this order), a starting point`
-      + " where it is what this surface should show; ask its queries again under this run's ids:", JSON.stringify({ data: start.data, ui: start.ui }), ""]
+    ? [`${asked}. Its data and ui, as a saved surface would hold them (its data is d1, d2… in this order, not this run's results),`
+      + " a starting point where it is what this surface should show:", JSON.stringify({ data: start.data, ui: start.ui }), ""]
     : [`${asked}. Its queries are not given: they held what only that conversation had (${start.problems.join(" ")}). What it asked:`
       + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.`, ""];
 }
@@ -146,8 +150,8 @@ export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState,
     describeSurfaces(have),
     "",
     ...(revise ? [
-      `The surface to change, "${revise.key}", as it is made now (its data's results are numbered r1, r2… in this order; ask its queries`
-      + " again as you need, under this run's ids). Keep its key:",
+      `The surface to change, "${revise.key}", as it is made now (its data is d1, d2… in this order, not this run's results; ask its`
+      + " queries again as you need). Keep its key:",
       JSON.stringify({ title: revise.title, purpose: revise.purpose, data: revise.data, ui: revise.ui, watch: revise.watch ?? [] }),
       "",
     ] : []),

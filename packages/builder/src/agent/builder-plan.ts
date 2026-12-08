@@ -107,7 +107,7 @@ export function revisePlan(proposed: Plan, revision: PlanRevision, id: string): 
 const quoted = (name: string) => `“${name}”`;
 
 /** A stand-in surface for laying a plan out: only its key counts. */
-const standIn = (name: string): SavedSurface => ({ key: name, title: name, purpose: name, mode: "live", data: [{ id: "r1", query: {} }], ui: "root = Text(\"\")" });
+const standIn = (name: string): SavedSurface => ({ key: name, title: name, purpose: name, mode: "live", data: [{ id: "d1", query: {} }], ui: "root = Text(\"\")" });
 
 const readName = (read: ValuesRead) => `${read.field.name} on layer "${read.layer.id}"`;
 const same = (asked: unknown, ...names: string[]) => typeof asked === "string" && names.some((name) => name.toLowerCase() === asked.trim().toLowerCase());

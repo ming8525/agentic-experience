@@ -19,11 +19,11 @@
  * (`core/model/surface-measures.ts`).
  */
 
-import { SEND_UI_TOOL, type SendUi } from "@agentic-workspace/a2ui/express.js";
+import { SEND_UI_TOOL, SurfaceRefusal, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import {
   MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
-import { bindsLayers, resultId } from "@agentic-workspace/map/results.js";
+import { bindsLayers, dataId } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { captureSavedSurface, measureDrawn, MOSTLY_NULL_SHARE, openSurface } from "./surface-kernel.js";
 import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";
@@ -53,13 +53,13 @@ const DATA_PARAMETER = {
   items: {
     type: "object",
     properties: {
-      id: { type: "string", description: "r1, r2… in order; may be left out." },
+      id: { type: "string", description: "d1, d2… in order; may be left out." },
       query: { type: "object", description: "queryFeatures' arguments, as you would call it.", additionalProperties: true },
     },
     required: ["query"],
     additionalProperties: false,
   },
-  description: "The surface's data, in order: their results are r1, r2… in the ui, and a later query may name an earlier one"
+  description: "The surface's data, in order: their results are d1, d2… in the ui, and a later query may name an earlier one"
     + " (base). Each query is asked as a queryFeatures call would be, before the surface is checked. Empty only for a surface"
     + " that binds nothing but the map's layers.",
 };
@@ -78,11 +78,11 @@ function dataOf(args: unknown): SavedSurface["data"] {
   const { data, ui } = (args ?? {}) as { data?: unknown; ui?: unknown };
   const least = typeof ui === "string" && bindsLayers(ui) ? 0 : 1;
   if (!Array.isArray(data) || data.length < least || data.length > MAX_SURFACE_DATA) {
-    throw new Error(`data is missing: give the surface's 1 to ${MAX_SURFACE_DATA} queries, each {query: queryFeatures' arguments}, in order, with the ui binding them as r1, r2…`
+    throw new Error(`data is missing: give the surface's 1 to ${MAX_SURFACE_DATA} queries, each {query: queryFeatures' arguments}, in order, with the ui binding them as d1, d2…`
       + " (none only for a surface that binds nothing but the map's layers)");
   }
   return data.map((entry: unknown, index) => {
-    const id = resultId(index + 1);
+    const id = dataId(index + 1);
     const { id: given, query } = (entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {}) as { id?: unknown; query?: unknown };
     if (!query || typeof query !== "object" || Array.isArray(query)) throw new Error(`data[${index}].query is not queryFeatures' arguments`);
     if (given !== undefined && given !== id) throw new Error(`data[${index}].id must be "${id}": data is numbered in order`);
@@ -177,20 +177,38 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         parameters,
         /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
         accept: async (args, ask) => {
-          const { watch, ...meta } = namedOf(args);
-          const ui = uiOf(args);
-          const drawn = await openSurface({ data: dataOf(args), ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" },
-            { session, sendUi, surfaceId: request.surfaceId, ask });
-          // A new surface takes a key of its own; a changed one keeps its own.
-          const key = request.revise?.key ?? meta.key;
-          if (!request.revise && request.have.some((other) => other.key === key)) {
-            throw new Error(`key "${key}" is another surface's: choose one of its own`);
+          // The session's result each of its data was asked as: what is said of them names them as the model wrote them, d1, d2….
+          const named = new Map<string, string>();
+          const ours = (text: string) => text.replace(/\br\d+\b/g, (id) => named.get(id) ?? id);
+          try {
+            const { watch, ...meta } = namedOf(args);
+            const ui = uiOf(args);
+            const drawn = await openSurface({ data: dataOf(args), ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" }, {
+              session, sendUi, surfaceId: request.surfaceId,
+              ask: async (query, replacing) => {
+                const result = await ask(query, replacing);
+                named.set(result.id, dataId(named.size + 1));
+                return result;
+              },
+            });
+            // A new surface takes a key of its own; a changed one keeps its own.
+            const key = request.revise?.key ?? meta.key;
+            if (!request.revise && request.have.some((other) => other.key === key)) {
+              throw new Error(`key "${key}" is another surface's: choose one of its own`);
+            }
+            // A changed one keeps its icon unless it was given another.
+            const icon = meta.icon ?? request.revise?.icon;
+            const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session);
+            if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+            const measure = measureDrawn(drawn, session);
+            return {
+              messages: drawn.messages, ui: drawn.ui, saved: taken.saved,
+              measure: { ...measure, results: measure.results.map((result) => ({ ...result, id: ours(result.id) })) },
+            };
+          } catch (error) {
+            const said = ours(error instanceof Error ? error.message : String(error));
+            throw error instanceof SurfaceRefusal ? new SurfaceRefusal(said, error.advice && ours(error.advice)) : new Error(said);
           }
-          // A changed one keeps its icon unless it was given another.
-          const icon = meta.icon ?? request.revise?.icon;
-          const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session);
-          if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
-          return { messages: drawn.messages, ui: drawn.ui, saved: taken.saved, measure: measureDrawn(drawn, session) };
         },
         acceptedReply: (made) => `Surface "${made.saved.key}" accepted.`,
         advise: (made) => {
@@ -205,6 +223,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
       if (surfaceMeasuresWatched()) reportSurfaceMeasure({ key: saved.key, title: saved.title, ...measure, ...(advised ? { advised } : {}) });
       const kept = played.advised?.reply;
       return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}) };
+
     },
   };
 }

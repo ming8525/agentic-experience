@@ -130,7 +130,7 @@ pane with this one, `{tabWith}` of a pane's panel to join it, and `{controller: 
 out is any other `at`; into a pane, `collapsed` says how it opens. `checkPanelAt` names the open panels, the panes, the app's edges and the corners when it
 refuses; both agents are told what each place is (`CONTAINER_USES`), with no order among them: which fits is theirs to choose for each app. A panel's icon is its saved surface's, from the Host's set (`SURFACE_ICONS`, drawn from `SURFACE_ICON_PATHS`), or the Host's pick from what it draws.
 Surfaces (`definition/app-definition.ts`, `app-agent/surface-kernel.ts`): a chat answer, a workspace panel and a saved surface are one `Surface`, how it
-is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, r1…rn in order), its Express (`ui`), what it is asked again
+is made rather than what it showed — `data` (`[{id, query}]`, the queries behind its bindings, its own ids d1…dn in order, apart from the session's results r1, r2… that a drawn one stands for through `held`), its Express (`ui`), what it is asked again
 on (`watch`: `"layerFilter"`, `"view"`, `"selection"`) and its `mode`: a `slice` is drawn once in the chat, a `live` one in the workspace and made again on what it
 watches. A saved surface (`SavedSurface`) is a live one that needs nothing outside itself, with a key, a title, a purpose and an
 icon, stored with the app. In a conversation a drawn answer is a `ConversationSurface`: the live surface it draws, captured as it is drawn
@@ -148,7 +148,7 @@ the values its fields were read to hold and an answer the author referenced from
 its data and Express, or in words where they held a handle by row or features, a found place), never the builder's transcript. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
 queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
 opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
-renumbered r1…rn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
+renumbered d1…dn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
 not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
 Each surface accepted is measured on the results it opened with (`measureSurface`): one that matched nothing, holds a single value or is mostly empty is
 advised so, once, by handle and column (`SurfaceRun.advise`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or

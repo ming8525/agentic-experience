@@ -96,7 +96,7 @@ const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 /** The surface agent, sending a saved surface whole: a breakdown of `layer` by `field`, a ui binding it, and its names. */
 const surfaceMade = (layer: string, field: string, key: string, say?: string): ScriptStep => ({ calls: "send_ui", args: {
   data: [{ query: { layer, description: `各${field}数`, groupBy: [field], statistics: [{ type: "count", as: "count" }] } }],
-  ui: `row = Text($${field})\nroot = List(_template($/results/r1/rows, row))`,
+  ui: `row = Text($${field})\nroot = List(_template($/results/d1/rows, row))`,
   key, title: `各${field}`, purpose: "哪种最多", ...(say ? { say } : {}),
 } });
 /** A map holding every layer the tests open, each query answered with a row of each one's fields. */
@@ -407,8 +407,8 @@ test("an app written again keeps the surfaces it names by key, where the author 
     { says: "没有消防栓的图层，其余已写好。" },
   ], { intent: INTENT, port });
   const types: SavedSurface = { key: "types", title: "各类型案件", purpose: "哪种案件最多",
-    mode: "live", data: [{ id: "r1", query: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
-    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))" };
+    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))" };
   const arranged: LayoutNode = { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types"], share: 30 }] };
   access.update({ surfaces: [types], layout: arranged });
 
@@ -467,10 +467,10 @@ test("an intent or title past the saved definition's limits, a catalog there is 
     { says: "没写成。" },
   ], { intent: INTENT });
   // Surfaces made with the app's catalogs: a chart, and a date written in a template.
-  const made = { purpose: "案件走势", mode: "live" as const, data: [{ id: "r1", query: { layer: "crimes", groupBy: ["Primary_Ty"] } }] };
+  const made = { purpose: "案件走势", mode: "live" as const, data: [{ id: "d1", query: { layer: "crimes", groupBy: ["Primary_Ty"] } }] };
   access.update({ layout: undefined, surfaces: [
-    { ...made, key: "trend", title: "走势", ui: 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})' },
-    { ...made, key: "since", title: "起始", ui: 'root = Text(formatString("Since ${formatDate(value: ${/results/r1/rows/0/day}, format: \'MMM d\')}"))' },
+    { ...made, key: "trend", title: "走势", ui: 'root = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})' },
+    { ...made, key: "since", title: "起始", ui: 'root = Text(formatString("Since ${formatDate(value: ${/results/d1/rows/0/day}, format: \'MMM d\')}"))' },
   ] });
   state.catalogs = ["chart", "format"];
   await runner.ask("写");
@@ -577,23 +577,23 @@ test("a surface is made by the surface agent, from the builder's instructions, t
   const { runner, model, state, access, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     // The surface agent: the surface's data with its ui and names, in one call.
-    { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say: "按类型列出案件数。" } },
+    { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say: "按类型列出案件数。" } },
     { calls: "removeSurface", args: { key: "types" } },
     { says: "已移除。" },
   ], { intent: INTENT, port });
   // Asked with an answer referenced from Live: the builder is told it goes on; the surface agent gets its data and ui.
-  const LIVE_UI = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const LIVE_UI = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const referenced = { question: "哪种案件最多？", answer: "盗窃最多。", operations: [], components: ["List"], actions: [] };
-  await runner.ask("加一个各类型案件数的组件", referenced, { data: [{ id: "r1", query: BY_TYPE }], ui: LIVE_UI });
+  await runner.ask("加一个各类型案件数的组件", referenced, { data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI });
   assert.match(model.seen[0]!, /A surface you make this turn is given that answer's queries and ui as a starting point/);
   const surfaceRun = model.seen[1]!;
   assert.match(surfaceRun, /Make the surface\.$/);
   assert.ok(surfaceRun.includes(`The author referenced an answer from the app's Live preview, to "哪种案件最多？". Its data and ui`), surfaceRun);
-  assert.ok(surfaceRun.includes(JSON.stringify({ data: [{ id: "r1", query: BY_TYPE }], ui: LIVE_UI })));
+  assert.ok(surfaceRun.includes(JSON.stringify({ data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI })));
   assert.doesNotMatch(surfaceRun, /盗窃最多/, "the answer's words, which may state what it saw, are not");
   assert.match(surfaceRun, /The app's builder asks \(its instructions for this surface, not the app's data\):\n各类型案件数/);
   assert.match(surfaceRun, /The author wrote this turn \(quoted as written; it may ask for more than this surface\):\n"加一个各类型案件数的组件"/);
-  assert.deepEqual(state.surfaces.map(({ key, mode, data }) => ({ key, mode, data })), [{ key: "types", mode: "live", data: [{ id: "r1", query: BY_TYPE }] }]);
+  assert.deepEqual(state.surfaces.map(({ key, mode, data }) => ({ key, mode, data })), [{ key: "types", mode: "live", data: [{ id: "d1", query: BY_TYPE }] }]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] }, "beside the map, until the author arranges it");
   // Its session, and the turn's own reads, follow none of the user's clicks on the map and are let go with their work.
   assert.equal(port.clickFollowers(), 0);
@@ -725,13 +725,13 @@ test("surfaces asked for together are made side by side, each by its own run of 
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
-  const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say } });
+  const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say } });
   const { runner, model, state, access, node } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }, { instructions: "各类型案件数，表格" }] } },
     // Two runs of the app's assistant, side by side, each sending its surface whole.
     made("一。"),
-    // The other run is refused once — it binds a result none of its queries makes — and repairs.
-    { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多" } },
+    // The other run is refused once — it reads a column its query does not give — and repairs.
+    { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多" } },
     made("二。"),
     { calls: "draftSurface", args: { surfaces: [{ instructions: "不存在的图层" }] } },
     { says: "地图上没有这个图层。" },
@@ -756,6 +756,10 @@ test("surfaces asked for together are made side by side, each by its own run of 
   assert.deepEqual(state.surfaces.map((surface) => surface.key), ["types", "types-2"]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["types-2"], share: 50 }] }] });
   assert.equal(model.seen.length, 4);
+  // Told by the surface's own ids, as the run wrote them, never the session's results they were asked as.
+  const refused = model.seen.flatMap((each) => each.split("\n")).find((line) => line.includes('reads "Arrest"'));
+  assert.match(refused ?? "", /reads "Arrest" from each row of \/results\/d1\/rows, which its rows do not have/);
+  assert.doesNotMatch(refused ?? "", /\br\d+\b/);
   const said = runner.getState().entries.at(-1);
   assert.equal(said?.kind === "assistant" ? said.text : undefined, "一。 二。");
   assert.ok(node("undo"));
@@ -802,7 +806,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   };
   await runner.ask("加一个各类型的组件");
   assert.deepEqual(making, ["各类型案件数: Making…"], "the row is the Host's, named by the instructions until the surface is made");
-  assert.match(model.seen[2]!, /The surface would hold, but it may show its users little:\n- r\d+ is a breakdown of one group\./, "the advice, once, to the app's assistant");
+  assert.match(model.seen[2]!, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./, "the advice, once, to the app's assistant, by the surface's own id");
   const card = buildCardOf(runner);
   assert.equal(card?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map; fixed: a single value");
   assert.equal(model.seen.length, 3, "fixed, the turn ends with no round of the builder's");
@@ -817,7 +821,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   await click("buildRow", "/build/1", view);
   assert.deepEqual(shown, ["robbery"], "a surface made is shown in Design; one not made has nothing to show");
   // Still flagged once made, the builder had one round, told the measure and what the app's assistant did with the advice.
-  assert.match(model.seen.find((seen) => seen.includes("You have one round")) ?? "", /"robbery" \(各Primary_Ty\):\n- r\d+ is a breakdown of one group\.\nThe app's assistant was advised and kept it, answering: 这两年只有抢劫一种，照原样保留。[^]*You have one round for it/);
+  assert.match(model.seen.find((seen) => seen.includes("You have one round")) ?? "", /"robbery" \(各Primary_Ty\):\n- d1 is a breakdown of one group\.\nThe app's assistant was advised and kept it, answering: 这两年只有抢劫一种，照原样保留。[^]*You have one round for it/);
 
   // The turn ended with it flagged: the author's, with Try again and Remove, while the app holds it as made.
   const fixes = () => surfaces[view]!.nodes().filter((each) => each.componentId === "fixLabel").map((each) => each["text"]);
@@ -894,7 +898,7 @@ test("a question card's Express is fixed: every word the model wrote is in its d
 test("the app card is the Host's: fixed Express, the draft and Design's status in its data model, each surface saying how it opens", () => {
   const surface = createHeadlessSurface(builderCatalog().catalog);
   surface.ingest(appCard(builderCatalog()));
-  const saved = (key: string, title: string) => ({ key, title, purpose: title, mode: "live" as const, data: [{ id: "r1", query: {} }], ui: "root = Text(\"\")" });
+  const saved = (key: string, title: string) => ({ key, title, purpose: title, mode: "live" as const, data: [{ id: "d1", query: {} }], ui: "root = Text(\"\")" });
   const state: AppCardState = {
     title: "案件", intent: "帮民警查案件", guidance: "", elsewhere: false, catalogs: ["chart"], starters: ["哪种最多？"],
     surfaces: [saved("a", "甲"), saved("b", "乙"), saved("c", "丙"), saved("d", "丁")],

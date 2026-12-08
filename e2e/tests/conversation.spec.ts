@@ -991,9 +991,9 @@ test("a surface the author asks the builder for is made by the app's assistant f
     model: [
       { call: "draftSurface", args: { surfaces: [{ instructions: "How many cases there are of each type." }] } },
       // The surface agent: the surface's data with its ui and names, in one call.
-      { call: "send_ui", args: { data: [{ query: byType }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, most first.", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } },
+      { call: "send_ui", args: { data: [{ query: byType }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, most first.", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } },
       { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
-      { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
+      { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -1048,7 +1048,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await page.getByRole("button", { name: /^Save \(/ }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   expect(stored.surfaces).toEqual([
-    expect.objectContaining({ key: "types", title: "Cases per type", mode: "live", data: [{ id: "r1", query: byType }] }),
+    expect.objectContaining({ key: "types", title: "Cases per type", mode: "live", data: [{ id: "d1", query: byType }] }),
     expect.objectContaining({ key: "fewest", title: "Fewest first" }),
   ]);
   expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] });
@@ -1059,8 +1059,8 @@ test("a surface the author asks the builder for is made by the app's assistant f
 
 test("what the author arranges in Design is the app's layout and is saved; a surface on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand surface by key, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
-  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
-  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = [
     { key: "types", title: "Cases per type", purpose: "Which types are most common.", mode: "live", data: query("Cases per type"), ui },
     { key: "again", title: "Types again", purpose: "The same, to arrange.", mode: "live", data: query("Types again"), ui },
@@ -1167,8 +1167,8 @@ test("what the author arranges in Design is the app's layout and is saved; a sur
 
 test("a layout that cannot be drawn with every part at its least size in the workspace it has is drawn fitted: neighbouring panels share a tab group and nothing is pushed out of the workspace", async ({ page }) => {
   const key = "agentic-workspace/app/crowded";
-  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
-  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", mode: "live", data: query(each), ui }));
   await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
   await seedCredential(page);
@@ -1219,15 +1219,15 @@ test("a layout that cannot be drawn with every part at its least size in the wor
 
 test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/containers";
-  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const surface = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title), ui, ...(icon ? { icon } : {}) });
-  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/r1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
+  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
+  const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
   const surfaces = [
-    surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/r1/description), Text(formatString("${/results/r1/total} types"))])', "stat"),
+    surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/d1/description), Text(formatString("${/results/d1/total} types"))])', "stat"),
     // Two surfaces of one controller with the same icon.
     surface("legend-types", "Types on the map", list, "category"),
-    surface("top", "Top types", 'root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
+    surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
   ];
   const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
   await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2010 }, { Primary_Ty: "BATTERY", count: 12345 }], model: [] });
@@ -1351,8 +1351,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
 
 test("docks at the app's edges run its full height, the left at its far left and the right between the map and the chat, drawn and dragged as any dock; one saved folded opens folded; a rail click collapses, expands or switches a dock; a bottom-center controller opens above its icons, clear of the map's own controls and the docks", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/edges";
-  const query = (description: string) => [{ id: "r1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
-  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = [["types", "Cases by type"], ["fewest", "Fewest types"], ["top", "Top types"], ["where", "Where types are"]]
     .map(([each, title]) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title!), ui: list }));
   await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
@@ -1450,7 +1450,7 @@ test("the builder arranges surfaces into a new pane and a controller, saved as t
   const key = "agentic-workspace/app/placing";
   const byType = (description: string) => ({ layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] });
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
-  const surfaces = ["types", "fewest", "top", "where"].map((each) => ({ key: each, title: `Cases ${each}`, purpose: "Which types are most common.", mode: "live", data: [{ id: "r1", query: byType(each) }], ui }));
+  const surfaces = ["types", "fewest", "top", "where"].map((each) => ({ key: each, title: `Cases ${each}`, purpose: "Which types are most common.", mode: "live", data: [{ id: "d1", query: byType(each) }], ui: ui.replace("/results/r1/", "/results/d1/") }));
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
@@ -1631,7 +1631,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const write: Step = { call: "writeApp", args: { title: "Patrol overview", intent: "Help officers see what is reported, when and where.", catalogs: [], starters: ["Which type of case is most common?"],
     surfaces: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
   const made = (key: string, title: string): Step => ({ call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: title, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }],
-    ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", key, title, purpose: title } });
+    ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", key, title, purpose: title } });
   const surfaces = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
   const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
     { call: "offerAppIdeas", args: { ideas: [direction], question: "Which direction?" } },
@@ -1725,7 +1725,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   // The surface agent, making the surface the app opens with; on the other map, from its layer.
-  const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
+  const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
   const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };
   const stubs = await stub(page, {

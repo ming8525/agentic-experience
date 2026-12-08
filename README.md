@@ -584,6 +584,16 @@ districts: its queries were not given; the builder and the surface agent were to
 each asked. The surface agent asked `District = 11` and a district × type breakdown, made none (a saved surface cannot carry
 "the top district" from one query into another), and the builder asked the author: a district officers choose, or a fixed one.
 
+(12-07, Chicago Crime, one run each, `refactor/surface-data-ids`) A surface's own data named d1, d2…, apart from the session's
+r1, r2…, in what the surface agent writes and is told. A plan of two (a top-10 bar chart, an arrests table) built with one request
+a surface (10.9k and 11.0k input tokens), where #146's after run took 1.7; both stored as `d1`. The top-5 theft districts
+referenced from Live came to the surface agent as `d1` with its query and chart, and was made in 2 requests (22.7k), a
+`getFieldValues` first, where #148's took 3 (34k). "Top 15, not 10" changed the chart in one request, given as it is made, in `d1`.
+Asked for a second query within the first's row 1, the builder wrote it as a type officers choose instead, stored as
+`base: "d1/chosen"`. A refusal, from a first send scripted to read a column its query lacks (a model avoids it when asked): the
+agent was told `reads "District" from each row of /results/d1/rows`, its own id, and the real model sent it right the next
+round. The five surfaces saved opened in the app with no model.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

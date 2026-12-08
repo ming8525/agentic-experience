@@ -1,7 +1,7 @@
 /**
  * The surface kernel: what every surface is made from (`Surface`), and all
  * that is done with one. A surface is its Express and the data behind its
- * bindings, numbered r1, r2… in the order it was asked, with what it watches
+ * bindings, numbered d1, d2… in the order it was asked, with what it watches
  * and its mode; a saved surface (`SavedSurface`) is a live one with a key, a
  * title and a purpose, kept with the app.
  *
@@ -37,7 +37,7 @@ import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/exp
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
-import { handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultId, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
+import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
@@ -230,10 +230,10 @@ function askedBehind(shows: readonly string[], session: MapSession): { readonly 
   return { asked, problems };
 }
 
-/** The queries renumbered r1, r2… in the order they ran, so one names only those before it, and the Express with them; and the session's id of each. */
+/** The queries renumbered d1, d2… in the order they ran, so one names only those before it, and the Express with them; and the session's id of each. */
 function renumbered(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, ui: string): Pick<Surface, "data" | "ui"> & Pick<HeldSurface, "held"> {
   const order = [...asked.keys()].sort((a, b) => parseHandle(a)!.n - parseHandle(b)!.n);
-  const to = new Map(order.map((id, index) => [id, resultId(index + 1)]));
+  const to = new Map(order.map((id, index) => [id, dataId(index + 1)]));
   return {
     data: order.map((id) => ({ id: to.get(id)!, query: renamedHandles(asked.get(id)!, to) })), ui: renamedResultsIn(ui, to),
     held: new Map(order.map((id) => [to.get(id)!, id])),

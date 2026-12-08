@@ -32,7 +32,7 @@ SavedSurface = Surface & {
 | `captureSurface` | 从画出来的 surface 得到它的配方：模型调用的查询 + 它发的 Express，而不是显示出的值 |
 | `captureSavedSurface` | 从一次 `send_ui` 得到 `SavedSurface`；拒绝只在今天成立的东西（`savedSurfaceProblems`） |
 | `capturePanel` | 从一个打开的面板得到它的 surface，供 `change` 使用 |
-| `openSurface` | 打开一个 surface：按顺序重跑查询（`session.replay`），把 `r1…` 映射到这次的结果，Express 通过 `send_ui` 的检查 |
+| `openSurface` | 打开一个 surface：按顺序重跑查询（`session.replay`），把 `d1…` 映射到这次的结果（会话的 `r…`），Express 通过 `send_ui` 的检查 |
 | `deriveSurface` | 按 `change` 推出新 surface：被点名的数据按模型的调用重问，其余保留或由 kernel 重问；同一份数据点名两次被拒绝 |
 | `measureSurface` / `measureDrawn` | 度量结果：空、单值、大部分为空 |
 
@@ -46,12 +46,12 @@ SavedSurface = Surface & {
 ## 作者引用的回答作为起点（`surfaceStart`）
 
 - 作者在 Live 里把一个回答引用到 builder 时，chat runner 在回答画出时就用 kernel 算好它的起点，随引用一起交给 builder，再进每个这轮做的 surface 的 brief。
-- 起点是它的数据和 Express，像 saved surface 那样重新编号 r1…rn；若查询或按钮里有只属于那次对话的东西（按行或按要素的 `base`、`spatial.ref` 的行、找到的地点、按位置或 id 指定的按钮），就退回文字：原因和每个查询问了什么。固定日期、文字里的数字留给持久化关卡去拒绝。
+- 起点是它的数据和 Express，像 saved surface 那样重新编号 d1…dn；若查询或按钮里有只属于那次对话的东西（按行或按要素的 `base`、`spatial.ref` 的行、找到的地点、按位置或 id 指定的按钮），就退回文字：原因和每个查询问了什么。固定日期、文字里的数字留给持久化关卡去拒绝。
 - 它的查询不是任何人的问题：它自己的条件不算「保留自之前的问题」；按句柄引用它时说成「app 显示的」。
 
 ## surface agent（`app-agent/src/surface-agent.ts`）
 
 - 由 builder 的 `draftSurface` 调用，每个 surface 一次；`revise` 时改写已有的，保留 key。
 - 自己的 still session（`createMapSession(…, { still: true })`），用完释放；只拿到 app definition、brief（builder 的指令、作者这一轮的原话、计划条目、读到的值、引用回答的起点）、schema 和地图状态。
-- 一次 `send_ui` 平铺地带上 `data[]`、`ui`、`key`、`title`、`purpose`、`watch`、`icon`；`data[i].id` 按顺序是 `r1, r2…`（可省略）。`accept` = `openSurface` → `captureSavedSurface` → 度量。
+- 一次 `send_ui` 平铺地带上 `data[]`、`ui`、`key`、`title`、`purpose`、`watch`、`icon`；`data[i].id` 按顺序是 `d1, d2…`（可省略），与它 still session 里的结果 `r1…` 分开。`accept` = `openSurface` → `captureSavedSurface` → 度量。
 - 度量有标记时给一次建议（`advise`）：模型可以改了再发，也可以用一句话保留原样。仍有标记的让 builder 多一轮，之后交给作者（Try again / Remove）。

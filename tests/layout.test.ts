@@ -223,7 +223,7 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   // A surface's icon is the Host's set: one outside it is refused with the set; none is the Host's to pick.
   const definition = (icon: unknown) => parseDefinition({
     map: { portal: "https://example.com/portal", itemId: "0123456789abcdef0123456789abcdef" }, intent: "Cases.",
-    surfaces: [{ key: "a", title: "A", purpose: "Cases by type.", mode: "live", data: [{ id: "r1", query: { layer: "l" } }], ui: "root = Text(\"A\")", ...(icon === undefined ? {} : { icon }) }],
+    surfaces: [{ key: "a", title: "A", purpose: "Cases by type.", mode: "live", data: [{ id: "d1", query: { layer: "l" } }], ui: "root = Text(\"A\")", ...(icon === undefined ? {} : { icon }) }],
     layout: { map: true, controllers: [{ corner: "top-right", keys: ["a"] }] },
   });
   assert.equal(definition("chart").surfaces![0]!.icon, "chart");
@@ -296,7 +296,7 @@ test("a pane shares one area among its panels, showing one; a controller on a ma
   const alone: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["a"], pane: { shown: "a" }, share: 40 }] };
   assert.deepEqual(checkLayout(alone, [{ key: "a" } as SavedSurface]), alone);
   // An app opens with at most MAX_OPEN_SURFACES, the limit named; more may be on demand.
-  const many = Array.from({ length: MAX_OPEN_SURFACES + 1 }, (_, i) => ({ key: `w${i}`, title: `W${i}`, purpose: "p", mode: "live" as const, data: [{ id: "r1", query: { layer: "l" } }], ui: "root = Text(\"A\")" }));
+  const many = Array.from({ length: MAX_OPEN_SURFACES + 1 }, (_, i) => ({ key: `w${i}`, title: `W${i}`, purpose: "p", mode: "live" as const, data: [{ id: "d1", query: { layer: "l" } }], ui: "root = Text(\"A\")" }));
   const opening = (count: number): LayoutNode => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs: many.slice(0, count).map((surface) => surface.key), share: 40 }] });
   assert.deepEqual(checkLayout(opening(MAX_OPEN_SURFACES), many), opening(MAX_OPEN_SURFACES));
   assert.throws(() => checkLayout(opening(MAX_OPEN_SURFACES + 1), many), new RegExp(`layout: the app would open with ${MAX_OPEN_SURFACES + 1} surfaces; it opens with at most ${MAX_OPEN_SURFACES}\\.`));

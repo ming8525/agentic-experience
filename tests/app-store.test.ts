@@ -76,16 +76,19 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, starters: [] }, /0 questions; an app opens with 1 to 3/);
   refused({ ...CHICAGO, starters: ["哪里最多？", " "] }, /starters\[1\] is not a question/);
   refused({ ...CHICAGO, starters: ["哪里最多？", "哪里最多？ "] }, /more than once/);
-  const entry = { id: "r1", query: { layer: "crimes", description: "各类型" } };
-  const surface = { key: "types", title: "各类型", purpose: "哪种案件最多", mode: "live", data: [entry], ui: "root = List(_template($/results/r1/rows, row))" };
-  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "r2" }] }] }, /surfaces\[0\]\.data\[0\] must have id "r1"/);
-  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, base: "r2" } }, { id: "r2", query: {} }] }] }, /names r2, which is not an earlier query/);
-  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/r2/rows, row))" }] }, /binds r2, which its data does not make/);
+  const entry = { id: "d1", query: { layer: "crimes", description: "各类型" } };
+  const surface = { key: "types", title: "各类型", purpose: "哪种案件最多", mode: "live", data: [entry], ui: "root = List(_template($/results/d1/rows, row))" };
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "d2" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, base: "d2" } }, { id: "d2", query: {} }] }] }, /names d2, which is not an earlier query/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/d2/rows, row))" }] }, /binds d2, which its data does not make/);
+  // A surface names its own data d1, d2…; one saved numbering it as the session's results were, r1, r2…, is not read.
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "r1" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/r1/rows, row))" }] }, /binds r1, which its data does not make/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, mode: "slice" }] }, /mode must be "live"/);
   // The format before surfaces is not read, nor dropped: no versioning in development.
   refused({ ...CHICAGO, widgets: [{ ...surface, mode: undefined }] }, /widgets is not read/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, mode: undefined }] }, /mode must be "live"/);
-  refused({ ...CHICAGO, surfaces: [{ ...surface, data: undefined, queries: [{ id: "r1", args: entry.query }] }] }, /data must be a list/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: undefined, queries: [{ id: "d1", args: entry.query }] }] }, /data must be a list/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, purpose: " " }] }, /purpose must say/);
   refused({ ...CHICAGO, surfaces: [surface, surface] }, /the key "types" more than once/);
   const beside = (...parts: unknown[]) => ({ ...CHICAGO, surfaces: [surface], layout: { split: "row", parts } });
