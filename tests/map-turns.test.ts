@@ -410,6 +410,7 @@ test("a surface the model places goes to a workspace panel under its key while t
     { calls: "arrangePanels", args: { moves: [{ panel: "types", at: { tabWith: "more" } }, { panel: "robberies", at: { tabWith: "year" } }] } },
     { calls: "arrangePanels", args: { moves: [{ panel: "types", at: { tabWith: "more" } }, { panel: "year", at: { side: "bottom", of: "map" } }] } },
     { says: "整理好了。" },
+    { says: "都关了。" },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
 
   await runner.ask("2015 年的抢劫案");
@@ -425,7 +426,7 @@ test("a surface the model places goes to a workspace panel under its key while t
 
   // Words stay in the chat, placed or not; the turn was told the panel, never where it is.
   await runner.ask("还有吗？");
-  assert.match(model.seen[3]!, /Workspace panels beside the map[^\n]*\n- key "robberies": "2015 年的抢劫案", showing r1/);
+  assert.match(model.seen[3]!, /Each key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", a panel, showing r1/);
   assert.equal(placedFrom("turn-2"), false);
   assert.equal(workspace.getState().panels.length, 1);
   // Nor may the user set it out: an answer goes to the workspace only when it shows a result.
@@ -445,7 +446,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   wide = true;
   workspace.close("robberies");
   await runner.ask("再列一次");
-  assert.match(model.seen[5]!, /no panels\.\nClosed by the user:\n- key "robberies": "2015 年的抢劫案", showing r1/);
+  assert.match(model.seen[5]!, /no panels\.\nEach key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", closed by the user, showing r1\n/);
   assert.deepEqual(workspace.getState().closed, []);
   assert.equal(workspace.getState().panels[0]!.from, "turn-4");
 
@@ -479,6 +480,13 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen.at(-3)!, /dock\(\.\.\.\) is one area showing one of its panels at a time.* A launcher is a row of icons on a corner of the map/);
   assert.match(model.seen.at(-2)!, /Nothing was moved: moves\[1\]\.at\.tabWith "year" is in the launcher on top-left, which takes no room: to join it give \{controller: "top-left"\}; else give the map, an open panel: "more", "types" \(in a dock: \("more", "types"\)\); an edge of the app: left, right; or a launcher: top-left \(holding "year"\), top-right, bottom-center, bottom-left, bottom-right\./);
   assert.equal(describeLayout(workspace.getState().layout), 'column(map 42%, "year" 23%, dock("robberies", "more", "types"; showing "robberies") 35%)');
+
+  // Closed panels of the conversation's own are told to a bound, latest first, and the earlier ones counted.
+  const still = (key: string) => ({ key, title: key, surface: { mode: "slice" as const, data: [], ui: "" }, view: { ingest() {}, dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [] });
+  for (const key of ["c1", "c2", "c3"]) workspace.place(still(key));
+  for (const key of ["c1", "c2", "c3", "year", "more", "types", "robberies"]) workspace.close(key);
+  await runner.ask("都关掉");
+  assert.match(model.seen.at(-1)!, /\n- key "robberies": [^\n]*, closed by the user, showing r\d+\n(- key "(types|more|year)": [^\n]*, closed by the user[^\n]*\n){3}- key "c3": "c3", closed by the user\n- and 2 earlier panels closed by the user\n/);
 });
 
 test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed, and one not placed is a slice that stays as it was drawn when the user sets it out", async () => {
@@ -536,7 +544,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
 
   // The next turn is told what the panel shows now, and that it watches the filter.
   await runner.ask("2016 呢？");
-  assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", showing r3, asked again when the filter of layer "crimes" changes/);
+  assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", a panel, showing r3, asked again when the filter of layer "crimes" changes/);
 
   // An answer not placed is a slice: set out by the user, it stays as it was drawn while the live panel is asked again.
   await runner.ask("列出来");
@@ -581,7 +589,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
 
   await runner.ask("只看有逮捕的");
   // The turn is told the panel's data and ui by the handles it shows.
-  assert.match(model.seen[2]!, /- key "types", watching layerFilter:\n {2}r1: \{"layer":"crimes","description":"2015 年各类型案件数","where":"Year = 2015"[^\n]*\n {2}ui:\n {4}row = Row/);
+  assert.match(model.seen[2]!, /- key "types": [^\n]*, a panel, showing r1, asked again when the filter of layer "crimes" changes\n {2}r1: \{"layer":"crimes","description":"2015 年各类型案件数","where":"Year = 2015"[^\n]*\n {2}ui:\n {4}row = Row/);
   // Refused in the handles the model wrote, naming what the panel has.
   assert.match(model.seen[3]!, /panel "types" was not changed: it changes r9, which the surface has no data for: its data is r1/);
   // A change keeps what the panel watches, and says so.
@@ -1310,16 +1318,17 @@ test("a surface is made by the surface agent in one call, its queries asked with
 
   // Then its panel is the conversation's: the turn is told it, as the saved surface it draws, and the surface that did not open.
   await opened.runner.ask("这些是什么？");
-  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", from saved surface "types", showing r1/);
-  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型" — 前 10 种案件类型，按类型 \(open as a panel\)/);
+  // Each key once: the slot, and the saved surface it draws.
+  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", a panel, showing r1; from saved surface — 前 10 种案件类型，按类型\n/);
+  assert.equal(opened.model.seen[0]!.match(/- key "types"/g)?.length, 1);
   assert.match(opened.model.seen[0]!, /Arranged around the map: row\(map 60%, "types" 40%\)\./);
-  assert.match(opened.model.seen[0]!, /- key "gone": "旧组件" — 已删除的图层 \(it did not open with the app: /);
+  assert.match(opened.model.seen[0]!, /- key "gone": "旧组件", did not open with the app: [^\n]*; saved surface — 已删除的图层\n/);
 
   // Closed, it is on demand: asked for, a turn opens it by key, made again from its data with no ui written.
   room.close("types");
   await opened.runner.ask("再看看各类型");
-  assert.match(opened.model.seen[1]!, /Closed by the user:\n- key "types": "前 10 种案件类型", from saved surface "types"/);
-  assert.match(opened.model.seen[1]!, /— 前 10 种案件类型，按类型 \(closed by the user\)/);
+  // Closed, a saved surface is told with its purpose, to open again by key.
+  assert.match(opened.model.seen[1]!, /- key "types": "前 10 种案件类型", closed by the user; from saved surface — 前 10 种案件类型，按类型\n/);
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
@@ -1331,19 +1340,23 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   };
   const room = createWorkspace<Room>();
+  let wide = true;
   const { model, runner } = setup([
     { calls: "send_ui", args: { saved: "nope" } },
     { calls: "send_ui", args: { saved: "types", ui: 'root = Text("类型")' } },
     { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } },
     ROBBERIES,
     { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
+    { says: "这是抢劫案。" },
     { calls: "send_ui", args: { saved: "types" } },
-  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [types] } });
+    { says: "好的。" },
+  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => wide, saved: { surfaces: [types] } });
   const panel = () => room.getState().panels.map(({ key, from, title }) => ({ key, from, title }));
 
   // Told the saved surfaces and how to show one; a key that is none of them, or ui written too, is refused with what to do.
   await runner.ask("有哪些类型？");
-  assert.match(model.seen[0]!, /- key "types": "案件类型" — 各类型的案件数 \(not opened\)\n.*send_ui with saved, its key/);
+  assert.match(model.seen[0]!, /- key "types": "案件类型", not opened; saved surface — 各类型的案件数\n/);
+  assert.match(model.seen[0]!, /open it rather than drawing your own: send_ui with saved, its key/);
   assert.match(model.seen.join("\n"), /saved "nope" is not one of the app's saved surfaces: "types"/);
   assert.match(model.seen.join("\n"), /give either ui, to draw a surface, or saved/);
   // Opened by key, it is the answer, made again from its data and set out under its own key.
@@ -1354,19 +1367,30 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   // A surface the conversation draws on the saved surface's key is that panel's latest.
   const drawn = model.seen.length;
   await runner.ask("只看抢劫案");
-  assert.match(model.seen[drawn]!, /- key "types": "案件类型", from saved surface "types", showing r1/);
-  assert.match(model.seen[drawn]!, /— 各类型的案件数 \(open as a panel\)/);
+  assert.match(model.seen[drawn]!, /- key "types": "案件类型", a panel, showing r1; from saved surface — 各类型的案件数\n/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-2", title: "抢劫案" }]);
+  // Told once: the slot as it is now, the conversation's own, and the saved surface whose key it is.
+  const replaced = model.seen.length;
+  await runner.ask("有几起？");
+  assert.match(model.seen[replaced]!, /- key "types": "抢劫案", a panel, showing r2; on the key of saved surface "案件类型" — 各类型的案件数\n/);
+  assert.equal(model.seen[replaced]!.match(/- key "types"/g)?.length, 1);
 
-  // That panel closed was the model's, not the saved surface, which is back in the chat its turn answered; opened by key,
-  // it is its author's again.
+  // That panel closed was the model's, not the saved surface, told by the slots alone: the copy back in the chat its turn
+  // answered is not told. Opened by key, it is its author's again.
   room.close("types");
   const asked = model.seen.length;
   await runner.ask("还原");
-  assert.match(model.seen[asked]!, /Closed by the user:\n- key "types": "抢劫案", showing r2\n/);
-  assert.match(model.seen[asked]!, /- key "types": "案件类型" — 各类型的案件数 \(shown in the chat\)\n/);
+  assert.match(model.seen[asked]!, /- key "types": "抢劫案", closed by the user, showing r2; on the key of saved surface "案件类型" — 各类型的案件数\n/);
+  assert.equal(model.seen[asked]!.match(/- key "types"/g)?.length, 1);
+  assert.doesNotMatch(model.seen[asked]!, /in the chat;/);
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
-  assert.deepEqual(panel(), [{ key: "types", from: "turn-3", title: "案件类型" }]);
+  assert.deepEqual(panel(), [{ key: "types", from: "turn-4", title: "案件类型" }]);
+
+  // On a page too narrow for the workspace, a saved surface opens only in the chat, and is told so.
+  wide = false;
+  const narrow = model.seen.length;
+  await runner.ask("还有什么？");
+  assert.match(model.seen[narrow]!, /There is no workspace on this screen[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
 });
 
 test("a conversation ended while a turn runs ends it at once: the turn's answer is never shown or set out, and nothing it would still do reaches the map", async () => {

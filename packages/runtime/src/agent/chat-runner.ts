@@ -193,7 +193,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
       let startsFrom: SurfaceStart | undefined;
-      // The page may have narrowed while the turn ran.
+      // The page may have narrowed while the turn ran. A saved surface opened then stays in the chat, and a page wide again
+      // tells it as not opened, by the slots: opening it again sets it out, as the user would want.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
       const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {

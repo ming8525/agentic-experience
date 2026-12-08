@@ -594,6 +594,18 @@ Asked for a second query within the first's row 1, the builder wrote it as a typ
 agent was told `reads "District" from each row of /results/d1/rows`, its own id, and the real model sent it right the next
 round. The five surfaces saved opened in the app with no model.
 
+(12-08, Chicago Crime, one conversation, `feat/surface-list`) Each key told once, as its slot stands, with the app's saved
+surface on it. In the app above, opened with its five saved surfaces as panels: "Which crime types are most common?" opened
+the saved chart by key, in one request; "In the crimes by type chart, show only the top 5 types" changed that panel in one
+request, its key then told as the conversation's own panel on the saved surface's key. With "Thefts by police district"
+closed (through dockview's `removePanel`, as no panel has a close button yet), "How many crimes were recorded in total?" was
+answered with one query and nothing reopened, the closed key told with its purpose. Asked for it again, and for "the app's
+original crimes by type chart", each opened by key in one request, replacing nothing else. On a page too narrow for the
+workspace the saved surfaces were told as in the chat (two) or not opened (three); asked which district has the most
+thefts, the model queried and answered in words rather than opening the saved theft chart. The turn message, formatted
+both ways from the same turn's state: 10,107 → 9,618, 10,357 → 9,868, 9,789 → 9,399, 9,919 → 9,529 and 11,063 → 10,637
+characters on the wide page (−390 to −489), 4,870 → 5,073 on the narrow one (+203).
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

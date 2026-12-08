@@ -168,11 +168,16 @@ the builder, then arranges it in Design, and what their hand leaves is read back
 (`runtime/ui/arrangement.ts`). In Live their hand changes nothing of the app. It is set out with dockview's `fromJSON` reusing the open panels, so the map
 is never mounted again. A saved surface not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user
 closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
-Each turn is told the saved surfaces (key, title, purpose), each with how it stands in the conversation (open as a panel, closed by the user,
-shown in the chat, did not open with the app, or not opened; `notes` in `saved-surfaces.ts`), and that opening one that answers is preferred to drawing its own, a preference and not a rule;
+Each turn reads the app and the conversation once (`AppState`, `runtime/agent/app-state.ts`, a snapshot and not a store) and is told each
+key once (`turnSurfaces`, a `TurnSurface` each, which `app-prompt.ts` only formats). A key is a slot: open as a panel or closed by the user, it
+shows what was last placed on it, and placing on it replaces that, so no earlier instance is told; an open panel's data and ui follow it, for a
+change. A saved surface is the app's definition, always told by key with its title and purpose, and how it stands is read from the slots alone:
+a panel, closed by the user, did not open with the app, or not opened; on a page with no room for the workspace, where it opens only in the
+chat, in the chat. Closed panels of the conversation's own are told to a bound, the earlier ones counted; a saved surface's key always is.
+Each turn is also told that opening one that answers is preferred to drawing its own, a preference and not a rule;
 `send_ui` takes `saved: key` instead of `ui`, and the agent makes it again inside the turn (one that no longer holds is refused to the model, which can
-answer otherwise) and puts it under its key. A surface the model draws and places on a saved surface's key is that panel's latest, as on any key: a panel's line in the
-turn says "from saved surface <key>" only while it draws that saved surface (`Panel.saved`). Saved
+answer otherwise) and puts it under its key. A surface the model draws and places on a saved surface's key is that panel's latest, as on any key: the key's entry in the
+turn says "from saved surface" only while it draws that saved surface (`Panel.saved`), and otherwise gives the slot and the saved surface whose key it is. Saved
 surfaces name layers by id, so an app moved to another map is written without them.
 An answer reaches a panel in one of two ways: the model gives `place {key, title, at?}` in `send_ui`, or the user pins it. `at` is a side of the map or of an
 open panel with the share it takes, or a tab beside one (`PanelAt`, checked by `checkPanelAt` against the layout as the turn runs; a part closed meanwhile

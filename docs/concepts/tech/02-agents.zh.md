@@ -68,13 +68,14 @@ TurnMessage = {
     focus?: { id, text },                          // "these" 指什么
     results: { id, description, total, where }[],  // 最近 8 个，不含列
   },
-  workspace?: {                                    // describeWorkspace；没有工作区时整段缺失
-    panels: { key, title, shows: resultId[], watch? }[],
-    layout, drawn?, byHand（按顺序）, folded,
-    closed: { key, title, shows }[],               // 最多 5 个
-  },
-  changeable?: { key, watch?, data: { [handle]: query }, ui: Express }[],
-  saved?: { key, title, purpose, note? }[],        // app 的 saved surfaces
+  surfaces: {                                      // turnSurfaces(AppState)：每个 key 一条
+    key,
+    slot?: { open, title, drawsSaved, shows: resultId[], watch?,  // 没有工作区时没有槽位
+             made?: { data: { [handle]: query }, ui: Express } },  // 只有打开的面板，供 change
+    saved?: { title, purpose },                    // 这个 key 上 app 的 saved surface，总是给
+    failed?, inChat?,
+  }[],                                             // 关闭的、对话自己的面板最多 5 个，其余只给数目
+  workspace?: { layout, drawn?, byHand（按顺序）, folded },  // describeArrangement；没有工作区时整段缺失
   reply?: { quote: { question, answer }, handles: string[] },
   userText,
 }
