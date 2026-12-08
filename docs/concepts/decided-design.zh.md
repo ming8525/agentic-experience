@@ -22,9 +22,9 @@
 
 ```ts
 Surface = {
-  data: [{ id: "r1", query: { /* 图层查询参数 */ } }],   // 每项用键表明数据种类，以后新增是并列的键
+  data: [{ id: "d1", query: { /* 图层查询参数 */ } }],   // 每项用键表明数据种类，以后新增是并列的键；自己的编号 d1、d2…
   ui: Express,
-  watch?: ("layerFilter" | "view")[],
+  watch?: ("layerFilter" | "view" | "selection")[],
   mode: "slice" | "live",
 }
 SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }

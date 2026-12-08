@@ -13,7 +13,7 @@
 | `send_ui` 的 `saved` | 按 key 打开 app 的 saved surface，不写 UI | `openedOf` |
 | `arrangePanels {moves}` | 移动或调整打开的面板，全部成功或全部不做，回复新布局 | `arrangeTool` |
 
-只有绑定了结果的 surface 才能放进面板；文字和选项留在聊天。放进面板或从 saved surface 打开的回答是 `live`，其余聊天回答是 `slice`；面板带着它所显示回答的 mode。`place.at` 和 `arrangePanels` 都对照当前布局检查，拒绝时列出打开的面板、dock 和 launcher。
+只有绑定了结果的 surface 才能放进面板；文字和选项留在聊天。放进面板或从 saved surface 打开的回答是 `live`，其余聊天回答是 `slice`。`place.at` 和 `arrangePanels` 都对照当前布局检查，拒绝时列出打开的面板、dock 和 launcher。
 
 ## 面板刷新
 
@@ -80,11 +80,11 @@ Host 在内存里的真相（`runtime/src/ui/workspace.ts`）。字段不是同�
 {
   panels: [
     { key: "by-month",  title: "Incidents by month", shows: ["r3"], view, …,
-      surface: { data: [{ id: "r1", query: {…} }], ui: "…", watch: ["layerFilter"], mode: "live" } },
+      surface: { data: [{ id: "d1", query: {…} }], ui: "…", watch: ["layerFilter"], mode: "live" } },
     { key: "top-areas", title: "Top areas", shows: ["r5"], view, …, byHand: 1,   // 用户把它拖进了 dock
-      surface: { data: [{ id: "r1", query: {…} }], ui: "…", mode: "slice" } },
+      surface: { data: [{ id: "d1", query: {…} }], ui: "…", mode: "live" } },
     { key: "summary",   title: "Summary",   shows: ["r2"], view, …,
-      surface: { data: [{ id: "r1", query: {…} }], ui: "…", mode: "live" } },
+      surface: { data: [{ id: "d1", query: {…} }], ui: "…", mode: "live" } },
   ],
   layout: {
     split: "row",

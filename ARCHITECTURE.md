@@ -23,7 +23,7 @@ Of the map, an app stores only the itemId; its surfaces' queries name layer ids 
   "definition": { "title": "…", "map": { "portal": "https://…", "itemId": "<32 hexadecimal characters>" },
                   "intent": "…", "catalogs": ["chart", "format"], "starters": ["…"],
                   "surfaces": [{ "key": "…", "title": "…", "purpose": "…", "mode": "live",
-                                 "data": [{ "id": "r1", "query": { /* queryFeatures' arguments */ } }],
+                                 "data": [{ "id": "d1", "query": { /* queryFeatures' arguments */ } }],
                                  "ui": "<Express>", "watch": ["layerFilter"] }],
                   "layout": { "split": "row", "parts": [{ "map": true, "share": 60 },
                                                         { "tabs": ["…"], "share": 40 }] } } }
