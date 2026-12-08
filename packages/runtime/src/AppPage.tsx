@@ -142,12 +142,12 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   };
 }
 
-function ChatPanel({ stage, workspace, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  readonly stage: Stage<SurfaceRuntime, PageRun>; readonly workspace: Workspace<SurfaceRuntime>;
+function ChatPanel({ stage, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  readonly stage: Stage<SurfaceRuntime, PageRun>;
 }) {
   if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
   if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
-  return <AppConversation runner={stage.run.runner} workspace={workspace} connection={connection} review={review} />;
+  return <AppConversation runner={stage.run.runner} connection={connection} review={review} />;
 }
 
 /** The Design view of a stage, and its state as it changes. */
@@ -179,22 +179,9 @@ const NONE: readonly never[] = [];
 /** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
 const WORKSPACE_MEDIA = "(min-width: 1024px)";
 
-function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      const media = matchMedia(query);
-      media.addEventListener("change", listener);
-      return () => media.removeEventListener("change", listener);
-    },
-    () => matchMedia(query).matches,
-  );
-}
-
-function AppConversation({ runner, workspace, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
-  runner: ChatRunner<SurfaceRuntime>; workspace: Workspace<SurfaceRuntime>;
+function AppConversation({ runner, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+  runner: ChatRunner<SurfaceRuntime>;
 }) {
-  const panels = useSyncExternalStore(workspace.subscribe, workspace.getState).panels;
-  const wide = useMedia(WORKSPACE_MEDIA);
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
   const selected = attachment?.runner === runner ? attachment.quote : undefined;
@@ -207,40 +194,20 @@ function AppConversation({ runner, workspace, connection, review }: Pick<MapAppP
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
       renderElsewhere={(surface) => {
-        // In a panel, the chat keeps the answer's words and names the panel; closed or replaced, the surface is back.
-        const panel = panels.find((each) => each.from === surface.id);
-        return panel ? <p className="chat-placed">In the workspace: <strong>{panel.title}</strong></p> : null;
+        // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed.
+        const title = runner.placedAs(surface.id);
+        return title !== undefined ? <p className="chat-placed">Placed in the workspace: <strong>{title}</strong></p> : null;
       }}
       composerTools={<ModelPicker connection={connection} />}
       inputRef={input}
       composerContext={selected && <MessageReference label="Replying to" message={selected} onRemove={() => select()} />}
       onSend={text => { void runner.ask(text, selected); setAttachment(undefined); }}
-      turnActions={({ quote, example, surface }) => ({
-        answer: <>
-          {quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />}
-          {surface && wide && runner.canPin(surface.id) && <PinButton
-            pinned={panels.some((panel) => panel.from === surface.id)}
-            onClick={() => runner.pin(surface.id)}
-          />}
-        </>,
+      turnActions={({ quote, example }) => ({
+        answer: quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />,
         exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example, runner.startOf(example))} />,
       })}
     />
   </>);
-}
-
-/** Moves an answer out to the workspace, or brings forward the panel it already is. */
-function PinButton({ pinned, onClick }: { readonly pinned: boolean; readonly onClick: () => void }) {
-  const label = pinned ? "Show in workspace" : "Move to workspace";
-  return (
-    <button type="button" className="chat-reference-button" data-pinned={pinned || undefined} aria-label={label} title={label} onClick={onClick}>
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <path d="M14 4v16" />
-        <path d="M5 12h6M8.5 9.5 11 12l-2.5 2.5" />
-      </svg>
-    </button>
-  );
 }
 
 export interface MapAppProps {
@@ -377,7 +344,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
           </button>
         </div>}
         {talks && (opened
-          ? <ChatPanel review={review} stage={stage} workspace={workspace} connection={connection} />
+          ? <ChatPanel review={review} stage={stage} connection={connection} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>)}
       </aside>
     </div>

@@ -179,13 +179,13 @@ Each turn is also told that opening one that answers is preferred to drawing its
 answer otherwise) and puts it under its key. A surface the model draws and places on a saved surface's key is that panel's latest, as on any key: the key's entry in the
 turn says "from saved surface" only while it draws that saved surface (`Panel.saved`), and otherwise gives the slot and the saved surface whose key it is. Saved
 surfaces name layers by id, so an app moved to another map is written without them.
-An answer reaches a panel in one of two ways: the model gives `place {key, title, at?}` in `send_ui`, or the user pins it. `at` is a side of the map or of an
+An answer reaches a panel one way: the model gives `place {key, title, at?}` in `send_ui`. `at` is a side of the map or of an
 open panel with the share it takes, or a tab beside one (`PanelAt`, checked by `checkPanelAt` against the layout as the turn runs; a part closed meanwhile
 places it as if no `at` was given). An opened saved surface takes `place {at}`; a key already open moves with `at`. `arrangePanels` moves open panels, or gives
 one a width or height (a percent of the nearest row or column holding it beside something else, `resizedPanel`), during the turn, all or none, and replies
 with the arrangement that follows (`Workspace.arrange`), saying that the shares are as asked and least sizes may draw a part larger. The Host decides: only while the page is wide enough and the surface binds a result;
-otherwise it stays in the chat. An answer shows in one place at a time: in a panel, the chat keeps only its words and a line naming the panel;
-once the panel is closed or replaced, the surface is back in the chat. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
+otherwise it stays in the chat. An answer shows in one place: placed, the chat keeps only its words and a note that it was placed, under
+the title it was placed with (`ChatRunner.placedAs`), and the surface never comes back to the chat, closed or replaced. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
 the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and which panels the user's hand put where they are; that lasts the conversation, until the model moves one.
 A turn may change an open panel instead of drawing it again: it is told each panel's data and Express by the handles it shows (`capturePanel`, from what
 the panel shows now), and `send_ui`'s `change {panel, data?, title?}` gives new queries by those handles (`data: [{id: handle, query}]`), new `ui` binding
@@ -220,8 +220,8 @@ selection held before. A query asked again by the Host (a panel's refresh, a sav
 A row's checkbox (`Check()`, `a2ui/src/check.ts`) is that selection a row at a time: the model places it in a List template over a feature result's rows,
 and once the surface is accepted the Host gives it the same `selected` binding and its clicks, `selectFeatures` adding or removing the row's feature
 (`app-agent/src/row-check.ts`, through `send_ui`'s `complete`, which also gives a Filter its clicks). It is refused in an answer that stays in the chat,
-which never changes and so could not show a click; where the chat draws one anyway (a panel's answer back once the panel shows another, a saved
-surface opened there on a narrow page), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
+which never changes and so could not show a click; where the chat draws one anyway (a saved surface opened there on a narrow page, one placed as
+the page narrowed during the turn), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it. It replaces the layer's filter; conditions are not combined.

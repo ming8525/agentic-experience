@@ -18,7 +18,7 @@ import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
 type Answer<S> = Extract<ChatEntry<S>, { kind: "assistant" }>;
 type Surface<S> = NonNullable<Answer<S>["surface"]>;
 
-/** `renderElsewhere` for this conversation's entries; an earlier conversation's panels are gone, so it gets none. */
+/** `renderElsewhere` for this conversation's entries; an earlier conversation's workspace is gone, so it gets none. */
 const ElsewhereRenderer = createContext<((surface: Surface<unknown>) => ReactNode) | undefined>(undefined);
 
 export interface ChatViewProps<S> {
@@ -31,9 +31,9 @@ export interface ChatViewProps<S> {
   readonly composerLabel: string;
   readonly renderSurface?: (view: S, frame: (body: ReactNode, action?: ReactNode) => ReactNode) => ReactNode;
   /**
-   * What stands in the chat for an answer's surface while it is shown somewhere
-   * else, such as a panel beside the chat; null while it is shown here. An answer
-   * is in one place at a time, and comes back here when it leaves the other.
+   * What the chat says, under an answer's words, of a surface set out somewhere
+   * else, such as a panel beside the chat, which is then not drawn here; null for
+   * one drawn here. It is said once and stands, wherever the surface goes after.
    */
   readonly renderElsewhere?: (surface: Surface<S>) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
@@ -162,17 +162,22 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
       return <li className="chat-error" role="alert">{entry.text}</li>;
     case "assistant": {
       const { surface } = entry;
+      const elsewhere = surface && renderElsewhere?.(surface as Surface<unknown>);
+      const drawn = surface && !elsewhere;
       const body = <>
-        {surface && (renderElsewhere?.(surface as Surface<unknown>) ?? renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>))}
+        {drawn && renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>)}
         {entry.text && <p>{entry.text}</p>}
         {entry.caveats?.map((caveat, index) => <p key={index} className="chat-caveat">{caveat}</p>)}
       </>;
+      // Set out elsewhere with no words of its own, the answer is only what the chat says of it.
+      const said = drawn || !!entry.text || (entry.caveats?.length ?? 0) > 0;
       return (
         <li className="chat-assistant">
           {answerAction ? <>
             <AnswerToolbar content={content}>{answerAction}</AnswerToolbar>
-            <div className="chat-answer-bubble" ref={content}>{body}</div>
-          </> : body}
+            {said && <div className="chat-answer-bubble" ref={content}>{body}</div>}
+          </> : said && body}
+          {elsewhere}
         </li>
       );
     }
