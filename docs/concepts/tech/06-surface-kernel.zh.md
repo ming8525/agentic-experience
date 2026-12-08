@@ -6,9 +6,9 @@
 
 ```ts
 Surface = {
-  data: { id: "r1", query: { /* queryFeatures 参数 */ } }[],
+  data: { id: "d1", query: { /* queryFeatures 参数 */ } }[],   // 自己的编号 d1、d2…，画的时候对应 session 的 r1、r2…
   ui: Express,
-  watch?: ("layerFilter" | "view")[],            // 何时重新查询
+  watch?: ("layerFilter" | "view" | "selection")[],   // 何时重新查询
   mode: "slice" | "live",
 }
 
