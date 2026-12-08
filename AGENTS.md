@@ -181,6 +181,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   `e2e/tests/conversation.spec.ts`).
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, a fixed
   date, features or rows by id, a found place (`tests/map-turns.test.ts`).
+- A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
+  or closed, never an earlier instance, and the app's saved surface on it. A saved surface is always told, with its purpose,
+  its state read from the slots alone; closed panels of the conversation's own are told to a bound, the rest counted
+  (`tests/map-turns.test.ts`).
 
 ### Builder
 

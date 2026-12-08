@@ -64,11 +64,11 @@ A2UI 的 `formatDate` 会按字面读它：芝加哥时间 23:30 的事件显示
 
 ### 【技术】工作区的最新状态是怎么给模型的？
 
-不是 JSON。每轮开始时 `describeWorkspace` 把 `WorkspaceState` 写成几段英文：打开的面板、布局树、挤压时实际画出的样子、用户手动改过的面板和 sidebar、关闭的面板。可修改的面板另由 `offerChanges` 给出查询和 Express。见[面板与布局](tech/05-panels-and-layout.zh.md)。
+不是 JSON。每轮开始时 runtime 读一次 `AppState`（app 的定义、session、聊天、工作区的快照），由 `turnSurfaces` 得出每个 key 一条 `TurnSurface`，`app-prompt.ts` 把它们写成一张英文列表：每个 key 的槽位（打开的面板或用户关闭的）、它显示的句柄和 watch、打开的面板的查询和 Express，以及这个 key 上 app 的 saved surface。列表之后是 `describeArrangement` 写的布局树、挤压时实际画出的样子和用户手动改过的面板。见[面板与布局](tech/05-panels-and-layout.zh.md)。
 
 ### 【技术】给模型的面板信息里有 data model 和 Express 吗？
 
-Express 有，data model 没有。`describeWorkspace` 每个面板只有 key、title、显示的句柄和 watch；同一条消息里的 `offerChanges` 给出每个面板的查询和 Express 全文，供 `change` 修改。面板此刻显示的值从不发给模型。
+Express 有，data model 没有。每个打开的面板在它那一条里给出 key、title、显示的句柄和 watch，下面跟着每个结果的查询和 Express 全文，供 `change` 修改。面板此刻显示的值从不发给模型。
 
 ### 【技术】`layout` 是保存的布局，`drawn` 是实际的布局？
 

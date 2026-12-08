@@ -98,13 +98,13 @@ Host 在内存里的真相（`runtime/src/ui/workspace.ts`）。字段不是同�
 }
 ```
 
-模型读到的（`describeWorkspace`）：
+模型读到的（每个 key 一条，由 `turnSurfaces` 得出；布局由 `describeArrangement` 写；打开的面板下面还跟着它的查询和 Express，这里省略）：
 
 ```
-Workspace panels beside the map, which the user sees while the chat goes on:
-- key "by-month": "Incidents by month", showing r3, asked again when the filter of layer "L1" changes
-- key "top-areas": "Top areas", showing r5
-- key "summary": "Summary", showing r2
+Each key as it stands: what it shows, as a panel beside the map or closed by the user, and the app's saved surface on it.
+- key "by-month": "Incidents by month", a panel, showing r3, asked again when the filter of layer "L1" changes
+- key "top-areas": "Top areas", a panel, showing r5
+- key "summary": "Summary", a panel, showing r2; from saved surface — <purpose>
 Arranged around the map: row(map 60% with launcher top-right("summary"), dock("by-month", "top-areas"; showing "by-month") 40%). A row sets … dock(...) is one area … A launcher is …
 Put where they are by the user's hand: "top-areas".
 ```
@@ -117,16 +117,16 @@ Put where they are by the user's hand: "top-areas".
 
 | 内容 | 给吗 | 在哪里 |
 |---|---|---|
-| key、title、`showing r3`、watch | 给 | `describeWorkspace` |
-| 位置 | 给 | `describeWorkspace`（`Arranged around the map: …`） |
-| 数据：每个结果按句柄的**查询** | 给 | `offerChanges`（`app-prompt.ts`） |
-| **Express ui** 全文 | 给 | `offerChanges` |
+| key、title、`showing r3`、watch | 给 | 它那一条（`turnSurfaces`，`app-prompt.ts` 格式化） |
+| 位置 | 给 | `describeArrangement`（`Arranged around the map: …`） |
+| 数据：每个结果按句柄的**查询** | 给 | 它那一条下面 |
+| **Express ui** 全文 | 给 | 它那一条下面 |
 | 结果摘要（描述、总数、where） | 给 | 地图状态「Results earlier…」（最近 8 个） |
 | **data model**（`/results/r3/rows` 的值） | **不给** | 留在面板的渲染器（`Panel.view`）里 |
 
 - 模型知道每个面板怎么做出来（查询 + Express）和放在哪里，不知道它此刻显示的值。
 - 给查询和 Express 是因为修改面板是它 key 上的一个新 surface（`change {panel, data, ui}`），模型要在原来的基础上改。代价是每轮、每个 round 都重发。
-- `offerChanges` 只列出能被 `capturePanel` 读回的面板（`surface-panels.ts`）；读不回的在工作区几行里出现，但不能修改。
+- 只有能被 `capturePanel` 读回的面板才在它那一条下面给出查询和 Express（`app-state.ts`）；读不回的照样有它那一条，但不能修改。
 - 这是轮次开始时的快照。轮内的变化只从工具回复得知：`arrangePanels` 和 `place.at` 经 `TurnLayout.arrange`（`chat-runner.ts`），回复新布局或列出可用面板的拒绝。
 - 没有工作区时（`canPlace` 为假）整段换成「There is no workspace on this screen」。
 

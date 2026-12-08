@@ -30,7 +30,7 @@ import {
 import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
-import { buildAppSystemPrompt, buildAppTurnMessage, type AppTurnContext, type PanelSurface, type TurnLayout } from "./app-prompt.js";
+import { buildAppSystemPrompt, buildAppTurnMessage, changeablePanels, type AppTurnContext, type PanelSurface, type TurnLayout } from "./app-prompt.js";
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { drawsInputs } from "./surface-inputs.js";
@@ -306,9 +306,9 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
   return {
     systemPrompt,
     async generate(turn, signal) {
-      const surfaces = turn.saved?.have ?? [];
+      const surfaces = turn.saved ?? [];
       // Only while the page has a workspace to show the change in.
-      const panels = turn.workspace !== undefined ? turn.panels ?? [] : [];
+      const panels = turn.workspace !== undefined ? changeablePanels(turn.surfaces ?? []) : [];
       // Words and choices stay in the chat, and so does everything while the page has no workspace.
       const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) => {
         if (place && turn.workspace !== undefined && (boundResults(messages).length > 0 || bindsLayerRows(messages))) return { place };

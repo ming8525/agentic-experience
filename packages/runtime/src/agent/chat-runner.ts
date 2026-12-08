@@ -32,7 +32,8 @@ import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
 import { captureSurface, surfaceStart, type SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
-import { describeWorkspace, watchingOf, type Workspace } from "../ui/workspace.js";
+import { describeArrangement, watchingOf, type Workspace } from "../ui/workspace.js";
+import { turnSurfaces, type AppState } from "./app-state.js";
 import type { AppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
@@ -137,6 +138,15 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     return agent.agent;
   }
 
+  /** The app and the conversation as a turn starts: read once, for what it is told. */
+  function readState(): AppState {
+    return {
+      saved: saved.list(), failed: saved.failed(), session,
+      chat: { answers, shown: transcript.getState().entries.flatMap((entry) => entry.kind === "assistant" && entry.surface ? [entry.surface.id] : []) },
+      ...(workspace && canPlace() ? { workspace: workspace.getState() } : {}),
+    };
+  }
+
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
     await saved.ready();
     if (transcript.getState().busy || life.signal.aborted) return;
@@ -164,7 +174,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const [schemaText, mapState] = await untilEnded(Promise.all([
         schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
       ]));
-      const told = workspace && canPlace() ? describeWorkspace(workspace.getState(), layerOf) : undefined;
+      const state = readState();
+      const told = state.workspace ? describeArrangement(state.workspace) : undefined;
       // Looked at and moved as the turn runs; a turn the conversation ended moves nothing more.
       const layout: TurnLayout | undefined = workspace && told !== undefined ? {
         current: () => workspace.getState().layout,
@@ -173,18 +184,17 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
           return workspace.arrange(moves);
         },
       } : undefined;
-      const changeable = told !== undefined ? panels.surfaces() : [];
-      const have = saved.list();
+      const surfaces = turnSurfaces(state);
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
-        ...(have.length > 0 ? { saved: { have, notes: saved.notes(told !== undefined) } } : {}),
-        ...(changeable.length > 0 ? { panels: changeable } : {}),
+        ...(state.saved.length > 0 ? { saved: state.saved } : {}), ...(surfaces.length > 0 ? { surfaces } : {}),
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
       let startsFrom: SurfaceStart | undefined;
-      // The page may have narrowed while the turn ran.
+      // The page may have narrowed while the turn ran. A saved surface opened then stays in the chat, and a page wide again
+      // tells it as not opened, by the slots: opening it again sets it out, as the user would want.
       const placed = outcome.place && canPlace() ? outcome.place : undefined;
       const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
@@ -223,7 +233,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
       });
       // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.
-      const dataOf = outcome.changed?.keptUi ? changeable.find((each) => each.key === outcome.changed!.key)?.from : undefined;
+      const dataOf = outcome.changed?.keptUi ? state.workspace?.panels.find((each) => each.key === outcome.changed!.key)?.from : undefined;
       if (placed) panels.place(surfaceId, dataOf, placed.at);
     } catch (error) {
       if (life.signal.aborted) return;

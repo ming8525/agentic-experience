@@ -467,7 +467,7 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
   const second = page.locator(".chat-assistant", { hasText: "Only those with an arrest." });
   await expect(second).toBeVisible();
   // The turn was told the panel's query by the handle it shows, and its change was asked as the model's own query.
-  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("Panels you can change with send_ui's change");
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("A panel with its data and ui above can be changed with send_ui's change");
   sent(stubs, (params) => params.get("where")?.includes("Arrest = 'TRUE'") ?? false);
   // The panel shows the new answer under its new title; the earlier one is back in the chat as it was answered.
   await expect(panel.getByText("ROBBERY: 1")).toBeVisible();

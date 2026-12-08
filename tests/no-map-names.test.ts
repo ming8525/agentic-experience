@@ -18,7 +18,7 @@ import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
-import { buildAppSystemPrompt, buildAppTurnMessage, type PanelSurface } from "@agentic-workspace/app-agent/app-prompt.js";
+import { buildAppSystemPrompt, buildAppTurnMessage, type TurnSurface } from "@agentic-workspace/app-agent/app-prompt.js";
 import { answerSendParameters } from "@agentic-workspace/app-agent/app-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { surfaceSendParameters } from "@agentic-workspace/app-agent/surface-agent.js";
@@ -55,13 +55,25 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   const sendUi = createSendUi(every.catalog, every);
   // What a turn is told besides the map and the conversation: a surface to open, a panel to change.
   const surface = { key: "k", title: "", purpose: "", mode: "live" as const, data: [{ id: "d1", query: {} }], ui: "" };
-  const panel: PanelSurface = { key: "k", title: "", surface: { mode: "live", data: [{ id: "d1", query: {} }], ui: "", watch: ["layerFilter"] }, held: new Map([["d1", "r1"]]) };
+  const made = { surface: { mode: "live" as const, data: [{ id: "d1", query: {} }], ui: "", watch: ["layerFilter" as const] }, held: new Map([["d1", "r1"]]) };
+  // Every form a key is told in: a panel drawing its saved surface or the conversation's own on a saved key, closed either
+  // way or the conversation's own past the bound, and a saved surface no slot holds, not opened, failed or in the chat.
+  const surfaces: TurnSurface[] = [
+    { key: "k", saved: surface, slot: { open: true, title: "", drawsSaved: true, shows: ["r1"], watch: { on: ["layerFilter", "view", "selection"], layers: ["x"] }, made } },
+    { key: "o", saved: surface, slot: { open: true, title: "", drawsSaved: false, shows: ["r2"], made } },
+    { key: "s", saved: surface, slot: { open: false, title: "", drawsSaved: true, shows: ["r3"] } },
+    ...["a", "b", "c", "d", "e", "f"].map((key): TurnSurface => ({ key, slot: { open: false, title: "", drawsSaved: false, shows: ["r4"] } })),
+    { key: "n", saved: surface },
+    { key: "g", saved: surface, failed: "" },
+    { key: "h", saved: surface, inChat: true },
+  ];
   const read = [
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),
     buildAppSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
-    buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: { have: [surface] }, panels: [panel] }),
+    buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: [surface], surfaces }),
+    buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", saved: [surface], surfaces: surfaces.filter(({ slot }) => !slot) }),
     JSON.stringify(answerSendParameters(sendUi, [surface], true)),
     // The surface agent: its prompt, what each run is told besides the map, and its send_ui.
     buildSurfaceSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),

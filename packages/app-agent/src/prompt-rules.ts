@@ -133,10 +133,9 @@ export function systemPromptOf({ role, intent, guidance, run, rules, surfaces, m
   ].join("\n");
 }
 
-/** The app's saved surfaces as a run is told them: what each is and answers, and what is noted of it. */
-export function describeSurfaces(surfaces: readonly SavedSurface[], notes: Readonly<Record<string, string>> = {}): string {
+/** The app's saved surfaces as a run is told them: what each is and answers. */
+export function describeSurfaces(surfaces: readonly SavedSurface[]): string {
   return surfaces.length
-    ? ["The app's saved surfaces:", ...surfaces.map((surface) =>
-      `- key "${surface.key}": ${JSON.stringify(surface.title)} — ${surface.purpose}${notes[surface.key] ? ` (${notes[surface.key]})` : ""}`)].join("\n")
+    ? ["The app's saved surfaces:", ...surfaces.map((surface) => `- key "${surface.key}": ${JSON.stringify(surface.title)} — ${surface.purpose}`)].join("\n")
     : "The app has no saved surfaces yet.";
 }

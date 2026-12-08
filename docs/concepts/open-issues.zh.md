@@ -38,12 +38,12 @@
 | # | 改动 | 理由 | 状态 |
 |---|---|---|---|
 | 1 | `moved` 改成面板上的标记 `byHand` | `moved` 是与 `panels` 平行的 key 列表，放置、移动、关闭、丢弃都要手动修剪；标记随面板一起消失。`byHand` 是序号，每轮按用户动手的顺序告诉模型。`folded` 按 sidebar 记，不能放进 `LayoutEdgePane`（那是保存格式，用户的手不保存），仍是一个小列表 | 已实现（#118） |
-| 2 | `closed` 保持单独的列表 | 不宜做成标记：关闭的面板 `view` 已销毁、不在 `layout` 里、不刷新；几乎所有代码只要打开的面板（布局检查、`offerChanges`、watch 刷新、渲染、图标去重），每处都要过滤，漏一处就是静默 bug。目前没有关闭按钮，只有 dockview 自己移除面板时才会进来 | 保持 |
+| 2 | `closed` 保持单独的列表 | 不宜做成标记：关闭的面板 `view` 已销毁、不在 `layout` 里、不刷新；几乎所有代码只要打开的面板（布局检查、可修改的面板 `changeablePanels`、watch 刷新、渲染、图标去重），每处都要过滤，漏一处就是静默 bug。目前没有关闭按钮，只有 dockview 自己移除面板时才会进来 | 保持 |
 | 3 | `focus` 改成事件 `onFocus`，移出状态 | 原来的 `seq` 说明它是存成状态的事件，只为同一 key 放两次也能触发；模型不被告知 | 已实现（#118） |
 | 4 | 保留 `drawn` | 见[面板与布局](tech/05-panels-and-layout.zh.md)的「layout 和 drawn」 | 保持 |
 | 5 | 精简 `Panel` | 收益最大：`Panel` 原来复制它的回答（`mode`、`watching` 等）。现在持有它画的 `surface`，只留自己的东西；watch 由 `watchingOf` 从 surface 和 `shows` 算出 | 已实现（#119） |
 
-`describeWorkspace` 的文字没有变；每轮仍告诉模型哪些面板是用户的手放的，直到模型移动它们（`AGENTS.md` 的工作区一节）。
+每轮仍告诉模型哪些面板是用户的手放的（`describeArrangement`），直到模型移动它们（`AGENTS.md` 的工作区一节）。
 
 ## 仍未决定
 
