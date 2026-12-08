@@ -65,7 +65,7 @@ One turn:
 5. The runner makes this turn's surface: the model's components, with the results they bind (this turn's or earlier ones) as the data model, written as one message.
 
 Clicking a button in a surface:
-- `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does.
+- `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does. A panel's button naming a whole result names it as the panel was drawn; the click acts on the result the panel shows there now, as a row's ref is read from the rows it shows.
   These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, what "these" refers to).
 - `ask`: sent as the user's next message.
 - Any other action name is refused when the model submits the surface.

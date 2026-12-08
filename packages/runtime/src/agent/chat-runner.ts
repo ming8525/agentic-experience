@@ -263,7 +263,11 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const watching = panel && watchingOf(panel, layerOf)?.on;
         const stay = watching?.includes("view") ?? false;
         const keep = name === "zoomTo" && watching?.includes("selection") ? { select: "none" } : {};
-        const outcome = await session.act(name, { ...context, ...keep }, { stay });
+        // A button names a whole result as its panel was drawn; asked again, the panel shows a newer one there, and acts on it.
+        // A row's ref is read from the rows it shows, so is already the newer one's.
+        const at = panel && typeof context["result"] === "string" ? panel.boundAt.indexOf(context["result"]) : -1;
+        const current = at >= 0 ? { ...context, result: panel!.shows[at]! } : context;
+        const outcome = await session.act(name, { ...current, ...keep }, { stay });
         // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
         // answers are about, so it is said there; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });

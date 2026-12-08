@@ -486,7 +486,12 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const placedOn = (result: string) => ({
     calls: "send_ui",
     args: {
-      ui: ['row = Text($Primary_Ty)', `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), List(_template($/results/${result}/rows, row))])`].join("\n"),
+      ui: [
+        'pick = IconButton("locate", "选出", Event("selectFeatures", {how: "replace", ref: $ref}))',
+        'row = Row([Text($Primary_Ty), pick])',
+        `all = IconButton("locate", "全选", Event("selectFeatures", {how: "replace", result: "${result}"}))`,
+        `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), all, List(_template($/results/${result}/rows, row))])`,
+      ].join("\n"),
       place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
     },
   });
@@ -520,6 +525,14 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const [now] = workspace.getState().panels;
   // The note says the filter in words where it was described, as a filter set before any was is said by its where clause.
   assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": 2016 年的案件' });
+
+  // Its buttons act on what it shows now, the whole result's as the row's: the features of r3, under the new filter.
+  for (const [id, dataPath] of [["all", undefined], ["pick", panel!.nodes().find((node) => node.componentId === "pick")!["dataPath"] as string]] as const) {
+    await panel!.click(id, dataPath);
+    const action = panel!.actions.at(-1)!;
+    await runner.click(action.name, action.context, action.surfaceId);
+    assert.deepEqual(map.calls.filter((entry) => entry.method === "count").at(-1)!.args.slice(0, 2), ["crimes", "(Year = 2016) AND (Primary_Ty = 'THEFT')"], id);
+  }
 
   // The next turn is told what the panel shows now, and that it watches the filter.
   await runner.ask("2016 呢？");

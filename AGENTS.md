@@ -125,7 +125,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   `watch` takes `"layerFilter"`, `"view"` and `"selection"`, in a turn's `place.watch` as in a saved surface
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
 - A chat answer never changes and keeps its own surface and data model. A panel draws its own
-  surface; a change to it is a new answer on its key (`tests/map-turns.test.ts`;
+  surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
+  as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
