@@ -19,7 +19,8 @@
 - `rows` 的列由**查询参数**决定，不由服务返回决定（`session.ts`）：
     - 要素查询：`objectId` + `outFields` + 计算列的 `as`
     - 统计查询：`ref` + `groupByArea` 的标签列（若有）+ `groupBy` 字段 + 统计量的 `as`
-- 服务返回的名字由 port 归一化（`namedColumns`，`arcgis-port.ts`）：统计量和计算列忽略大小写匹配；表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，按顺序改回请求的名字。
+- 表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，ArcGIS port 按顺序改回请求的名字（`namedColumns`，`arcgis-port.ts`）。
+- session 再按查询要的列读每个回答（`rowsAsAsked`，`results.ts`）：先原名，再只差大小写的唯一一列；找不到或有歧义就拒绝，列出服务返回的列；行里只留这些列。
 - 再由 session 补全（`present`）：要素 id 改名为 `objectId`；统计行加 `ref`；空分组写成 `—`；日期变成不带时区的 UTC 字符串。
 
 ## 模型怎么知道绑定什么
@@ -102,7 +103,7 @@ builder 有自己的 still session（`builder-agent.ts`），和 app 的不共�
               columns = [ref, Date_month, count]          ← 此后固定
 3  发给服务   groupByFieldsForStatistics: ["EXTRACT(MONTH FROM Date)"]，outStatisticFieldName: "count"
 4  服务返回   { EXPR_1: 1, COUNT: 9 }, { EXPR_1: 2, COUNT: 7 } …       ← 命名对不上
-5  归一化     EXPR_1 → Date_month（第 1 个表达式分组）；COUNT → count（忽略大小写）
+5  按列读     EXPR_1 → Date_month（port，第 1 个表达式分组）；COUNT → count（session，只差大小写）
 6  补全行     { ref: "r1/1", Date_month: 1, count: 9 } …              ← 每行条件另存，供 ref 解析
 7  存为 r1    /results/r1 = { description, total: 12, shown: 12, rows: […], filter: "" }
 8  回复模型   "Rows are at /results/r1/rows, each with: ref, Date_month, count." + 样本行

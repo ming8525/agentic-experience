@@ -8,11 +8,11 @@
 
 ### 【技术】Express 绑定依赖 data model 的结构，Host 怎么保证这个结构？
 
-列由查询参数决定，不由服务返回决定。同一份列表既写进给模型的查询回复，也用于 `knownPaths` 检查，唯一来源是查询参数。服务返回的命名由 port 的 `namedColumns` 归一化。
+列由查询参数决定，不由服务返回决定。同一份列表既写进给模型的查询回复，也用于 `knownPaths` 检查，唯一来源是查询参数。服务的回答按这些列名读（`rowsAsAsked`）：对不上就拒绝，不会画成空白。
 
 ### 【技术】`EXPR_1`、`EXPR_2` 和 `namedColumns` 是怎么回事？
 
-服务不能给表达式分组（如 `EXTRACT(MONTH FROM Date)`）起名，返回时叫 `EXPR_1`、`EXPR_2`。`namedColumns` 按表达式分组的顺序把它们改回请求的名字；统计量和计算列则忽略大小写匹配。普通字段分组用字段名本身。已决定统一成一条规则（见[已决定的设计](decided-design.zh.md)）。
+服务不能给表达式分组（如 `EXTRACT(MONTH FROM Date)`）起名，返回时叫 `EXPR_1`、`EXPR_2`。ArcGIS port 的 `namedColumns` 按表达式分组的顺序把它们改回请求的名字，它只做这一件事。之后 session 对每一列用同一条规则（`rowsAsAsked`）：先原名，再只差大小写的唯一一列（实测：要 `school_count`，服务回 `SCHOOL_COUNT`）；都没有就拒绝，并列出服务返回的列（见[已决定的设计](decided-design.zh.md)）。
 
 ### 【技术】日期为什么不该是不带时区的 UTC 字符串？
 
