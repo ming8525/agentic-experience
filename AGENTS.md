@@ -94,7 +94,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
-  `a2ui/src/table.ts`, `a2ui/src/check.ts`).
+  `a2ui/src/table.ts`, `a2ui/src/check.ts`). Only a panel shows the choice; in the chat, which never changes, a Filter's
+  options claim none (`e2e/tests/conversation.spec.ts`).
 - A row's Check is the map's, by the rows its template is over, and nowhere else: over a result's feature rows it is the
   selection, checked while its row's feature is selected, whoever selected it, a click adding the feature or taking it out
   (`selectFeatures`); over the map's layers it is what the map draws, checked while the layer is shown, whoever showed it, a

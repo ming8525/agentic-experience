@@ -732,7 +732,7 @@ test("a panel of what is selected follows the selection, without the model: a ro
   expect(stubs.modelRequests, "no click is a turn").toHaveLength(4);
 });
 
-test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has", async ({ page }) => {
+test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has; in the chat it claims no choice", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
@@ -744,6 +744,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
           place: { key: "types", title: "Case types" },
         },
       },
+      { call: "send_ui", args: { ui: 'root = Filter(options=$/results/r1/rows, key="Primary_Ty", detail="count", all="All types")', say: "Or pick here." } },
     ],
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
   });
@@ -761,6 +762,16 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   await expect(pressed()).toHaveText(["All types"]);
   expect(stubs.modelRequests).toHaveLength(2);
   await expect(page.getByText(/Filter on/)).toHaveCount(0);
+
+  // In the chat, which never changes, the same control claims no choice: its options are plain buttons, a click the map's.
+  await ask(page, "And in the chat?");
+  const inChat = page.locator(".chat-assistant", { hasText: "Or pick here." }).locator(".a2ui-filter");
+  await expect(inChat.getByRole("button")).toHaveCount(3);
+  await expect(inChat.locator("[aria-pressed]")).toHaveCount(0);
+  await inChat.getByRole("button", { name: /ROBBERY/ }).click();
+  await expect(pressed()).toHaveText([/ROBBERY/]);
+  await expect(inChat.locator("[aria-pressed]")).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(3);
 });
 
 test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and drawn in the chat neither is; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
