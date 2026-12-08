@@ -606,6 +606,12 @@ thefts, the model queried and answered in words rather than opening the saved th
 both ways from the same turn's state: 10,107 → 9,618, 10,357 → 9,868, 9,789 → 9,399, 9,919 → 9,529 and 11,063 → 10,637
 characters on the wide page (−390 to −489), 4,870 → 5,073 on the narrow one (+203).
 
+(12-08, Chicago Crime, three conversations, `develop` at `30ffcd9`) The theft chart's miss above, asked again: on a page
+too narrow for the workspace (700 px), each a fresh conversation, "Which district has the most thefts?" opened the saved
+theft chart by key all three times, twice in one request, once after a query of its own; the chart was told in the chat
+with the same purpose as in the miss. The miss came late in a long conversation, after the page narrowed, with three other
+saved surfaces told not opened; that state was not repeated. Read as noise; the guidance is unchanged.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

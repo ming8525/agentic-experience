@@ -99,8 +99,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   selection, checked while its row's feature is selected, whoever selected it, a click adding the feature or taking it out
   (`selectFeatures`); over the map's layers it is what the map draws, checked while the layer is shown, whoever showed it, a
   click showing or hiding it (`setLayerVisibility`); either with no model. It stands only in a workspace panel, as a chat
-  answer never changes, and one the chat draws anyway (a panel's answer back there, a saved surface on a narrow page) has
-  no box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
+  answer never changes, and one the chat draws anyway (a saved surface on a narrow page, one placed as the page narrowed)
+  has no box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
   `e2e/tests/conversation.spec.ts`).
 - Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
   put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
@@ -119,13 +119,14 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 - Answers, panels and saved surfaces are one `Surface`, `{data: [{id, query}], ui, watch?, mode}`
   (`definition/app-definition.ts`): a chat answer is a `slice`, one placed or opened from a saved surface `live`
-  (`ConversationSurface` is the `HeldSurface` it draws, and its `Panel` holds that `Surface`, copying none of it); only a live panel
-  is asked again, and a slice the user sets out stays as it was drawn. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
+  (`ConversationSurface` is the `HeldSurface` it draws, and its `Panel` holds that `Surface`, copying none of it); every panel is live
+  and asked again, and a slice is only ever in the chat. A saved surface is a live one with `key`, `title`, `purpose` and `icon`, made only through the persistence gate
   (`captureSavedSurface`).
   `watch` takes `"layerFilter"`, `"view"` and `"selection"`, in a turn's `place.watch` as in a saved surface
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
-- A chat answer never changes and keeps its own surface and data model. A panel draws its own
-  surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
+- A chat answer never changes and keeps its own surface and data model. An answer placed is in the workspace alone and
+  never back in the chat, replaced or closed: the chat keeps its words and says once that it was placed. Nothing sets a chat
+  answer out. A panel draws its own surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one

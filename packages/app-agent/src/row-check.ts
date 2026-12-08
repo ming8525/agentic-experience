@@ -10,9 +10,8 @@
  *
  * Only a panel follows the selection: an answer in the chat never changes, so
  * a checkbox there could not show its click, and is refused (`app-agent.ts`).
- * One the chat draws anyway, a panel's answer back once the panel shows
- * another or a saved surface opened there on a narrow page, has no box
- * (`check.ts`).
+ * One the chat draws anyway, a saved surface opened there on a narrow page or
+ * one placed as the page narrowed during the turn, has no box (`check.ts`).
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";

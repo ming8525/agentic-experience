@@ -56,8 +56,7 @@ export interface SurfaceRenderer {
  * A surface the conversation drew, in the chat or set out as a panel: the live surface it draws, held with the session's
  * result each of its data stands for as it was drawn, and the messages it was drawn with, so it can be drawn again in a
  * panel. Its surface is `live` when it was made to be set out, placed by the model or opened from a saved surface: a panel
- * showing it is asked again on what it watches. It is a `slice` otherwise: shown in a panel, set out by the user, it stays
- * as it was drawn.
+ * showing it is asked again on what it watches. It is a `slice` otherwise, an answer only the chat shows.
  */
 export interface ConversationSurface extends HeldSurface {
   readonly messages: readonly AgentToRendererMessage[];
@@ -67,6 +66,8 @@ export interface ConversationSurface extends HeldSurface {
   readonly saved?: string;
   /** The icon its saved surface was given, if any. */
   readonly icon?: SurfaceIcon;
+  /** Placed in the workspace as it was answered: the chat keeps only its words, replaced or closed. */
+  readonly placed?: true;
 }
 
 /** The results an answer binds, in the order its surface binds them. */

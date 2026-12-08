@@ -16,9 +16,10 @@
  * already decided — the user pressed "zoom to this one" — and a model round
  * trip would only make a map that responds in seconds instead of at once.
  *
- * An answer may also be set out in the workspace: where the model asked for a
- * panel and the page has room, or where the user pins it (`surface-panels.ts`);
- * the page shows the answer in one place at a time. An app opens with the
+ * An answer may also be set out in the workspace, where the model asked for a
+ * panel and the page has room (`surface-panels.ts`): it is shown there alone, the
+ * chat keeping its words and saying it was placed, and never comes back to the
+ * chat, replaced or closed. An app opens with the
  * surfaces its layout names; the others are on demand (`saved-surfaces.ts`).
  * Each turn is told the panels and the surfaces, and the model opens a surface by
  * key when one answers.
@@ -57,7 +58,7 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readonly opening?: OpeningSurface;
   /** Where answers may be set out beside the map. */
   readonly workspace?: Workspace<S>;
-  /** Whether the page has room for the workspace now; asked each turn and each pin. */
+  /** Whether the page has room for the workspace now; asked each turn. */
   canPlace?(): boolean;
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
@@ -69,13 +70,8 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
   /** A button in a generated surface: `surfaceId` is the surface it was clicked on, when known. */
   click(name: string, context: Record<string, unknown>, surfaceId?: string): Promise<void>;
-  /**
-   * Sets an answer out in the workspace, under the key it was placed on or its
-   * own id, or brings its panel forward when the panel still shows it.
-   */
-  pin(surfaceId: string): void;
-  /** Whether an answer may be set out: it binds a result, as one the model places must. */
-  canPin(surfaceId: string): boolean;
+  /** The title an answer was placed in the workspace with, as it was answered; undefined for one drawn in the chat. */
+  placedAs(surfaceId: string): string | undefined;
   /** What a surface made for the app starts from, for one of this conversation's answers its author refers to (`surfaceStart`). */
   startOf(example: AnswerExample): SurfaceStart | undefined;
   /**
@@ -202,7 +198,6 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const view = options.createSurface();
         view.ingest(messages);
         surface = { id: surfaceId, view };
-        // A saved surface opened in the chat is still that surface: set out later, it goes under its key.
         const watch = placed ? placed.watch : opened?.watch;
         // The live surface it draws, as the session holds its results now: every result was made by a query, so it holds.
         const shows = boundResults(outcome.surface);
@@ -211,7 +206,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         if (options.captureExamples) startsFrom = surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session);
         answers.set(surfaceId, {
           ...held, messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId,
-          ...(opened ? { saved: opened.key } : {}), ...(opened?.icon && !placed ? { icon: opened.icon } : {}),
+          ...(opened ? { saved: opened.key } : {}), ...(opened?.icon && !placed ? { icon: opened.icon } : {}), ...(placed ? { placed: true as const } : {}),
         });
       }
       const components = componentsOf(outcome.surface);
@@ -295,16 +290,9 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       life.abort();
       panels.dispose();
     },
-    canPin: (surfaceId) => {
+    placedAs: (surfaceId) => {
       const answer = answers.get(surfaceId);
-      return !!answer && showsOf(answer).length > 0;
-    },
-    pin(surfaceId) {
-      const answer = answers.get(surfaceId);
-      if (!workspace || !answer || showsOf(answer).length === 0 || !canPlace()) return;
-      const panel = workspace.getState().panels.find((each) => each.key === answer.key);
-      if (panel?.from === surfaceId) workspace.show(answer.key);
-      else panels.place(surfaceId);
+      return answer?.placed ? answer.title : undefined;
     },
   };
 }

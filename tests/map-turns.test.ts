@@ -25,7 +25,7 @@ import { APP_CATALOGS, checkSavedSurface, type LayoutNode, type SavedSurface } f
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
-import { createWorkspace, watchingOf, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
+import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js";
@@ -429,11 +429,9 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen[3]!, /Each key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", a panel, showing r1/);
   assert.equal(placedFrom("turn-2"), false);
   assert.equal(workspace.getState().panels.length, 1);
-  // Nor may the user set it out: an answer goes to the workspace only when it shows a result.
-  assert.equal(runner.canPin("turn-2"), false);
-  runner.pin("turn-2");
-  assert.equal(placedFrom("turn-2"), false);
-  assert.equal(runner.canPin("turn-1"), true);
+  // The chat says of a placed answer only that it was placed; one it draws, it draws.
+  assert.equal(runner.placedAs("turn-1"), "2015 年的抢劫案");
+  assert.equal(runner.placedAs("turn-2"), undefined);
 
   // Too narrow for a workspace: told so, and the answer stays in the chat.
   wide = false;
@@ -449,16 +447,8 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen[5]!, /no panels\.\nEach key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", closed by the user, showing r1\n/);
   assert.deepEqual(workspace.getState().closed, []);
   assert.equal(workspace.getState().panels[0]!.from, "turn-4");
-
-  // Pinning an earlier answer sets it out again under its key; pinning the one shown brings it forward.
-  runner.pin("turn-1");
-  assert.equal(workspace.getState().panels[0]!.from, "turn-1");
-  const brought: unknown[] = [];
-  const unfocus = workspace.onFocus((focus) => brought.push(focus));
-  runner.pin("turn-1");
-  unfocus();
-  assert.deepEqual(brought, [{ key: "robberies", shown: true }]);
-  assert.equal(workspace.getState().panels.length, 1);
+  // Closed and replaced, a placed answer stays out of the chat; one a narrow page kept there stays in it.
+  assert.deepEqual(["turn-1", "turn-3", "turn-4"].map((id) => runner.placedAs(id)), ["2015 年的抢劫案", undefined, "抢劫案"]);
 
   // Where the model asks: a part that is not open is refused naming what is; the reply is the arrangement it makes.
   await runner.ask("把类型放在地图左边");
@@ -489,7 +479,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen.at(-1)!, /\n- key "robberies": [^\n]*, closed by the user, showing r\d+\n(- key "(types|more|year)": [^\n]*, closed by the user[^\n]*\n){3}- key "c3": "c3", closed by the user\n- and 2 earlier panels closed by the user\n/);
 });
 
-test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed, and one not placed is a slice that stays as it was drawn when the user sets it out", async () => {
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed, ", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const placedOn = (result: string) => ({
     calls: "send_ui",
@@ -546,19 +536,16 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.ask("2016 呢？");
   assert.match(model.seen.at(-1)!, /- key "types": "各类型案件", a panel, showing r3, asked again when the filter of layer "crimes" changes/);
 
-  // An answer not placed is a slice: set out by the user, it stays as it was drawn while the live panel is asked again.
+  // An answer not placed is a slice the chat alone shows: the live panel is asked again, and nothing sets the slice out.
   await runner.ask("列出来");
-  runner.pin("turn-3");
-  const modes = () => workspace.getState().panels.map((panel) => ({ key: panel.key, mode: panel.surface.mode, shows: panel.shows, watches: watchingOf(panel, () => "crimes") !== undefined }));
-  assert.deepEqual(modes(), [
-    { key: "types", mode: "live", shows: ["r3"], watches: true },
-    { key: "turn-3", mode: "slice", shows: ["r3"], watches: false },
-  ]);
+  assert.equal(runner.placedAs("turn-3"), undefined);
+  const shown = () => workspace.getState().panels.map(({ key, shows }) => [key, shows]);
+  assert.deepEqual(shown(), [["types", ["r3"]]]);
   map.counts["Year = 2017"] = 1;
   map.rows = [[{ Primary_Ty: "BATTERY", count: 1 }]];
   await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2017" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(modes().map(({ key, shows }) => [key, shows]), [["types", ["r4"]], ["turn-3", ["r3"]]]);
+  assert.deepEqual(shown(), [["types", ["r4"]]]);
   assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2017', "a click's where clause, undescribed");
   // A filter set by a row is said by its result and the row's values.
   await runner.click("setLayerFilter", { ref: "r4/1" });
