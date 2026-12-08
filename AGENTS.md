@@ -108,7 +108,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   `tests/builder-agent.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
-  `app-agent/src/actions.ts`).
+  `app-agent/src/actions.ts`). An `ask` click is the user's next message, a reply to the answer it was clicked in, so
+  "these" are that answer's: a panel by its title with what it shows now, an answer in the chat by its quote or, having
+  none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 - One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, `/results/<id>`, `/inputs/<id>` and
   handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a

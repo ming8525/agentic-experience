@@ -479,7 +479,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen.at(-1)!, /\n- key "robberies": [^\n]*, closed by the user, showing r\d+\n(- key "(types|more|year)": [^\n]*, closed by the user[^\n]*\n){3}- key "c3": "c3", closed by the user\n- and 2 earlier panels closed by the user\n/);
 });
 
-test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed, ", async () => {
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed; its buttons act on what it shows now, a follow-up replying to the panel by its title", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const placedOn = (result: string) => ({
     calls: "send_ui",
@@ -488,7 +488,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
         'pick = IconButton("locate", "选出", Event("selectFeatures", {how: "replace", ref: $ref}))',
         'row = Row([Text($Primary_Ty), pick])',
         `all = IconButton("locate", "全选", Event("selectFeatures", {how: "replace", result: "${result}"}))`,
-        `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), all, List(_template($/results/${result}/rows, row))])`,
+        'more = Button(Text("哪个最多？"), action=Event("ask", {text: "这些里哪个最多？"}))',
+        `root = Column([Text(formatString("案件 — \${/results/${result}/filter}")), all, more, List(_template($/results/${result}/rows, row))])`,
       ].join("\n"),
       place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
     },
@@ -498,17 +499,18 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
     placedOn("r1"),
+    { says: "THEFT 最多。" },
     { says: "这是 2016 年的。" },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r3/rows, row))' } },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
-  await runner.ask("各类型案件");
+  await runner.ask("按类型看看案件");
   // A result that ignored the filter cannot follow it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.watch: r2 ran within a base or ignoring the layer's filter/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
-  assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "ROBBERY"]);
+  assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
   assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2015');
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
@@ -518,8 +520,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2016", description: "2016 年的案件" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(model.calls, calls);
-  assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "THEFT"]);
-  assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "ROBBERY"], "the chat's answer is what it was answered with");
+  assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "哪个最多？", "THEFT"]);
+  assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
   // The note says the filter in words where it was described, as a filter set before any was is said by its where clause.
   assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": 2016 年的案件' });
@@ -531,6 +533,13 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     await runner.click(action.name, action.context, action.surfaceId);
     assert.deepEqual(map.calls.filter((entry) => entry.method === "count").at(-1)!.args.slice(0, 2), ["crimes", "(Year = 2016) AND (Primary_Ty = 'THEFT')"], id);
   }
+  // A follow-up replies to the panel by its title, not the question it was first asked with, and with what it shows now.
+  await panel!.click("more");
+  const more = panel!.actions.at(-1)!;
+  await runner.click(more.name, more.context, more.surfaceId);
+  assert.match(model.seen.at(-1)!, /replying to this earlier answer[^\n]*\n\{"question":"各类型案件","answer":""\}\nSelected map handles: r3\.\n[^\n]*\n\nUser: 这些里哪个最多？/);
+  const followUp = runner.getState().entries.filter((entry) => entry.kind === "user").at(-1);
+  assert.deepEqual(followUp?.kind === "user" && followUp.replyTo, { question: "各类型案件", answer: "" });
 
   // The next turn is told what the panel shows now, and that it watches the filter.
   await runner.ask("2016 呢？");
@@ -1362,8 +1371,8 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.match(model.seen[replaced]!, /- key "types": "抢劫案", a panel, showing r2; on the key of saved surface "案件类型" — 各类型的案件数\n/);
   assert.equal(model.seen[replaced]!.match(/- key "types"/g)?.length, 1);
 
-  // That panel closed was the model's, not the saved surface, told by the slots alone: the copy back in the chat its turn
-  // answered is not told. Opened by key, it is its author's again.
+  // That panel closed was the model's, not the saved surface, told by the slots alone: its turn's answer in the chat is
+  // not told. Opened by key, it is its author's again.
   room.close("types");
   const asked = model.seen.length;
   await runner.ask("还原");
@@ -1378,6 +1387,22 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   const narrow = model.seen.length;
   await runner.ask("还有什么？");
   assert.match(model.seen[narrow]!, /There is no workspace on this screen[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
+
+  // Opened with the app on a narrow page, it is an answer in the chat with no question of its own: a follow-up in it
+  // replies to it by its title, with the handles it shows.
+  const asking: SavedSurface = {
+    ...types,
+    ui: 'row = Text($Primary_Ty)\nmore = Button(Text("哪个最多？"), action=Event("ask", {text: "哪个最多？"}))\nroot = Column([more, List(_template($/results/d1/rows, row))])',
+  };
+  const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] };
+  const opened = setup([{ says: "ROBBERY 最多。" }], CONNECTION, catalog, undefined, { workspace: createWorkspace<Room>(), canPlace: () => false, saved: { surfaces: [asking], layout } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const inChat = opened.surfaces.find((surface) => surface.nodes().some((node) => node.componentId === "more"))!;
+  await inChat.click("more");
+  const more = inChat.actions.at(-1)!;
+  await opened.runner.click(more.name, more.context, more.surfaceId);
+  assert.deepEqual(entryKinds(opened.runner), ["assistant", "user", "assistant"]);
+  assert.match(opened.model.seen[0]!, /\{"question":"案件类型","answer":""\}\nSelected map handles: r1\.\n/);
 });
 
 test("a conversation ended while a turn runs ends it at once: the turn's answer is never shown or set out, and nothing it would still do reaches the map", async () => {

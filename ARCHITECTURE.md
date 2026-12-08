@@ -67,7 +67,10 @@ One turn:
 Clicking a button in a surface:
 - `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does. A panel's button naming a whole result names it as the panel was drawn; the click acts on the result the panel shows there now, as a row's ref is read from the rows it shows.
   These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, what "these" refers to).
-- `ask`: sent as the user's next message.
+- `ask`: sent as the user's next message, a reply to the answer it was clicked in (`replyIn`), as Quote this answer sends one: the turn is told
+  that answer and its handles, and "these" are its. A panel is quoted by its title, with the words of the answer it shows and the results it
+  shows now; an answer in the chat by its own quote, or by its title where it has none (a saved surface opened there on a narrow page). A
+  surface no answer draws, as the opening's starters, asks with no reply.
 - Any other action name is refused when the model submits the surface.
 
 A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`) may be

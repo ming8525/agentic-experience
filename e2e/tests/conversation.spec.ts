@@ -143,14 +143,20 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);
 });
 
-test("replying to an older answer locates its three features after another result became what \"these\" refers to", async ({ page }) => {
+test("replying to an older answer locates its three features after another result became what \"these\" refers to; a follow-up button in it replies to it too", async ({ page }) => {
   const first = "List three records.", second = "Now show five.";
   const list = (limit: number): Step => ({ call: "queryFeatures", args: {
     layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, select: "none", zoom: false,
   } });
+  // The first answer offers a follow-up: a button whose words come back as the user's next message.
+  const followUp: Step = { call: "send_ui", args: {
+    ui: LIST_UI.replace("root = Column([Text($/results/r1/description), ", 'more = Button(Text("Locate them"), action=Event("ask", {text: "Locate them on the map."}))\nroot = Column([Text($/results/r1/description), more, '),
+    say: "Here are three records.",
+  } };
   const stubs = await openMap(page, { model: [
-    list(3), saying(LIST, "Here are three records."), list(5), { say: "Found five." },
+    list(3), followUp, list(5), { say: "Found five." },
     { call: "zoomTo", args: { result: "r2" } }, { call: "zoomTo", args: { result: "r1" } }, { say: "Located the original three." },
+    { call: "zoomTo", args: { result: "r1" } }, { say: "Located them." },
   ] });
   const replyButton = "Quote this answer";
   await expect(page.getByRole("button", { name: replyButton })).toHaveCount(0);
@@ -199,6 +205,15 @@ test("replying to an older answer locates its three features after another resul
   expect(toolOutputs(stubs.modelRequests[5]!).at(-1)).toContain('"r2" is not from the selected answer');
   expect(toolOutputs(stubs.modelRequests[6]!).at(-1)).toContain("the 3 feature(s)");
   expect(stubs.queries.slice(mark).filter(p => p.get("returnExtentOnly") === "true").map(p => p.get("where"))).toEqual(["FID IN (1, 2, 3)"]);
+
+  // Its follow-up button, clicked now, is a reply to it as well: "them" are its features, not the latest answer's.
+  await answer.getByRole("button", { name: "Locate them" }).click();
+  await expect(page.getByText("Located them.")).toBeVisible();
+  await expect(page.locator(".chat-user").last()).toContainText(first);
+  const clicked = JSON.stringify(stubs.modelRequests[7]!.body.input);
+  expect(clicked).toContain("Selected map handles: r1.");
+  expect(clicked).toContain("User: Locate them on the map.");
+  expect(stubs.modelRequests).toHaveLength(9);
 });
 
 test("a statistic over a SQL expression goes to the service as the expression, its division decimal, and its order as MAX(<expression>) DESC", async ({ page }) => {
