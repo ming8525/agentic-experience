@@ -143,6 +143,25 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     };
   }
 
+  /**
+   * What a click on the surface `surfaceId` replies to, with the handles it shows: a panel by its title, the words of the
+   * answer it shows and what it shows now, as it may have been asked again or changed since; an answer in the chat by its
+   * quote, or, a saved surface opened there with none, by its title. None for a surface no answer draws, as the opening.
+   */
+  function replyIn(surfaceId: string | undefined): AnswerQuote | undefined {
+    if (surfaceId === undefined) return undefined;
+    const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
+    const from = panel?.from ?? surfaceId;
+    const answer = answers.get(from);
+    const entry = transcript.getState().entries.find((each) => each.kind === "assistant" && each.surface?.id === from);
+    const said = entry?.kind === "assistant" ? entry : undefined;
+    if (!panel && said?.quote) return said.quote;
+    if (!answer) return undefined;
+    const quote = { question: panel?.title ?? answer.title, answer: said?.text ?? "" };
+    references.set(quote, panel?.shows ?? showsOf(answer));
+    return quote;
+  }
+
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
     await saved.ready();
     if (transcript.getState().busy || life.signal.aborted) return;
@@ -279,9 +298,10 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         else if (name !== "zoomTo" && !panel) append({ kind: "note", text: outcome.text });
         return;
       }
+      // A follow-up is a reply to the answer it was clicked in, so "these" are that answer's.
       const asked = askedText(name, context);
       if (asked !== undefined) {
-        await ask(asked);
+        await ask(asked, replyIn(surfaceId));
         return;
       }
       append({ kind: "error", text: `A button named "${name}" was clicked, but nothing in this app answers it.` });
