@@ -54,6 +54,12 @@ builder     BuilderPage: the builder conversation on the left (an app written wh
             Takes only the app's page from runtime
 ```
 
+What a service answers is read under the names the query asked by, at every `port.query` the session makes (`rowsAsAsked`, `map/src/results.ts`):
+its fields, groups, statistics and calculated columns, and a feature query's object id. Each column is found by its own name or the one name
+differing from it only in case; the row holds those columns and no other. A column no row holds, or one two names could be, is refused,
+naming the columns the service answered with, before any row's condition or label is read from it. The ArcGIS port names only the groups
+it calculates (`EXPR_1`…); `groupByArea`'s label is added by the session after.
+
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
 
 One turn:

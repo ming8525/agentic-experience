@@ -232,6 +232,9 @@ A reply must let the model repair a mistake and never let it believe something f
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
+- A result's rows hold exactly the columns its query asked for, read by name or, failing that, by the one name differing only
+  in case; a column the service did not answer, or answered twice in another case, is refused naming those it did, never
+  drawn blank (`rowsAsAsked`; `tests/map-session.test.ts`).
 - A reply reaches the model whole, so it is bounded where it is written: fewer sample rows or values,
   and the reply says so; only a sample row's cell is cut, marked with "…". Development warns of a
   reply over 16k characters (`modelUsage.longReplies`).

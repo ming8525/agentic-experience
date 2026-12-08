@@ -46,7 +46,7 @@ test("a feature query keeps its rows as a result, ids and dates readable, and sh
   assert.equal(result.id, "r1");
   assert.equal(result.kind, "features");
   assert.equal(result.total, 1);
-  assert.deepEqual(result.rows, [{ objectId: 7, Date: "2015-06-06", Primary_Ty: "ROBBERY", Year: 2015 }]);
+  assert.deepEqual(result.rows, [{ objectId: 7, Date: "2015-06-06", Primary_Ty: "ROBBERY", Location_D: null, Arrest: null, Year: 2015 }]);
   assert.deepEqual(result.columns.slice(0, 2), ["objectId", "Date"]);
 
   assert.deepEqual(map.calls.find((entry) => entry.method === "select")?.args, [[["crimes", [7]]]]);
@@ -126,9 +126,10 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.deepEqual(map.queries().slice(asked).map((query) => query.where), ["Primary_Ty = '{type}'", "1=1"], "only the quoted value was sent, and its field's values looked up");
 });
 
-test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too", async () => {
+test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too; the service's columns are read as asked, in another case too, and one it lacks or answers twice is refused", async () => {
   const { map, session, produced, call } = setup();
-  map.rows = [[{ Primary_Ty: "ROBBERY", count: 59, first: JUNE_6_2015 }, { Primary_Ty: null, count: 3, first: JUNE_6_2015 }]];
+  // A service may answer a group in another case, and columns not asked for: read as asked, the rest left out.
+  map.rows = [[{ PRIMARY_TY: "ROBBERY", count: 59, first: JUNE_6_2015, Shape__Area: 1 }, { PRIMARY_TY: null, count: 3, first: JUNE_6_2015, Shape__Area: 1 }]];
 
   const text = await call("queryFeatures", {
     layer: "crimes",
@@ -184,6 +185,15 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   assert.match(narrowed, /It ran within row 1 of result r1 \(各类型案件数\) rather than the layer's filter/);
   assert.match(await session.describeState(), /What "these" and "of them" refer to \(a query's base\): r2 — 其中未逮捕的\./);
   assert.match(await call("queryFeatures", { layer: "crimes", description: "x", base: "r7" }), /base "r7" is not a result\. Results so far: r1, r2/);
+
+  // A column the service did not answer by its name, or answered by two in another case, would draw blank or wrong: refused,
+  // naming the columns it answered with.
+  const byType = { layer: "crimes", description: "x", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  map.rows = [[{ Type: "ROBBERY", count: 2 }]];
+  assert.match(await call("queryFeatures", byType), /layer "crimes" cannot be read as asked: the service answered with columns "Type", "count", without "Primary_Ty"\./);
+  map.rows = [[{ PRIMARY_TY: "ROBBERY", primary_ty: "ROBBERY", count: 2 }]];
+  assert.match(await call("queryFeatures", byType), /answered with columns "PRIMARY_TY", "primary_ty", "count", and more than one of them differs only in case from "Primary_Ty" \("PRIMARY_TY", "primary_ty"\)\./);
+  assert.deepEqual(session.results.list().map((result) => result.id), ["r1", "r2"], "neither is a result");
 });
 
 test("a date field groups by a period the service extracts, named <field>_<part>; a row's ref is that period", async () => {
@@ -274,7 +284,7 @@ test("a clause that matches nothing is told which compared values the layer does
   assert.doesNotMatch(text, /has Arrest "TRUE"/);
 
   map.calls.length = 0;
-  map.rows = [types];
+  map.rows = [types, [{ Location_D: "SIDEWALK", count: 7 }]];
   const filtered = await call("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'ROBBERY' AND Location_D = 'STREET'" });
   assert.match(filtered, /0 of 0 features drawn\./);
   assert.doesNotMatch(filtered, /Primary_Ty "ROBBERY"/, "a held value is not reported");
@@ -506,6 +516,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), th
   const suggested = typing.queries().at(-1)!;
   assert.deepEqual([suggested.where, suggested.groupBy, suggested.orderBy, suggested.num],
     ["(Year = 2016) AND (UPPER(Primary_Ty) LIKE 'TH%')", ["Primary_Ty"], ["count DESC", "Primary_Ty ASC"], 8]);
+  typing.rows = [[{ Location_D: "THEATER", count: 1 }]];
   await assert.rejects(typed.suggest("r1", "th").then(() => typed.suggest(whole.replace(/\d+$/, "999"), "th")), /names no text a user types/);
   // No one writes the text, and it is matched in a string field alone.
   assert.match(await typeCall("queryFeatures", { layer: "crimes", description: "x", typed: { field: "Primary_Ty", text: "THEFT" } }),
@@ -1083,7 +1094,7 @@ test("a query that keeps an earlier question's condition, retyped or named by ha
   // The next turn: its tools are built again, and r1, r2 are earlier questions'.
   const next = Object.fromEntries(session.tools({ onResult: (result) => produced.push(result) }).map((tool) => [tool.name, tool]));
   const ask = async (args: Record<string, unknown>) => String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "哪里最需要关注", ...args }));
-  map.rows = [[{ Location_D: "STREET", count: 2 }]];
+  map.rows = [[{ Location_D: "STREET", count: 2 }], [{ FID: 1 }]];
   const retyped = await ask({ where: "Date <= DATE '2015-05-31' AND ( date >=  DATE '2015-05-01' )", groupBy: ["Location_D"], statistics: [{ type: "count", as: "count" }] });
   assert.deepEqual(produced[2]!.kept, [
     { from: "r2", description: "最近 30 天的抢劫", where: "Date <= DATE '2015-05-31'" },

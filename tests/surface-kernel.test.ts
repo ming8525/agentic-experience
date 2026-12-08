@@ -48,8 +48,9 @@ test("a change to a surface's query alone keeps its Express, and asks the query 
 });
 
 test("a change whose query no longer gives the columns the Express binds is refused, naming what it binds and what the query now gives, in the surface's ids; one giving a piece of data two queries is refused", async () => {
-  const { session, sendUi, current } = await answered();
+  const { map, session, sendUi, current } = await answered();
   const byArrest = { ...BY_TYPE, description: "各逮捕情况的案件数", groupBy: ["Arrest"] };
+  map.rows = [[{ Arrest: "true", count: 4 }]];
   const derived = await deriveSurface(current, { data: [{ id: "d1", query: byArrest }] }, { session, sendUi, surfaceId: "derived" });
   assert.ok("problems" in derived);
   assert.match(derived.problems.join("\n"), /reads "Primary_Ty" from each row of \/results\/d1\/rows, which its rows do not have \(each row has: ref, Arrest, count\)/);
@@ -77,10 +78,11 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
 }
 
 test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why", async () => {
-  const { session, sendUi } = await answered();
+  const { map, session, sendUi } = await answered();
   const ui = LIST.replace("d1", "r3");
   assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
   // Within one row of that answer, by its position: its query, not asked again, and what it asked, in words.
+  map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }]];
   await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "其中的案件", base: "r3/1", outFields: ["Primary_Ty"] });
   const within = "row = Text($Primary_Ty)\nroot = List(_template($/results/r4/rows, row))";
   const start = surfaceStart({ ui: within, shows: ["r4"], messages: sendUi.parse({ ui: within }, "turn-2") }, session);

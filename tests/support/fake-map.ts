@@ -102,7 +102,9 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
         fake.failNext = null;
         throw error;
       }
-      return fake.rows.length > 1 ? fake.rows.shift()! : fake.rows[0]!;
+      const rows = fake.rows.length > 1 ? fake.rows.shift()! : fake.rows[0]!;
+      // As a service answers a feature query: every field asked on every row, null where the feature has no value.
+      return query.statistics ? rows : rows.map((row) => ({ ...Object.fromEntries(query.outFields.map((name) => [name, null])), ...row }));
     },
     async count(layerId, where, inView) {
       calls.push({ method: "count", args: [layerId, where, inView] });

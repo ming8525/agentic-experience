@@ -612,6 +612,16 @@ theft chart by key all three times, twice in one request, once after a query of 
 with the same purpose as in the miss. The miss came late in a long conversation, after the page narrowed, with three other
 saved surfaces told not opened; that state was not repeated. Read as noise; the guidance is unchanged.
 
+(12-08, Chicago Crime, one conversation, `fix/row-columns`) Every answer read under the names its query asked by
+(`rowsAsAsked`), nothing refused: the five saved surfaces opened with their values; a chart of crimes by location
+description (`Location_D`, `incidents`); the 8 latest robberies with their dates; a calculated column per feature,
+`Year - 2000 AS yrs`, answered by the service as `yrs`; crimes per month, the service's `EXPR_1` named `Date_month` by the
+port; the 2 latest of three types by `top` (a groups query, then one per group, 6 features); three community areas by
+`groupByArea` (AUSTIN 2,062, NEAR NORTH SIDE 1,688); a TextBox's 8 suggestions for "MADISON" from one grouped query, and its
+Run (349 matching), with no model; and a panel watching the selection, empty at first, then the 5 homicides the model
+selected. Each in 2 or 3 requests. The service answered every other column by its exact name, so a match by case alone was
+not seen live.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
