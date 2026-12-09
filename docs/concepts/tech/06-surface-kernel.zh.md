@@ -32,11 +32,12 @@ SavedSurface = Surface & {
 | `captureSurface` | 从画出来的 surface 得到它的配方：模型调用的查询 + 它发的 Express，而不是显示出的值 |
 | `captureSavedSurface` | 从一次 `send_ui` 得到 `SavedSurface`；拒绝只在今天成立的东西（`savedSurfaceProblems`） |
 | `capturePanel` | 从一个打开的面板得到它的 surface，供 `change` 使用 |
+| `panelProblems` | 会被重新查询的面板（有 `watch` 或 Run）不能有的：文字里查询没问的数字、按句柄或 id 保留的行或要素 |
 | `openSurface` | 打开一个 surface：按顺序重跑查询（`session.replay`），把 `d1…` 映射到这次的结果（会话的 `r…`），Express 通过 `send_ui` 的检查 |
 | `deriveSurface` | 按 `change` 推出新 surface：被点名的数据按模型的调用重问，其余保留或由 kernel 重问；同一份数据点名两次被拒绝 |
 | `measureSurface` / `measureDrawn` | 度量结果：空、单值、大部分为空 |
 
-`savedSurfaceProblems` 拒绝：文字里出现查询没问的数字、固定日期、按 id 指定的要素或行、对话中找到的地点。它目前只在保存时运行，还没有按原因拆成 live 与持久化两组（见[待评估问题](../open-issues.zh.md)）。
+`savedSurfaceProblems` 拒绝：文字里出现查询没问的数字、固定日期、按 id 指定的要素或行、对话中找到的地点。其中数字和按句柄或 id 的行、要素也由 `panelProblems` 在会被重新查询的面板上检查，`send_ui` 和 `change` 都查；固定日期和找到的地点只在保存时拒绝（见[已决定的设计](../decided-design.zh.md)）。
 
 ## 打开 saved surface
 
