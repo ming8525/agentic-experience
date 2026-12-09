@@ -23,6 +23,8 @@ export interface DialogueMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly replyingTo?: string;
+  /** The surface an answer drew, for its runner to tell what it showed. */
+  readonly surfaceId?: string;
 }
 
 /** The visible part of a reference. Its source conversation owns any attached data. */
@@ -129,7 +131,7 @@ export function createTranscript<S = unknown>(): Transcript<S> {
       .flatMap((entry): DialogueMessage[] =>
         entry.kind === "user" ? [{ role: entry.kind, text: entry.text, ...(entry.replyTo ? { replyingTo: entry.replyTo.question } : {}) }]
         : entry.kind === "assistant" && (entry.text || entry.surface?.dialogueText)
-          ? [{ role: entry.kind, text: [entry.surface?.dialogueText, entry.text].filter(Boolean).join("\n") }] : [])
+          ? [{ role: entry.kind, text: [entry.surface?.dialogueText, entry.text].filter(Boolean).join("\n"), ...(entry.surface ? { surfaceId: entry.surface.id } : {}) }] : [])
       .slice(-HISTORY_LIMIT),
   };
 }

@@ -633,6 +633,14 @@ wide. The thefts panel followed a pan. Narrowed from 1280 to 900 px as the first
 district in view was placed (3 requests), and the next turn changed it to burglaries with `change` (2). In the builder at a
 1280 px window, Design's 900 px preview drew no chat or drawer, its notes in the app card; Live drew the chat as a column.
 
+(12-09, Chicago Crime, `fix/history-shows`) Each answer that drew is carried in history by a `[Host: …]` line, and every result
+a turn names is listed with its columns. "Show the same numbers as a table here in the chat" bound the earlier r7, named in the
+history, and a card of a burglary total answered in words the turn before bound its r8, shown nowhere, each in one request
+with no refusal. A list placed as a panel with no sentence was in the next turn's history by the Host's line alone, and "which
+district leads in that list?" was answered by a query on r7, the result the line named (2 requests). The model never wrote the Host's words. The turn message carried
+137–326 characters of Host lines and 236–293 of columns, of 9.9–11.3k. One first send of the list was refused, its reason not
+captured; asked again in a fresh conversation, it went through at the first send.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

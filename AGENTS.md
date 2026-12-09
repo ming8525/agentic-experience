@@ -242,6 +242,10 @@ A reply must let the model repair a mistake and never let it believe something f
 - A result's rows hold exactly the columns its query asked for, read by name or, failing that, by the one name differing only
   in case; a column the service did not answer, or answered twice in another case, is refused naming those it did, never
   drawn blank (`rowsAsAsked`; `tests/map-session.test.ts`).
+- Each answer that drew is carried in the next turns' history by a line in the Host's words, marked as such: the results
+  it bound, by handle and description, and where it went. Every result a turn names is in its list of earlier results with
+  its columns, so none is bound by guess; a reply's turn lists only the quoted answer's targets, the earlier results
+  `replyScope` lets it use (`tests/map-turns.test.ts`, `tests/map-session.test.ts`).
 - A reply reaches the model whole, so it is bounded where it is written: fewer sample rows or values,
   and the reply says so; only a sample row's cell is cut, marked with "…". Development warns of a
   reply over 16k characters (`modelUsage.longReplies`).

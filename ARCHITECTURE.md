@@ -181,6 +181,12 @@ the builder, then arranges it in Design, and what their hand leaves is read back
 (`runtime/ui/arrangement.ts`). In Live their hand changes nothing of the app. It is set out with dockview's `fromJSON` reusing the open panels, so the map
 is never mounted again. A saved surface not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user
 closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
+A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
+the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
+where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The
+columns are in one place, the map state's list of earlier results (`describeState`): the latest eight and every result the turn names by
+handle, in its history or a key's slot, each with its columns; a reply lists only the answer's own.
+
 Each turn reads the app and the conversation once (`AppState`, `runtime/agent/app-state.ts`, a snapshot and not a store) and is told each
 key once (`turnSurfaces`, a `TurnSurface` each, which `app-prompt.ts` only formats). A key is a slot: open as a panel or closed by the user, it
 shows what was last placed on it, and placing on it replaces that, so no earlier instance is told; an open panel's data and ui follow it, for a

@@ -186,8 +186,12 @@ export interface MapSession {
    * it is, for a click from something that watches the view.
    */
   act(name: MapActionName, args: Record<string, unknown>, options?: { readonly stay?: boolean }): Promise<ActionOutcome>;
-  /** The map as a turn should know it: the view, the filters, what is selected, the results so far. */
-  describeState(selected?: readonly string[]): Promise<string>;
+  /**
+   * The map as a turn should know it: the view, the filters, what is selected, the results so far. A reply's `selected`
+   * handles are the only earlier results it lists; otherwise it lists the latest and every one in `named`, the handles the
+   * turn is told elsewhere, each with its columns.
+   */
+  describeState(selected?: readonly string[], named?: readonly string[]): Promise<string>;
   /**
    * Asks a result's query again, inside its layer's filter and the view as they
    * are now, as a new result; nothing on the map moves. Only for a result that
@@ -2113,7 +2117,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     async idle() {
       while (moving.size > 0) await Promise.allSettled([...moving]);
     },
-    async describeState(selected) {
+    async describeState(selected, named = []) {
       const view = port.viewState();
       const lines = [
         `Map view: extent [${view.extent.map((value) => value.toFixed(3)).join(", ")}] (WGS84 xmin, ymin, xmax, ymax), scale 1:${Math.round(view.scale)}.`,
@@ -2141,13 +2145,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
       if (!selected && referent) lines.push(`What "these" and "of them" refer to (a query's base): ${referent.id} — ${referent.text}.`);
+      const latest = new Set(results.list().slice(-8).map((result) => result.id));
       const earlier = selected
         ? results.list().filter(result => selected.some(handle => resultOf(handle) === result.id))
-        : results.list().slice(-8);
+        : results.list().filter((result) => latest.has(result.id) || named.some((handle) => resultOf(handle) === result.id));
       if (earlier.length > 0) {
         lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran):`);
         for (const result of earlier) {
-          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}${selected ? `; layer "${result.layerId}", kept ${result.rows.length} rows, columns: ${result.columns.join(", ")}` : ""}`);
+          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}${selected ? `; layer "${result.layerId}", kept ${result.rows.length} rows` : ""}; columns: ${result.columns.join(", ")}`);
         }
       }
       return lines.join("\n");
