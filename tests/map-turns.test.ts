@@ -64,7 +64,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
 
 function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
   room?: {
-    readonly workspace: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>; canPlace(): boolean;
+    readonly workspace?: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>;
     readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
   }, layers: readonly LayerInfo[] = [CRIMES]) {
   const map = createFakeMap(layers);
@@ -94,7 +94,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       return createAppAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
-    ...(room ? { workspace: room.workspace, canPlace: room.canPlace } : {}),
+    ...(room?.workspace ? { workspace: room.workspace } : {}),
     ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session) } } : {}),
   });
   return { map, session, model, runner, surfaces, ingested, built };
@@ -391,11 +391,10 @@ test("an answer that keeps an earlier question's condition, by a query or a filt
   ]);
 });
 
-test("a surface the model places goes to a workspace panel under its key while the page has room and it binds a result, where it asks once that is checked; each turn is told the panels, their arrangement and the ones the user closed, and the model moves open ones", async () => {
+test("a surface the model places goes to a workspace panel under its key while it binds a result, where it asks once that is checked; each turn is told the panels, their arrangement and the ones the user closed, and the model moves open ones", async () => {
   const placed = (key: string, title: string, step = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。"), at?: object) =>
     ({ ...step, args: { ...(step as { args: object }).args, place: { key, title, ...(at ? { at } : {}) } } }) as ScriptStep;
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
-  let wide = true;
   const { runner, model, surfaces } = setup([
     ROBBERIES, placed("Robbery List", "抢劫案"), placed("robberies", "2015 年的抢劫案"),
     placed("note", "说明", { calls: "send_ui", args: { ui: 'root = Text("没有更多了。")' } }),
@@ -412,7 +411,7 @@ test("a surface the model places goes to a workspace panel under its key while t
     { calls: "arrangePanels", args: { moves: [{ panel: "types", at: { tabWith: "more" } }, { panel: "year", at: { side: "bottom", of: "map" } }] } },
     { says: "整理好了。" },
     { says: "都关了。" },
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => wide });
+  ], CONNECTION, catalog, undefined, { workspace });
 
   await runner.ask("2015 年的抢劫案");
   assert.match(model.seen[0]!, /The workspace beside the map has no panels\./);
@@ -431,25 +430,24 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.equal(placedFrom("turn-2"), false);
   assert.equal(workspace.getState().panels.length, 1);
   // The chat says of a placed answer only that it was placed; one it draws, it draws.
-  assert.equal(runner.placedAs("turn-1"), "2015 年的抢劫案");
+  assert.equal(runner.placedAs("turn-1")?.title, "2015 年的抢劫案");
   assert.equal(runner.placedAs("turn-2"), undefined);
 
-  // Too narrow for a workspace: told so, and the answer stays in the chat.
-  wide = false;
+  // Placed again on its key, the answer replaces the panel where it is.
   await runner.ask("再列一次");
-  assert.match(model.seen[4]!, /There is no workspace on this screen/);
-  assert.equal(placedFrom("turn-3"), false);
-  assert.equal(workspace.getState().panels[0]!.from, "turn-1");
+  assert.equal(workspace.getState().panels.length, 1);
+  assert.equal(workspace.getState().panels[0]!.from, "turn-3");
 
   // A panel the user closed is told as closed until something is placed on its key again.
-  wide = true;
   workspace.close("robberies");
   await runner.ask("再列一次");
-  assert.match(model.seen[5]!, /no panels\.\nEach key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", closed by the user, showing r1\n/);
+  assert.match(model.seen[5]!, /no panels\.\nEach key as it stands[^\n]*\n- key "robberies": "抢劫案（新）", closed by the user, showing r1\n/);
   assert.deepEqual(workspace.getState().closed, []);
   assert.equal(workspace.getState().panels[0]!.from, "turn-4");
-  // Closed and replaced, a placed answer stays out of the chat; one a narrow page kept there stays in it.
-  assert.deepEqual(["turn-1", "turn-3", "turn-4"].map((id) => runner.placedAs(id)), ["2015 年的抢劫案", undefined, "抢劫案"]);
+  // Replaced or closed, a placed answer stays out of the chat.
+  assert.deepEqual(["turn-1", "turn-3", "turn-4"].map((id) => runner.placedAs(id)), [
+    { key: "robberies", title: "2015 年的抢劫案" }, { key: "robberies", title: "抢劫案（新）" }, { key: "robberies", title: "抢劫案" },
+  ]);
 
   // Where the model asks: a part that is not open is refused naming what is; the reply is the arrangement it makes.
   await runner.ask("把类型放在地图左边");
@@ -507,7 +505,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     { says: "THEFT 最多。" },
     { says: "这是 2016 年的。" },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r3/rows, row))' } },
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
   await runner.ask("按类型看看案件");
@@ -586,7 +584,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = Column([Text("共 4 起"), List(_template($/results/r3/rows, row))])', place: { key: "total", title: "合计" } } },
     { calls: "send_ui", args: { change: { panel: "total", data: [{ id: "r3", query: BY_TYPE }] } } },
     { says: "改不了。" },
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }], [{ Primary_Ty: "ROBBERY", count: 9 }], [{ Primary_Ty: "ROBBERY", count: 4 }]];
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   await runner.ask("2015 年各类型案件");
@@ -660,7 +658,7 @@ test("what an answer keeps is only an earlier question's, named as that question
     { calls: "send_ui", args: { ui: "root = Column([Text($/results/r4/description), List(_template($/results/r4/rows, Text($count)))])", change: { panel: "types" } } },
     change("types", { data: [{ id: "r4", query: { ...ARRESTED, description: "2015 年有逮捕的各类型案件数", where: "Arrest = 'true' AND Year = 2015" } }] }),
     { calls: "queryFeatures", args: { layer: "crimes", description: "其中有多少", base: "r2/1", statistics: [COUNT] } }, { says: "共 3 起。" },
-  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [types, arrests], layout } });
+  ], CONNECTION, catalog, undefined, { workspace: room, saved: { surfaces: [types, arrests], layout } });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 3 }]];
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(room.getState().panels.map(({ key, shows }) => ({ key, shows })), [{ key: "types", shows: ["r1"] }, { key: "arrests", shows: ["r2", "r3"] }]);
@@ -700,7 +698,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
     tableOf("r1"),
     tableOf("r2", ", selected=[0]"),
     tableOf("r2"),
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   await runner.ask("视图里有哪些案件");
   // A result that did not run in the view would never change with it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.watch: r1 did not run inside the view/);
@@ -753,7 +751,7 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
     list("Check()", false),
     list("Check(selected=[0])"),
     list("Check()"),
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   await runner.ask("2015 年的抢劫案");
   // An answer in the chat never changes, so it could not show a click.
   assert.match(model.seen[2]!, /Check\(\) shows the map's selection or its layers, which only a workspace panel follows: give place \{key, title\}/);
@@ -794,7 +792,7 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   const SCHOOLS: LayerInfo = { ...CRIMES, id: "schools", title: "Schools", group: "Places" };
   const ui = (title: string) => `item = ListItem(leading=Check(), title=${title}, subtitle=$group)\nroot = List(_template($/layers/rows, item))`;
   const listed = (title: string): ScriptStep => ({ calls: "send_ui", args: { ui: ui(title), place: { key: "layers", title: "图层" } } });
-  const { runner, map, model, session, surfaces } = setup([listed("$name"), listed("$title")], CONNECTION, catalog, undefined, { workspace, canPlace: () => true }, [CRIMES, SCHOOLS]);
+  const { runner, map, model, session, surfaces } = setup([listed("$name"), listed("$title")], CONNECTION, catalog, undefined, { workspace }, [CRIMES, SCHOOLS]);
   await runner.ask("列出图层");
   assert.match(model.seen.join("\n"), /reads "name" from each of the map's layers, which have: layer, title, group, shown, legend/);
 
@@ -829,7 +827,7 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   const saved = checkSavedSurface({ key: "layers", title: "图层", purpose: "显示或隐藏图层", mode: "live", data: [], ui: ui("$title") });
   assert.throws(() => checkSavedSurface({ ...saved, ui: 'root = Text("图层")' }), /a surface shows what it asks, or the map's layers/);
   const opened = setup([{ calls: "send_ui", args: { saved: "layers", say: "图层。" } }], CONNECTION, catalog, undefined,
-    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } }, [CRIMES, SCHOOLS]);
+    { workspace: createWorkspace(), saved: { surfaces: [saved] } }, [CRIMES, SCHOOLS]);
   opened.map.hidden.add("crimes");
   await opened.runner.ask("图层");
   const shown = opened.surfaces.at(-1)!.nodes().filter((node) => node["type"] === "Check").map((node, index) => ((node["selected"] as number[] | undefined) ?? []).includes(index));
@@ -848,7 +846,7 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
     { calls: "send_ui", args: { ui: "item = ListItem(leading=Swatch($group), title=$title)\nroot = List(_template($/layers/rows, item))", place } },
     { calls: "send_ui", args: { ui: legend("$label").replace("Text($label)", "Check(label=$label)"), place } },
     { calls: "send_ui", args: { ui: legend("$label"), place } },
-  ], CONNECTION, catalog, undefined, { workspace: createWorkspace(), canPlace: () => true }, [CRIMES, SCHOOLS]);
+  ], CONNECTION, catalog, undefined, { workspace: createWorkspace() }, [CRIMES, SCHOOLS]);
   drawn.map.legends.set("crimes", [{ label: "Robbery", symbol: RED }, { label: "Battery", symbol: BLUE }]);
   await drawn.runner.ask("图例");
   const refusals = drawn.model.seen.join("\n");
@@ -879,7 +877,7 @@ test("a panel of what is selected watches the selection: asked again whenever it
     detail("r1"),
     detail("r2"),
     { calls: "send_ui", args: { ui: "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/r3/rows, item))", place: { key: "picked", title: "选中的案件", watch: ["selection"] } } },
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   await runner.ask("2015 年的抢劫案");
   map.rows = [[], [{ FID: 4, Primary_Ty: "ROBBERY" }]];
   map.counts["FID IN (4)"] = 1;
@@ -938,7 +936,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
     filterOf("r2", ', choose=Event("ask", {text: "x"})'),
     filterOf("r2", "", ["layerFilter"]),
     filterOf("r2"),
-  ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace });
   map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }], [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]];
   await runner.ask("按类型看");
   // Each refused with what to do: options of features, a click the model wrote, a panel its own click would ask again.
@@ -988,7 +986,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     { calls: "queryFeatures", args: { layer: "crimes", description: "所选类型的案件", base: "r2/chosen", zoom: false, select: "none" } },
   ];
   const answered = async (sends: readonly ScriptStep[]) => {
-    const run = setup([...asking, ...sends], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
+    const run = setup([...asking, ...sends], CONNECTION, catalog, undefined, { workspace });
     run.map.rows = [run.map.rows[0]!, [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY", count: 1 }, { FID: 7, Primary_Ty: "THEFT", count: 1 }]];
     await run.runner.ask("选一类案件看看");
     return run;
@@ -1056,7 +1054,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.throws(() => checkSavedSurface({ ...saved, data: [{ id: "d1", query: { ...BREAKDOWN, base: "d1/chosen" } }], ui: ui(CHOICE.replace("r2/rows", "d1/rows"), "d1") }),
     /data\[0\] names d1\/chosen, which is not an earlier query/);
   const opened = setup([{ calls: "send_ui", args: { saved: "by-type", say: "按类型。" } }], CONNECTION, catalog, undefined,
-    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [saved] } });
+    { workspace: createWorkspace(), saved: { surfaces: [saved] } });
   opened.map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }], [{ FID: 4, Primary_Ty: "ROBBERY", count: 1 }]];
   await opened.runner.ask("按类型");
   const reopened = opened.surfaces.at(-1)!;
@@ -1086,7 +1084,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     { calls: "queryFeatures", args: { layer: "crimes", description: "范围附近的案件", spatial: { drawn: true, distance: 2, units: "miles" }, zoom: false, select: "none" } },
     { calls: "send_ui", args: { ui: areaUi("r2").replace(/\]\)$/, ", List(_template($/results/r3/rows, row))])"), place: { key: "area", title: "范围" } } },
     { calls: "send_ui", args: { ui: areaUi("r2"), place: { key: "area", title: "范围" } } },
-  ], CONNECTION, catalog, undefined, { workspace: areaWorkspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace: areaWorkspace });
   area.map.rows = [area.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await area.runner.ask("让我在地图上画个范围");
   assert.match(area.model.seen.join("\n"), /Draw draws nothing the surface asks within: no result it shows is asked with spatial \{ drawn: true \}/);
@@ -1137,7 +1135,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     { calls: "send_ui", args: { ui: searchUi("r2", 'name = Text("输入地点")'), place: { key: "search", title: "地点" } } },
     { calls: "send_ui", args: { ui: searchUi("r2", 'name = Row([TextBox(none="a"), TextBox(none="b")])'), place: { key: "search", title: "地点" } } },
     { calls: "send_ui", args: { ui: searchUi("r2"), place: { key: "search", title: "地点" } } },
-  ], CONNECTION, catalog, undefined, { workspace: searchWorkspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace: searchWorkspace });
   search.map.rows = [search.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }]];
   await search.runner.ask("让我输入地点来查");
   const searchSeen = search.model.seen.join("\n");
@@ -1182,7 +1180,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     data: [{ id: "d1", query: { layer: "crimes", description: "地点含所输文字的案件", typed: { field: "Location_D" } } }], ui: searchUi("d1"),
   });
   const reopenedSearch = setup([{ calls: "send_ui", args: { saved: "search", say: "地点。" } }], CONNECTION, catalog, undefined,
-    { workspace: createWorkspace(), canPlace: () => true, saved: { surfaces: [savedSearch] } });
+    { workspace: createWorkspace(), saved: { surfaces: [savedSearch] } });
   reopenedSearch.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
   await reopenedSearch.runner.ask("地点");
   const searchAgain = reopenedSearch.surfaces.at(-1)!;
@@ -1205,7 +1203,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     { calls: "queryFeatures", args: { layer: "crimes", description: "选中的案件", selection: true } },
     { calls: "send_ui", args: { ui: takenUi("r1"), place: { key: "taken", title: "视图内" } } },
     { calls: "send_ui", args: { ui: takenUi("r2", "r3"), place: { key: "taken", title: "视图内" } } },
-  ], CONNECTION, catalog, undefined, { workspace: takenWorkspace, canPlace: () => true });
+  ], CONNECTION, catalog, undefined, { workspace: takenWorkspace });
   taken.map.rows = [taken.map.rows[0]!, [{ FID: 4, Primary_Ty: "ROBBERY" }], []];
   await taken.runner.ask("等我移好地图再查");
   assert.match(taken.model.seen.join("\n"), /Run has nothing chosen, drawn or typed to ask with, nor a query within the view or on the selection to ask again/);
@@ -1319,7 +1317,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const gone: SavedSurface = { key: "gone", title: "旧组件", purpose: "已删除的图层", mode: "live", data: [{ id: "d1", query: { layer: "gone", description: "已删除的图层" } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))" };
   const room = createWorkspace<Room>();
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types", "gone"], share: 40 }] };
-  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, canPlace: () => true, saved: { surfaces: [outcome.saved, gone], layout } });
+  const opened = setup([{ says: "好的。" }, { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } }], CONNECTION, charted, undefined, { workspace: room, saved: { surfaces: [outcome.saved, gone], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   // Opened together, to be set out as the layout says.
   assert.deepEqual(room.getState().panels.map(({ key, from, shows }) => ({ key, from, shows })), [{ key: "types", from: "surface-1", shows: ["r1"] }]);
@@ -1354,7 +1352,6 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   };
   const room = createWorkspace<Room>();
-  let wide = true;
   const { model, runner } = setup([
     { calls: "send_ui", args: { saved: "nope" } },
     { calls: "send_ui", args: { saved: "types", ui: 'root = Text("类型")' } },
@@ -1363,8 +1360,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
     { says: "这是抢劫案。" },
     { calls: "send_ui", args: { saved: "types" } },
-    { says: "好的。" },
-  ], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => wide, saved: { surfaces: [types] } });
+  ], CONNECTION, catalog, undefined, { workspace: room, saved: { surfaces: [types] } });
   const panel = () => room.getState().panels.map(({ key, from, title }) => ({ key, from, title }));
 
   // Told the saved surfaces and how to show one; a key that is none of them, or ui written too, is refused with what to do.
@@ -1400,26 +1396,21 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-4", title: "案件类型" }]);
 
-  // On a page too narrow for the workspace, a saved surface opens only in the chat, and is told so.
-  wide = false;
-  const narrow = model.seen.length;
-  await runner.ask("还有什么？");
-  assert.match(model.seen[narrow]!, /There is no workspace on this screen[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
-
-  // Opened with the app on a narrow page, it is an answer in the chat with no question of its own: a follow-up in it
-  // replies to it by its title, with the handles it shows.
+  // Opened with the app where there is no workspace, as headless, it is an answer in the chat with no question of its own,
+  // told so: a follow-up in it replies to it by its title, with the handles it shows.
   const asking: SavedSurface = {
     ...types,
     ui: 'row = Text($Primary_Ty)\nmore = Button(Text("哪个最多？"), action=Event("ask", {text: "哪个最多？"}))\nroot = Column([more, List(_template($/results/d1/rows, row))])',
   };
   const layout: LayoutNode = { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["types"], share: 40 }] };
-  const opened = setup([{ says: "ROBBERY 最多。" }], CONNECTION, catalog, undefined, { workspace: createWorkspace<Room>(), canPlace: () => false, saved: { surfaces: [asking], layout } });
+  const opened = setup([{ says: "ROBBERY 最多。" }], CONNECTION, catalog, undefined, { saved: { surfaces: [asking], layout } });
   await new Promise((resolve) => setTimeout(resolve, 0));
   const inChat = opened.surfaces.find((surface) => surface.nodes().some((node) => node.componentId === "more"))!;
   await inChat.click("more");
   const more = inChat.actions.at(-1)!;
   await opened.runner.click(more.name, more.context, more.surfaceId);
   assert.deepEqual(entryKinds(opened.runner), ["assistant", "user", "assistant"]);
+  assert.match(opened.model.seen[0]!, /There is no workspace on this screen[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
   assert.match(opened.model.seen[0]!, /\{"question":"案件类型","answer":""\}\nSelected map handles: r1\.\n/);
 });
 
@@ -1427,7 +1418,7 @@ test("a conversation ended while a turn runs ends it at once: the turn's answer 
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const room = createWorkspace<Room>();
   const placed = { calls: "send_ui", args: { ...(listSurface("r1") as { readonly args: object }).args, place: { key: "robberies", title: "抢劫案" } } } as ScriptStep;
-  const { map, session, runner } = setup([ROBBERIES, placed], CONNECTION, catalog, undefined, { workspace: room, canPlace: () => true });
+  const { map, session, runner } = setup([ROBBERIES, placed], CONNECTION, catalog, undefined, { workspace: room });
   // The turn's query is out when the conversation ends.
   let release!: () => void;
   const out = new Promise<void>((resolve) => { release = resolve; });

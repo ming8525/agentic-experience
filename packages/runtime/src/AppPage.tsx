@@ -132,7 +132,6 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
     opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
     workspace,
-    canPlace: () => matchMedia(WORKSPACE_MEDIA).matches,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
   });
   const chat = runner;
@@ -142,12 +141,14 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   };
 }
 
-function ChatPanel({ stage, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+function ChatPanel({ stage, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
   readonly stage: Stage<SurfaceRuntime, PageRun>;
+  /** Shows the panel on a key, from the chat that says an answer was placed there. */
+  readonly onShow: (key: string) => void;
 }) {
   if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
   if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
-  return <AppConversation runner={stage.run.runner} connection={connection} review={review} />;
+  return <AppConversation runner={stage.run.runner} connection={connection} review={review} onShow={onShow} />;
 }
 
 /** The Design view of a stage, and its state as it changes. */
@@ -176,11 +177,9 @@ export interface DesignStatus {
 
 const NONE: readonly never[] = [];
 
-/** Wide enough to set an answer out beside the map; narrower, answers stay in the chat. */
-const WORKSPACE_MEDIA = "(min-width: 1024px)";
-
-function AppConversation({ runner, connection, review }: Pick<MapAppProps, "connection" | "review"> & {
+function AppConversation({ runner, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
   runner: ChatRunner<SurfaceRuntime>;
+  onShow: (key: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
@@ -194,9 +193,12 @@ function AppConversation({ runner, connection, review }: Pick<MapAppProps, "conn
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
       renderElsewhere={(surface) => {
-        // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed.
-        const title = runner.placedAs(surface.id);
-        return title !== undefined ? <p className="chat-placed">Placed in the workspace: <strong>{title}</strong></p> : null;
+        // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed,
+        // and shows the panel on its key, folded in a dock or a launcher as it may be.
+        const placed = runner.placedAs(surface.id);
+        return placed ? <button type="button" className="chat-placed" title={`Show ${placed.title}`} onClick={() => onShow(placed.key)}>
+          Placed in the workspace: <strong>{placed.title}</strong>
+        </button> : null;
       }}
       composerTools={<ModelPicker connection={connection} />}
       inputRef={input}
@@ -296,6 +298,12 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   useEffect(() => setShown(chatOpen), [talks, run, chatOpen]);
   const collapsed = !talks || !shown;
   const chatId = useId();
+  const chat = useRef<HTMLElement>(null);
+  // A drawer over the workspace, as the chat is on a narrow page (`styles.css`), gives way to the panel it shows.
+  const showPanel = (key: string) => {
+    workspace.show(key);
+    if (chat.current && getComputedStyle(chat.current).position === "absolute") setShown(false);
+  };
   const designed = useDesign(stage);
   const reportStatus = useRef(design?.onStatus);
   reportStatus.current = design?.onStatus;
@@ -336,7 +344,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
         </button>
       )}
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
-      <aside id={chatId} className="map-app-chat" aria-label="The app's chat" hidden={collapsed}>
+      <aside ref={chat} id={chatId} className="map-app-chat" aria-label="The app's chat" hidden={collapsed}>
         {talks && <div className="map-app-chat-head a2ui-light">
           <span>Chat</span>
           <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the app's chat" title="Close the app's chat" onClick={() => setShown(false)}>
@@ -344,7 +352,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
           </button>
         </div>}
         {talks && (opened
-          ? <ChatPanel review={review} stage={stage} connection={connection} />
+          ? <ChatPanel review={review} stage={stage} connection={connection} onShow={showPanel} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>)}
       </aside>
     </div>

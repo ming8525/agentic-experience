@@ -110,7 +110,7 @@ export interface AppTurnContext {
   readonly mapState: string;
   /** The surface this turn draws on, if it draws. The Host sets it; the model never names it. */
   readonly surfaceId: string;
-  /** Where the workspace's panels sit, as the Host says it; absent while the page has no room for a workspace. */
+  /** Where the workspace's panels sit, as the Host says it; absent where there is no workspace, as headless. */
   readonly workspace?: string;
   /** The workspace's arrangement as the Host keeps it, while there is a workspace: looked at and moved during the turn. */
   readonly layout?: TurnLayout;

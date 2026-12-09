@@ -128,7 +128,7 @@ Put where they are by the user's hand: "top-areas".
 - 给查询和 Express 是因为修改面板是它 key 上的一个新 surface（`change {panel, data, ui}`），模型要在原来的基础上改。代价是每轮、每个 round 都重发。
 - 只有能被 `capturePanel` 读回的面板才在它那一条下面给出查询和 Express（`app-state.ts`）；读不回的照样有它那一条，但不能修改。
 - 这是轮次开始时的快照。轮内的变化只从工具回复得知：`arrangePanels` 和 `place.at` 经 `TurnLayout.arrange`（`chat-runner.ts`），回复新布局或列出可用面板的拒绝。
-- 没有工作区时（`canPlace` 为假）整段换成「There is no workspace on this screen」。
+- 没有工作区时（只有无页面的 headless 运行）整段换成「There is no workspace on this screen」。页面不论多窄都有工作区。
 
 ## layout 和 drawn
 
@@ -155,6 +155,6 @@ Put where they are by the user's hand: "top-areas".
 
 - 容器是选择，不是强制。普通面板（`{side, of}`）仍然允许，`CONTAINER_USES` 说「no place comes first」。
 - 容器也占空间。最小宽度（`layout.ts`）：地图 280px（`LEAST_MAP`），普通面板 220px（`LEAST_PANEL`），dock 220 + 44（`PANE_RAIL`），launcher 0；展开的 sidebar 在网格之外，但缩小网格可用的宽度。地图 + dock + 一个普通面板至少 764px。
-- app 在一块屏幕上写、在另一块上打开：1920px 显示器上合适的，到 1280px 笔记本上可能放不下。工作区从 1024px 起出现（`WORKSPACE_MEDIA`），1024px 到「足够宽」之间正是挤压起作用的地方。
+- app 在一块屏幕上写、在另一块上打开：1920px 显示器上合适的，到 1280px 笔记本上可能放不下。工作区在任何宽度都有；1024px 以下聊天改成盖在工作区右侧的抽屉，工作区占满宽度，挤压在更窄处起作用。
 
 容器改变的是：溢出更少（dock 把 N 个面板放在一处，launcher 不占空间），挤压的兜底（相邻合成 `tabs(...)`）本身就像自动 dock。要去掉 `drawn`，只能要求网格里每部分都是容器，或在创建时拒绝会溢出的布局；而溢出的是用户的屏幕，创建时不知道。所以保留 `drawn`。

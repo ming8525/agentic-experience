@@ -79,14 +79,13 @@ export interface SavedSurfaces {
 export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
   readonly session: MapSession;
   readonly workspace: Workspace<S> | undefined;
-  canPlace(): boolean;
   readonly answers: Map<string, ConversationSurface>;
   readonly panels: SurfacePanels<S>;
   readonly transcript: Pick<Transcript<S>, "append" | "getState" | "setBusy">;
   createSurface(): S;
   readonly saved?: AppSurfaces;
 }): SavedSurfaces {
-  const { session, workspace, canPlace, answers, panels, transcript } = options;
+  const { session, workspace, answers, panels, transcript } = options;
   const { saved } = options;
   const savedOf = (key: string) => saved?.surfaces.find((surface) => surface.key === key);
   /** Surfaces of the layout that did not open, as each turn is told. */
@@ -107,7 +106,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     }
   }
 
-  /** Without room for a workspace, a surface is an answer in the chat. */
+  /** Without a workspace, as headless, a surface is an answer in the chat. */
   function inChat(surfaceId: string): void {
     const view = options.createSurface();
     view.ingest(answers.get(surfaceId)!.messages);
@@ -126,7 +125,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     await whileBusy(async () => {
       const outcome = await makeEach(layoutKeys(layout).flatMap((key) => list.find((each) => each.key === key) ?? []), sendUi);
       failed = outcome.failed;
-      if (workspace && layout && canPlace()) setOutAll(outcome.made, layout);
+      if (workspace && layout) setOutAll(outcome.made, layout);
       else outcome.made.forEach(inChat);
       said(outcome.failed);
     });

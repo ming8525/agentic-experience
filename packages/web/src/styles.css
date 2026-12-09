@@ -403,7 +403,10 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app { display: flex; flex-direction: column; height: 100vh; overflow: clip; }
 .map-app-head { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .map-app-head .connection-badge { margin-left: auto; }
-.map-app-body { display: grid; grid-template-columns: minmax(0, 1fr) 440px; flex: 1; min-height: 0; }
+/* The chat's column is as wide as the chat, which is none where it is a drawer (below). Queried by its own width, which the
+   builder's preview narrows. */
+.map-app-body { container: map-app / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
+.map-app-body > .map-app-chat { width: 440px; }
 /* The workspace: the map, and the answers set out around it (`Workspace.tsx`). */
 .workspace { min-width: 0; min-height: 0; --dv-background-color: var(--paper); --dv-group-view-background-color: var(--paper);
   --dv-tabs-and-actions-container-background-color: var(--chat-bg); --dv-activegroup-visiblepanel-tab-background-color: var(--paper);
@@ -442,7 +445,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* A pane: an icon rail beside the one panel it shows (`Workspace.tsx`). */
 .workspace-pane { display: flex; height: 100%; }
 /* The workspace's frame around the grid dockview draws (`Workspace.tsx`). */
-.workspace-frame { display: flex; min-width: 0; min-height: 0; overflow: clip; }
+/* Its own stacking context: dockview's sashes (z-index 99) stay under the chat's drawer and the tab that opens it. */
+.workspace-frame { display: flex; min-width: 0; min-height: 0; overflow: clip; isolation: isolate; }
 .workspace-frame > .workspace { flex: 1 1 0; min-width: 320px; }
 .workspace-pane-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 44px; padding: 6px 0; border-right: 1px solid var(--line); background: var(--chat-bg); }
 .workspace-pane[data-rail="end"] { flex-direction: row-reverse; }
@@ -652,10 +656,15 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app-body.is-chat-collapsed { grid-template-columns: minmax(0, 1fr); }
 /* `hidden` alone loses to `.map-app-chat { display: flex }`. */
 .map-app-chat[hidden] { display: none; }
+/* Narrow, the chat is a drawer over the workspace's right, so the map and its panels keep the whole width; a panel it
+   shows closes it (`AppPage.tsx`). Never in Design, which has no chat. */
+@container map-app (max-width: 1023px) {
+  .map-app-body:not(.is-design) > .map-app-chat { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(440px, 100%); box-shadow: -4px 0 16px rgb(15 30 45 / 14%); }
+}
 .builder-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .builder-preview > .map-app-body, .builder-preview > .map-app-map { flex: 1; min-height: 0; }
-/* The Design view: its notes and the surfaces on demand, beside the workspace where the chat would be, never over the map; a
-   surface's buttons answer nothing here, and look it. */
+/* The Design view, whose notes and surfaces on demand are the builder's app card: a surface's buttons answer nothing here,
+   and look it. */
 .is-design .workspace-panel :is(button, .a2ui-table[data-clickable] tbody tr) { pointer-events: none; cursor: default; opacity: 0.55; }
 
 /*
@@ -822,7 +831,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 }
 .chat-reference-button:hover:not(:disabled), .chat-reference-button:focus-visible { background: color-mix(in srgb, var(--accent) 10%, #fff); color: var(--accent); }
 .chat-reference-button:disabled { opacity: .45; cursor: default; }
-.chat-placed { margin: 0; font-size: 12px; color: var(--muted); }
+.chat-placed { align-self: flex-start; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
+.chat-placed:hover, .chat-placed:focus-visible { color: var(--accent); text-decoration: underline; }
 .chat-placed strong { color: var(--ink); font-weight: 600; }
 .chat-reference {
   align-self: flex-start; min-width: 0; max-width: 100%; padding: 7px 10px;
