@@ -144,7 +144,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
 function ChatPanel({ stage, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
   readonly stage: Stage<SurfaceRuntime, PageRun>;
   /** Shows the panel on a key, from the chat that says an answer was placed there. */
-  readonly onShow: (key: string) => void;
+  readonly onShow: () => void;
 }) {
   if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
   if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
@@ -179,7 +179,7 @@ const NONE: readonly never[] = [];
 
 function AppConversation({ runner, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
   runner: ChatRunner<SurfaceRuntime>;
-  onShow: (key: string) => void;
+  onShow: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
@@ -194,9 +194,9 @@ function AppConversation({ runner, connection, review, onShow }: Pick<MapAppProp
       renderSurface={renderSurface}
       renderElsewhere={(surface) => {
         // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed,
-        // and shows the panel on its key, folded in a dock or a launcher as it may be.
+        // and shows the panel on its key, folded in a dock or a launcher as it may be, or opens it again once closed.
         const placed = runner.placedAs(surface.id);
-        return placed ? <button type="button" className="chat-placed" title={`Show ${placed.title}`} onClick={() => onShow(placed.key)}>
+        return placed ? <button type="button" className="chat-placed" title={`Show ${placed.title}`} onClick={() => { void runner.show(placed.key); onShow(); }}>
           Placed in the workspace: <strong>{placed.title}</strong>
         </button> : null;
       }}
@@ -300,8 +300,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
   const chatId = useId();
   const chat = useRef<HTMLElement>(null);
   // A drawer over the workspace, as the chat is on a narrow page (`styles.css`), gives way to the panel it shows.
-  const showPanel = (key: string) => {
-    workspace.show(key);
+  const showPanel = () => {
     if (chat.current && getComputedStyle(chat.current).position === "absolute") setShown(false);
   };
   const designed = useDesign(stage);

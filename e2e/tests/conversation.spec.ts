@@ -402,7 +402,7 @@ test("an app that names the chart catalog draws a result's rows as a chart, boun
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a surface the model places moves to a workspace panel where it asked, and the chat keeps its words; dragged by hand, the next turn is told where it sits now", async ({ page }) => {
+test("a surface the model places moves to a workspace panel where it asked, and the chat keeps its words; dragged by hand, the next turn is told where it sits now; closed by its tab, the chat's note opens it again with no model", async ({ page }) => {
   const chartStep = (title: string): Step => ({
     call: "send_ui",
     args: {
@@ -429,8 +429,8 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   const answer = page.locator(".chat-assistant", { hasText: "Cases per type, charted." });
   await expect(answer.locator(".chat-placed")).toHaveText("Placed in the workspace: Cases per type");
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
-  // No panel is closed by hand: its tab shows and drags it, with no close button.
-  await expect(tab.locator(".dv-default-tab-action")).toHaveCount(0);
+  // A plain panel's tab shows, drags and closes it.
+  await expect(tab.getByRole("button", { name: "Close tab" })).toHaveCount(1);
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The workspace beside the map has no panels.");
   // Where the model asked: left of the map, with the share it gave.
   const [left, beside] = [(await panel.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
@@ -459,6 +459,15 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   const told = JSON.stringify(stubs.modelRequests[2]!.body.input);
   expect(told).toMatch(/Arranged around the map: column\(map \d+%, \\"cases-by-type\\" \d+%\)/);
   expect(told).toContain('Put where they are by the user\'s hand: \\"cases-by-type\\".');
+  expect(stubs.modelRequests).toHaveLength(3);
+
+  // Closed by its tab, it is gone; the chat's note opens it again with no model, its query asked again on the map as it is.
+  const asked = stubs.queries.length;
+  await tab.getByRole("button", { name: "Close tab" }).click();
+  await expect(panel).toHaveCount(0);
+  await answer.locator(".chat-placed").click();
+  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
+  expect(stubs.queries.length).toBeGreaterThan(asked);
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
@@ -1265,7 +1274,7 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
 });
 
-test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size", async ({ page }, testInfo) => {
+test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size; either's header closes the panel it shows, in Design putting its surface on demand", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/containers";
   const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
   const surface = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title), ui, ...(icon ? { icon } : {}) });
@@ -1300,8 +1309,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(shownPanes).toHaveCount(1);
   await expect(shownPanes).toHaveAccessibleName("Chart of types");
   await expect(shownPanes.locator(".workspace-panel canvas, .workspace-panel svg").first()).toBeVisible();
-  // A pane only arranges: it has no close.
-  await expect(shownPanes.getByRole("button", { name: /^Close / })).toHaveCount(0);
+  // Its header closes the panel it shows; a pane has no tabs to close one by.
+  await expect(shownPanes.getByRole("button", { name: "Close Chart of types" })).toBeVisible();
   // Right of the map, its rail is on its outer side, away from the map.
   expect((await rail.boundingBox())!.x).toBeGreaterThan((await shownPanes.boundingBox())!.x);
   const labels = (buttons: ReturnType<Page["locator"]>) => buttons.evaluateAll((each) => each.map((button) => button.getAttribute("aria-label")));
@@ -1386,6 +1395,16 @@ test("a pane shares its area among its panels, always showing one, switched by i
   expect(await map.boundingBox()).toEqual(before);
   // The pane still shows what the user chose.
   await expect(shownPanes).toHaveAccessibleName("Type count");
+  // Closed by its header, the panel leaves the pane, which shows another; a controller's leaves the controller.
+  await shownPanes.getByRole("button", { name: "Close Type count" }).click();
+  await expect(rail.getByRole("button")).toHaveCount(2);
+  await expect(rail.getByRole("button", { name: /Type count/ })).toHaveCount(0);
+  await expect(shownPanes).toHaveCount(1);
+  await controller.getByRole("button", { name: "Top types" }).click();
+  await over.getByRole("button", { name: "Close Top types" }).click();
+  await expect(over).toHaveCount(0);
+  await expect(controller.getByRole("button")).toHaveCount(1);
+  await expect(controller.getByRole("button", { name: "Types on the map" })).toBeVisible();
 
   // Design draws both as the app opens them; showing another panel of the pane, or opening a controller's, is no change.
   await page.goto("/build?app=containers");
@@ -1394,7 +1413,16 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(shownPanes).toHaveAccessibleName("Type count");
   await controller.getByRole("button", { name: "Top types" }).click();
   await expect(over.locator('.workspace-panel[data-panel="top"]')).toContainText("BATTERY");
-  await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
+  const save = page.getByRole("button", { name: /^Save \(/ });
+  await expect(save).toBeDisabled();
+  // Closed by the author's hand, in a controller or a pane, a surface is on demand, put back by hand.
+  await over.getByRole("button", { name: "Close Top types" }).click();
+  await shownPanes.getByRole("button", { name: "Close Type count" }).click();
+  await expect(controller.getByRole("button")).toHaveCount(1);
+  await expect(save).toBeEnabled();
+  await openAppCard(page);
+  await expect(cardLine(page)).toContainText("2 on demand");
+  await expect(appCard(page).getByRole("button", { name: "Put back" })).toHaveCount(2);
 });
 
 test("docks at the app's edges run its full height, the left at its far left and the right between the map and the chat, drawn and dragged as any dock; one saved folded opens folded; a rail click collapses, expands or switches a dock; a bottom-center controller opens above its icons, clear of the map's own controls and the docks", async ({ page }, testInfo) => {
@@ -1457,7 +1485,9 @@ test("docks at the app's edges run its full height, the left at its far left and
   await left.getByRole("button", { name: "Fewest types" }).click();
   await expect(left.getByRole("region", { name: "Fewest types" })).toBeVisible();
   await expect(left.locator('.workspace-panel[data-panel="fewest"]')).toContainText("ROBBERY");
-  await expect(left.getByRole("button", { name: /^Close / })).toHaveCount(0);
+  // Its header closes only the panel it shows.
+  await expect(left.getByRole("button", { name: /^Close / })).toHaveCount(1);
+  await expect(left.getByRole("button", { name: "Close Fewest types" })).toBeVisible();
 
   // The bottom-center controller: its icons centred at the map's foot, its panel opening above them.
   const controller = page.getByRole("toolbar", { name: "Launcher, bottom center" });

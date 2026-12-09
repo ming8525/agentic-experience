@@ -1349,7 +1349,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 
-test("a turn is told the app's saved surfaces and opens one by key, made again with no ui written; what a turn draws on a saved surface's key is that panel's latest, as on any key, and no longer told as the saved one; each saved surface is told how it stands", async () => {
+test("a turn is told the app's saved surfaces and opens one by key, made again with no ui written; what a turn draws on a saved surface's key is that panel's latest, as on any key, and no longer told as the saved one; each saved surface is told how it stands; a panel the user closed opens again by its key, by the model or with none, a turn running or not, made anew on the map as it is, unless its words state a number it showed", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
@@ -1357,7 +1357,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   };
   const room = createWorkspace<Room>();
-  const { model, runner } = setup([
+  const { model, runner, map, session } = setup([
     { calls: "send_ui", args: { saved: "nope" } },
     { calls: "send_ui", args: { saved: "types", ui: 'root = Text("类型")' } },
     { calls: "send_ui", args: { saved: "types", say: "各类型的案件数。" } },
@@ -1365,6 +1365,17 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
     { says: "这是抢劫案。" },
     { calls: "send_ui", args: { saved: "types" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "第一类的案件", base: "r3/1" } },
+    { calls: "send_ui", args: { ...(listSurface("r4") as { readonly args: object }).args, place: { key: "robberies", title: "第一类" } } },
+    { calls: "send_ui", args: { reopen: "nope" } },
+    { calls: "send_ui", args: { saved: "robberies" } },
+    { calls: "send_ui", args: { reopen: "robberies", ui: 'root = Text("第一类")' } },
+    { calls: "send_ui", args: { reopen: "robberies", say: "又打开了。", place: { at: { side: "left", of: "map" } } } },
+    ROBBERIES,
+    { says: "两起。" },
+    { calls: "send_ui", args: { ui: 'row = Text($Date)\nroot = Column([Text("共 7 起"), List(_template($/results/r2/rows, row))])', place: { key: "seven", title: "七起" } } },
+    { calls: "send_ui", args: { reopen: "seven" } },
+    { says: "要重新画。" },
   ], CONNECTION, catalog, undefined, { workspace: room, saved: { surfaces: [types] } });
   const panel = () => room.getState().panels.map(({ key, from, title }) => ({ key, from, title }));
 
@@ -1400,6 +1411,60 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.doesNotMatch(model.seen[asked]!, /in the chat;/);
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-4", title: "案件类型" }]);
+
+  // A panel within a row of another result by handle, closed with the saved surface's: the turn is told how to open each
+  // again, and a key in the wrong one, or ui too, is refused naming the other.
+  await runner.ask("只看第一类");
+  room.close("robberies");
+  room.close("types");
+  const reopening = model.seen.length;
+  await runner.ask("都打开");
+  assert.match(model.seen[reopening]!, /- key "types": "案件类型", closed by the user; from saved surface[^\n]*\n- key "robberies": "第一类", closed by the user, showing r4\n/);
+  assert.match(model.seen[reopening]!, /A panel the user closed opens again as it was made, its data asked again on the map as it is now: send_ui with reopen, its key/);
+  const refusals = model.seen.slice(reopening).join("\n");
+  assert.match(refusals, /reopen "nope" is not a panel the user closed: "types", "robberies"; the app's saved surfaces open with saved: "types"/);
+  assert.match(refusals, /saved "robberies" is not one of the app's saved surfaces: "types"; a panel the user closed opens again with reopen: "types", "robberies"/);
+  assert.match(refusals, /give either ui, to draw a surface, or reopen, to open a closed panel again as it was made, not both/);
+  // Made anew from how it was made, the result its row is of asked again too, where the model asked; its note says what it keeps by handle.
+  const reopened = room.getState().panels.find((each) => each.key === "robberies")!;
+  assert.deepEqual({ from: reopened.from, title: reopened.title, shows: reopened.shows }, { from: "turn-6", title: "第一类", shows: ["r6"] });
+  assert.match(session.results.get("r6")!.description, /第一类的案件/);
+  assert.equal(reopened.note, "Kept from “各类型的案件数”: ROBBERY");
+  assert.match(describeLayout(room.getState().layout), /^row\("robberies" \d+%, map/);
+  assert.equal(runner.placedAs("turn-6")?.key, "robberies");
+
+  // With no model: one that drew the saved surface is made from its definition.
+  const calls = model.calls;
+  await runner.show("types");
+  assert.deepEqual(panel().find((each) => each.key === "types"), { key: "types", from: "surface-1", title: "案件类型" });
+  assert.equal(model.calls, calls, "no model request");
+  // A turn running, it opens as Run asks, and the turn is told what the reopening answer drew.
+  room.close("robberies");
+  let release!: () => void;
+  const out = new Promise<void>((resolve) => { release = resolve; });
+  const query = map.query.bind(map);
+  let held = true;
+  map.query = async (...args) => { if (held) { held = false; await out; } return query(...args); };
+  const turn = runner.ask("有几起？");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(runner.getState().busy, true);
+  await runner.show("robberies");
+  assert.deepEqual(panel().find((each) => each.key === "robberies"), { key: "robberies", from: "surface-2", title: "第一类" });
+  release();
+  await turn;
+  assert.match(model.seen.at(-2)!, /You: \[Host: this answer drew r6 "第一类的案件"; placed as panel "robberies"\]\n又打开了。/);
+  assert.deepEqual(panel().map(({ key, from }) => [key, from]), [["types", "surface-1"], ["robberies", "surface-2"]]);
+  // Placed with nothing to ask it again, its words were never held to its queries: opened again on the map as it is then,
+  // words stating a number it showed are refused, by the model's reopen and by the note alike.
+  await runner.ask("一共几起？");
+  room.close("seven");
+  const stale = model.seen.length;
+  await runner.ask("再打开");
+  assert.match(model.seen.slice(stale).join("\n"), /the panel "seven" cannot be opened again as it was made: its words state 7 \(in “共 7 起”\), which its queries do not ask for, so asked again on the map as it is now they would be wrong\. Draw it anew/);
+  await runner.show("seven");
+  assert.equal(panel().some((each) => each.key === "seven"), false);
+  const said = runner.getState().entries.at(-1);
+  assert.match(said?.kind === "note" ? said.text : "", /^"七起" could not be opened again: its words state 7 \(in “共 7 起”\), which its queries do not ask for, so asked again/);
 
   // Opened with the app where there is no workspace, as headless, it is an answer in the chat with no question of its own,
   // told so: a follow-up in it replies to it by its title, with the handles it shows.

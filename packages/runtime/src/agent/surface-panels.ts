@@ -41,7 +41,7 @@ import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, res
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import type { HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { DRAW_TOOLS, runApi } from "@agentic-workspace/a2ui/inputs.js";
 import { withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
@@ -160,12 +160,22 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
+   * What the Host says on a panel whose queries keep an earlier result's condition by handle, as a base or a spatial source:
+   * whose, and, for a row, which group it is now. Asked again, or opened again, the panel shows within it as it stands.
+   */
+  function keptNote(shows: readonly string[]): string {
+    return keptByHandle(shows, session).map((kept) => `Kept from ${kept}`).join(" · ");
+  }
+
+  /**
    * What the Host says on a panel showing `shows`: the filter they are under, when it watches the map, what was chosen,
-   * drawn and typed, and, when it has Run, what has changed since that it would take.
+   * drawn and typed, the conditions kept by handle, and, when it has Run, what has changed since that it would take.
    */
   function noteOf(watching: boolean, runs: boolean, shows: readonly string[], more: readonly string[] = []): string {
-    return [watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more]
-      .filter(Boolean).join(" · ");
+    return [
+      watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), keptNote(shows),
+      runs && pressable && !watching ? sinceNote(shows) : "", ...more,
+    ].filter(Boolean).join(" · ");
   }
 
   /**

@@ -31,7 +31,7 @@
 | launcher | `controllers` | 地图角落或底部中间，不占空间，没有大小 |
 
 - dock 和 sidebar 不能在地图同一侧（`checkSides`）；违反的放置被拒绝，已保存的 app 仍能加载。
-- 目前所有面板都没有关闭按钮（`AGENTS.md`）；手动移除的方式待定。
+- 每个面板都能手动关闭：标签组里在标签上，dock 和 launcher 里在标题栏；地图不能。关闭的 key 留着它显示的回答（`ClosedPanel.from`），模型用 `reopen`、或用户点聊天里的提示时，按那时的地图重新做出来；对话自己的面板若文字写了它显示过的数字（`staleWords`），就拒绝重开，模型要重画，聊天提示说明原因（`AGENTS.md`）。
 - sidebar 展开或收起由 `at`、`arrangeSurfaces`、`writeApp` 决定并保存；用户的手动操作不保存，但下一轮会被告知。
 
 ## 工作区状态 `WorkspaceState`
@@ -44,7 +44,7 @@ Host 在内存里的真相（`runtime/src/ui/workspace.ts`）。字段不是同�
 | `layout` | 放在哪里：分割、占比，以及容器（dock = `tabs`+`pane`，sidebar = `edges`，launcher = `controllers`） | 事实（位置） | 是 |
 | `drawn` | 窗口不够大时实际画出的样子 | 视图的报告 | 与 `layout` 不同时 |
 | `folded` | 哪些 sidebar 是用户的手折叠或展开的 | 来源 | 是 |
-| `closed` | 用户关闭的面板（key、title、shows），最新在前 | 历史 | 是，最多 5 个 |
+| `closed` | 用户关闭的面板（key、title、shows、它显示的回答 `from`），最新在前 | 历史 | 是，最多 5 个 |
 
 一个 `Panel` 持有它画的 `surface`（`{data, ui, watch?, mode}`，就是它回答的那个，不复制），其余是面板自己的：
 

@@ -135,7 +135,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
   a number its queries do not ask, and a row or features result named by handle or id, which keeps the filter and place it
   was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
-  the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
+  the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`). A panel whose queries keep a condition
+  by handle says so in its note: whose, and a row's group as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 
@@ -153,8 +154,14 @@ Checked by `tests/map-turns.test.ts` unless named.
   checked against what is open, all or none; a refusal names the open panels, the docks and the launchers (`tests/layout.test.ts`, `tests/map-turns.test.ts`). What it moves lasts for the
   conversation. The builder arranges the app's surfaces through `draftSurface`'s `at` and `arrangeSurfaces`, held to
   `checkLayout`, and that is saved with the app (`tests/builder-agent.test.ts`).
-- No panel has a close button, wherever it sits: a tab only shows and drags it (`e2e/tests/conversation.spec.ts`); a way to remove
-  one by hand is still to come. Docks and launchers only arrange. A dock holds one panel or more, is part of the grid, sized and
+- Every panel closes by the user's hand, wherever it sits: by its tab in a tab group, by its header in a dock or a launcher; the map
+  never does. Closed, its key's slot keeps the answer it showed, never its data, until something is placed on the key; a panel
+  replaced is not kept. It opens again as it was made, asked again on the map as it is then, where a new panel goes unless `at`
+  says: by the model with `send_ui`'s `reopen` (`saved` opens the app's saved surface, and each refusal names the other), or with no
+  model by the chat's note of the answer placed on its key, at once as Run is, a turn running or not. One that drew a saved surface
+  opens from the app's definition, another from its answer's surface (`capturePanel`), refused, as a panel asked again is, when its
+  words state a number it showed (`staleWords`). In Design, a surface closed is on demand (`tests/map-turns.test.ts`,
+  `e2e/tests/conversation.spec.ts`). A dock holds one panel or more, is part of the grid, sized and
   dragged like any part, and its rail is on its side away from the map. One at a side of the whole grid is at the app's edge,
   full height: the left at the app's far left, the right between the map with its panels and the chat, never right of it;
   `{edge}` places into it, made there if there is none. How a dock opens, the panel it shows and whether it is collapsed to its

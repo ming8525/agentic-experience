@@ -47,7 +47,7 @@ export function turnSurfaces(state: AppState): TurnSurface[] {
   const slotted = new Set([...panels, ...closed].map(({ key }) => key));
   return [
     ...panels.map((panel) => entry(panel.key, openSlot(panel, state))),
-    ...closed.map((panel) => entry(panel.key, closedSlot(panel))),
+    ...closed.map((panel) => entry(panel.key, closedSlot(panel, state))),
     ...state.saved.filter(({ key }) => !slotted.has(key)).map(({ key }) => entry(key)),
   ];
 }
@@ -63,6 +63,15 @@ function openSlot(panel: Panel<unknown>, { session, chat }: AppState): TurnSlot 
   };
 }
 
-function closedSlot(panel: ClosedPanel): TurnSlot {
-  return { open: false, title: panel.title, drawsSaved: panel.saved !== undefined, shows: panel.shows };
+/**
+ * A closed panel: what it showed, and, of the conversation's own, its surface as the session holds it now, what opening
+ * it again makes anew. One that drew a saved surface opens again from the app's definition.
+ */
+function closedSlot(panel: ClosedPanel, { session, chat }: AppState): TurnSlot {
+  const answer = panel.saved === undefined ? chat.answers.get(panel.from) : undefined;
+  const made = answer && capturePanel(answer, showsOf(answer), panel.shows, session);
+  return {
+    open: false, title: panel.title, drawsSaved: panel.saved !== undefined, shows: panel.shows,
+    ...(made && !("problems" in made) ? { made } : {}),
+  };
 }

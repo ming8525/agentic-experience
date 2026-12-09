@@ -325,6 +325,21 @@ export function capturePanel(
   return captureSurface({ ui, shows: now }, session, { mode: "live", ...(watch ? { watch } : {}) });
 }
 
+/**
+ * The earlier results the queries behind `shows` keep a condition of by handle, as a base or a spatial source, in the
+ * Host's words: each by its description and, for a row, the group it is now.
+ */
+export function keptByHandle(shows: readonly string[], session: MapSession): string[] {
+  const kept = shows.flatMap((id) => handlesOf(session.askedOf(id) ?? {})).flatMap((handle) => {
+    const named = parseHandle(handle);
+    const result = named && session.results.get(named.id);
+    if (!result) return [];
+    const label = named.row !== undefined ? result.rowConditions?.[named.row - 1]?.label : undefined;
+    return [`“${result.description}”${label ? `: ${label}` : ""}`];
+  });
+  return [...new Set(kept)];
+}
+
 /** A held surface's data and Express as the session calls its results: the handles a turn sees. */
 export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "data" | "ui"> {
   return {
@@ -340,6 +355,14 @@ export function savedSurfaceProblems(surface: DrawnSurface, said: readonly strin
 }
 
 /**
+ * A panel's words stating a number its queries do not ask, which go stale once it is asked again; `title` is its own
+ * words beside its Express. A panel opened again as it was made is held to it, as it was placed with none (`panelProblems`).
+ */
+export function staleWords(drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession): string | undefined {
+  return statedNumbers(drawn, [title], askedBehind(drawn.shows, session).asked, session);
+}
+
+/**
  * What in a panel would be wrong once it is asked again, on what it watches or at its Run, with no model to write it
  * again: words stating a number it showed, and, unless `wordsOnly`, a condition or features kept by handle or id from
  * an earlier result. A fixed date and a found place hold for the conversation, and are refused only where it is saved.
@@ -351,7 +374,7 @@ export function panelProblems(
   const { asked } = askedBehind(drawn.shows, session);
   // Only the queries it shows are asked again; what they name is kept as it is.
   const own = new Map([...asked].filter(([id]) => drawn.shows.includes(id)));
-  const stated = statedNumbers(drawn, [title], asked, session);
+  const stated = staleWords(drawn, title, session);
   return [
     ...wordsOnly ? [] : keptProblems(drawn, own, session, LIVE_KEPT),
     ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`

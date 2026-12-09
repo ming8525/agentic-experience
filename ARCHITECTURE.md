@@ -179,8 +179,17 @@ together as the layout says; one that fails is skipped, with a note, and the nex
 whole-percent shares, tab groups of surface keys, the map once (`definition/layout.ts`). A new surface goes where the builder put it (below); the author, or
 the builder, then arranges it in Design, and what their hand leaves is read back as the layout, keeping only the app's surfaces, with no model
 (`runtime/ui/arrangement.ts`). In Live their hand changes nothing of the app. It is set out with dockview's `fromJSON` reusing the open panels, so the map
-is never mounted again. A saved surface not in the layout is on demand: still the app's, opened only when a turn opens it by key, and so is one the user
-closed. From then on they belong to the conversation like any other panel; a user's changes are not kept.
+is never mounted again. A saved surface not in the layout is on demand: still the app's, opened only when a turn opens it by key. From then on they
+belong to the conversation like any other panel; a user's changes are not kept.
+A panel closes by the user's hand: its tab in a tab group, its header in a dock or a launcher (`Workspace.tsx`). The workspace keeps the closed key's
+slot with the answer it showed (`ClosedPanel.from`), never its data; placing on the key ends it, so a replaced panel is not kept. It opens again as it
+was made, on the map as it is then, never as it was: a turn's `send_ui` takes `reopen: key` instead of `ui`, and the agent makes it again, from the app's
+definition when the slot drew a saved surface (`Panel.saved`), else from the surface the turn was told for the slot (`capturePanel`, in `closedSlot`),
+whose data are asked again in order by the kernel (`openSurface`), the results a row of them names included. With no model, the chat's note of an
+answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen`), at once, like Run, while a turn runs or not; a turn that then
+places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
+a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. A panel whose queries keep a result's
+condition by handle says so in its note, a row by its group as it is now (`keptByHandle`).
 A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
 the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
 where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The
@@ -204,7 +213,8 @@ places it as if no `at` was given). An opened saved surface takes `place {at}`; 
 one a width or height (a percent of the nearest row or column holding it beside something else, `resizedPanel`), during the turn, all or none, and replies
 with the arrangement that follows (`Workspace.arrange`), saying that the shares are as asked and least sizes may draw a part larger. The Host decides: only while the page is wide enough and the surface binds a result;
 otherwise it stays in the chat. An answer shows in one place: placed, the chat keeps only its words and a note that it was placed, under
-the title it was placed with (`ChatRunner.placedAs`), and the surface never comes back to the chat, closed or replaced. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
+the title it was placed with (`ChatRunner.placedAs`), a note that shows the panel on that key, opening it again once closed, and the surface never
+comes back to the chat, closed or replaced. Each turn the model is told which panels there are (key, title, bound results), which the user closed,
 the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and which panels the user's hand put where they are; that lasts the conversation, until the model moves one.
 A turn may change an open panel instead of drawing it again: it is told each panel's data and Express by the handles it shows (`capturePanel`, from what
 the panel shows now), and `send_ui`'s `change {panel, data?, title?}` gives new queries by those handles (`data: [{id: handle, query}]`), new `ui` binding
@@ -301,8 +311,8 @@ held to `checkLayout`, and replies with the layout. Each builder turn is told th
 Design and Live (`BuilderPage.tsx`, `runtime/app-stage.ts`): the app is shown in one of two modes of one pane, switched by the Live toggle in the header (off is
 Design), and the map is not mounted again for either. Design is the app as it will be saved: the draft's surfaces set out as the app opens them (`runtime/agent/design-view.ts`), with no
 conversation and their buttons answering nothing, drawn muted, in a workspace with the pane's whole width, as near the app's own as the page allows, since a layout is kept in shares. How the surfaces are set out is said on the app card above the builder's conversation (`builder-app-card.ts`, from `MapApp`'s `design.onStatus`), a row per surface: being made, opening with the app, shown as a tab only here, or failing, and why, clear of the map. What the author's hand arranges in Design (a drag, a resize) is the app's layout, written with no model and no card; a Host placement, a pixel's rounding or a
-click inside a panel or the map is not. No panel has a close button (`Tab`, `Workspace.tsx`), so a surface is made on demand by the builder
-(`arrangeSurfaces`' `onDemand`), never deleted by it (that is `removeSurface`); the workspace still handles a close, for a way to remove one by hand to come: the app card lists the on-demand surfaces, each made with no model to show whether it still opens (one that opened is checked again only once the surface,
+click inside a panel or the map is not. A surface the author's hand closes, or the builder takes out (`arrangeSurfaces`' `onDemand`), is on demand,
+never deleted (that is `removeSurface`): the app card lists the on-demand surfaces, each made with no model to show whether it still opens (one that opened is checked again only once the surface,
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Live runs the app as a user would: a new
 conversation from the draft each time it is turned on, on the map as it opened, with the app's chat open in place of the builder's (`MapApp`'s `chatOpen`;
