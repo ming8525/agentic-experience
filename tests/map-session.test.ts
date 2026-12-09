@@ -126,7 +126,7 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.deepEqual(map.queries().slice(asked).map((query) => query.where), ["Primary_Ty = '{type}'", "1=1"], "only the quoted value was sent, and its field's values looked up");
 });
 
-test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too; the service's columns are read as asked, in another case too, and one it lacks or answers twice is refused", async () => {
+test("statistics group, order by their own outputs, format a date extreme, and touch nothing on the map; a row's ref names its features, a group with no value too; the service's columns are read as asked, in another case too, and one it lacks or answers twice is refused; the map's state lists the latest results and any older one the turn names, each with its columns", async () => {
   const { map, session, produced, call } = setup();
   // A service may answer a group in another case, and columns not asked for: read as asked, the rest left out.
   map.rows = [[{ PRIMARY_TY: "ROBBERY", count: 59, first: JUNE_6_2015, Shape__Area: 1 }, { PRIMARY_TY: null, count: 3, first: JUNE_6_2015, Shape__Area: 1 }]];
@@ -194,6 +194,13 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   map.rows = [[{ PRIMARY_TY: "ROBBERY", primary_ty: "ROBBERY", count: 2 }]];
   assert.match(await call("queryFeatures", byType), /answered with columns "PRIMARY_TY", "primary_ty", "count", and more than one of them differs only in case from "Primary_Ty" \("PRIMARY_TY", "primary_ty"\)\./);
   assert.deepEqual(session.results.list().map((result) => result.id), ["r1", "r2"], "neither is a result");
+
+  // Eight results later r1 is not among the latest, and is listed only where the turn names it, its columns with it.
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
+  for (let n = 0; n < 8; n += 1) await call("queryFeatures", byType);
+  assert.doesNotMatch(await session.describeState(), /\n {2}r1 —/);
+  assert.match(await session.describeState(undefined, ["r1/1"]), /\n {2}r1 — 各类型案件数: 2 groups, where 1=1; columns: ref, Primary_Ty, count, first\n/);
+  assert.match(await session.describeState(), /\n {2}r10 — x: 1 groups, where [^\n]*; columns: ref, Primary_Ty, count/);
 });
 
 test("a date field groups by a period the service extracts, named <field>_<part>; a row's ref is that period", async () => {

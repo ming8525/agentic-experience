@@ -159,6 +159,18 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     return quote;
   }
 
+  /**
+   * What an answer drew, in the history a next turn carries: the Host's words, marked so, never the model's. Its results by
+   * handle and description, their columns being in the turn's list of results, and where it went.
+   */
+  function drewText(shows: readonly string[], placedOn: string | undefined, saved: string | undefined): string {
+    const drew = shows.length > 0
+      ? `drew ${shows.map((id) => `${id} ${JSON.stringify(session.results.get(id)?.description ?? "")}`).join(", ")}`
+      : "drew a surface of no result";
+    const where = [saved !== undefined ? `the app's saved surface "${saved}"` : "", placedOn !== undefined ? `placed as panel "${placedOn}"` : ""].filter(Boolean);
+    return `[Host: this answer ${drew}${where.length > 0 ? `; ${where.join(", ")}` : ""}]`;
+  }
+
   async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
     await saved.ready();
     if (transcript.getState().busy || life.signal.aborted) return;
@@ -183,10 +195,16 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     transcript.setBusy(true);
     const start = transcript.getState().entries.length;
     try {
-      const [schemaText, mapState] = await untilEnded(Promise.all([
-        schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets),
-      ]));
       const state = readState();
+      const surfaces = turnSurfaces(state);
+      // Every result the turn is told by handle, in its history or a key's slot, is listed with its columns.
+      const named = [
+        ...history.flatMap(({ surfaceId: id }) => { const answer = id === undefined ? undefined : answers.get(id); return answer ? showsOf(answer) : []; }),
+        ...surfaces.flatMap(({ slot }) => slot?.shows ?? []),
+      ];
+      const [schemaText, mapState] = await untilEnded(Promise.all([
+        schema.describe(replyTo ? replyTo.question + "\n" + text : text), session.describeState(targets, named),
+      ]));
       const told = state.workspace ? describeArrangement(state.workspace) : undefined;
       // Looked at and moved as the turn runs; a turn the conversation ended moves nothing more.
       const layout: TurnLayout | undefined = workspace && told !== undefined ? {
@@ -196,7 +214,6 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
           return workspace.arrange(moves);
         },
       } : undefined;
-      const surfaces = turnSurfaces(state);
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
         userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
@@ -239,7 +256,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       // A follow-up may mean an earlier question's condition or not; either way the user sees that it was kept.
       const caveats = outcome.kept.map((entry) => `${entry.opened ? "Kept from what the app showed" : "Kept from an earlier question"}: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
       append({
-        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}), ...(surface ? { surface } : {}),
+        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}),
+        ...(surface ? { surface: { ...surface, dialogueText: drewText(boundResults(outcome.surface), placed?.key, opened?.key) } } : {}),
       });
       // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.
       const dataOf = outcome.changed?.keptUi ? state.workspace?.panels.find((each) => each.key === outcome.changed!.key)?.from : undefined;

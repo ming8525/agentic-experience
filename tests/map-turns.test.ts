@@ -174,11 +174,12 @@ test("a turn may answer in words alone, and each turn carries the schema and the
   assert.ok(answer.kind === "assistant" && !answer.surface);
 });
 
-test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said, after a switch of model too", async () => {
+test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said and, in the Host's words, what each answer drew, a surface alone too, its results listed with their columns, after a switch of model too", async () => {
   const connection = { ...CONNECTION };
   const { runner, surfaces, model, ingested, built } = setup([
     ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。"),
-    listSurface("r1", "zoomTo", "还是这 2 起。"),
+    listSurface("r1", "zoomTo"),
+    { says: "好的。" },
   ], connection);
   await runner.ask("2015 年的抢劫案");
   // The user picks another model: the next turn is answered by it, with the conversation and the results as they were.
@@ -190,9 +191,12 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   assert.deepEqual(answers.map((entry) => entry.kind === "assistant" && entry.surface?.id), ["turn-1", "turn-2"]);
   assert.equal(surfaces.length, 2);
   assert.ok(surfaces[0]!.nodes().length > 0, "the first answer still renders");
-  const secondTurn = model.seen.slice(2).join("\n");
-  assert.match(secondTurn, /User: 2015 年的抢劫案\nYou: 找到 2 起。/);
-  assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features/, "the earlier result is listed in the map state");
+  const secondTurn = model.seen[2]!;
+  assert.match(secondTurn, /User: 2015 年的抢劫案\nYou: \[Host: this answer drew r1 "2015 年的抢劫案"\]\n找到 2 起。\n/);
+  assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features, where [^\n]*; columns: objectId, [^\n]+/, "the earlier result is listed in the map state, with its columns");
+  // An answer that is a surface alone is in the history by what it drew.
+  await runner.ask("好");
+  assert.match(model.seen[3]!, /User: 再列一次\nYou: \[Host: this answer drew r1 "2015 年的抢劫案"\]\n\n/);
   const second = (ingested[1]![0] as unknown as { createSurface: { dataModel: { results: Record<string, unknown> } } }).createSurface;
   assert.deepEqual(Object.keys(second.dataModel.results), ["r1"], "the Host puts the earlier result it binds in its data model");
   assert.deepEqual(surfaces[1]!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]).slice(0, 2), ["2015 年的抢劫案", "2015-06-06"]);
@@ -424,9 +428,10 @@ test("a surface the model places goes to a workspace panel under its key while i
   assert.equal(surfaces.length, 2);
   assert.deepEqual(surfaces[1]!.tree(), surfaces[0]!.tree());
 
-  // Words stay in the chat, placed or not; the turn was told the panel, never where it is.
+  // Words stay in the chat, placed or not; the turn was told the panel, never where it is, and the history says it was placed.
   await runner.ask("还有吗？");
   assert.match(model.seen[3]!, /Each key as it stands[^\n]*\n- key "robberies": "2015 年的抢劫案", a panel, showing r1/);
+  assert.match(model.seen[3]!, /You: \[Host: this answer drew r1 "2015 年的抢劫案"; placed as panel "robberies"\]\n这是 2015 年的抢劫案。/);
   assert.equal(placedFrom("turn-2"), false);
   assert.equal(workspace.getState().panels.length, 1);
   // The chat says of a placed answer only that it was placed; one it draws, it draws.
