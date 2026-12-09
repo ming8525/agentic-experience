@@ -205,6 +205,12 @@ kept (a change that breaks it is refused). What the new answer's results keep is
 surface and data model; the earlier one goes back to the chat as it was. Preferring a change for a variation is a preference in the system prompt, not a rule.
 A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. A change that kept the
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
+A panel asked again with no model, one that watches or has a Run, is refused by `send_ui` what it would get wrong once it is (`panelProblems`): words
+stating a number its queries do not ask, and a `base`, `spatial.ref` or button naming a row (`rN/k`) or a features result, whose condition keeps the filter
+and place that result was asked under; a change is held to the same, and to the numbers alone where it keeps Express written for other results. A fixed
+date and a found place hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
+from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did
+not ask for.
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
 While the map has a filter, the Host writes on the panel which filter its data is under, in words: as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (a row in its values, `RowCondition.label`), else its where clause (`MapResult.layerFilterWords`; nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
