@@ -480,7 +480,7 @@ test("a surface the model places goes to a workspace panel under its key while t
   assert.match(model.seen.at(-1)!, /\n- key "robberies": [^\n]*, closed by the user, showing r\d+\n(- key "(types|more|year)": [^\n]*, closed by the user[^\n]*\n){3}- key "c3": "c3", closed by the user\n- and 2 earlier panels closed by the user\n/);
 });
 
-test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed; its buttons act on what it shows now, a follow-up replying to the panel by its title", async () => {
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed; its buttons act on what it shows now, a follow-up replying to the panel by its title; one that would still state a number it saw, or keep a row's condition by handle, is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const placedOn = (result: string) => ({
     calls: "send_ui",
@@ -499,6 +499,10 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
+    { calls: "send_ui", args: {
+      ui: 'first = Button(Text("第一类"), action=Event("selectFeatures", {how: "replace", ref: "r1/1"}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
+      place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
+    } },
     placedOn("r1"),
     { says: "THEFT 最多。" },
     { says: "这是 2016 年的。" },
@@ -509,6 +513,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.ask("按类型看看案件");
   // A result that ignored the filter cannot follow it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.watch: r2 ran within a base or ignoring the layer's filter/);
+  // Asked again with no model, it would still say what it saw, and a row's condition by handle would keep r1's filter.
+  assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
@@ -563,7 +569,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": 各类型案件数: BATTERY');
 });
 
-test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was", async () => {
+test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was; a panel never asked again may state what it saw, but a change keeping those words for other results may not", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const BY_TYPE = { layer: "crimes", description: "2015 年各类型案件数", where: "Year = 2015", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const ARRESTED = { ...BY_TYPE, description: "2015 年有逮捕的各类型案件数", where: "Year = 2015 AND Arrest = 'true'" };
@@ -577,6 +583,9 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
     { calls: "send_ui", args: { ui: LIST("r2"), change: { panel: "types", data: [{ id: "r1", query: ARRESTED }] } } },
     change({ data: [{ id: "r1", query: ARRESTED }], title: "有逮捕的各类型案件" }),
     { calls: "send_ui", args: { ui: `root = Column([Text($/results/r3/description), ${"List(_template($/results/r3/rows, Text($count)))"}])`, change: { panel: "types" } } },
+    { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = Column([Text("共 4 起"), List(_template($/results/r3/rows, row))])', place: { key: "total", title: "合计" } } },
+    { calls: "send_ui", args: { change: { panel: "total", data: [{ id: "r3", query: BY_TYPE }] } } },
+    { says: "改不了。" },
   ], CONNECTION, catalog, undefined, { workspace, canPlace: () => true });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }], [{ Primary_Ty: "ROBBERY", count: 9 }], [{ Primary_Ty: "ROBBERY", count: 4 }]];
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
@@ -615,6 +624,14 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.deepEqual([texts(first!), texts(surfaces[2]!)], [["ROBBERY", 59], ["ROBBERY", 4]], "both earlier answers read as they were");
   // Nothing of a change belongs to the app: the next turn is told the panel as it is now.
   assert.equal(workspace.getState().panels.length, 1);
+
+  // A panel never asked again may say what it saw, as an answer in the chat does; a change keeping its words for other
+  // results may not.
+  await runner.ask("合计放出来");
+  assert.deepEqual(workspace.getState().panels.map(({ key, shows }) => [key, shows]), [["types", ["r3"]], ["total", ["r3"]]]);
+  await runner.ask("合计换成所有案件");
+  assert.match(model.seen.at(-1)!, /asked again, this panel would be wrong: its words state 4 \(in “共 4 起”\), which its queries do not ask for: a number seen now, which goes stale when this panel is asked again\. If the words should follow the results, bind the value from a result\. If they record what was seen now, say it in your reply in the chat, which never changes\. Otherwise leave it out\. Do not add a condition the user did not ask for to make the number asked\./);
+  assert.equal(workspace.getState().panels.find((each) => each.key === "total")!.from, "turn-4");
 });
 
 test("what an answer keeps is only an earlier question's, named as that question: never a query the app ran opening a surface, nor a surface's own condition; what an earlier turn asked and a change still shows is said", async () => {

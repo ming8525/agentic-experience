@@ -34,7 +34,7 @@ import { buildAppSystemPrompt, buildAppTurnMessage, changeablePanels, type AppTu
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { drawsInputs } from "./surface-inputs.js";
-import { deriveSurface, openSurface } from "./surface-kernel.js";
+import { deriveSurface, openSurface, panelProblems } from "./surface-kernel.js";
 import { createSurfaceTurn, type Ask, type SurfaceTurnOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
@@ -328,6 +328,11 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         return {};
       };
 
+      /** Throws what a panel asked again with no model would get wrong. */
+      const stillHolds = (problems: readonly string[]) => {
+        if (problems.length > 0) throw new Error(`asked again, this panel would be wrong: ${problems.join("; ")}`);
+      };
+
       /** An answer: the surface the call writes, and the panel it asks for. */
       async function answered(args: unknown) {
         const place = placementOf(args, turn.layout);
@@ -337,7 +342,11 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         const unrefreshable = watchProblem(place?.watch, messages, session.results);
         if (unrefreshable) throw new Error(unrefreshable);
         const ui = uiOf(args);
-        return { messages, ...(typeof ui === "string" ? { ui } : {}), ...placed(place, messages) };
+        const set = placed(place, messages);
+        if (set.place && (set.place.watch !== undefined || drawsInputs(messages))) {
+          stillHolds(panelProblems({ messages, shows: boundResults(messages) }, set.place.title, session));
+        }
+        return { messages, ...(typeof ui === "string" ? { ui } : {}), ...set };
       }
 
       /** One of the app's saved surfaces, by key: made again from its data as the app opens it, under its own key, wherever the model asked for it. */
@@ -360,9 +369,13 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         });
         if ("problems" in derived) throw new Error(`panel "${panel.key}" was not changed: ${derived.problems.join("; ")}`);
         const place = { key: panel.key, title: title ?? panel.title, ...(panel.surface.watch ? { watch: panel.surface.watch } : {}) };
-        return {
-          messages: derived.drawn.messages, ui: derived.drawn.ui, changed: { key: panel.key, keptUi: ui === undefined }, ...placed(place, derived.drawn.messages),
-        };
+        const set = placed(place, derived.drawn.messages);
+        // Kept Express was written for the results it replaced: its words are checked as a panel asked again.
+        const again = panel.surface.watch !== undefined || drawsInputs(derived.drawn.messages);
+        if (set.place && (again || (ui === undefined && data))) {
+          stillHolds(panelProblems(derived.drawn, set.place.title, session, { wordsOnly: !again }));
+        }
+        return { messages: derived.drawn.messages, ui: derived.drawn.ui, changed: { key: panel.key, keptUi: ui === undefined }, ...set };
       }
 
       const played = await agent.play<Answered>({

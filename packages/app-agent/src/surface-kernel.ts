@@ -14,7 +14,10 @@
  * - **check**: what a saved surface may not hold, because it would be true
  *   only the day it was made (`savedSurfaceProblems`): words that state a
  *   number its queries do not ask, a fixed date, features or a row chosen by
- *   id, a place found in that conversation;
+ *   id, a place found in that conversation; and what a panel asked again
+ *   with no model may not (`panelProblems`): the same numbers, and a
+ *   condition or features kept by handle or id, which keep the filter and
+ *   place their result was asked under;
  * - **start**: what a surface made for the app starts from when its author
  *   refers to an answer (`surfaceStart`): the answer's data and Express as a
  *   saved surface would hold them, or, where they hold what only that
@@ -136,50 +139,91 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
 /** What a query is asked as, in its own words. */
 const describedAs = (asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string) => String(asked.get(id)?.["description"] ?? id);
 
-/** What in a surface only its conversation had, a place it found, its results' features or rows by id or position, each with what to do instead. */
-function conversationProblems(
-  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+/**
+ * How a surface that keeps an earlier result's condition by handle is told: where it is saved, the conversation's
+ * results are not there when it opens; in a panel asked again, the condition keeps the filter and place that result was
+ * asked under.
+ */
+interface KeptWords {
+  readonly row: (query: string, handle: string) => string;
+  readonly features: (query: string, handle: string) => string;
+  readonly ref: (query: string, handle: string) => string;
+  readonly buttonRow: (button: string, handle: string) => string;
+  readonly buttonIds: (button: string) => string;
+}
+
+const SAVED_KEPT: KeptWords = {
+  row: (query, handle) => `"${query}" is within one row (${handle}) of an earlier answer, chosen by its position. Ask with that row's condition in the where clause.`,
+  features: (query, handle) => `"${query}" is within the features ${handle} found, fixed by their ids. Ask with that condition in the where clause.`,
+  ref: (query, handle) => `"${query}" is within the features one row (${handle}) of an earlier answer counted, chosen by its position.`
+    + " Ask within them by spatial { layer, where } with that row's condition.",
+  buttonRow: (button, handle) => `a "${button}" button names row ${handle} by its position. Bind it to the row ($ref inside the row's template).`,
+  buttonIds: (button) => `a "${button}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`,
+};
+
+/** Why a condition kept by handle does not follow a panel asked again. */
+const keepsAsAsked = (handle: string) => `which keeps the filter and place ${resultOf(handle)} was asked under, so this panel would not follow what`
+  + " it is asked again on";
+
+const LIVE_KEPT: KeptWords = {
+  row: (query, handle) => `"${query}" is within ${handle}, ${keepsAsAsked(handle)}; put that row's condition in the where clause.`,
+  features: (query, handle) => `"${query}" is within the features ${handle} found, ${keepsAsAsked(handle)}; put that condition in the where clause.`,
+  ref: (query, handle) => `"${query}" is within the features ${handle} counted, ${keepsAsAsked(handle)}; ask within them by spatial { layer, where }`
+    + " with that row's condition.",
+  buttonRow: (button, handle) => `a "${button}" button names ${handle}, ${keepsAsAsked(handle)}; bind it to the row ($ref inside the row's template).`,
+  buttonIds: (button) => `a "${button}" button names features by their ids, which this panel, asked again, may no longer show; bind it to the row`
+    + " ($objectId inside the row's template).",
+};
+
+/** What in a surface keeps an earlier result's condition, or features, by handle or id rather than asking it: a row, a features result, ids. */
+function keptProblems(
+  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession, words: KeptWords,
 ): string[] {
   const problems: string[] = [];
-  const description = (id: string) => describedAs(asked, id);
   for (const [id, args] of asked) {
-    const spatial = args["spatial"] as { place?: unknown } | undefined;
-    if (spatial?.place !== undefined) {
-      problems.push(`"${description(id)}" is near a place found in this conversation, which is not found again when the surface opens.`
-        + " Ask about an area of a layer instead.");
-    }
+    const description = describedAs(asked, id);
     const base = typeof args["base"] === "string" ? args["base"].trim() : undefined;
-    if (base && parseHandle(base)?.row !== undefined) {
-      problems.push(`"${description(id)}" is within one row (${base}) of an earlier answer, chosen by its position. Ask with that row's condition in the where clause.`);
-    } else if (base && session.results.get(base)?.kind === "features") {
-      problems.push(`"${description(id)}" is within the features ${base} found, fixed by their ids. Ask with that condition in the where clause.`);
-    }
+    if (base && parseHandle(base)?.row !== undefined) problems.push(words.row(description, base));
+    else if (base && session.results.get(base)?.kind === "features") problems.push(words.features(description, base));
     const ref = (args["spatial"] as { ref?: unknown } | undefined)?.ref;
-    if (typeof ref === "string" && parseHandle(ref)?.row !== undefined) {
-      problems.push(`"${description(id)}" is within the features one row (${ref.trim()}) of an earlier answer counted, chosen by its position.`
-        + " Ask within them by spatial { layer, where } with that row's condition.");
-    }
+    if (typeof ref === "string" && parseHandle(ref)?.row !== undefined) problems.push(words.ref(description, ref.trim()));
   }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
-      if (typeof value === "string" && parseHandle(value)?.row !== undefined) {
-        problems.push(`a "${name}" button names row ${value.trim()} by its position. Bind it to the row ($ref inside the row's template).`);
-      } else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || Array.isArray(value))) {
-        problems.push(`a "${name}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`);
-      } else if (key === "place" && typeof value === "string") {
-        problems.push(`a "${name}" button names a place found in this conversation, which is not found again when the surface opens.`);
-      }
+      if (typeof value === "string" && parseHandle(value)?.row !== undefined) problems.push(words.buttonRow(name, value.trim()));
+      else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || Array.isArray(value))) problems.push(words.buttonIds(name));
     }
   }
   return problems;
 }
 
-/** What in a surface would be true only when it was made, each with what to do instead. */
-function frozenProblems(
-  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+/** What in a surface is a place found in its conversation, which is not found again when the surface opens. */
+function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>): string[] {
+  const problems: string[] = [];
+  for (const [id, args] of asked) {
+    if ((args["spatial"] as { place?: unknown } | undefined)?.place !== undefined) {
+      problems.push(`"${describedAs(asked, id)}" is near a place found in this conversation, which is not found again when the surface opens.`
+        + " Ask about an area of a layer instead.");
+    }
+  }
+  for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
+    if (typeof context?.["place"] === "string") {
+      problems.push(`a "${name}" button names a place found in this conversation, which is not found again when the surface opens.`);
+    }
+  }
+  return problems;
+}
+
+/** What in a surface only its conversation had, a place it found, its results' features or rows by id or position, each with what to do instead. */
+function conversationProblems(
+  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
 ): string[] {
-  const problems = conversationProblems(surface, asked, session);
-  const description = (id: string) => describedAs(asked, id);
+  return [...placeProblems(surface, asked), ...keptProblems(surface, asked, session, SAVED_KEPT)];
+}
+
+/** What in a surface compares a date to a fixed day. */
+function dateProblems(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+  const problems: string[] = [];
   const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
   for (const [id, args] of asked) {
     const wheres: string[] = [];
@@ -189,10 +233,20 @@ function frozenProblems(
     });
     const dated = wheres.find((where) => DATE_LITERAL.test(where) || comparesDateField(where, dateFields));
     if (dated) {
-      problems.push(`"${description(id)}" compares a date to a fixed day (${dated}), which grows stale.`
+      problems.push(`"${describedAs(asked, id)}" compares a date to a fixed day (${dated}), which grows stale.`
         + " Ask relative to the current date, or let a Filter control choose.");
     }
   }
+  return problems;
+}
+
+/**
+ * The numbers a surface's words state that its queries do not ask, each with the words it is in: numbers seen in what
+ * it showed. `said` is its own words beside its Express.
+ */
+function statedNumbers(
+  surface: Pick<DrawnSurface, "messages">, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+): string | undefined {
   // A number in words is something the answer saw, unless the question asked it: its arguments, or its description,
   // which is written before the query runs ("the last 30 days" asked as 29 days before today).
   const held = new Set([...asked.values()].flatMap((args) => {
@@ -205,11 +259,18 @@ function frozenProblems(
       if (!held.has(number) && !statedFreely(number, before, held) && !stated.has(number)) stated.set(number, phrase);
     }
   }
-  if (stated.size > 0) {
-    problems.push(`its words state ${[...stated].map(([number, phrase]) => `${number} (in “${phrase}”)`).join(", ")}, which its queries do not ask for:`
-      + " a number seen when it was made. Bind the value from a result, or leave it out.");
-  }
-  return problems;
+  return stated.size > 0 ? `its words state ${[...stated].map(([number, phrase]) => `${number} (in “${phrase}”)`).join(", ")}, which its queries do not ask for` : undefined;
+}
+
+/** What in a surface would be true only when it was made, each with what to do instead. */
+function frozenProblems(
+  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+): string[] {
+  const stated = statedNumbers(surface, said, asked, session);
+  return [
+    ...conversationProblems(surface, asked, session), ...dateProblems(asked, session),
+    ...stated ? [`${stated}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
+  ];
 }
 
 /** The queries behind what a surface binds, by the session's ids, with the ones those name; and those that cannot be asked again. */
@@ -276,6 +337,28 @@ export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "da
 export function savedSurfaceProblems(surface: DrawnSurface, said: readonly string[], session: MapSession): string[] {
   const { asked, problems } = askedBehind(surface.shows, session);
   return [...new Set([...problems, ...frozenProblems(surface, said, asked, session)])];
+}
+
+/**
+ * What in a panel would be wrong once it is asked again, on what it watches or at its Run, with no model to write it
+ * again: words stating a number it showed, and, unless `wordsOnly`, a condition or features kept by handle or id from
+ * an earlier result. A fixed date and a found place hold for the conversation, and are refused only where it is saved.
+ * `title` is its own words beside its Express.
+ */
+export function panelProblems(
+  drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession, { wordsOnly = false } = {},
+): string[] {
+  const { asked } = askedBehind(drawn.shows, session);
+  // Only the queries it shows are asked again; what they name is kept as it is.
+  const own = new Map([...asked].filter(([id]) => drawn.shows.includes(id)));
+  const stated = statedNumbers(drawn, [title], asked, session);
+  return [
+    ...wordsOnly ? [] : keptProblems(drawn, own, session, LIVE_KEPT),
+    ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`
+      + " If the words should follow the results, bind the value from a result."
+      + " If they record what was seen now, say it in your reply in the chat, which never changes. Otherwise leave it out."
+      + " Do not add a condition the user did not ask for to make the number asked."] : [],
+  ];
 }
 
 /**

@@ -132,6 +132,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   answer out. A panel draws its own surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
+- A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
+  a number its queries do not ask, and a row or features result named by handle or id, which keeps the filter and place it
+  was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
+  the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 

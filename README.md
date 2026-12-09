@@ -622,6 +622,17 @@ Run (349 matching), with no model; and a panel watching the selection, empty at 
 selected. Each in 2 or 3 requests. The service answered every other column by its exact name, so a match by case alone was
 not seen live.
 
+(12-09, Chicago Crime, `fix/panel-checks`) What a panel asked again would get wrong, refused live
+(`panelProblems`). Accepted at the first send: a chart of thefts by district following the view (2 requests), the 5 commonest
+types in view under a line of how many crimes are in view and which type leads, its numbers bound (3), and a panel where a
+district is picked and Run shows its types and arrests (3). In a list of burglaries by district following the view, a fixed
+sentence with the leading district's count was refused, and the model said the count in the chat, the panel unchanged. A
+caption "Records cover January–February 2020" was refused too: once the model said the span in the chat, the panel unchanged;
+once it bound the year from a `min` of Year added to the panel's own query, with no condition added (4 requests): the
+leading district's earliest record, not the layer's, right here only because the layer holds one year. A change
+cannot add a query, which it tried first each time, and a panel following the view holds only results asked within it. A
+placed panel watching nothing is not checked.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
