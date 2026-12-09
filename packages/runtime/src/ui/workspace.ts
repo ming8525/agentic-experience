@@ -79,12 +79,15 @@ export function watchingOf(panel: Pick<Panel<unknown>, "surface" | "shows">, lay
   return mode === "live" && watch ? { on: watch, layers: [...new Set(panel.shows.flatMap((id) => layerOf(id) ?? []))] } : undefined;
 }
 
-/** A panel the user closed, as the model is told it: what was there, not the surface. */
-export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved">;
+/**
+ * A panel the user closed: what was there, and the answer it showed (`from`), whose surface is how it is made again when
+ * it is opened again; never its data.
+ */
+export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved" | "from">;
 
 export interface WorkspaceState<S> {
   readonly panels: readonly Panel<S>[];
-  /** Closed by the user since last placed, latest first. */
+  /** Closed by the user since last placed, latest first: a panel replaced on its key is not kept. */
   readonly closed: readonly ClosedPanel[];
   /** Where the open panels sit around the map, each once; none while only the map is out. */
   readonly layout?: LayoutNode;
@@ -124,6 +127,7 @@ export interface Workspace<S> {
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
   refreshed(key: string, changes: Pick<Panel<S>, "shows" | "note">): void;
+  /** The user's hand closed an open panel: its slot keeps what it showed, to be opened again. */
   close(key: string): void;
   /** Takes panels away that the conversation no longer has, as the app's surfaces changed: not closed by the user. */
   drop(keys: readonly string[]): void;
@@ -263,10 +267,10 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (!panel) return;
       panel.view.dispose();
       if (focused === key) focused = undefined;
-      const { title, shows, saved } = panel;
+      const { title, shows, saved, from } = panel;
       update({
         panels: state.panels.filter((each) => each !== panel),
-        closed: [{ key, title, shows, ...(saved ? { saved } : {}) }, ...state.closed.filter((each) => each.key !== key)],
+        closed: [{ key, title, shows, from, ...(saved ? { saved } : {}) }, ...state.closed.filter((each) => each.key !== key)],
         ...without([key]),
       });
     },

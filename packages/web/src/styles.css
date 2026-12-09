@@ -441,7 +441,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-controller[data-corner$="right"] .workspace-tip { right: 0; }
 .map-controller[data-corner="bottom-center"] .workspace-tip { left: 50%; transform: translateX(-50%); }
 .workspace-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink); }
-.workspace-pane-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-pane-head > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-pane-actions { display: flex; flex: none; }
 /* A pane: an icon rail beside the one panel it shows (`Workspace.tsx`). */
 .workspace-pane { display: flex; height: 100%; }
 /* The workspace's frame around the grid dockview draws (`Workspace.tsx`). */

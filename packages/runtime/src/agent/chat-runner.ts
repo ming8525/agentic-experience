@@ -68,6 +68,11 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
   /** A button in a generated surface: `surfaceId` is the surface it was clicked on, when known. */
   click(name: string, context: Record<string, unknown>, surfaceId?: string): Promise<void>;
+  /**
+   * Shows the panel on `key`: brought forward while open; while the user has it closed, made again with no model, as Run
+   * asks, a turn running or not, and set out where a new panel goes. Why not, in the chat, when it cannot be.
+   */
+  show(key: string): Promise<void>;
   /** The key and title an answer was placed in the workspace with, as it was answered; undefined for one drawn in the chat. */
   placedAs(surfaceId: string): { readonly key: string; readonly title: string } | undefined;
   /** What a surface made for the app starts from, for one of this conversation's answers its author refers to (`surfaceStart`). */
@@ -322,6 +327,22 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     dispose() {
       life.abort();
       panels.dispose();
+    },
+    async show(key) {
+      if (!workspace || life.signal.aborted) return;
+      const { panels: open, closed } = workspace.getState();
+      if (open.some((panel) => panel.key === key)) { workspace.show(key); return; }
+      const slot = closed.find((each) => each.key === key);
+      if (!slot) return;
+      try {
+        const surfaceId = await saved.reopen(slot);
+        // Placed on its key or closed again meanwhile: it is no longer this one's to set out.
+        const now = workspace.getState();
+        if (life.signal.aborted || !now.closed.some((each) => each.key === key && each.from === slot.from)) return;
+        panels.place(surfaceId);
+      } catch (error) {
+        append({ kind: "note", text: `"${slot.title}" could not be opened again: ${error instanceof Error ? error.message : String(error)}` });
+      }
     },
     placedAs: (surfaceId) => {
       const answer = answers.get(surfaceId);

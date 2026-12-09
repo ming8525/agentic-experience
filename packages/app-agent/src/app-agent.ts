@@ -30,11 +30,13 @@ import {
 import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
-import { buildAppSystemPrompt, buildAppTurnMessage, changeablePanels, type AppTurnContext, type PanelSurface, type TurnLayout } from "./app-prompt.js";
+import {
+  buildAppSystemPrompt, buildAppTurnMessage, changeablePanels, closedKeys, type AppTurnContext, type PanelSurface, type TurnLayout, type TurnSurface,
+} from "./app-prompt.js";
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { drawsInputs } from "./surface-inputs.js";
-import { deriveSurface, openSurface, panelProblems } from "./surface-kernel.js";
+import { deriveSurface, openSurface, panelProblems, staleWords } from "./surface-kernel.js";
 import { createSurfaceTurn, type Ask, type SurfaceTurnOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
@@ -98,7 +100,7 @@ const AT_PARAMETER = {
 const PLACE_PARAMETER = {
   type: "object",
   description: "Show the surface in a workspace panel instead of the chat: key and title, and at to choose where. A key already in the"
-    + " workspace is replaced where it is, or moved with at. With saved, give only at.",
+    + " workspace is replaced where it is, or moved with at. With saved or reopen, give only at.",
   properties: {
     at: AT_PARAMETER,
     key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
@@ -152,6 +154,16 @@ const openParameter = (surfaces: readonly SavedSurface[]) => ({
 });
 
 /**
+ * For a conversation's `send_ui` while the page has a workspace: a panel the user closed to open again instead of writing
+ * ui. The same whichever are closed, as `change` is; a key the turn does not list as closed is refused.
+ */
+const REOPEN_PARAMETER = {
+  type: "string",
+  description: "The key of a panel the turn lists as closed by the user, to show it again as it was made instead of writing ui: its data"
+    + " is asked again on the map as it is now, and it goes under its key where a new panel would; place {at} chooses where.",
+};
+
+/**
  * For a conversation's `send_ui` while the page has a workspace: a panel to change instead of drawing anew. The same
  * whichever panels are open, so opening or closing one leaves the cached tools as they were; the turn message lists the
  * panels, and a key that is none of them is refused.
@@ -182,7 +194,10 @@ const CHANGE_PARAMETER = {
   additionalProperties: false,
 };
 
-/** A conversation's `send_ui` parameters: the surface and where it goes, with the app's saved surfaces to open, when it has some, and a panel to change, while there is a workspace. */
+/**
+ * A conversation's `send_ui` parameters: the surface and where it goes, with the app's saved surfaces to open, when it has
+ * some, and a panel to change or one the user closed to open again, while there is a workspace.
+ */
 export function answerSendParameters(sendUi: SendUi, surfaces: readonly SavedSurface[], workspace: boolean): object {
   const base = sendUi.parameters as { properties: Record<string, unknown>; required?: string[] };
   // The app's saved surfaces open by key, with no ui; a change may keep the panel's.
@@ -191,7 +206,7 @@ export function answerSendParameters(sendUi: SendUi, surfaces: readonly SavedSur
       ...base, required: [],
       properties: {
         ...base.properties, place: PLACE_PARAMETER,
-        ...(surfaces.length > 0 ? { saved: openParameter(surfaces) } : {}), ...(workspace ? { change: CHANGE_PARAMETER } : {}),
+        ...(surfaces.length > 0 ? { saved: openParameter(surfaces) } : {}), ...(workspace ? { change: CHANGE_PARAMETER, reopen: REOPEN_PARAMETER } : {}),
       },
     }
     : { ...base, properties: { ...base.properties, place: PLACE_PARAMETER } };
@@ -201,10 +216,11 @@ export function answerSendParameters(sendUi: SendUi, surfaces: readonly SavedSur
 function changeOf(args: unknown, panels: readonly PanelSurface[]): {
   readonly panel: PanelSurface; readonly data?: readonly SurfaceData[]; readonly ui?: string; readonly title?: string;
 } | undefined {
-  const { change, saved, place, ui } = (args as { change?: unknown; saved?: unknown; place?: unknown; ui?: unknown } | null) ?? {};
+  const { change, saved, reopen, place, ui } = (args as { change?: unknown; saved?: unknown; reopen?: unknown; place?: unknown; ui?: unknown } | null) ?? {};
   if (change === undefined || change === null) return undefined;
   if (typeof change !== "object") throw new Error("change is not an object: give change {panel, data?, title?}");
   if (saved !== undefined) throw new Error("give either change, to change a panel, or saved, to show one of the app's saved surfaces, not both");
+  if (reopen !== undefined) throw new Error("give either change, to change an open panel, or reopen, to open a closed one again, not both");
   if (place !== undefined) throw new Error("a change stays on its panel's key: give place only to draw a new surface");
   const { panel: key, data, title } = change as { panel?: unknown; data?: unknown; title?: unknown };
   const panel = panels.find((each) => each.key === key);
@@ -222,19 +238,49 @@ function changeOf(args: unknown, panels: readonly PanelSurface[]): {
   };
 }
 
+/** What a refusal of `saved` or `reopen` says of the other, which a key named in the wrong one may be meant for. */
+const otherOpening = {
+  saved: (told: readonly TurnSurface[]) => closedKeys(told).length > 0
+    ? `; a panel the user closed opens again with reopen: ${closedKeys(told).map((key) => `"${key}"`).join(", ")}` : "",
+  reopen: (surfaces: readonly SavedSurface[]) => surfaces.length > 0
+    ? `; the app's saved surfaces open with saved: ${surfaces.map((each) => `"${each.key}"`).join(", ")}` : "",
+};
+
 /** The app's saved surface a call opens, if it names one; throws what to fix when it names none of them, or writes ui too. */
-function openedOf(args: unknown, surfaces: readonly SavedSurface[]): SavedSurface | undefined {
-  const { saved: key, ui } = (args as { saved?: unknown; ui?: unknown } | null) ?? {};
+function openedOf(args: unknown, surfaces: readonly SavedSurface[], told: readonly TurnSurface[]): SavedSurface | undefined {
+  const { saved: key, reopen, ui } = (args as { saved?: unknown; reopen?: unknown; ui?: unknown } | null) ?? {};
   if (key === undefined || key === null) return undefined;
+  if (reopen !== undefined) throw new Error("give either saved, to show one of the app's saved surfaces, or reopen, to open a closed panel again, not both");
   const surface = surfaces.find((each) => each.key === key);
   if (!surface) {
-    throw new Error(`saved ${JSON.stringify(key)} is not one of the app's saved surfaces: ${surfaces.map((each) => `"${each.key}"`).join(", ") || "it has none"}`);
+    throw new Error(`saved ${JSON.stringify(key)} is not one of the app's saved surfaces: ${surfaces.map((each) => `"${each.key}"`).join(", ") || "it has none"}`
+      + otherOpening.saved(told));
   }
   if (ui !== undefined) {
     throw new Error("give either ui, to draw a surface, or saved, to show one of the app's saved surfaces as its author made it, not both."
       + " To show it differently, draw it and place it on its key.");
   }
   return surface;
+}
+
+/**
+ * The closed panel a call opens again, if it names one: its key, and what its slot holds; throws what to fix when it names
+ * no panel the turn was told is closed, or writes ui too.
+ */
+function reopenOf(args: unknown, told: readonly TurnSurface[], surfaces: readonly SavedSurface[]): TurnSurface | undefined {
+  const { reopen: key, ui } = (args as { reopen?: unknown; ui?: unknown } | null) ?? {};
+  if (key === undefined || key === null) return undefined;
+  const closed = told.find((each) => each.key === key && each.slot && !each.slot.open);
+  if (!closed) {
+    const keys = closedKeys(told);
+    throw new Error(`reopen ${JSON.stringify(key)} is not a panel the user closed: ${keys.map((each) => `"${each}"`).join(", ") || "none is"}`
+      + otherOpening.reopen(surfaces));
+  }
+  if (ui !== undefined) {
+    throw new Error("give either ui, to draw a surface, or reopen, to open a closed panel again as it was made, not both."
+      + " To show it differently, draw it and place it on its key.");
+  }
+  return closed;
 }
 
 /** Where a call asks the panel on `key` to go, checked against the arrangement now; throws what to fix. */
@@ -307,8 +353,9 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
     systemPrompt,
     async generate(turn, signal) {
       const surfaces = turn.saved ?? [];
-      // Only while the page has a workspace to show the change in.
-      const panels = turn.workspace !== undefined ? changeablePanels(turn.surfaces ?? []) : [];
+      // Only while the page has a workspace to show the change, or a panel opened again, in.
+      const told = turn.workspace !== undefined ? turn.surfaces ?? [] : [];
+      const panels = changeablePanels(told);
       // Words and choices stay in the chat, and so does everything while the page has no workspace.
       const placed = (place: Placement | undefined, messages: readonly AgentToRendererMessage[]) => {
         if (place && turn.workspace !== undefined && (boundResults(messages).length > 0 || bindsLayerRows(messages))) return { place };
@@ -360,6 +407,29 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
       }
 
       /**
+       * A panel the user closed, opened again with no ui written: from the app's definition when it drew a saved surface,
+       * else made anew from its own surface, its data asked again on the map as it is now, under its key.
+       */
+      async function reopenedClosed({ key, slot }: TurnSurface, args: unknown) {
+        const saved = slot!.drawsSaved ? surfaces.find((each) => each.key === key) : undefined;
+        if (saved) return await reopened(saved, args);
+        const made = slot!.made;
+        if (!made) {
+          throw new Error(`the panel "${key}" cannot be made again: ${slot!.drawsSaved ? "the app no longer has its saved surface" : "what it showed was not all asked by queries"}.`
+            + " Draw it anew and place it on its key");
+        }
+        const at = atOf(args, key, turn.layout);
+        const drawn = await openSurface(made.surface, { session, sendUi, surfaceId: turn.surfaceId }).catch((error: unknown) => {
+          throw new Error(`the panel "${key}" could not be made again: ${error instanceof Error ? error.message : String(error)}`);
+        });
+        // Placed with nothing to ask it again, its words were never held to the map as it is now.
+        const stale = staleWords(drawn, slot!.title, session);
+        if (stale) throw new Error(`the panel "${key}" cannot be opened again as it was made: ${stale}, so asked again on the map as it is now they would be wrong. Draw it anew and place it on its key`);
+        const place = { key, title: slot!.title, ...(made.surface.watch ? { watch: made.surface.watch } : {}), ...at };
+        return { messages: drawn.messages, ui: drawn.ui, ...placed(place, drawn.messages) };
+      }
+
+      /**
        * A panel's surface changed: the queries the change names asked as the model's own calls (`ask`), the others kept
        * or asked again by the kernel, the Express through every check; a new answer on the panel's key.
        */
@@ -385,7 +455,9 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         accept: async (args, ask) => {
           const change = typeof args === "string" ? undefined : changeOf(args, panels);
           if (change) return await changed(change, ask);
-          const opened = typeof args === "string" ? undefined : openedOf(args, surfaces);
+          const closed = typeof args === "string" ? undefined : reopenOf(args, told, surfaces);
+          if (closed) return await reopenedClosed(closed, args);
+          const opened = typeof args === "string" ? undefined : openedOf(args, surfaces, told);
           return opened ? await reopened(opened, args) : await answered(args);
         },
         acceptedReply: (made) => made.changed ? `Panel "${made.changed.key}" changed and shown.` : "Surface accepted and shown.",

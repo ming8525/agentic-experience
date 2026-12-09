@@ -13,7 +13,9 @@
  * once there is room. In the builder's Design view, what the author's hand
  * arranged is also the app's layout (`arranged`).
  * The map has no tab, so it cannot be closed or stacked behind a panel; panels
- * may only be split off its edges.
+ * may only be split off its edges. Every panel closes by the user's hand: by its tab's close in a tab group, by the
+ * close in its header in a dock or a launcher. The workspace keeps what it showed, to be opened again
+ * (`ui/workspace.ts`).
  *
  * Two containers arrange panels without tabs. A pane, a dock to the author, is a group whose panels
  * share its area, one always shown: dockview draws it with no tabs, and each of
@@ -50,6 +52,8 @@ interface Slots {
   readonly workspace: Workspace<unknown>;
   readonly renderPanel: (view: unknown) => ReactNode;
   readonly folds: Folds;
+  /** The user's hand closes an open panel, wherever it sits. */
+  readonly close: (key: string) => void;
 }
 
 /** A pane collapsed to its rail: the extent it had along its split, a row or a column, and its least and most there. */
@@ -177,7 +181,7 @@ function paneOf(layout: LayoutNode | undefined, key: string): LayoutTabs | undef
 }
 
 function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly key: string }>) {
-  const { workspace, folds } = useContext(SlotsContext)!;
+  const { workspace, folds, close } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const folded = useSyncExternalStore(folds.subscribe, folds.get);
   const rail = useRef<HTMLElement>(null);
@@ -199,8 +203,7 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
   }), [workspace, folds, id, params.key]);
   if (!panel) return null;
   if (!pane || !id) return <PanelBody panel={panel} />;
-  // Drawn only while it is the one shown, so the rail marks it; a click shows another. Like a controller, a pane only
-  // arranges: it has no close.
+  // Drawn only while it is the one shown, so the rail marks it; a click shows another. Its header closes the one shown.
   const members = pane.tabs.flatMap((key) => state.panels.find((each) => each.key === key) ?? []);
   const icons = distinctIcons(members.map((member) => member.icon));
   const fold = folded.get(id);
@@ -247,7 +250,10 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
     <section className="workspace-pane-body" aria-label={panel.title} style={fold ? { display: "none" } : undefined}>
       <header className="workspace-pane-head">
         <span>{panel.title}</span>
-        <IconButton label="Collapse the dock" onClick={() => byHand(true)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
+        <span className="workspace-pane-actions">
+          <IconButton label="Collapse the dock" onClick={() => byHand(true)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
+          <IconButton label={`Close ${panel.title}`} onClick={() => close(panel.key)}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
+        </span>
       </header>
       <PanelBody panel={panel} />
     </section>
@@ -256,7 +262,7 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
 
 /** The controllers on the map: each a row of icons on its corner, one panel open over the map at a time. */
 function Controllers() {
-  const { workspace } = useContext(SlotsContext)!;
+  const { workspace, close } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
   const [open, setOpen] = useState<string>();
   const controllers = controllersOf(state.layout);
@@ -281,7 +287,10 @@ function Controllers() {
           ? <section className="map-controller-panel" aria-label={shown.title}>
             <header className="workspace-pane-head">
               <span>{shown.title}</span>
-              <IconButton label={`Fold ${shown.title}`} onClick={() => setOpen(undefined)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
+              <span className="workspace-pane-actions">
+                <IconButton label={`Fold ${shown.title}`} onClick={() => setOpen(undefined)}><Glyph16 path={CONTAINER_ICON_PATHS.fold} /></IconButton>
+                <IconButton label={`Close ${shown.title}`} onClick={() => { setOpen(undefined); close(shown.key); }}><Glyph16 path={CONTAINER_ICON_PATHS.close} /></IconButton>
+              </span>
             </header>
             <PanelBody panel={shown} fill={false} />
           </section>
@@ -293,9 +302,9 @@ function Controllers() {
 
 const COMPONENTS = { map: MapPanel, answer: AnswerPanel };
 
-/** A tab to show and drag a panel by, never to close it: no panel is closed by hand, wherever it sits. */
+/** A tab of a plain tab group, to show, drag and close a panel by; a dock has none, and the map's group no header. */
 function Tab(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} hideClose />;
+  return <DockviewDefaultTab {...props} />;
 }
 
 /**
@@ -529,8 +538,17 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
     };
   }, [api, folds]);
 
+  // A panel dockview draws is closed through it, which tells the workspace and reads the layout back; a launcher's, here.
+  const close = (key: string) => {
+    const drawn = api?.getPanel(key);
+    if (drawn) { drawn.api.close(); return; }
+    const { workspace: room, arranged: watching } = current.current;
+    room.close(key);
+    watching?.onChange(normalLayout(watching.layout, (each) => each !== key));
+  };
+
   return (
-    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, folds }}>
+    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, folds, close }}>
       <div className="workspace-frame"><div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}

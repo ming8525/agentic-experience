@@ -9,17 +9,21 @@
  * does one the user closed and asks for again. Each is opened by the kernel
  * (`openSurface`). An answer set out on a saved surface's key is that panel's
  * latest, as on any other key.
+ *
+ * A panel the user closed opens again here too, with no model (`reopen`):
+ * from the app's definition when it drew a saved surface, else from the
+ * surface of the answer it showed, its data asked again on the map as it is.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { ChatEntry, Transcript } from "@agentic-workspace/chat/transcript.js";
-import type { LayoutNode, SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import type { LayoutNode, SavedSurface, Surface } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
-import type { Workspace } from "../ui/workspace.js";
-import type { ConversationSurface, SurfacePanels, SurfaceRenderer } from "./surface-panels.js";
+import { capturePanel, captureSurface, openSurface, staleWords } from "@agentic-workspace/app-agent/surface-kernel.js";
+import type { ClosedPanel, Workspace } from "../ui/workspace.js";
+import { showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
 
 /** An app's saved surfaces, where the ones it opens with go, and what they are compiled and checked by. */
 export interface AppSurfaces {
@@ -36,29 +40,46 @@ export interface SurfaceFailure {
   readonly reason: string;
 }
 
+interface MakeOptions {
+  readonly session: MapSession; readonly sendUi: SendUi; readonly answers: Map<string, ConversationSurface>; next(): string;
+}
+
+/**
+ * A surface made again as an answer under `as`, with no model, under the surface id `next` gives: through the session's
+ * and `send_ui`'s checks, as a turn's are, and, with `wordsHold`, its words held to its queries (`staleWords`). Throws
+ * why, when it no longer holds.
+ */
+async function makeSurface(
+  surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon">, { session, sendUi, answers, next }: MakeOptions,
+  { wordsHold = false } = {},
+): Promise<string> {
+  const surfaceId = next();
+  const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId });
+  const stale = wordsHold ? staleWords(surfaceMade, as.title, session) : undefined;
+  if (stale) throw new Error(`${stale}, so asked again on the map as it is now they would be wrong`);
+  const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
+  // The live surface it draws, as the session holds the results it was just made with.
+  const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
+  if ("problems" in held) throw new Error(held.problems.join("; "));
+  answers.set(surfaceId, { ...held, messages: withResults(surfaceMade.messages, results, session.layersData()), ...as });
+  return surfaceId;
+}
+
+/** What an answer made from saved surface `surface` is called and drawn as. */
+const savedAs = (surface: SavedSurface): Pick<ConversationSurface, "key" | "title" | "saved" | "icon"> => ({
+  key: surface.key, title: surface.title, saved: surface.key, ...(surface.icon ? { icon: surface.icon } : {}),
+});
+
 /**
  * Each surface made again as an answer, with no model, under the surface id `next` gives, in order: through the
  * session's and `send_ui`'s checks, as a turn's are. Why not, for each that no longer holds.
  */
-export async function makeSurfaces(list: readonly SavedSurface[], options: {
-  readonly session: MapSession; readonly sendUi: SendUi; readonly answers: Map<string, ConversationSurface>; next(): string;
-}): Promise<{ readonly made: string[]; readonly failed: SurfaceFailure[] }> {
-  const { session, sendUi, answers } = options;
+export async function makeSurfaces(list: readonly SavedSurface[], options: MakeOptions): Promise<{ readonly made: string[]; readonly failed: SurfaceFailure[] }> {
   const made: string[] = [];
   const failed: SurfaceFailure[] = [];
   for (const surface of list) {
-    const surfaceId = options.next();
     try {
-      const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId });
-      const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
-      // The live surface it draws, as the session holds the results it was just made with.
-      const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
-      if ("problems" in held) throw new Error(held.problems.join("; "));
-      const messages = withResults(surfaceMade.messages, results, session.layersData());
-      answers.set(surfaceId, {
-        ...held, messages, title: surface.title, key: surface.key, saved: surface.key, ...(surface.icon ? { icon: surface.icon } : {}),
-      });
-      made.push(surfaceId);
+      made.push(await makeSurface(surface, savedAs(surface), options));
     } catch (error) {
       failed.push({ key: surface.key, title: surface.title, reason: error instanceof Error ? error.message : String(error) });
     }
@@ -74,6 +95,11 @@ export interface SavedSurfaces {
   savedOf(key: string): SavedSurface | undefined;
   /** The surfaces the app opened with that did not open, and why. */
   failed(): readonly SurfaceFailure[];
+  /**
+   * A panel the user closed, made again as an answer with no model, to set out on its key: the answer's surface id. Throws
+   * why it cannot be.
+   */
+  reopen(closed: ClosedPanel): Promise<string>;
 }
 
 export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
@@ -139,5 +165,20 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     list: () => saved?.surfaces ?? [],
     savedOf,
     failed: () => failed,
+    async reopen(closed) {
+      if (!saved) throw new Error("this conversation has nothing to check a surface with");
+      const make = { session, sendUi: saved.sendUi, answers, next: () => `surface-${++opened}` };
+      // One that drew a saved surface is the app's, made from its definition.
+      if (closed.saved !== undefined) {
+        const surface = savedOf(closed.saved);
+        if (!surface) throw new Error("the app no longer has its saved surface");
+        return await makeSurface(surface, savedAs(surface), make);
+      }
+      const answer = answers.get(closed.from);
+      const held = answer && capturePanel(answer, showsOf(answer), closed.shows, session);
+      if (!held || "problems" in held) throw new Error(held && "problems" in held ? held.problems.join("; ") : "what it showed is no longer held");
+      // Placed with nothing to ask it again, its words were never held to the map as it is now.
+      return await makeSurface(held.surface, { key: closed.key, title: closed.title, ...(answer.icon ? { icon: answer.icon } : {}) }, make, { wordsHold: true });
+    },
   };
 }

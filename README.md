@@ -641,6 +641,13 @@ district leads in that list?" was answered by a query on r7, the result the line
 137–326 characters of Host lines and 236–293 of columns, of 9.9–11.3k. One first send of the list was refused, its reason not
 captured; asked again in a fresh conversation, it went through at the first send.
 
+(12-09, Chicago Crime, `feat/close-reopen`) A panel closed by hand opens again as it was made. The model opened the app's
+saved chart for "cases per type" (`saved`); closed by its tab, "bring that chart back, please" was `reopen` on its key,
+made from the app's definition (1 request, 9.3 s). A line chart of arrests per year the model drew and placed, closed by
+its tab, came back the same way on "bring the arrests chart back" (`reopen`, 1 request, 11.1 s), its query asked again
+(r9 then r10). Closed again, the chat's note opened it with no model in 0.8 s. The next turn's history carried a Host line
+for each, and the model did not echo them.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no
