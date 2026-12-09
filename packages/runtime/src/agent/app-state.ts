@@ -28,7 +28,7 @@ export interface AppState {
     /** The answers the chat shows, by surface id, in order. */
     readonly shown: readonly string[];
   };
-  /** The workspace, while the page has room for it; a page without, whatever it holds, tells none. */
+  /** The workspace, where there is one; a page always has one, a headless conversation none. */
   readonly workspace?: WorkspaceState<unknown>;
 }
 

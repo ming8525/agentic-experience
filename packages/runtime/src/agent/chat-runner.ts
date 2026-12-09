@@ -17,7 +17,7 @@
  * trip would only make a map that responds in seconds instead of at once.
  *
  * An answer may also be set out in the workspace, where the model asked for a
- * panel and the page has room (`surface-panels.ts`): it is shown there alone, the
+ * panel (`surface-panels.ts`): it is shown there alone, the
  * chat keeping its words and saying it was placed, and never comes back to the
  * chat, replaced or closed. An app opens with the
  * surfaces its layout names; the others are on demand (`saved-surfaces.ts`).
@@ -56,10 +56,8 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
   readonly opening?: OpeningSurface;
-  /** Where answers may be set out beside the map. */
+  /** Where answers may be set out beside the map; without one, as headless, every answer is in the chat. */
   readonly workspace?: Workspace<S>;
-  /** Whether the page has room for the workspace now; asked each turn. */
-  canPlace?(): boolean;
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
 }
@@ -70,8 +68,8 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
   /** A button in a generated surface: `surfaceId` is the surface it was clicked on, when known. */
   click(name: string, context: Record<string, unknown>, surfaceId?: string): Promise<void>;
-  /** The title an answer was placed in the workspace with, as it was answered; undefined for one drawn in the chat. */
-  placedAs(surfaceId: string): string | undefined;
+  /** The key and title an answer was placed in the workspace with, as it was answered; undefined for one drawn in the chat. */
+  placedAs(surfaceId: string): { readonly key: string; readonly title: string } | undefined;
   /** What a surface made for the app starts from, for one of this conversation's answers its author refers to (`surfaceStart`). */
   startOf(example: AnswerExample): SurfaceStart | undefined;
   /**
@@ -96,7 +94,6 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   /** What each answer's surface was given, so it can be drawn again in a panel. */
   const answers = new Map<string, ConversationSurface>();
   const { workspace } = options;
-  const canPlace = () => !!workspace && (options.canPlace?.() ?? true);
   const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** The conversation's life: ended, a turn running is abandoned at once. */
   const life = new AbortController();
@@ -114,7 +111,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   }
   // Set out after the opening, which is the conversation's first answer.
   const saved = createSavedSurfaces({
-    session, workspace, canPlace, answers, panels, transcript, createSurface: () => options.createSurface(),
+    session, workspace, answers, panels, transcript, createSurface: () => options.createSurface(),
     ...(options.saved ? { saved: options.saved } : {}),
   });
 
@@ -139,7 +136,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     return {
       saved: saved.list(), failed: saved.failed(), session,
       chat: { answers, shown: transcript.getState().entries.flatMap((entry) => entry.kind === "assistant" && entry.surface ? [entry.surface.id] : []) },
-      ...(workspace && canPlace() ? { workspace: workspace.getState() } : {}),
+      ...(workspace ? { workspace: workspace.getState() } : {}),
     };
   }
 
@@ -208,9 +205,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       }, life.signal));
       let surface: { id: string; view: S } | undefined;
       let startsFrom: SurfaceStart | undefined;
-      // The page may have narrowed while the turn ran. A saved surface opened then stays in the chat, and a page wide again
-      // tells it as not opened, by the slots: opening it again sets it out, as the user would want.
-      const placed = outcome.place && canPlace() ? outcome.place : undefined;
+      const placed = outcome.place;
       const opened = outcome.opened !== undefined ? saved.savedOf(outcome.opened) : undefined;
       if (outcome.surface.length > 0) {
         const messages = withResults(outcome.surface, outcome.results, session.layersData());
@@ -312,7 +307,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     },
     placedAs: (surfaceId) => {
       const answer = answers.get(surfaceId);
-      return answer?.placed ? answer.title : undefined;
+      return answer?.placed ? { key: answer.key, title: answer.title } : undefined;
     },
   };
 }

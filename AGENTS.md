@@ -100,8 +100,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   selection, checked while its row's feature is selected, whoever selected it, a click adding the feature or taking it out
   (`selectFeatures`); over the map's layers it is what the map draws, checked while the layer is shown, whoever showed it, a
   click showing or hiding it (`setLayerVisibility`); either with no model. It stands only in a workspace panel, as a chat
-  answer never changes, and one the chat draws anyway (a saved surface on a narrow page, one placed as the page narrowed)
-  has no box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
+  answer never changes, and one the chat draws anyway (a saved surface opened with no workspace, as headless) has no
+  box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
   `e2e/tests/conversation.spec.ts`).
 - Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
   put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
@@ -128,7 +128,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   `watch` takes `"layerFilter"`, `"view"` and `"selection"`, in a turn's `place.watch` as in a saved surface
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
 - A chat answer never changes and keeps its own surface and data model. An answer placed is in the workspace alone and
-  never back in the chat, replaced or closed: the chat keeps its words and says once that it was placed. Nothing sets a chat
+  never back in the chat, replaced or closed: the chat keeps its words and says once that it was placed, a note that shows its panel. Nothing sets a chat
   answer out. A panel draws its own surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
@@ -141,6 +141,9 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 ### The workspace
 
+- Every page has one, whatever its width: each turn is told it and what the model places is placed. Narrower than 1024px
+  (the app's own width), the chat is a drawer over it, open as the app starts, that a placed answer's note closes as it
+  shows the panel; never in Design (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 - Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
   it. Each turn is told it, and which panels the user's hand put where they are, until the model moves them
   (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).

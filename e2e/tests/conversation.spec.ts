@@ -31,10 +31,7 @@ async function ask(page: Page, text: string): Promise<void> {
   await page.getByRole("button", { name: "Send" }).click();
 }
 
-/**
- * Asks `text` with the page made too narrow for the workspace as the model's first reply is on its way: the turn was told
- * a workspace, so a surface the model places is accepted, and with no room for it then, it is drawn in the chat.
- */
+/** Asks `text` with the page narrowed, to where the chat is a drawer over the workspace, as the model's first reply is on its way. */
 async function askNarrowing(page: Page, text: string): Promise<void> {
   let narrowed = false;
   await page.route("**/responses", async (route) => {
@@ -654,7 +651,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, a click on the map moves it, and drawn in the chat it has no box", async ({ page }) => {
+test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, a click on the map moves it; placed as the page narrows, it is a panel still, the chat's note showing it", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen; it is selected.
@@ -668,10 +665,10 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
           place: { key: "cases", title: "Cases" },
         },
       },
-      // The same, placed as the page narrows: it stays in the chat.
+      // The same, placed as the page narrows.
       {
         call: "send_ui",
-        args: { ui: "item = ListItem(leading=Check(), title=$Case_Numbe)\nroot = List(_template($/results/r1/rows, item))", say: "The cases, here.", place: { key: "cases", title: "Cases" } },
+        args: { ui: "item = ListItem(leading=Check(), title=$Case_Numbe)\nroot = List(_template($/results/r1/rows, item))", say: "The cases, here.", place: { key: "here", title: "Cases here" } },
       },
     ],
   });
@@ -698,13 +695,22 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   await expect.poll(checked).toEqual([false, true, false, false, false, false]);
   expect(stubs.modelRequests, "no click is a turn").toHaveLength(3);
 
-  // Drawn in the chat, where the selection is not followed, the answer has no box that could not show its click.
+  // Placed as the page narrows, it is a panel still, and the chat a drawer over the workspace, which keeps the whole width.
   await askNarrowing(page, "Show them here.");
   const here = page.locator(".chat-assistant", { hasText: "The cases, here." });
-  await expect(here.getByText("HY288269")).toBeVisible();
-  await expect(here.getByRole("checkbox")).toHaveCount(0);
-  await expect(here.locator(".chat-placed")).toHaveCount(0);
+  await expect(here.getByText("HY288269")).toHaveCount(0);
+  await expect(page.locator('.workspace-panel[data-panel="here"]').getByRole("checkbox")).toHaveCount(6);
+  const chat = page.getByRole("complementary", { name: "The app's chat" });
+  expect((await page.locator(".workspace").boundingBox())!.width).toBe(800);
+  expect((await chat.boundingBox())!.x).toBe(800 - 440);
+  // Its note shows the panel, the drawer giving way to it.
+  await here.locator(".chat-placed").click();
+  await expect(chat).toBeHidden();
+  const shownAt = (await page.locator('.workspace-panel[data-panel="here"]').boundingBox())!;
+  const atPanel = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".workspace-panel")?.getAttribute("data-panel"), { x: shownAt.x + shownAt.width / 2, y: shownAt.y + 20 });
+  expect(atPanel).toBe("here");
   // The panel's answer, placed, is said to be so, and is not drawn in the chat.
+  await page.getByRole("button", { name: "Open the app's chat" }).click();
   const first = page.locator(".chat-assistant", { hasText: "The cases." }).first();
   await expect(first.locator(".chat-placed")).toHaveText("Placed in the workspace: Cases");
   await expect(first.getByText("HY288269")).toHaveCount(0);
@@ -789,7 +795,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing, and drawn in the chat neither is; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
+test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing; folded in a launcher, the chat's note opens it; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
     'go = Run(label="Show cases")',
@@ -801,8 +807,8 @@ test("a panel's Choice and Run ask its query again within the group the user cho
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the chosen type", base: "r1/chosen", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
-      // The same, placed as the page narrows: it stays in the chat.
-      { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type here.", place: { key: "cases", title: "Cases by type" } } },
+      // The same, in a launcher.
+      { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type here.", place: { key: "pick", title: "Pick a type", at: { controller: "top-right" } } } },
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true, distance: 1, units: "kilometers" }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       {
         call: "send_ui",
@@ -838,15 +844,16 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   expect(stubs.modelRequests, "no press is a turn").toHaveLength(3);
 
-  // Drawn in the chat, which never changes, the answer has neither a choice nor a Run that could not ask again.
-  const wide = page.viewportSize()!;
-  await askNarrowing(page, "Let me pick one here.");
-  const here = page.locator(".chat-assistant", { hasText: "Pick a type here." });
-  await expect(here.getByText("HY288269")).toBeVisible();
-  await expect(here.getByRole("combobox")).toHaveCount(0);
-  await expect(here.getByRole("button", { name: "Show cases" })).toHaveCount(0);
-  await expect(page.locator(".chat-assistant", { hasText: "Pick a type, then show its cases." }).locator(".chat-placed")).toHaveText("Placed in the workspace: Cases by type");
-  await page.setViewportSize(wide);
+  // In a launcher, folded by hand, the chat's note opens it again, the chat staying where it is beside the workspace.
+  await ask(page, "Let me pick one here.");
+  const launched = page.getByRole("region", { name: "Pick a type" });
+  await expect(launched.getByRole("combobox", { name: "Type" })).toBeVisible();
+  await page.getByRole("button", { name: "Fold Pick a type" }).click();
+  await expect(launched).toHaveCount(0);
+  await page.locator(".chat-assistant", { hasText: "Pick a type here." }).locator(".chat-placed").click();
+  await expect(launched.getByRole("combobox", { name: "Type" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "The app's chat" })).toBeVisible();
+  await page.getByRole("button", { name: "Fold Pick a type" }).click();
 
   // A shape drawn by hand: Draw starts it, a drag on the map draws it, and Run asks within it, without the model.
   await ask(page, "Let me draw an area and see the cases in it.");

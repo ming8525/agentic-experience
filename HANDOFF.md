@@ -172,7 +172,7 @@ Parked (the plan before 12-01):
   Open: a closed panel cannot be changed, and saving a changed panel as a widget.
 - Whether a search by words finds the field: watch outlined layers for a wrong field picked. Embeddings (Experience
   Builder's way) behind the same search only if it does not.
-- Docks and launchers: the narrow-screen fallback, and arranging them by hand in Design.
+- Docks and launchers: arranging them by hand in Design. A phone layout (map and panels stacked rather than squeezed side by side).
 - Later candidates: apps as Portal items; streaming.
 
 ## Live runs

@@ -75,7 +75,7 @@ Clicking a button in a surface:
   These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, what "these" refers to).
 - `ask`: sent as the user's next message, a reply to the answer it was clicked in (`replyIn`), as Quote this answer sends one: the turn is told
   that answer and its handles, and "these" are its. A panel is quoted by its title, with the words of the answer it shows and the results it
-  shows now; an answer in the chat by its own quote, or by its title where it has none (a saved surface opened there on a narrow page). A
+  shows now; an answer in the chat by its own quote, or by its title where it has none (a saved surface opened there with no workspace, as headless). A
   surface no answer draws, as the opening's starters, asks with no reply.
 - Any other action name is refused when the model submits the surface.
 
@@ -118,7 +118,11 @@ out of the workspace. A fold is only how the layout is drawn (`WorkspaceState.dr
 and in Design the app card names the surfaces shown as tabs only there. A click that only shows another tab of a folded group changes nothing; a drag is the
 hand's, and what it leaves, folds included, is the layout. A panel is a size container its surface fits: rows wrap, and the panel's one chart or table takes the
 height left beside the rest (`data-fill-height`, `a2ui/fill.ts`), a table scrolling under its header, unless the chart's component or spec gives a
-height; every chart refits its width when its container changes size, a sash drag included. A narrow page has no workspace: every surface stays in the chat.
+height; every chart refits its width when its container changes size, a sash drag included. Every page has a workspace: narrower than 1024px, by a
+container query on the app's own width (the builder's preview narrows it), the chat is a drawer over the workspace's right instead of a column,
+and the workspace keeps the whole width; never in Design, which has no chat. The workspace frame is its own stacking context, so dockview's sashes
+stay under the drawer and the tab that opens it. A placed answer's note in the chat is a button showing its panel (`workspace.show`: a dock
+unfolded, a launcher opened), closing the drawer when it is one.
 
 Two containers only arrange, so a surface stays data and Express. To the author and every model they are a dock and a launcher; the code
 and the saved format call them a pane and a controller. A pane (`{tabs, pane: {shown, collapsed?}}`) is a tab group drawn with no tabs: dockview draws its group
@@ -181,8 +185,8 @@ Each turn reads the app and the conversation once (`AppState`, `runtime/agent/ap
 key once (`turnSurfaces`, a `TurnSurface` each, which `app-prompt.ts` only formats). A key is a slot: open as a panel or closed by the user, it
 shows what was last placed on it, and placing on it replaces that, so no earlier instance is told; an open panel's data and ui follow it, for a
 change. A saved surface is the app's definition, always told by key with its title and purpose, and how it stands is read from the slots alone:
-a panel, closed by the user, did not open with the app, or not opened; on a page with no room for the workspace, where it opens only in the
-chat, in the chat. Closed panels of the conversation's own are told to a bound, the earlier ones counted; a saved surface's key always is.
+a panel, closed by the user, did not open with the app, or not opened; with no workspace, as headless, where it opens only in the chat, in the
+chat. Closed panels of the conversation's own are told to a bound, the earlier ones counted; a saved surface's key always is.
 Each turn is also told that opening one that answers is preferred to drawing its own, a preference and not a rule;
 `send_ui` takes `saved: key` instead of `ui`, and the agent makes it again inside the turn (one that no longer holds is refused to the model, which can
 answer otherwise) and puts it under its key. A surface the model draws and places on a saved surface's key is that panel's latest, as on any key: the key's entry in the
@@ -235,8 +239,8 @@ selection held before. A query asked again by the Host (a panel's refresh, a sav
 A row's checkbox (`Check()`, `a2ui/src/check.ts`) is that selection a row at a time: the model places it in a List template over a feature result's rows,
 and once the surface is accepted the Host gives it the same `selected` binding and its clicks, `selectFeatures` adding or removing the row's feature
 (`app-agent/src/row-check.ts`, through `send_ui`'s `complete`, which also gives a Filter its clicks). It is refused in an answer that stays in the chat,
-which never changes and so could not show a click; where the chat draws one anyway (a saved surface opened there on a narrow page, one placed as
-the page narrowed during the turn), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
+which never changes and so could not show a click; where the chat draws one anyway (a saved surface opened there with no workspace, as
+headless), the selection is not given to it, and it draws no box. A2UI's own CheckBox writes its value into the data model, which is the Host's, so it is not in the catalog.
 The Filter control (Experience Builder's Filter widget, but with options from the data): its options must be the rows of a statistics result, plus "All". What a click does is put in by the Host when the surface is accepted
 (`setLayerFilter` by the row's ref; "All" is `clearLayerFilter`), never written by the model. The current choice is the option whose row condition the layer's filter equals exactly
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it, shown only in a panel: in the chat, which never changes, the Host

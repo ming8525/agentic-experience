@@ -600,17 +600,9 @@ the saved chart by key, in one request; "In the crimes by type chart, show only 
 request, its key then told as the conversation's own panel on the saved surface's key. With "Thefts by police district"
 closed (through dockview's `removePanel`, as no panel has a close button yet), "How many crimes were recorded in total?" was
 answered with one query and nothing reopened, the closed key told with its purpose. Asked for it again, and for "the app's
-original crimes by type chart", each opened by key in one request, replacing nothing else. On a page too narrow for the
-workspace the saved surfaces were told as in the chat (two) or not opened (three); asked which district has the most
-thefts, the model queried and answered in words rather than opening the saved theft chart. The turn message, formatted
+original crimes by type chart", each opened by key in one request, replacing nothing else. The turn message, formatted
 both ways from the same turn's state: 10,107 → 9,618, 10,357 → 9,868, 9,789 → 9,399, 9,919 → 9,529 and 11,063 → 10,637
-characters on the wide page (−390 to −489), 4,870 → 5,073 on the narrow one (+203).
-
-(12-08, Chicago Crime, three conversations, `develop` at `30ffcd9`) The theft chart's miss above, asked again: on a page
-too narrow for the workspace (700 px), each a fresh conversation, "Which district has the most thefts?" opened the saved
-theft chart by key all three times, twice in one request, once after a query of its own; the chart was told in the chat
-with the same purpose as in the miss. The miss came late in a long conversation, after the page narrowed, with three other
-saved surfaces told not opened; that state was not repeated. Read as noise; the guidance is unchanged.
+characters on the wide page (−390 to −489).
 
 (12-08, Chicago Crime, one conversation, `fix/row-columns`) Every answer read under the names its query asked by
 (`rowsAsAsked`), nothing refused: the five saved surfaces opened with their values; a chart of crimes by location
@@ -632,6 +624,14 @@ once it bound the year from a `min` of Year added to the panel's own query, with
 leading district's earliest record, not the layer's, right here only because the layer holds one year. A change
 cannot add a query, which it tried first each time, and a panel following the view holds only results asked within it. A
 placed panel watching nothing is not checked.
+
+(12-09, Chicago Crime, `fix/narrow-workspace`) A narrow page has the workspace. At 900 px and at 420 px the app opened its
+five saved surfaces as panels, the chat a drawer over them (440 px, then the whole width). A list of thefts, then burglaries,
+by district in view was placed in 2 and 4 requests, each turn told the panels and their arrangement. The chat's note closed
+the drawer and brought the panel forward, as the shown tab of its group at 420 px, where the panels are squeezed to 185 px
+wide. The thefts panel followed a pan. Narrowed from 1280 to 900 px as the first request went out, a list of robberies by
+district in view was placed (3 requests), and the next turn changed it to burglaries with `change` (2). In the builder at a
+1280 px window, Design's 900 px preview drew no chat or drawer, its notes in the app card; Live drew the chat as a column.
 
 ## Dependencies
 
