@@ -648,6 +648,25 @@ its tab, came back the same way on "bring the arrests chart back" (`reopen`, 1 r
 (r9 then r10). Closed again, the chat's note opened it with no model in 0.8 s. The next turn's history carried a Host line
 for each, and the model did not echo them.
 
+(12-10, Chicago Public Schools, `feat/tidy-panels`) The builder made "Find schools" (a level, a community area and a
+bilingual-services requirement, then matching schools) from the same message three times on `develop` and three on the branch,
+Medium model, each from the app without it:
+
+| Run | Title repeated as a heading | Help captions | Count line | Badge in every row | Requests |
+|---|---|---|---|---|---|
+| develop 1 | yes | 2, and codes explained in a label | "Showing up to 10 of N": the `limit` stated | the level | 6 |
+| develop 2 | yes | 3 | `shown` of `total`, bound | none | 9 |
+| develop 3 | yes | 4, one saying "the first 20" (the `limit`) | `shown` of `total`, bound | none | 7 |
+| branch 1 | none written | 3 | `shown` of `total`, bound | none | 8 |
+| branch 2 | none written | 2, and codes explained in labels | `shown` of `total`, bound | none | 6 |
+| branch 3 | none written | 2, and codes explained in a label | `shown` of `total`, bound | bilingual status, differing per row | 10 |
+
+The title heading went with the preference, so the Host's drop was not needed in these runs; it shows on the app's own
+saved "Find schools", which opens on the branch without its heading. No run's words stated the `limit` on the branch, so the
+new refusal was not met; every making in all six got only the single-value advice. Help shrank but stayed (2–3 captions,
+with code meanings moved into labels). A first branch run stopped when a model request went unanswered for nine minutes;
+the transport has no timeout on a request, and it was run again.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

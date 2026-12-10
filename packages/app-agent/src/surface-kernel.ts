@@ -40,7 +40,7 @@ import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/exp
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
-import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
+import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
@@ -242,34 +242,54 @@ function dateProblems(asked: ReadonlyMap<string, Readonly<Record<string, unknown
 
 /**
  * The numbers a surface's words state that its queries do not ask, each with the words it is in: numbers seen in what
- * it showed. `said` is its own words beside its Express.
+ * it showed (`seen`), and a query's `limit`, the most rows it asks for, stated as if it were how many it shows
+ * (`capped`). `said` is its own words beside its Express.
  */
 function statedNumbers(
   surface: Pick<DrawnSurface, "messages">, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
-): string | undefined {
+): { readonly seen?: string; readonly capped?: string } {
   // A number in words is something the answer saw, unless the question asked it: its arguments, or its description,
-  // which is written before the query runs ("the last 30 days" asked as 29 days before today).
-  const held = new Set([...asked.values()].flatMap((args) => {
+  // which is written before the query runs ("the last 30 days" asked as 29 days before today). A limit is a cap, not a
+  // count ("up to 10 of 6"): asked only where another argument asks it too, never by its description alone.
+  const limits = new Map<string, string>();
+  const held = new Set([...asked].flatMap(([id, args]) => {
+    const { limit, description, ...rest } = args;
     const layers = session.port.layers.filter((layer) => JSON.stringify(args).includes(JSON.stringify(layer.id))).map((layer) => layer.title);
-    return numbersIn(JSON.stringify(args) + " " + layers.join(" "));
+    const own = numbersIn(JSON.stringify(rest) + " " + layers.join(" "));
+    const cap = typeof limit === "number" && !own.includes(String(limit)) ? String(limit) : undefined;
+    if (cap && !limits.has(cap)) limits.set(cap, id);
+    return [...own, ...numbersIn(typeof description === "string" ? description : "").filter((number) => number !== cap)];
   }));
   const stated = new Map<string, string>();
+  const capped = new Map<string, string>();
   for (const text of [...said, ...wordsOf(surface.messages)]) {
     for (const { number, before, phrase } of numbersAt(text)) {
-      if (!held.has(number) && !statedFreely(number, before, held) && !stated.has(number)) stated.set(number, phrase);
+      if (held.has(number) || statedFreely(number, before, held) || stated.has(number) || capped.has(number)) continue;
+      (limits.has(number) ? capped : stated).set(number, phrase);
     }
   }
-  return stated.size > 0 ? `its words state ${[...stated].map(([number, phrase]) => `${number} (in “${phrase}”)`).join(", ")}, which its queries do not ask for` : undefined;
+  const quoted = (number: string, phrase: string) => `${number} (in “${phrase}”)`;
+  return {
+    ...stated.size > 0 ? { seen: `its words state ${[...stated].map(([number, phrase]) => quoted(number, phrase)).join(", ")}, which its queries do not ask for` } : {},
+    ...capped.size > 0 ? {
+      capped: [...capped].map(([number, phrase]) => {
+        const id = limits.get(number)!;
+        return `its words state ${quoted(number, phrase)}, the most rows its query asks for (limit), not how many it shows:`
+          + ` bind ${resultPath(id, "shown")} for how many it shows, and ${resultPath(id, "total")} for how many matched`;
+      }).join("; "),
+    } : {},
+  };
 }
 
 /** What in a surface would be true only when it was made, each with what to do instead. */
 function frozenProblems(
   surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
 ): string[] {
-  const stated = statedNumbers(surface, said, asked, session);
+  const { seen, capped } = statedNumbers(surface, said, asked, session);
   return [
     ...conversationProblems(surface, asked, session), ...dateProblems(asked, session),
-    ...stated ? [`${stated}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
+    ...seen ? [`${seen}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
+    ...capped ? [`${capped}.`] : [],
   ];
 }
 
@@ -355,11 +375,12 @@ export function savedSurfaceProblems(surface: DrawnSurface, said: readonly strin
 }
 
 /**
- * A panel's words stating a number its queries do not ask, which go stale once it is asked again; `title` is its own
- * words beside its Express. A panel opened again as it was made is held to it, as it was placed with none (`panelProblems`).
+ * A panel's words stating a number its queries do not ask, or a query's limit as if it were how many it shows, which go
+ * stale once it is asked again; `title` is its own words beside its Express. A panel opened again as it was made is held to it, as it was placed with none (`panelProblems`).
  */
 export function staleWords(drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession): string | undefined {
-  return statedNumbers(drawn, [title], askedBehind(drawn.shows, session).asked, session);
+  const { seen, capped } = statedNumbers(drawn, [title], askedBehind(drawn.shows, session).asked, session);
+  return [seen, capped].filter(Boolean).join("; ") || undefined;
 }
 
 /**
@@ -374,9 +395,10 @@ export function panelProblems(
   const { asked } = askedBehind(drawn.shows, session);
   // Only the queries it shows are asked again; what they name is kept as it is.
   const own = new Map([...asked].filter(([id]) => drawn.shows.includes(id)));
-  const stated = staleWords(drawn, title, session);
+  const { seen: stated, capped } = statedNumbers(drawn, [title], asked, session);
   return [
     ...wordsOnly ? [] : keptProblems(drawn, own, session, LIVE_KEPT),
+    ...capped ? [`${capped}.`] : [],
     ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`
       + " If the words should follow the results, bind the value from a result."
       + " If they record what was seen now, say it in your reply in the chat, which never changes. Otherwise leave it out."

@@ -129,11 +129,12 @@ Checked by `tests/map-turns.test.ts` unless named.
   (`tests/surface-kernel.test.ts`, `tests/app-store.test.ts`, `tests/map-turns.test.ts`).
 - A chat answer never changes and keeps its own surface and data model. An answer placed is in the workspace alone and
   never back in the chat, replaced or closed: the chat keeps its words and says once that it was placed, a note that shows its panel. Nothing sets a chat
-  answer out. A panel draws its own surface; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
+  answer out. A panel draws its own surface, less a top Heading that only repeats its title, which its header shows (never the
+  root, only one its parent alone refers to: `withoutTitle`); a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
-  a number its queries do not ask, and a row or features result named by handle or id, which keeps the filter and place it
+  a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a row or features result named by handle or id, which keeps the filter and place it
   was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
   the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`). A panel whose queries keep a condition
   by handle says so in its note: whose, and a row's group as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
@@ -197,8 +198,8 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A saved surface opens with no model, through the session's and `send_ui`'s checks; one that fails is left
   out and the user and next turn are told (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A saved surface refuses what is true only the day it was made: a number its queries do not ask, a fixed
-  date, features or rows by id, a found place (`tests/map-turns.test.ts`).
+- A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `limit` stated as
+  how many it shows, a fixed date, features or rows by id, a found place (`tests/map-turns.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
   or closed, never an earlier instance, and the app's saved surface on it. A saved surface is always told, with its purpose,
   its state read from the slots alone; closed panels of the conversation's own are told to a bound, the rest counted
