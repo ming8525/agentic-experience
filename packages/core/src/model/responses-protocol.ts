@@ -28,6 +28,7 @@ const SAFE_ERRORS = {
   permission: "The model service denied permission. Check Portal, application and model access; signing in again may not grant access.",
   http_error: "The Responses service returned an HTTP error. The task is not complete.",
   rate_limited: "The model service is taking too many requests and still was after waiting. Wait a minute and try again.",
+  stalled: "The model stopped answering, and again when asked once more. Try again.",
   network: "The Responses request failed. Check connectivity, CORS and the service URL.",
   invalid_json: "The Responses service did not return valid JSON.",
   service_error: "The Responses service reported an error. The task is not complete.",
