@@ -48,3 +48,5 @@
 ## 仍未决定
 
 - 没有数据的 surface 不能保存（`checkSavedSurface` 要求至少一个查询）；要支持纯文字的 saved surface 就得改。
+- 围绕选择、没选时退回视图的 surface，与「监听 selection 的面板只放按选择查询的结果」冲突。2026-12-10 在 Chicago Public Schools 上让 builder 做 app 自己的「Around a school」（选中学校一英里内的公园和 CTA 站，没选学校时显示视图内的）：`develop` 上三次发送都被拒，先是 d1 为空、无法从中取形状，然后同时监听 `selection` 和 `view` 被拒（选择查询不在视图内），去掉 `view` 后又因视图查询不按选择被拒。builder 告诉作者：“I couldn’t add “Around a school”: the surface builder couldn’t make it update when a school is selected. Would you like me to try a version where users choose a school within the panel, or one that shows only parks and stations in the current map view?” 要决定的是：这是两个 surface（一个按选择、一个按视图），还是一个按有无选择切换来源的 surface；后者要改上面的规则，也要说清切换时面板写的字和计数。
+- surface agent 在空的选择上做围绕选择的 surface，只能猜行。同一天的分支上，三次里两次第一次发送被拒：一次以选择结果 d1 为 `spatial.result`（“result d1 has no features to take a shape from”），一次绑定 d1 的第 0 行（“names row "0", but d1 kept rows 0 to -1”），都在第二次改对。Host 是否应在 brief 里告诉它选择现在是空的、哪些查询因此没有行，让它不必靠拒绝才知道？

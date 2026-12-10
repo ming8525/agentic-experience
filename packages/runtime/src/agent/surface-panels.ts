@@ -33,7 +33,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { checkApi } from "@agentic-workspace/a2ui/check.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath, tableApi } from "@agentic-workspace/a2ui/table.js";
-import { componentsOf, withoutTitle } from "@agentic-workspace/a2ui/tree.js";
+import { componentsOf, withoutLeadingRule, withoutTitle } from "@agentic-workspace/a2ui/tree.js";
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
@@ -372,8 +372,9 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const own = `panel-${++drawnCount}`;
     const shows = showsOf(answer);
     // Its own copy, on a surface of its own: a renderer keeps the data model it is given, and a panel's may be asked again.
-    // What its user chooses it keeps, and its Run sends. Its header shows its title, so a heading only repeating it goes.
-    const messages = withoutTitle(withInputs(answer.messages, session.results), answer.title).map((message) => onSurface(message, own));
+    // What its user chooses it keeps, and its Run sends. Its header shows its title, so a heading only repeating it goes,
+    // and so does a rule it leaves first.
+    const messages = withoutLeadingRule(withoutTitle(withInputs(answer.messages, session.results), answer.title)).map((message) => onSurface(message, own));
     // Its tables and filter controls show what the map has chosen, where the Host puts it.
     for (const { component, index } of selectable(messages, shows)) {
       component["selected"] = { "@path": resultPath(shows[index]!, "selected") };

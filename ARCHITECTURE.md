@@ -86,6 +86,11 @@ given an `arcade` value is refused. `send_ui` compiles each expression first (`S
 the rows it will draw (`app-agent/src/arcade-check.ts`): it must give a tone name for every row, never a colour, read only columns the rows
 have and reach for no data. Drawn, it runs again when its row changes. The theme colours each tone (`--a2ui-tone-*`).
 
+An answer showing several results may give each a `Section` (`a2ui/src/section.ts`), a macro: a title with the count of its rows beside
+it, `shown / total` bound from the result its `rows` are, then a List of them or a child such as a Table. Rows bound from anything else,
+the layers included, have no count and are refused. Each leads with a rule, which `send_ui` drops where nothing is drawn above it
+(`withoutLeadingRule`), as a panel does once it drops a heading repeating its title.
+
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).
@@ -224,7 +229,7 @@ any other result, checked before anything is asked, so it is never taken for a r
 kept (a change that breaks it is refused). What the new answer's results keep is said under it. The result is a new answer on the panel's key, with its own
 surface and data model; the earlier one goes back to the chat as it was. Preferring a change for a variation is a preference in the system prompt, not a rule.
 A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. It draws it
-less a top Heading that only repeats the title its header shows (`withoutTitle`, `a2ui/src/tree.ts`); the answer, what is captured and saved, keeps it. A change that kept the
+less a top Heading that only repeats the title its header shows (`withoutTitle`, `a2ui/src/tree.ts`), and a rule that leaves first; the answer, what is captured and saved, keeps it. A change that kept the
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
 A panel asked again with no model, one that watches or has a Run, is refused by `send_ui` what it would get wrong once it is (`panelProblems`): words
 stating a number its queries do not ask, and a `base`, `spatial.ref` or button naming a row (`rN/k`) or a features result, whose condition keeps the filter

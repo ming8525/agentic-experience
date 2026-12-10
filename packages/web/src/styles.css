@@ -703,7 +703,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   --a2ui-row-gap: 10px;
   --a2ui-list-padding: 0;
   --a2ui-list-gap: 14px;
-  --a2ui-divider-spacing: 4px;
+  /* Drawn as `margin: <this> 0`: more room above a rule than below, so a Section it leads sets apart from what is above it. */
+  --a2ui-divider-spacing: 12px 0 4px;
   --a2ui-button-border-radius: 999px;
   --a2ui-button-padding: 6px 14px;
   --a2ui-button-margin: 0;

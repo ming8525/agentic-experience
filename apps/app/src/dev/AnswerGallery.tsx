@@ -57,13 +57,21 @@ function staticSource(entries: readonly ChatEntry<View>[]): ChatSource<View> {
   return { getState: () => state, subscribe: () => () => {}, ask: async () => {} };
 }
 
-/** The turn with its surface written again (`rewrites.ts`) over the same data, compiled as `send_ui` compiles. */
+type Created = { createSurface: { surfaceId: string; dataModel?: { results?: Record<string, unknown> } } };
+
+const createdOf = (turn: RecordedTurn) => turn.messages?.find((message) => "createSurface" in message) as Created | undefined;
+
+/** Every recorded result, so that a rewrite may show several. */
+const RECORDED_RESULTS = Object.assign({}, ...(answers as unknown as RecordedTurn[]).map((turn) => createdOf(turn)?.createSurface.dataModel?.results ?? {}));
+
+/** The turn with its surface written again (`rewrites.ts`) over the recorded data, compiled as `send_ui` compiles. */
 function rewritten(turn: RecordedTurn, express: string): RecordedTurn {
-  const created = turn.messages?.find((message) => "createSurface" in message) as { createSurface: { surfaceId: string; dataModel?: unknown } } | undefined;
+  const created = createdOf(turn);
+  const dataModel = { ...created?.createSurface.dataModel, results: { ...RECORDED_RESULTS, ...created?.createSurface.dataModel?.results } };
   const { catalog } = pageCatalog(catalogsOf(turn.catalogId));
   try {
     const messages = createSendUi(catalog.catalog, { macros: catalog.macros }).parse(express, created?.createSurface.surfaceId ?? "rewrite")
-      .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel: created?.createSurface.dataModel } } : message));
+      .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
     return { ...turn, messages: messages as AgentToRendererMessage[] };
   } catch (error) {
     return { ...turn, messages: undefined, text: `The rewrite did not compile: ${error instanceof Error ? error.message : String(error)}` };
@@ -73,29 +81,27 @@ function rewritten(turn: RecordedTurn, express: string): RecordedTurn {
 const turns = (answers as unknown as RecordedTurn[]).map((turn, index) => ({
   turn,
   source: staticSource(entriesOf(turn)),
-  rewrite: REWRITES[index] === undefined ? null : staticSource(entriesOf(rewritten(turn, REWRITES[index]!))),
+  rewrites: [REWRITES[index] ?? []].flat().map((express) => staticSource(entriesOf(rewritten(turn, express)))),
 }));
 
 export function AnswerGallery() {
   return (
     <main className="answer-gallery">
-      {turns.flatMap(({ turn, source, rewrite }, index) => [
+      {turns.flatMap(({ turn, source, rewrites }, index) => [
         <section key={index} className="answer-gallery-item" aria-label={turn.user ?? "Opening"}>
           <h2>{index}. {turn.user ?? "Opening"}</h2>
           <div className="map-app-chat">
             <ChatView source={source} ready={false} emptyText="" composerLabel="Ask about this map" renderSurface={renderSurface} />
           </div>
         </section>,
-        ...(rewrite
-          ? [(
-            <section key={`${index}-rewrite`} className="answer-gallery-item is-rewrite" aria-label={`${turn.user} (rewritten)`}>
-              <h2>{index}. rewritten with the display primitives</h2>
-              <div className="map-app-chat">
-                <ChatView source={rewrite} ready={false} emptyText="" composerLabel="Ask about this map" renderSurface={renderSurface} />
-              </div>
-            </section>
-          )]
-          : []),
+        ...rewrites.map((rewrite, nth) => (
+          <section key={`${index}-rewrite-${nth}`} className="answer-gallery-item is-rewrite" aria-label={`${turn.user} (rewritten${nth > 0 ? ` ${nth + 1}` : ""})`}>
+            <h2>{index}. rewritten with the display primitives{nth > 0 ? ` (${nth + 1})` : ""}</h2>
+            <div className="map-app-chat">
+              <ChatView source={rewrite} ready={false} emptyText="" composerLabel="Ask about this map" renderSurface={renderSurface} />
+            </div>
+          </section>
+        )),
       ])}
     </main>
   );

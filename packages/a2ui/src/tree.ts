@@ -223,43 +223,61 @@ function referencesTo(id: string, components: readonly SurfaceComponent[]): numb
 }
 
 /**
- * The messages without a Heading that only repeats `title`, as a panel's header already shows it: the first component
- * down the root's first children (a Column's first, a Card's child), with literal text equal to the title, case and
- * spacing aside. Never the root, only from a Column that keeps another child, and only one its parent alone refers to,
- * so nothing points at a component that is gone. Otherwise the messages as they were.
+ * The component drawn first, down the root's first children (a Column's first, a Card's child), and the Column it may be
+ * dropped from: one that keeps another child and alone refers to it, so nothing points at a component that is gone. Never
+ * the root.
  */
-export function withoutTitle(messages: readonly AgentToRendererMessage[], title: string): AgentToRendererMessage[] {
-  const components = componentsOf(messages);
+function drawnFirst(components: readonly SurfaceComponent[]): { readonly first: SurfaceComponent; readonly from?: string } | undefined {
   const byId = new Map(components.map((component) => [component.id, component]));
-  const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
   let parent = byId.get("root");
-  let heading: string | undefined;
-  for (let depth = 0; parent && heading === undefined && depth < 4; depth++) {
+  for (let depth = 0; parent && depth < 4; depth++) {
     const children = parent["children"];
     const first = parent.component === "Card" ? parent["child"] : Array.isArray(children) ? children[0] : undefined;
     const child = typeof first === "string" ? byId.get(first) : undefined;
-    if (!child) break;
-    if (child.component === "Heading") {
-      const text = child["text"];
-      const kept = parent.component === "Column" && Array.isArray(children) && children.length > 1;
-      if (kept && typeof text === "string" && plain(text) === plain(title) && referencesTo(child.id, components) === 1) heading = child.id;
-      break;
+    if (!child) return undefined;
+    if (child.component !== "Column" && child.component !== "Card") {
+      const droppable = parent.component === "Column" && Array.isArray(children) && children.length > 1 && referencesTo(child.id, components) === 1;
+      return { first: child, ...(droppable ? { from: parent.id } : {}) };
     }
-    if (child.component !== "Column" && child.component !== "Card") break;
     parent = child;
   }
-  if (heading === undefined) return [...messages];
-  const from = parent!.id;
+  return undefined;
+}
+
+/** The messages without component `id`, and `from` without it as a child. */
+function withoutChild(messages: readonly AgentToRendererMessage[], id: string, from: string): AgentToRendererMessage[] {
   return messages.map((message) => {
     const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
     const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
     if (!key) return message;
     const body = record[key]!;
     const components = body.components!.flatMap((component) => {
-      if (component.id === heading) return [];
+      if (component.id === id) return [];
       if (component.id !== from) return [component];
-      return [{ ...component, children: (component["children"] as string[]).filter((id) => id !== heading) }];
+      return [{ ...component, children: (component["children"] as string[]).filter((child) => child !== id) }];
     });
     return { ...message, [key]: { ...body, components } } as unknown as AgentToRendererMessage;
   });
+}
+
+/**
+ * The messages without a Heading that only repeats `title`, as a panel's header already shows it: the component drawn
+ * first (`drawnFirst`), with literal text equal to the title, case and spacing aside. Otherwise the messages as they were.
+ */
+export function withoutTitle(messages: readonly AgentToRendererMessage[], title: string): AgentToRendererMessage[] {
+  const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+  const drawn = drawnFirst(componentsOf(messages));
+  const text = drawn?.first["text"];
+  return drawn?.from && drawn.first.component === "Heading" && typeof text === "string" && plain(text) === plain(title)
+    ? withoutChild(messages, drawn.first.id, drawn.from)
+    : [...messages];
+}
+
+/**
+ * The messages without a Divider drawn first (`drawnFirst`), a rule with nothing above it to set apart: a Section's own,
+ * where it is the first part. Otherwise the messages as they were.
+ */
+export function withoutLeadingRule(messages: readonly AgentToRendererMessage[]): AgentToRendererMessage[] {
+  const drawn = drawnFirst(componentsOf(messages));
+  return drawn?.from && drawn.first.component === "Divider" ? withoutChild(messages, drawn.first.id, drawn.from) : [...messages];
 }

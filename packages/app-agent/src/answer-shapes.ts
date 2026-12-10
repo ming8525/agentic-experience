@@ -31,6 +31,13 @@ root = Column([Heading("<what is counted, by what>"), List(_template($/results/r
     express: `root = Column([Heading("<what these are>"), Text(formatString("<how chosen> · \${/results/r1/shown} of \${/results/r1/total}"), "caption"), Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId}))])`,
   },
   {
+    when: "Several results in one answer: a Section each, whose count the Host draws beside its title, a Table or Stats as its"
+      + " child where a list does not fit.",
+    express: `feature = ListItem(title=$name, subtitle=$detail, trailing=IconButton("locate", formatString("Zoom to \${name}"), Event("zoomTo", {layer: "<layer>", objectId: $objectId})))
+group = ListItem(title=$group, value=formatNumber($count, 0, true))
+root = Column([Section("<what the first are>", rows=$/results/r1/rows, item=feature, note="<how chosen>"), Section("<what is counted, by what>", rows=$/results/r2/rows, item=group)])`,
+  },
+  {
     when: "A few headline figures: Stats side by side, a caption for what they count.",
     express: `root = Column([Heading("<what is counted>"), Row([Stat(formatNumber($/results/r3/rows/0/count, 0, true), "<first>"), Stat(formatNumber($/results/r3/rows/1/count, 0, true), "<second>")]), Text("<what the figures mean>", "caption")])`,
   },

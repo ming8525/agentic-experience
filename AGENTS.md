@@ -130,7 +130,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A chat answer never changes and keeps its own surface and data model. An answer placed is in the workspace alone and
   never back in the chat, replaced or closed: the chat keeps its words and says once that it was placed, a note that shows its panel. Nothing sets a chat
   answer out. A panel draws its own surface, less a top Heading that only repeats its title, which its header shows (never the
-  root, only one its parent alone refers to: `withoutTitle`); a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
+  root, only one its parent alone refers to: `withoutTitle`), and a rule that leaves first; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
