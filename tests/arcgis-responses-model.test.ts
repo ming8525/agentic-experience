@@ -256,7 +256,7 @@ test('the current token never reaches fetch, and a response that echoes it fails
   }
 });
 
-test('HTTP, network, JSON and embedded errors become controlled summaries, read no body and are not retried, but for a refused token or a busy service', async () => {
+test('HTTP, network, JSON and embedded errors become controlled summaries, read no body and are not retried, but for a refused token, a busy service or a request that stopped answering', async () => {
   for (const status of [401, 403, 498, 500, 302]) {
     let calls = 0;
     let reads = 0;
@@ -302,6 +302,30 @@ test('HTTP, network, JSON and embedded errors become controlled summaries, read 
   const { fetch: waiting, requests: waited } = stubFetch([() => { setTimeout(() => cancel.abort(), 0); return busy('20')(); }]);
   await assert.rejects(createModel({ fetch: waiting }).invoke([user()], { signal: cancel.signal, callbacks: [] }), safeError('aborted'));
   assert.equal(waited.length, 1);
+
+  // A request that sends no bytes for the idle time, before its headers or between chunks of its body, is given up and
+  // asked once more, the same request; given up again, the turn says the model stopped answering. A cancel stays one.
+  const silent = (_url: unknown, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  });
+  const halfBody = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{"object":')); } }), { status: 200 });
+  for (const [queue, made, outcome] of [
+    [[silent, silent], 2, 'stalled'],
+    [[silent, completed([textItem()])], 2, null],
+    [[halfBody, completed([textItem()])], 2, null],
+    [[halfBody, halfBody], 2, 'stalled'],
+  ] as const) {
+    const { fetch, requests } = stubFetch([...queue]);
+    const reply = createModel({ fetch, idleTimeoutMs: 20 }).invoke([user()], { callbacks: [] });
+    if (outcome) await assert.rejects(reply, safeError(outcome));
+    else assert.equal((await reply).text, 'Done.');
+    assert.equal(requests.length, made);
+    assert.equal(new Set(requests.map((request) => request.init.body)).size, 1);
+  }
+  const stop = new AbortController();
+  const { fetch: hanging, requests: hung } = stubFetch([(url: unknown, init: RequestInit) => { setTimeout(() => stop.abort(), 0); return silent(url, init); }]);
+  await assert.rejects(createModel({ fetch: hanging, idleTimeoutMs: 1_000 }).invoke([user()], { signal: stop.signal, callbacks: [] }), safeError('aborted'));
+  assert.equal(hung.length, 1);
 
   const offline = createModel({ fetch: async () => { throw new TypeError(`CORS/redirect ${TOKEN}`, { cause: TOKEN }); } });
   await assert.rejects(offline.invoke([user()], { callbacks: [] }), safeError('network'));

@@ -5,7 +5,7 @@
  * message history, tool-call pairing and output parsing. Everything this file
  * adds is the part an SDK cannot do for us — ArcGIS header auth with a per-call
  * token, an exact-token echo guard in both directions, hard size limits, a few
- * waits for a busy service (429), a fixed safe error vocabulary, fail-closed validation of the raw response before the
+ * waits for a busy service (429), one more ask of a request that stopped answering, a fixed safe error vocabulary, fail-closed validation of the raw response before the
  * SDK is allowed to parse it, dropping reasoning from the replayed history
  * (`stripReasoningFromReplay`), and each request's usage for a development
  * listener (`model-usage.ts`).
@@ -32,6 +32,8 @@ export interface ArcGISResponsesConfig {
   fetch?: typeof globalThis.fetch;
   /** Whose requests these are, for the usage record (`model-usage.ts`); unlabelled requests are not reported. */
   usage?: UsageLabel;
+  /** How long a request may go with no bytes before it is given up and asked once more; `IDLE_TIMEOUT_MS` unless given. */
+  idleTimeoutMs?: number;
 }
 export type ArcGISResponsesCallOptions = ChatOpenAICallOptions;
 
@@ -75,8 +77,8 @@ function endpointFor(baseURL: unknown): { base: string; endpoint: string } {
   }
 }
 
-/** Bound successful bodies while reading; error bodies are never read. */
-async function readPayload(response: Response, signal?: AbortSignal): Promise<unknown> {
+/** Bound successful bodies while reading; error bodies are never read. `onBytes` hears each chunk as it arrives. */
+async function readPayload(response: Response, signal?: AbortSignal, onBytes?: () => void): Promise<unknown> {
   if (Number(response.headers.get("content-length")) > RESPONSES_LIMITS.responseBytes) {
     void response.body?.cancel().catch(() => {});
     throw new ArcGISResponsesError("response_limit");
@@ -95,6 +97,7 @@ async function readPayload(response: Response, signal?: AbortSignal): Promise<un
       const { done, value } = await reader.read();
       assertNotAborted(signal);
       if (done) { complete = true; break; }
+      onBytes?.();
       bytes += value.byteLength;
       if (bytes > RESPONSES_LIMITS.responseBytes) throw new ArcGISResponsesError("response_limit");
       text += decoder.decode(value, { stream: true });
@@ -153,6 +156,39 @@ const MAX_BUSY_WAIT_MS = 30_000;
 /** The service answered 429; `waitMs` is its `Retry-After`, when it gave one. Never leaves the hardened fetch. */
 class ServiceBusy {
   constructor(readonly waitMs: number | undefined) {}
+}
+
+/**
+ * How long a request may go with no bytes before it is given up and asked once more. Requests are not streamed
+ * (`stream: false`), so the service sends nothing, its headers included, until the whole answer is ready: this bounds
+ * the whole answer, its reasoning included, and then each gap while its body is read. Streaming would let it time
+ * only the silences between chunks.
+ */
+export const IDLE_TIMEOUT_MS = 180_000;
+
+/** No bytes came for the idle time. Never leaves the hardened fetch. */
+class Stalled {}
+
+/**
+ * A signal that aborts when `outer` does, or when `ms` pass with no `poke()`; `stalled()` says it was the second.
+ * `stop()` clears its timer and listener.
+ */
+function idleWatch(outer: AbortSignal | undefined, ms: number) {
+  const controller = new AbortController();
+  let stalled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const poke = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { stalled = true; controller.abort(); }, ms);
+  };
+  const follow = () => controller.abort();
+  outer?.addEventListener("abort", follow, { once: true });
+  if (outer?.aborted) controller.abort();
+  poke();
+  return {
+    signal: controller.signal, poke, stalled: () => stalled,
+    stop: () => { clearTimeout(timer); outer?.removeEventListener("abort", follow); },
+  };
 }
 
 /** `Retry-After` as milliseconds from now: delay-seconds or an HTTP date. */
@@ -232,12 +268,20 @@ function createHardenedFetch(
     state.toolNames = [...assertConformingRequest(parsed)];
 
     // A refused token gets one refresh and one retry; a busy service is asked again after the wait it names, or a
-    // growing one, a few times. The body is a string, so it can be resent as is.
+    // growing one, a few times; a request that stopped answering is asked once more. The body is a string, so it can
+    // be resent as is.
     let refreshed = false;
+    let stalledOnce = false;
     for (let busy = 0; ;) {
       const token = await readToken(signal);
       try { return await send(token); }
       catch (error) {
+        if (error instanceof Stalled) {
+          if (stalledOnce) throw new ArcGISResponsesError("stalled");
+          stalledOnce = true;
+          if (seen) seen.retries += 1;
+          continue;
+        }
         if (error instanceof ServiceBusy) {
           const wait = error.waitMs ?? BUSY_WAITS_MS[busy];
           if (busy++ === BUSY_WAITS_MS.length || wait === undefined || wait > MAX_BUSY_WAIT_MS) throw new ArcGISResponsesError("rate_limited");
@@ -260,6 +304,20 @@ function createHardenedFetch(
       assertNoCredential(parsed, token);
       assertNoCredential(endpoint, token);
 
+      // Given up when no bytes come for the idle time: before its headers, or between chunks of its body.
+      const idle = idleWatch(signal, config.idleTimeoutMs ?? IDLE_TIMEOUT_MS);
+      try {
+        return await sendWatched(token, idle);
+      } catch (error) {
+        assertNotAborted(signal);
+        if (idle.stalled()) throw new Stalled();
+        throw error;
+      } finally {
+        idle.stop();
+      }
+    }
+
+    async function sendWatched(token: string, idle: ReturnType<typeof idleWatch>): Promise<Response> {
       let response: Response;
       try {
         // Headers are rebuilt, not merged: that is what drops the placeholder
@@ -267,23 +325,24 @@ function createHardenedFetch(
         response = await baseFetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-Esri-Authorization": `Bearer ${token}` },
-          body, signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+          body, signal: idle.signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
         });
       } catch (error) {
         assertNotAborted(signal);
         if (error instanceof ArcGISResponsesError) throw error;
         throw new ArcGISResponsesError("network");
       }
+      idle.poke();
       assertNotAborted(signal);
       if (seen) seen.status = response.status;
       if (response.status === 429) throw new ServiceBusy(retryAfterMs(response.headers.get("retry-after")));
       if (!response.ok) {
         // Do not read error bodies, statusText or the response URL into an error. Watched, only the
         // service's error code is read, for the usage record; it never reaches the error.
-        if (seen) seen.serviceCode = await errorCodeOf(response, token, signal);
+        if (seen) seen.serviceCode = await errorCodeOf(response, token, idle.signal);
         throw new ArcGISResponsesError(isPermissionCode(response.status) ? "permission" : isAuthenticationCode(response.status) ? "authentication" : "http_error");
       }
-      const payload = await readPayload(response, signal);
+      const payload = await readPayload(response, idle.signal, idle.poke);
       assertNotAborted(signal);
       if (seen && record(payload)) {
         seen.usage = payload.usage;

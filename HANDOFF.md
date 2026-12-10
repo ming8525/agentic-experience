@@ -75,7 +75,10 @@ taken at Run rather than followed.
 
 Hosted services take a date relative to now (`CURRENT_TIMESTAMP - INTERVAL '30' DAY`, seen live
 11-26), so the date refusal's advice stands. The model service answers 429 under load; the transport
-waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live.
+waits and asks again (`Retry-After`, else 2/4/8 s), not yet seen live. A request with no bytes for `IDLE_TIMEOUT_MS`
+(180 s) is given up and asked once more, then the turn says the model stopped answering; seen once live (12-10), a builder
+request unanswered for nine minutes. Each request's time is in the development usage record (`window.modelUsage`), for
+tuning the limit from Advanced runs.
 
 ## Done: a guided build (agreed and built 2026-12-01)
 
@@ -91,7 +94,8 @@ plan card the author edits with no model, and the plan's basis drawn from the Ho
 - Docks and launchers arranged by hand in Design.
 - A phone layout: map and panels stacked rather than squeezed side by side.
 - Apps as Portal items.
-- Streaming.
+- Streaming. Requests are sent with `stream: false`, so the idle timeout bounds the whole answer, its reasoning
+  included; streaming would let it time only the silences between chunks.
 - Whether a search by words finds the field: watch outlined layers for a wrong field picked. Embeddings (Experience
   Builder's way) behind the same search only if it does not.
 
