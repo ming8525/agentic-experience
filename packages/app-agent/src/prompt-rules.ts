@@ -77,7 +77,12 @@ export const SURFACE_RULES = surfaceRules(resultId);
 
 const SHAPE_NOTES: readonly string[] = [
   "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"
-  + " are in all, and offer a button that filters the map to all of them.",
+  + " are in all and how many it shows, bound from its result's total and shown, as a limit is only the most it may"
+  + " show; and offer a button that filters the map to all of them.",
+  "A panel's header shows its title: start below it rather than repeating it as a heading.",
+  "Help is one short line at most, under the input it explains, and does not say what its label already says.",
+  "What every row shares, such as what a Choice or a filter already fixed, is said once or not at all, not as a badge"
+  + " or a word in each row.",
   "A coded value — TRUE or FALSE, Y or N, a code — means something in words: say it as a badge or a label you word,"
   + " from the value you saw, rather than showing the code. A label names the value; it does not explain the code.",
 ];

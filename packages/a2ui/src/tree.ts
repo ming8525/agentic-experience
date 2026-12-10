@@ -210,3 +210,56 @@ export function literalTemplates(components: readonly SurfaceComponent[]): { rea
   for (const component of components) walk(component.id, component);
   return found;
 }
+
+/** How many times a component's id is referred to: any property but `id` that holds it, in any component. */
+function referencesTo(id: string, components: readonly SurfaceComponent[]): number {
+  const count = (node: unknown, key?: string): number => {
+    if (typeof node === "string") return key !== "id" && node === id ? 1 : 0;
+    if (Array.isArray(node)) return node.reduce((sum: number, item) => sum + count(item), 0);
+    if (!node || typeof node !== "object") return 0;
+    return Object.entries(node).reduce((sum, [name, value]) => sum + count(value, name), 0);
+  };
+  return components.reduce((sum, component) => sum + count(component), 0);
+}
+
+/**
+ * The messages without a Heading that only repeats `title`, as a panel's header already shows it: the first component
+ * down the root's first children (a Column's first, a Card's child), with literal text equal to the title, case and
+ * spacing aside. Never the root, only from a Column that keeps another child, and only one its parent alone refers to,
+ * so nothing points at a component that is gone. Otherwise the messages as they were.
+ */
+export function withoutTitle(messages: readonly AgentToRendererMessage[], title: string): AgentToRendererMessage[] {
+  const components = componentsOf(messages);
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+  let parent = byId.get("root");
+  let heading: string | undefined;
+  for (let depth = 0; parent && heading === undefined && depth < 4; depth++) {
+    const children = parent["children"];
+    const first = parent.component === "Card" ? parent["child"] : Array.isArray(children) ? children[0] : undefined;
+    const child = typeof first === "string" ? byId.get(first) : undefined;
+    if (!child) break;
+    if (child.component === "Heading") {
+      const text = child["text"];
+      const kept = parent.component === "Column" && Array.isArray(children) && children.length > 1;
+      if (kept && typeof text === "string" && plain(text) === plain(title) && referencesTo(child.id, components) === 1) heading = child.id;
+      break;
+    }
+    if (child.component !== "Column" && child.component !== "Card") break;
+    parent = child;
+  }
+  if (heading === undefined) return [...messages];
+  const from = parent!.id;
+  return messages.map((message) => {
+    const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
+    const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
+    if (!key) return message;
+    const body = record[key]!;
+    const components = body.components!.flatMap((component) => {
+      if (component.id === heading) return [];
+      if (component.id !== from) return [component];
+      return [{ ...component, children: (component["children"] as string[]).filter((id) => id !== heading) }];
+    });
+    return { ...message, [key]: { ...body, components } } as unknown as AgentToRendererMessage;
+  });
+}

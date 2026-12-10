@@ -395,14 +395,19 @@ test("an answer that keeps an earlier question's condition, by a query or a filt
   ]);
 });
 
-test("a surface the model places goes to a workspace panel under its key while it binds a result, where it asks once that is checked; each turn is told the panels, their arrangement and the ones the user closed, and the model moves open ones", async () => {
+test("a surface the model places goes to a workspace panel under its key while it binds a result, where it asks once that is checked, less a heading repeating the title its header shows; each turn is told the panels, their arrangement and the ones the user closed, and the model moves open ones", async () => {
   const placed = (key: string, title: string, step = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。"), at?: object) =>
     ({ ...step, args: { ...(step as { args: object }).args, place: { key, title, ...(at ? { at } : {}) } } }) as ScriptStep;
+  // Headed with the title it is placed under, case and spacing aside, then a heading of its own.
+  const headed = listSurface("r1", "zoomTo", "这是 2015 年的抢劫案。") as { calls: string; args: { ui: string } };
+  const titled = { ...headed, args: { ...headed.args, ui: headed.args.ui.replace("root = Column([", 'root = Column([Heading(" 2015  年的抢劫案"), Heading("抢劫案", level=2), ') } };
+  // The same heading twice: dropped, it would leave one of them pointing at nothing.
+  const twice = { ...headed, args: { ...headed.args, ui: headed.args.ui.replace("root = Column([", 'title = Heading("抢劫案（新）")\nroot = Column([title, Card(child=title), ') } };
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const { runner, model, surfaces } = setup([
-    ROBBERIES, placed("Robbery List", "抢劫案"), placed("robberies", "2015 年的抢劫案"),
+    ROBBERIES, placed("Robbery List", "抢劫案"), placed("robberies", "2015 年的抢劫案", titled),
     placed("note", "说明", { calls: "send_ui", args: { ui: 'root = Text("没有更多了。")' } }),
-    placed("robberies", "抢劫案（新）"),
+    placed("robberies", "抢劫案（新）", twice),
     placed("robberies", "抢劫案"),
     placed("types", "类型", undefined, { side: "left", of: "nope" }),
     placed("types", "类型", undefined, { side: "left", of: "map", share: 30 }),
@@ -424,9 +429,17 @@ test("a surface the model places goes to a workspace panel under its key while i
   const [panel] = workspace.getState().panels;
   assert.deepEqual({ key: panel!.key, title: panel!.title, from: panel!.from, shows: panel!.shows }, { key: "robberies", title: "2015 年的抢劫案", from: "turn-1", shows: ["r1"] });
   const placedFrom = (surfaceId: string) => workspace.getState().panels.some((each) => each.from === surfaceId);
-  // The chat's surface and the panel's are two, given the same messages.
+  // The chat's surface and the panel's are two, given the same messages, but for the heading repeating the title the
+  // panel's header shows; a heading of other words stays.
   assert.equal(surfaces.length, 2);
-  assert.deepEqual(surfaces[1]!.tree(), surfaces[0]!.tree());
+  const headings = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Heading").map((node) => node["text"]);
+  assert.deepEqual(headings(surfaces[0]!), [" 2015  年的抢劫案", "抢劫案"]);
+  assert.deepEqual(headings(surfaces[1]!), ["抢劫案"]);
+  const without = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["text"] !== " 2015  年的抢劫案")
+    .map(({ componentId: _id, children, ...node }) => (node["id"] === "root" ? { ...node, children: (children as unknown[]).length } : { ...node, children }));
+  const [chatRoot, panelRoot] = [without(surfaces[0]!)[0], without(surfaces[1]!)[0]] as { children: number }[];
+  assert.equal(panelRoot!.children, chatRoot!.children - 1);
+  assert.deepEqual(without(surfaces[1]!).slice(1), without(surfaces[0]!).slice(1));
 
   // Words stay in the chat, placed or not; the turn was told the panel, never where it is, and the history says it was placed.
   await runner.ask("还有吗？");
@@ -442,6 +455,7 @@ test("a surface the model places goes to a workspace panel under its key while i
   await runner.ask("再列一次");
   assert.equal(workspace.getState().panels.length, 1);
   assert.equal(workspace.getState().panels[0]!.from, "turn-3");
+  assert.deepEqual(headings(surfaces.at(-1)!), ["抢劫案（新）", "抢劫案（新）"], "referred to twice, it stays");
 
   // A panel the user closed is told as closed until something is placed on its key again.
   workspace.close("robberies");
@@ -483,7 +497,7 @@ test("a surface the model places goes to a workspace panel under its key while i
   assert.match(model.seen.at(-1)!, /\n- key "robberies": [^\n]*, closed by the user, showing r\d+\n(- key "(types|more|year)": [^\n]*, closed by the user[^\n]*\n){3}- key "c3": "c3", closed by the user\n- and 2 earlier panels closed by the user\n/);
 });
 
-test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed; its buttons act on what it shows now, a follow-up replying to the panel by its title; one that would still state a number it saw, or keep a row's condition by handle, is refused", async () => {
+test("a panel placed to refresh on the filter asks its results again whenever the filter changes, saying under which; the chat's answer keeps what it showed; its buttons act on what it shows now, a follow-up replying to the panel by its title; one that would still state a number it saw, its query's limit as how many it shows, or keep a row's condition by handle, is refused", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const placedOn = (result: string) => ({
     calls: "send_ui",
@@ -499,11 +513,11 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     },
   });
   const { runner, map, model, surfaces } = setup([
-    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], limit: 10 } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
     { calls: "send_ui", args: {
-      ui: 'first = Button(Text("第一类"), action=Event("selectFeatures", {how: "replace", ref: "r1/1"}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/r1/rows, row))])',
+      ui: 'first = Button(Text("第一类"), action=Event("selectFeatures", {how: "replace", ref: "r1/1"}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), Text("前 10 类"), first, List(_template($/results/r1/rows, row))])',
       place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
     } },
     placedOn("r1"),
@@ -517,7 +531,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   // A result that ignored the filter cannot follow it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.watch: r2 ran within a base or ignoring the layer's filter/);
   // Asked again with no model, it would still say what it saw, and a row's condition by handle would keep r1's filter.
-  assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
+  assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 10 \(in “前 10 类”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/r1\/shown for how many it shows, and \/results\/r1\/total for how many matched\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
@@ -1265,8 +1279,8 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))";
   const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
-    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), first, List(_template($/results/d1/rows, row))])',
-      (ROBBERIES as { readonly args: object }).args),
+    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起，最多 10 起"), first, List(_template($/results/d1/rows, row))])',
+      { ...(ROBBERIES as { readonly args: object }).args, limit: 10 }),
     // A day written in any form: a date literal was caught, '6/1/2015' was not.
     surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= '6/1/2015'" }),
     // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
@@ -1296,7 +1310,9 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const told = model.seen.join("\n");
   assert.match(told, /a "zoomTo" button names features by their ids/);
   // Said with the words it is in, so the model can find it.
-  assert.match(told, /its words state 2 \(in “共 2 起”\), which its queries do not ask for/);
+  assert.match(told, /its words state 2 \(in “共 2 起，最多 10 起”\), which its queries do not ask for/);
+  // A limit is the most it shows, not how many: the counts to bind are named by the surface's own ids.
+  assert.match(told, /its words state 10 \(in “共 2 起，最多 10 起”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/d1\/shown for how many it shows, and \/results\/d1\/total for how many matched\./);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= '6\/1\/2015'\)/);
   assert.match(told, /data\[0\]\.id must be "d1": data is numbered in order/);
   // Kept: the query as the model called it and the Express as it sent it, its data numbered from d1.
