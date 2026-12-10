@@ -664,8 +664,30 @@ Medium model, each from the app without it:
 The title heading went with the preference, so the Host's drop was not needed in these runs; it shows on the app's own
 saved "Find schools", which opens on the branch without its heading. No run's words stated the `limit` on the branch, so the
 new refusal was not met; every making in all six got only the single-value advice. Help shrank but stayed (2–3 captions,
-with code meanings moved into labels). A first branch run stopped when a model request went unanswered for nine minutes;
-the transport has no timeout on a request, and it was run again.
+with code meanings moved into labels). A first branch run stopped when a model request went unanswered for nine minutes,
+before requests had an idle timeout, and it was run again.
+
+(12-10, Chicago Public Schools, `feat/section-macro`) The builder made "Around a school" from the same message three times on
+`develop` (with the tidy-up above) and three on the branch, Medium model, each from the app without it, then a school (PALMER)
+was selected on the map. The app's own brief, which adds the parks and stations in view before a school is selected, was not
+made on `develop`: a panel watching the selection holds only results asked on it, and its three sends were refused for that.
+Every run below was asked for the selection part alone:
+
+| Run | Parts | Count beside each | Its own count words | Refused sends | Seconds |
+|---|---|---|---|---|---|
+| develop 1 | a heading and a List each | — | "12 mapped parks within one mile": `total`, bound | 0 | 29 |
+| develop 2 | a heading and a List each | — | "Parks · 12" in the heading: `total`, bound | 0 | 29 |
+| develop 3 | a heading and a List each | — | "Showing 12 of 12 mapped parks within one mile": `shown` of `total`, bound | 0 | 26 |
+| branch 1 | 3 Sections | 1 / 1, 12 / 12, 1 / 1 | none | 1: the parks asked within a mile of a result that was empty | 38 |
+| branch 2 | 3 Sections | 1 / 1, 12 / 12, 1 / 1 | none | 1: row 0 of the selection, which was empty | 29 |
+| branch 3 | 3 Sections | 1 / 1, 12 / 12, 1 / 1 | none | 0 | 26 |
+
+On the branch every run gave each result a Section, the selected school too, and none wrote a count of its own beside the
+Section's. Two put what each row shows into a Section's title ("CPD parks · acreage"). Each Section had its rule, the first
+too, as a caption stood above it. No send on either side stated the `limit`, so the refusal was not met; the refused sends
+were about the selection, empty while the builder makes a surface. The prompt grew by 1,137 characters, 34,177 to 35,314
+for the app agent and 31,433 to 32,570 for the surface agent: `Section`'s schema and the shape that shows it. Since these
+runs, `rows` says a result of one row needs no Section, and a rule has 8px more room above it than below.
 
 ## Dependencies
 

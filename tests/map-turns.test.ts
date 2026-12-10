@@ -337,24 +337,40 @@ test("a table shows a result's rows, bound, by their columns; rows written out o
   assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [9] }] });
 });
 
-test("a macro is expanded to primitives before the checks and the renderer see it: in a template it binds the row, and the model's own component at its end still acts on that row", async () => {
-  const { runner, surfaces, ingested } = setup([
+test("a macro is expanded to primitives before the checks and the renderer see it: in a template it binds the row, and the model's own component at its end still acts on that row; a Section counts a result's rows, features or groups, refuses others, and leads with a rule where something is above it", async () => {
+  const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const { runner, map, model, surfaces, ingested } = setup([
     ROBBERIES,
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    { calls: "send_ui", args: { ui: "item = ListItem(title=$title)\nroot = Section(\"图层\", rows=$/layers/rows, item=item)" } },
     {
       calls: "send_ui",
       args: {
         ui: [
           'zoom = IconButton("locate", formatString("定位 ${Date}"), Event("zoomTo", {layer: "crimes", objectId: $objectId}))',
           "item = ListItem(leading=Glyph(\"date\"), title=$Primary_Ty, subtitle=$Date, badge=$Primary_Ty, trailing=zoom)",
-          "root = Column([Heading($/results/r1/description), List(_template($/results/r1/rows, item))])",
+          "group = ListItem(title=$Primary_Ty, value=formatNumber($count, 0, true))",
+          "robberies = Section($/results/r1/description, rows=$/results/r1/rows, item=item, note=\"最新的在前\")",
+          "root = Column([Heading(\"抢劫案\"), robberies, Section(\"各类型\", rows=$/results/r2/rows, item=group)])",
         ].join("\n"),
+        place: { key: "robberies", title: "抢劫案" },
       },
     },
-  ]);
+  ], CONNECTION, catalog, undefined, { workspace });
+  map.rows = [map.rows[0]!, [{ Primary_Ty: "ROBBERY", count: 2 }]];
   await runner.ask("2015 年的抢劫案在哪？");
+  assert.match(model.seen[3]!, /Section "root" has rows that are not a result's: bind \$\/results\/<id>\/rows/, "the layers have no count");
 
   const components = (ingested[0]![0] as unknown as { createSurface: { components: { component: string }[] } }).createSurface.components;
-  assert.deepEqual(components.filter((component) => ["ListItem", "Glyph"].includes(component.component)), [], "no macro reaches the renderer");
+  assert.deepEqual(components.filter((component) => ["ListItem", "Glyph", "Section"].includes(component.component)), [], "no macro reaches the renderer");
+  const text = (id: string) => surfaces[0]!.nodes().find((node) => node.componentId === id)!["text"];
+  assert.deepEqual([text("robberies_title"), text("robberies_count"), text("robberies_note"), text("root_children_2_count")], ["2015 年的抢劫案", "2 / 2", "最新的在前", "1 / 1"],
+    "each Section's count is its own result's, features or groups");
+  // Under a heading in the chat, the first Section's rule sets it apart; in the panel, whose header shows that heading, it is the first part.
+  const rules = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Divider").map((node) => node.componentId);
+  assert.deepEqual([rules(surfaces[0]!), rules(surfaces[1]!)], [["robberies_rule", "root_children_2_rule"], ["root_children_2_rule"]]);
+  assert.deepEqual(surfaces.map((surface) => surface.errors), [[], []]);
+  assert.deepEqual(surfaces[0]!.nodes().filter((node) => ["group_title", "group_value"].includes(node.componentId as string)).map((node) => node["text"]), ["ROBBERY", "2"]);
   const icon = components.find((component) => component.component === "Icon") as unknown as { name: { svgPath: string } };
   assert.match(icon.name.svgPath, /^M/, "a glyph is the Host's path");
   assert.deepEqual(surfaces[0]!.errors, []);
@@ -365,11 +381,16 @@ test("a macro is expanded to primitives before the checks and the renderer see i
   assert.deepEqual(surfaces[0]!.actions.at(-1)!.context, { layer: "crimes", objectId: 9 });
 });
 
-test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph", () => {
+test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph, and a rule never first", () => {
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
   assert.ok(every.examples.length > 0);
   for (const shape of every.examples) assert.doesNotThrow(() => sendUi.parse(shape.express, "shape"), shape.when);
+  // The first of several Sections has nothing above it to set apart, so it has no rule; the next has.
+  const several = sendUi.parse(every.examples.find((shape) => shape.express.includes("Section("))!.express, "shape");
+  const rules = (several[0] as unknown as { createSurface: { components: { id: string; component: string }[] } }).createSurface.components
+    .filter((component) => component.component === "Divider").map((component) => component.id);
+  assert.deepEqual(rules, ["root_children_1_rule"]);
   // Icon is drawn, but only a Glyph writes it: the model neither picks a font's name nor draws a path.
   assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
 });

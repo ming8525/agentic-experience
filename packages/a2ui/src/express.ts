@@ -18,7 +18,7 @@ import type { Catalog, ComponentApi } from "@a2ui/web_core/v1_0";
 
 import type { SurfaceCheck } from "./catalog.js";
 import { expandMacros, type Macro } from "./macro.js";
-import { componentsOf, functionsCalled, literalTemplates } from "./tree.js";
+import { componentsOf, functionsCalled, literalTemplates, withoutLeadingRule } from "./tree.js";
 
 export type { AgentToRendererMessage };
 
@@ -185,7 +185,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
     },
   };
 
-  /** The call's Express as messages for `surfaceId`, macros expanded; throws what a model can act on. */
+  /** The call's Express as messages for `surfaceId`, macros expanded, less a rule drawn first; throws what a model can act on. */
   function compile(args: unknown, surfaceId: string): AgentToRendererMessage[] {
     const body = readExpress(args).replace(BLOCK_TAGS, "").replace(SURFACE_LINE, "").trim();
     if (!/^\s*root\s*=/m.test(body)) {
@@ -202,6 +202,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
     }
     const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
     if (messages.length === 0) throw new Error("the ui argument compiled to no surface");
-    return expandMacros(messages, options.macros ?? []);
+    // A Section leads with a rule, which sets it apart from what is above it: where nothing is, it goes.
+    return withoutLeadingRule(expandMacros(messages, options.macros ?? []));
   }
 }

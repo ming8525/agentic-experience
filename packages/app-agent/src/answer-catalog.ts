@@ -19,6 +19,7 @@ import { INPUTS } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
+import { section } from "@agentic-workspace/a2ui/section.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
 import { FILTER } from "@agentic-workspace/a2ui/filter.js";
@@ -26,6 +27,7 @@ import { TABLE, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, functionsCalled } from "@agentic-workspace/a2ui/tree.js";
 import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
+import { parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
 
 import { MAP_APP_SHAPES } from "./answer-shapes.js";
 import { GLYPH_INSTRUCTIONS, GLYPHS, MAP_ICON_INSTRUCTIONS, MAP_ICONS } from "./map-icons.js";
@@ -42,6 +44,12 @@ export const APP_CATALOG_PARTS: Record<AppCatalogName, CatalogPart> = {
 export interface AnswerCatalog<T extends ComponentApi = ComponentApi> extends ComposedCatalog<T> {
   readonly arcade?: ArcadeEngine;
 }
+
+/** A Section counts a result's rows, and only those: where its shown and total sit. */
+const SECTION = section((path) => {
+  const read = parseResultPath(path);
+  return read?.part === "rows" && read.row === undefined ? { shown: resultPath(read.id, "shown"), total: resultPath(read.id, "total") } : undefined;
+}, `$${resultPath("<id>", "rows")}`);
 
 const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a value for each row of a List template, from the row:"
   + ` $feature is the row, $feature.<column> its values. It stands only as ${ARCADE_USES}.`
@@ -66,6 +74,7 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },
+    { macros: [SECTION] },
     { functions: [arcadeFunction(arcade)], instructions: ARCADE_INSTRUCTIONS },
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),
