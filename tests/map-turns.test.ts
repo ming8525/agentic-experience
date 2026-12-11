@@ -275,19 +275,23 @@ function iconListSurface(icon = "locate", idPath = "objectId"): ScriptStep {
 test("a binding into a result that names nothing it has is refused at submission, not discovered on click", async () => {
   // Found live: a locate button bound to the layer's own id field name, which
   // the rows carry as objectId; the surface was accepted and every click refused.
-  const { runner, model, surfaces } = setup([
-    ROBBERIES,
+  const { runner, model, surfaces, map } = setup([
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的抢劫案", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", select: "none" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "选中的", selection: true } },
     iconListSurface("locate", "FID"),
-    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count)])" } },
+    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count), Text($/results/r2/rows/0/Date)])" } },
     iconListSurface(),
   ]);
+  map.rows = [map.rows[0]!, []];
   await runner.ask("2015 年的抢劫案在哪？");
-  assert.match(model.seen[2]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \("FID" is the layer's id field, which each row has as "objectId": read "objectId" instead\)/);
-  assert.match(model.seen[2]!, /the feature id is "objectId"/);
+  assert.match(model.seen[3]!, /component "zoom" reads "FID" from each row of \/results\/r1\/rows, which its rows do not have \("FID" is the layer's id field, which each row has as "objectId": read "objectId" instead\)/);
+  assert.match(model.seen[3]!, /the feature id is "objectId"/);
   // A single row is bound by index; the row and the column must be there.
-  assert.match(model.seen[3]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1/);
-  assert.match(model.seen[3]!, /\/results\/r1\/rows\/0\/Dates names "Dates", which r1's rows do not have/);
-  assert.match(model.seen[3]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows, filter\)/);
+  assert.match(model.seen[4]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1;/);
+  assert.match(model.seen[4]!, /\/results\/r1\/rows\/0\/Dates names "Dates", which r1's rows do not have/);
+  assert.match(model.seen[4]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows, filter\)/);
+  // One asked on a selection that held nothing has its rows once the user selects: bound through a template, not by index.
+  assert.match(model.seen[4]!, /\/results\/r2\/rows\/0\/Date names row "0", but r2 kept rows 0 to -1: it was asked on the selection, and nothing was selected\. .*bind them through a template, \$\/results\/r2\/rows in a List, not by index/);
   assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
   const buttons = surfaces[0]!.nodes().filter((node) => node.componentId === "zoom");
   assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [

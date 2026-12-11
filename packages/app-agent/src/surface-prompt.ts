@@ -41,6 +41,7 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
   + ' (or spatial selection), watches ["selection"], and its words say what to do while nothing is selected. A surface with a Filter control or a button that sets a filter'
   + " does not watch the filter: the app marks the group the filter is set to.",
+  "Nothing is selected while you make a surface: a query on the selection holds no rows now, and will once the user selects.",
   "The map, its filters and its view belong to the app's users: do not set a filter or zoom. Nobody answers questions"
   + " here: where the instructions leave something open, choose what fits what the app is for, and say in the sentence what"
   + " you chose. If the map's data cannot make what is asked, say so in words and send nothing.",

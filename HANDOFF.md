@@ -98,6 +98,9 @@ plan card the author edits with no model, and the plan's basis drawn from the Ho
   included; streaming would let it time only the silences between chunks.
 - Whether a search by words finds the field: watch outlined layers for a wrong field picked. Embeddings (Experience
   Builder's way) behind the same search only if it does not.
+- Tabs in a surface (12-11): with a Section for each of several results, panels read well, and Tabs would add prompt
+  length to every turn for a problem not yet seen. Revisit when a panel's Sections run long enough that its user scrolls
+  past what they came for.
 
 Lower priority, open in `docs/concepts/open-issues.zh.md`: data model #3 and #4. Deferred there with their reasons: dates
 (data model #2) and what each round re-sends (what the agent is told #1).
