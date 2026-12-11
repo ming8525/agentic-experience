@@ -377,6 +377,9 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   assert.match(await call("queryFeatures", { layer: "crimes", description: "选中的", selection: true }), /Nothing of "ChicagoCr" is selected on the map now, so it has no rows/);
   const chosen = session.results.list().at(-1)!.id;
   assert.equal(map.queries().at(-1)!.where, "1=0");
+  // Its features as a place hold no shape now; the refusal names the place that follows the selection instead.
+  assert.match(await call("queryFeatures", { layer: "crimes", description: "附近的", spatial: { result: chosen, distance: 1, units: "kilometers" } }),
+    new RegExp(`result ${chosen} has no features to take a shape from: it was asked on the selection, and nothing was selected\\. .*spatial \\{ selection: "crimes" \\}`));
   await session.act("selectFeatures", { how: "replace", layer: "crimes", objectId: 4 });
   assert.equal(session.isCurrent(chosen), false);
   map.rows = [[{ FID: 4, Primary_Ty: "THEFT" }]];

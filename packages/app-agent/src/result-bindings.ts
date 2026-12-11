@@ -142,7 +142,9 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       if (!parts.includes(named.part)) {
         problems.push(`${path} names "${named.part}", which a result does not have (it has: ${parts.join(", ")})`);
       } else if (named.part === "rows" && named.row !== undefined && !(/^\d+$/.test(named.row) && Number(named.row) < result.rows.length)) {
-        problems.push(`${path} names row "${named.row}", but ${result.id} kept rows 0 to ${result.rows.length - 1}`);
+        problems.push(`${path} names row "${named.row}", but ${result.id} kept rows 0 to ${result.rows.length - 1}${result.selection?.objectIds.length === 0
+          ? `: it was asked on the selection, and nothing was selected. Its rows come once the user selects: bind them through a template, $${resultPath(result.id, "rows")} in a List, not by index`
+          : ""}`);
       } else if (named.part === "rows" && named.column !== undefined && !result.columns.includes(named.column)) {
         problems.push(`${path} names "${named.column}", which ${result.id}'s rows do not have (${noSuchColumn(result, named.column)})`);
       }

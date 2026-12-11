@@ -979,7 +979,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         throw new Refusal(`"${id}" is not a feature result. Feature results so far: ${featureResults.length ? quoteList(featureResults) : "none"}`);
       }
       const ids = result.rows.map((row) => row["objectId"]).filter((objectId): objectId is number => typeof objectId === "number");
-      if (ids.length === 0) throw new Refusal(`result ${id} has no features to take a shape from`);
+      if (ids.length === 0) {
+        // Asked on a selection that held nothing, it has no shape now and would have one once something is selected.
+        throw new Refusal(`result ${id} has no features to take a shape from${result.selection?.objectIds.length === 0
+          ? `: it was asked on the selection, and nothing was selected. For what is near what the user selects, give spatial { selection: "${result.selection.layerId}" }, which follows the selection`
+          : ""}`);
+      }
       source = { layerId: result.layerId, objectIds: ids };
       what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
     } else if (given[0] === "place") {
