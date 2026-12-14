@@ -304,6 +304,14 @@ app, 3, 3, 6 and 6 widgets, all clear again, so neither the advice, the builder'
 question card. Builder requests 6, 5, 8 and 5; widget agent 6, 5, 8 and 7, with 2, 2, 0 and 1 refusals, each repaired. On this set a
 weak widget has not yet been seen live.
 
+Siblings in the brief, quick set (12-14, GPT-6 Sol (inferred), `feat/sibling-briefs` against `develop` at `0822dac`, one run each):
+on both, every run wrote an app of 3, 3, 8 and 8 surfaces, none failed or unmade, and no app repeated a breakdown. The
+surface agent took 3, 3, 10 and 15 requests on the branch (3, 3, 11 and 15 on `develop`); its refusals were the same on
+both in cities-analyst, six purposes stating their query's limit ("Ranks the 15 cities…") and one unknown icon, each
+repaired at the next send, and the branch's chicago-analyst had one more, an Express syntax error. Runs settled in 38,
+44, 98 and 117 s (36, 41, 86 and 97). The eval's read of the app card is stale against today's builder: it takes the
+surfaces' titles for the app's, reads no intent or plan, and over-counts open surfaces, so none of those is reported.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29, GPT-6 Sol (inferred)): two widgets, cases by type and cases by arrest status, drafted by the

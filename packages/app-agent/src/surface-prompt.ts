@@ -81,6 +81,8 @@ export interface SurfaceBrief {
   readonly reads?: readonly ValuesRead[];
   /** An answer the author referenced from Live: its question, and what the surface kernel makes of it (`surfaceStart`). */
   readonly referenced?: { readonly question: string; readonly start: SurfaceStart };
+  /** The others asked in the same call, made beside it: each by name, and its plan entry or else the builder's instructions. */
+  readonly beside?: readonly { readonly name: string; readonly shows: string }[];
 }
 
 /** One surface asked of the surface agent. */
@@ -102,6 +104,8 @@ export interface SurfaceRequest {
 /** The most reads a brief gives, the latest of each field, and the characters of each one's values. */
 const BRIEF_READS = 4;
 const BRIEF_READ_CHARACTERS = 1_200;
+/** The characters of what each surface made beside it shows. */
+const BESIDE_CHARACTERS = 300;
 
 /** A read's values as a brief gives them, without their counts, which are true only the day they were read; cut where long, and said. */
 function readLine({ layer, field, values, more }: ValuesRead): string {
@@ -128,7 +132,7 @@ function referencedLines({ question, start }: NonNullable<SurfaceBrief["referenc
       + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.`, ""];
 }
 
-function briefOf({ authorSaid, planned, reads, referenced }: SurfaceBrief): string[] {
+function briefOf({ authorSaid, planned, reads, referenced, beside }: SurfaceBrief): string[] {
   const latest = [...new Map((reads ?? []).map((read) => [`${read.layer.id}/${read.field.name}`, read])).values()].slice(-BRIEF_READS);
   return [
     ...(latest.length > 0 ? [
@@ -137,6 +141,11 @@ function briefOf({ authorSaid, planned, reads, referenced }: SurfaceBrief): stri
       "",
     ] : []),
     ...(planned ? [`The plan the author built names this surface ${JSON.stringify(planned.name)}: it shows ${planned.shows}`, ""] : []),
+    ...(beside && beside.length > 0 ? [
+      "Made beside it in this turn, each its own surface (show what they do not show):",
+      ...beside.map(({ name, shows }) => `- ${JSON.stringify(name)}: ${shows.length > BESIDE_CHARACTERS ? `${shows.slice(0, BESIDE_CHARACTERS - 1)}…` : shows}`),
+      "",
+    ] : []),
     ...(referenced ? referencedLines(referenced) : []),
     ...(authorSaid ? ["The author wrote this turn (quoted as written; it may ask for more than this surface):", JSON.stringify(authorSaid), ""] : []),
   ];
