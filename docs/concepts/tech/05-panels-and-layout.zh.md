@@ -11,9 +11,12 @@
 | `place.watch` | `["layerFilter"]`：结果所在图层的过滤器变化时重新查询；`["view"]`：视野停在新位置时重新查询 | `checkWatch`、`watchProblem` |
 | `send_ui` 的 `change {panel, data?, title?}` | 修改一个打开的面板：`data` 是 `[{id, query}]` 列表，部分数据换查询、换 Express 但保留数据，或都换；由 `deriveSurface` 推出新 surface | `changeOf` |
 | `send_ui` 的 `saved` | 按 key 打开 app 的 saved surface，不写 UI | `openedOf` |
+| `send_ui` 的 `reopen` | 按 key 重开用户关闭的面板，不写 UI：画 saved surface 的从 app 的定义重开，对话自己的按它的回答重新查询；`saved` 和 `reopen` 被拒绝时各自指向对方 | `reopenOf` |
 | `arrangePanels {moves}` | 移动或调整打开的面板，全部成功或全部不做，回复新布局 | `arrangeTool` |
 
 只有绑定了结果的 surface 才能放进面板；文字和选项留在聊天。放进面板或从 saved surface 打开的回答是 `live`，其余聊天回答是 `slice`。`place.at` 和 `arrangePanels` 都对照当前布局检查，拒绝时列出打开的面板、dock 和 launcher。
+
+面板的标题栏已经写着标题，所以面板画它的 surface 时，去掉顶部只重复标题的 Heading（`withoutTitle`；不动根，只去掉父组件唯一引用的那个），再去掉上面什么都没有的分隔线（`withoutLeadingRule`，`send_ui` 编译时也做）。聊天里的副本和保存的 Express 保留原样。
 
 ## 面板刷新
 
@@ -121,7 +124,7 @@ Put where they are by the user's hand: "top-areas".
 | 位置 | 给 | `describeArrangement`（`Arranged around the map: …`） |
 | 数据：每个结果按句柄的**查询** | 给 | 它那一条下面 |
 | **Express ui** 全文 | 给 | 它那一条下面 |
-| 结果摘要（描述、总数、where） | 给 | 地图状态「Results earlier…」（最近 8 个） |
+| 结果摘要（描述、总数、where、列） | 给 | 地图状态「Results earlier…」（最近 8 个，加上提到的） |
 | **data model**（`/results/r3/rows` 的值） | **不给** | 留在面板的渲染器（`Panel.view`）里 |
 
 - 模型知道每个面板怎么做出来（查询 + Express）和放在哪里，不知道它此刻显示的值。
