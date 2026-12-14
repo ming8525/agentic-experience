@@ -55,6 +55,9 @@ Each names its check; `(no check yet)` marks one without.
   names this Portal as owner; others are asked anonymously (`e2e/tests/sign-in.spec.ts`). Those
   requests are POSTed, as hosted servers refuse the header's preflight on `f=pbf` URLs (no check
   yet).
+- Development's REST query for the task evaluation (`window.restQuery`) asks only a layer of the open map, by id or
+  title, never an address, through the map's own requests, so the credential goes only as above
+  (`map/src/arcgis/rest-query.ts`; `e2e/tests/sign-in.spec.ts`).
 - A map card's thumbnail is fetched with the token as that header and drawn through an object URL;
   no `<img>` is given a portal address (`tests/web-maps.test.ts`, `e2e/tests/conversation.spec.ts`).
 

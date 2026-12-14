@@ -9,7 +9,9 @@
  *   /dev/gallery      dev only: recorded answers, drawn (`dev/AnswerGallery.tsx`)
  *
  * In development, each model request's usage is logged and kept on
- * `window.modelUsage` (`dev/model-usage-log.ts`).
+ * `window.modelUsage` (`dev/model-usage-log.ts`), and the open map's state and a
+ * REST query on its layers are on `window.mapState` and `window.restQuery`
+ * (`dev/map-state.ts`).
  *
  * The sign-in is made here, once, and handed to whichever page is showing, so
  * moving between the builder and an app keeps it; a reload takes it back from
@@ -39,6 +41,7 @@ const NoAppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").the
 
 // Dev only: the imports are dropped from the build with the branches that use them.
 if (import.meta.env.DEV) void import("./dev/model-usage-log.js").then((module) => module.installModelUsageLog());
+if (import.meta.env.DEV) void import("./dev/map-state.js").then((module) => module.installMapState());
 const AnswerGallery = import.meta.env.DEV
   ? lazy(() => import("./dev/AnswerGallery.js").then((module) => ({ default: module.AnswerGallery })))
   : null;

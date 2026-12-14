@@ -213,6 +213,7 @@ interface Seen {
   retries: number;
   status?: number;
   serviceCode?: string;
+  model?: string;
   usage?: unknown;
 }
 
@@ -242,6 +243,7 @@ function createHardenedFetch(
         ...(error === undefined ? {} : { code: error instanceof ArcGISResponsesError ? error.code : "network" as const }),
         ...(seen.status !== undefined ? { status: seen.status } : {}),
         ...(seen.serviceCode ? { serviceCode: seen.serviceCode } : {}),
+        ...(seen.model ? { model: seen.model } : {}),
         ...Object.fromEntries(Object.entries(counts).filter(([, value]) => value !== undefined)),
         retries: seen.retries, ms: Date.now() - started,
       });
@@ -346,6 +348,7 @@ function createHardenedFetch(
       assertNotAborted(signal);
       if (seen && record(payload)) {
         seen.usage = payload.usage;
+        seen.model = serviceCodeOf(payload.model, token);
         if (record(payload.error)) seen.serviceCode = serviceCodeOf(payload.error.code, token);
       }
       const validated = assertValidResponsePayload(payload, new Set(state.toolNames));

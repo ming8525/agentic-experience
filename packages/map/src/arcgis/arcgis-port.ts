@@ -237,7 +237,7 @@ function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row
 }
 
 /** The layer's REST endpoint, which `rest/query` addresses directly. */
-function endpoint(layer: FeatureLayer): string {
+export function layerEndpoint(layer: FeatureLayer): string {
   return layer.layerId === undefined || layer.layerId === null ? layer.url! : `${layer.url}/${layer.layerId}`;
 }
 
@@ -430,7 +430,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
     if ("objectIds" in source) query.objectIds = [...source.objectIds];
     else query.where = scoped(layer, source.where);
-    const { features } = await executeQueryJSON(endpoint(layer), query);
+    const { features } = await executeQueryJSON(layerEndpoint(layer), query);
     const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
     if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
     const combined = geometries.length === 1 ? geometries[0] : unionOperator.unionExecuteMany(geometries);
@@ -453,7 +453,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     if (wanted.length < 2) return;
     const layer = layerOf(layerId);
     const query = new Query({ objectIds: wanted, outFields: [layer.objectIdField], returnGeometry: true, outSpatialReference: view.spatialReference });
-    const found = executeQueryJSON(endpoint(layer), query).then(
+    const found = executeQueryJSON(layerEndpoint(layer), query).then(
       ({ features }) => new Map(features.map((feature) => [feature.attributes[layer.objectIdField] as unknown, feature.geometry as Geometry | null])),
       () => new Map<unknown, Geometry | null>(),
     );
@@ -592,7 +592,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     async query(layerId, spec) {
       const layer = layerOf(layerId);
       const rows = await fetchUpTo(spec.num, async (num) => {
-        const result = await executeQueryJSON(endpoint(layer), await buildQuery(layer, spec, num));
+        const result = await executeQueryJSON(layerEndpoint(layer), await buildQuery(layer, spec, num));
         return {
           rows: result.features.map((feature) => namedColumns(spec, { ...feature.attributes })),
           exceededTransferLimit: result.exceededTransferLimit === true,
@@ -602,7 +602,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     async count(layerId, where, spatial) {
       const layer = layerOf(layerId);
-      return executeForCount(endpoint(layer), await applySpatial(new Query({ where: scoped(layer, where) }), spatial));
+      return executeForCount(layerEndpoint(layer), await applySpatial(new Query({ where: scoped(layer, where) }), spatial));
     },
     loadShapes,
     async setFilter(layerId, filter) {
