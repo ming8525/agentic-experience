@@ -223,17 +223,18 @@ test('the current token never reaches fetch, and a response that echoes it fails
     assert.equal(requests.length, 1);
   }
 
-  // Watched, a labelled turn reports each round: its tokens, or how it failed, and the service's code only when it is an
-  // identifier; never the token, a header, or anything asked or answered. An unlabelled model reports nothing.
+  // Watched, a labelled turn reports each round: its tokens, or how it failed, and the service's code and the model that
+  // answered only when each is an identifier; never the token, a header, or anything asked or answered. An unlabelled
+  // model reports nothing.
   const entries: ModelUsage[] = [];
   const unwatch = watchModelUsage((usage) => entries.push(usage));
   try {
     const usage = { input_tokens: 1200, input_tokens_details: { cached_tokens: 1024 }, output_tokens: 30, output_tokens_details: { reasoning_tokens: 0 } };
     const errorBody = (code: string) => () => new Response(JSON.stringify({ error: { code, message: `asked-marker ${TOKEN}` } }), { status: 400 });
     const { fetch } = stubFetch([
-      completed([textItem('answered-marker')], { usage }),
+      completed([textItem('answered-marker')], { usage, model: 'gpt-6-sol-2026-11-12' }),
       errorBody('invalid_encrypted_content'), errorBody(TOKEN), errorBody('a message, not a code'),
-      completed([textItem(`echo ${TOKEN}`)], { usage }),
+      completed([textItem(`echo ${TOKEN}`)], { usage, model: TOKEN }),
       completed([textItem()], { usage }),
     ]);
     const turn = createModel({ fetch }).forTurn({ conversation: 'app', agent: 'answer' });
@@ -243,7 +244,7 @@ test('the current token never reaches fetch, and a response that echoes it fails
     await assert.rejects(turn.invoke(asked, { callbacks: [] }), safeError('credential_echo'));
     await createModel({ fetch }).invoke(asked, { callbacks: [] });
     assert.deepEqual(entries.map(({ ms, ...entry }) => (assert.ok(ms >= 0), entry)), [
-      { conversation: 'app', agent: 'answer', round: 1, ok: true, status: 200, inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 1, ok: true, status: 200, model: 'gpt-6-sol-2026-11-12', inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
       { conversation: 'app', agent: 'answer', round: 2, ok: false, code: 'http_error', status: 400, serviceCode: 'invalid_encrypted_content', retries: 0 },
       { conversation: 'app', agent: 'answer', round: 3, ok: false, code: 'http_error', status: 400, retries: 0 },
       { conversation: 'app', agent: 'answer', round: 4, ok: false, code: 'http_error', status: 400, retries: 0 },

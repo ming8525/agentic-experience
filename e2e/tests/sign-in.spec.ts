@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { ITEM, ITEM_DATA, ITEM_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
+import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stubs.js";
 
 const APP = `/?webmap=${ITEM_ID}`;
@@ -27,6 +27,16 @@ test("a stored credential opens a private web map and its private layers without
   expect(itemRequests.every((request) => request.headers["authorization"] === `Bearer ${STUB_TOKEN}`)).toBe(true);
   const layerRequests = () => stubs.requests.filter((request) => request.url.startsWith(LAYER_URL));
   await expect.poll(() => layerRequests().some((request) => request.url.startsWith(`${LAYER_URL}/query`)), "the map drew its features").toBe(true);
+  // Development's REST query asks only a layer of the open map, by its title or id, through the map's own requests: so the
+  // credential goes only as their header, checked below, and an address that is not one of the map's is never asked.
+  type RestQuery = (layer: string, parameters: Record<string, string | number | boolean>) => Promise<unknown>;
+  const restQuery = (layer: string, parameters: Record<string, string | number | boolean>) =>
+    page.evaluate(([layer, parameters]) => (window as unknown as { restQuery: RestQuery }).restQuery(layer, parameters), [layer, parameters] as const);
+  const elsewhere = "https://elsewhere.invalid/arcgis/rest/services/Other/FeatureServer/0";
+  await expect(restQuery(elsewhere, { where: "1=1", returnCountOnly: true })).rejects.toThrow(/is not one of this map's layers: "ChicagoCr"/);
+  await expect(restQuery("ChicagoCr", { where: "1=1", token: "x" })).rejects.toThrow(/may not set token/);
+  expect(await restQuery("ChicagoCr", { where: "1=1", returnCountOnly: true })).toEqual({ count: FEATURES.length });
+  expect(stubs.requests.some((request) => request.url.includes("elsewhere.invalid"))).toBe(false);
   for (const request of layerRequests()) {
     expect(request.headers["x-esri-authorization"], request.url).toBe(`Bearer ${STUB_TOKEN}`);
     // A preflight with a query is refused by hosted servers for f=pbf: posted, the URL has none.

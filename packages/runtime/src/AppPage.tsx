@@ -39,6 +39,7 @@ import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import type { Workspace } from "./ui/workspace.js";
+import { reportStage } from "./stage-watch.js";
 import { WorkspaceView } from "./Workspace.js";
 
 type MapState =
@@ -110,12 +111,13 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
   const sendUi = answerSendUi(catalog, session);
+  const ended = reportStage({ opened, session, workspace });
   if (design) {
     // No conversation: a surface's buttons answer nothing here.
     const view = createDesignView({
       session, workspace, sendUi, checks: checksFor(opened, definition.catalogs), createSurface: () => createAnswerSurface(drawn, { onAction: () => undefined }),
     });
-    return { kind: "design", view, idle: () => session.idle(), dispose() { view.dispose(); session.dispose(); } };
+    return { kind: "design", view, idle: () => session.idle(), dispose() { ended(); view.dispose(); session.dispose(); } };
   }
   let runner: ChatRunner<SurfaceRuntime> | undefined = undefined;
   const { intent, guidance } = definition;
@@ -136,7 +138,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   });
   const chat = runner;
   return {
-    kind: "chat", runner: chat, dispose() { chat.dispose(); session.dispose(); },
+    kind: "chat", runner: chat, dispose() { ended(); chat.dispose(); session.dispose(); },
     idle: async () => { await untilIdle(() => chat.getState().busy, chat.subscribe); await session.idle(); },
   };
 }

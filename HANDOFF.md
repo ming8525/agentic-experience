@@ -106,12 +106,17 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    panel shows, not the words) and one inspecting a named feature; apart, a trap set of 2–3 ambiguous tasks, right only
    when correct or saying plainly which reading it took. Graded right, wrong or unclear, each answer's text and drawn
    values kept; the author checks the unclear and a sample. Each expected answer asked of REST as a run starts, and a
-   task whose answer changed flagged, not graded; a date task's in UTC and Chicago time, with which one the answer
-   matched (evidence for data model #2); any tied top answer is right. Two repeats of the scripted routes, one of the
+   task whose answer changed flagged, not graded; a date stored at midnight UTC is a calendar date, and an answer that
+   shifts it into Chicago time is wrong, tagged "shifted" (data model #2); any tied top answer is right. A turn or a
+   build the service failed during is "service failed": left out of the score, tried once more as the run ends, and
+   the baseline says how many were. Two repeats of the scripted routes, one of the
    other. Recorded: the model each response reports (reasoning: the service default, none set in code); a number in the
    chat that is in no result the turn saw nor in the user's message; each app's role coverage and how many surfaces
    have inputs; raters note any chat answer read as current. The map state the grading reads comes from a
-   development-only record, with no credential; the eval's app-card reader is brought up to the builder.
+   development-only record, with no credential; the eval's app-card reader is brought up to the builder. Built 12-14
+   (`E2E_LIVE=tasks`, checked live on US Major Cities); the baseline runs once it and the purpose's limit (#169) are on
+   `develop`. Traps (12-14): how many high schools (176 by category, 179 by flag) and how many thefts (8,608, or 9,924
+   with motor vehicle theft); the graduation rate's does not bite on this data, and "downtown" has no district reading.
 4. From its results: the Host trying each surface's inputs at build time, as a record (no more builder rounds until it
    finds failures; a sample selection and Draw point only in the Host's trial session, never in the brief, the draft
    or what is saved); tasks in the plan; a line for users on the opening.

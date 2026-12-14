@@ -35,9 +35,12 @@
 
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+
+import {
+  buildApp, failure, GRID, longReplies, measures, modelsOf, OUT, readAppCard, refusals, SIGN_IN_MS, TURN_MS, usage, usageByAgent,
+} from "../support/live-builds.js";
 
 /** ChicagoCr, the sample map. */
 const CHICAGO = "6ff29945e7264bb8a07bf2f6668a0588";
@@ -69,215 +72,21 @@ const CASES: readonly EvalCase[] = [
   { id: "cities-analyst", map: CITIES, ask: "Build an app for a demographic analyst with six or seven views of these cities: the largest cities, population growth from 2000 to 2007, cities by state, median age, household size, housing vacancy, and the cities in view.", quick: true, changesPlan: true },
 ];
 
-/** Sent once when a turn neither plans nor writes an app: the same for every case, so runs stay comparable. */
-const FOLLOW_UP = "Choose what you think fits best and plan the app.";
-/** In the full set's second repeat, or a quick case marked `changesPlan`, one change asked of the first plan before it is built: a view dropped when it has three or more, else one added. */
-const CHANGES = { add: "Add one more view that these users would want.", drop: "Drop the view you think matters least." };
-const SIGN_IN_MS = 180_000;
-const TURN_MS = 300_000;
-
 const FULL = process.env["EVAL_SET"] === "full";
 const REPEATS = Number(process.env["EVAL_REPEATS"] ?? (FULL ? 2 : 1));
 const ONLY = process.env["EVAL_CASES"]?.split(",").map((id) => id.trim()).filter(Boolean);
 const chosen = CASES.filter((each) => ONLY ? ONLY.includes(each.id) : FULL || each.quick);
-const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-results");
 
 // Wide enough for the builder's chat to leave the Design view an app's width.
 test.use({ headless: false, viewport: { width: 1440, height: 900 } });
 
-interface Usage { readonly agent: string; readonly ok: boolean; readonly inputTokens?: number; readonly cachedInputTokens?: number; readonly outputTokens?: number; readonly ms: number }
-
-interface Refused { readonly agent?: string; readonly tool: string; readonly reason: string; readonly notMade?: true; readonly rejected?: string }
-
-interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
-
-interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly advised?: readonly string[]; readonly results: readonly unknown[] }
-
-/** Each surface's last measure, as it was last made: a surface changed later is measured again. */
-async function measures(page: Page): Promise<Map<string, Measured>> {
-  const all = await page.evaluate(() => {
-    const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
-    return (log?.measures ?? []).map(({ key, title, flags, advised, results }) => ({ key, title, flags, ...(advised ? { advised } : {}), results }));
-  });
-  return new Map(all.map((each) => [each.key, each]));
-}
-
-/** What the checks refused, and apart, the surfaces asked for that were not made and the queries the service rejected. */
-async function refusals(page: Page): Promise<{ readonly refused: Refused[]; readonly notMade: Refused[]; readonly rejected: Refused[] }> {
-  const all = await page.evaluate(() => {
-    const log = (window as unknown as { modelUsage?: { refusals?: Refused[] } }).modelUsage;
-    return (log?.refusals ?? []).map(({ agent, tool, reason, notMade, rejected }) => ({ ...(agent ? { agent } : {}), tool, reason, ...(notMade ? { notMade } : {}), ...(rejected ? { rejected } : {}) }));
-  });
-  return {
-    refused: all.filter((each) => !each.notMade && !each.rejected),
-    notMade: all.filter((each) => each.notMade).map(({ tool, reason }) => ({ tool, reason })),
-    rejected: all.filter((each) => each.rejected).map(({ reason, rejected }) => ({ tool: "queryFeatures", reason, rejected })),
-  };
-}
-
-async function longReplies(page: Page): Promise<LongReply[]> {
-  return page.evaluate(() => {
-    const log = (window as unknown as { modelUsage?: { longReplies?: LongReply[] } }).modelUsage;
-    return (log?.longReplies ?? []).map(({ agent, tool, characters }) => ({ ...(agent ? { agent } : {}), tool, characters }));
-  });
-}
-
-async function usage(page: Page): Promise<Usage[]> {
-  return page.evaluate(() => {
-    const log = (window as unknown as { modelUsage?: { entries: Usage[] } }).modelUsage;
-    return (log?.entries ?? []).map(({ agent, ok, inputTokens, cachedInputTokens, outputTokens, ms }) => ({ agent, ok, inputTokens, cachedInputTokens, outputTokens, ms }));
-  });
-}
-
-function usageByAgent(entries: readonly Usage[]) {
-  const by: Record<string, { requests: number; failed: number; input: number; cached: number; output: number; ms: number }> = {};
-  for (const entry of entries) {
-    const row = by[entry.agent] ??= { requests: 0, failed: 0, input: 0, cached: 0, output: 0, ms: 0 };
-    row.requests += 1;
-    row.failed += entry.ok ? 0 : 1;
-    row.input += entry.inputTokens ?? 0;
-    row.cached += entry.cachedInputTokens ?? 0;
-    row.output += entry.outputTokens ?? 0;
-    row.ms += entry.ms;
-  }
-  return by;
-}
-
-/**
- * What a failed run leaves to go on: the whole error, the step it failed in, a screenshot then, and whether the map
- * had loaded: the builder names it once it has (whether its view had drawn a canvas is kept beside).
- */
-async function failure(page: Page, run: string, step: string, error: unknown) {
-  const shot = `${run}-failed.png`;
-  mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: join(OUT, shot) }).catch(() => undefined);
-  const map = await page.evaluate(() => ({
-    button: document.querySelector("button.map-chip")?.textContent?.trim() ?? null,
-    viewDrawn: document.querySelector(".builder-preview .workspace-map canvas") !== null,
-  })).catch(() => ({ button: null, viewDrawn: false }));
-  return {
-    failed: error instanceof Error ? error.message.split("\n")[0]! : String(error),
-    error: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error),
-    step, screenshot: shot, mapLoaded: map.button !== null && !/Choose a map|Loading…|Could not load/.test(map.button), map,
-  };
-}
-
 /** One case, from a fresh builder to its surfaces set out. */
 async function runCase(page: Page, each: EvalCase, repeat: number, progress: { step: string }) {
-  progress.step = "open the builder";
-  await page.goto("/build");
+  const built = await buildApp(page, { map: each.map, ask: each.ask, changePlan: FULL ? repeat === 2 : each.changesPlan === true }, progress);
+  const { mapTitle, followedUp, changed, plannedSurfaces, asked } = built;
   const builder = page.locator(".builder-conversation");
-  const mapButton = page.locator("button.map-chip");
-  await expect(mapButton).toBeEnabled({ timeout: SIGN_IN_MS });
-  await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());
-
-  progress.step = "choose the map";
-  await mapButton.click();
-  const picker = page.getByRole("dialog");
-  await picker.getByLabel("Web map item id").fill(each.map);
-  await picker.getByRole("button", { name: "Open" }).click();
-  const ideas = builder.getByRole("button", { name: "Explore app ideas" });
-  progress.step = "wait for the map to open (Explore app ideas enabled)";
-  await expect(ideas).toBeEnabled({ timeout: 120_000 });
-  const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
-
-  const started = Date.now();
-  /** Waits for the turn a click or a send started: busy, then idle. */
-  const turn = async (start: () => Promise<void>) => {
-    await start();
-    await expect(mapButton).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
-    await expect(mapButton).toBeEnabled({ timeout: TURN_MS });
-  };
-  const send = (text: string) => turn(async () => {
-    const box = builder.getByRole("textbox", { name: "Ask the builder" });
-    await box.fill(text);
-    await box.press("Enter");
-  });
-
-  progress.step = typeof each.ask === "string" ? "the builder's turn on the request" : "the ideas turn";
-  if (typeof each.ask === "string") await send(each.ask);
-  else {
-    await turn(() => ideas.click());
-    progress.step = "the builder's turn on the first direction";
-    // The first direction offered; with none (a map it finds no basis in), the follow-up below asks for the app.
-    const first = builder.locator('[data-surface="builder-1"] .a2ui-choice-row').first();
-    if (await first.count() > 0) await turn(() => first.click());
-  }
-  // The app card: shown once the app has an intent, each part and surface a labelled value.
-  const card = builder.locator('[data-surface="builder-app"]');
-  const written = () => card.count().then((count) => count > 0);
-  const cardFields = () => card.locator(".a2ui-field").evaluateAll((nodes) => nodes.map((node) => ({
-    label: node.querySelector(".a2ui-field-label")?.textContent ?? "", value: node.querySelector(".a2ui-field-value")?.textContent ?? "",
-  })));
-  /** The surfaces on the card, each with how it opens. */
-  const surfaceRows = async () => (await cardFields()).filter(({ value }) => /^(Opens with the app|Did not open|On demand)/.test(value));
-  // The latest question card, by its Other… row: answered with every recommended choice.
-  const questionCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Other…" }) });
-  const asked = { cards: 0, questions: 0, texts: [] as string[] };
-  // The latest plan card, by its Build this button: the first is built, or changed once, then built.
-  const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
-  let followedUp = false;
-  let changed: string | undefined;
-  let plannedSurfaces: number | undefined;
-  for (let round = 0; round < 6 && !(await written()); round += 1) {
-    const questions = questionCards.last();
-    const recommended = questions.getByRole("button", { name: /\(recommended\)$/ });
-    if (await questionCards.count() > 0 && await recommended.first().isEnabled()) {
-      const count = await recommended.count();
-      asked.cards += 1;
-      asked.questions += count;
-      asked.texts.push((await questions.innerText()).replace(/\s*\n\s*/g, " | "));
-      progress.step = "the builder's turn on the recommended answers";
-      if (count === 1) await turn(() => recommended.first().click());
-      else {
-        for (let index = 0; index < count; index += 1) await recommended.nth(index).click();
-        await turn(() => questions.getByRole("button", { name: "Send answers" }).click());
-      }
-      continue;
-    }
-    const plan = planCards.last();
-    const build = plan.getByRole("button", { name: "Build this" });
-    if (await planCards.count() > 0 && await build.isEnabled()) {
-      // Its surfaces are its fields but the intent, the layout and the starters.
-      const surfacesIn = async () => await plan.locator(".a2ui-field").count() - 3;
-      if ((FULL ? repeat === 2 : each.changesPlan) && changed === undefined) {
-        changed = (await surfacesIn()) >= 3 ? CHANGES.drop : CHANGES.add;
-        progress.step = "the builder's turn on the change to the plan";
-        await send(changed);
-        continue;
-      }
-      plannedSurfaces = await surfacesIn();
-      progress.step = "the builder's turn on Build this";
-      await turn(() => build.click());
-    } else if (!followedUp) {
-      followedUp = true;
-      progress.step = "the builder's turn on the follow-up";
-      await send(FOLLOW_UP);
-    } else break;
-  }
-  const turnMs = Date.now() - started;
 
   const pane = page.locator(".builder-preview");
-  // The grid's panels: in the workspace's frame, in no controller. Dockview draws the grid with classes of its own, and
-  // none of ours on its root.
-  const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.map-controller *)";
-  progress.step = "wait for the surfaces to be made";
-  // Design draws the map first and the surfaces once it has loaded, and says it is making them only once it has mounted:
-  // so the surfaces the draft lists are waited for, each drawn somewhere (a dock shows one at a time, by its rail), set
-  // on demand, or said not to open.
-  const placed = () => page.locator([
-    `.builder-preview ${GRID}:not(.workspace-pane *)`,
-    ".builder-preview .workspace-pane-rail button", ".builder-preview .map-controller-icons button",
-  ].join(", ")).count();
-  await expect(async () => {
-    expect(await builder.getByText("Making the surfaces…").count()).toBe(0);
-    const rows = await surfaceRows();
-    expect(rows.some(({ value }) => value.includes("checking that it opens"))).toBe(false);
-    const elsewhere = rows.filter(({ value }) => !value.startsWith("Opens with the app")).length;
-    expect(await placed() + elsewhere).toBeGreaterThanOrEqual(rows.length);
-  }).toPass({ timeout: TURN_MS, intervals: [1_000] });
-  progress.step = "read the result";
-  const settledMs = Date.now() - started;
 
   // What a drawn panel draws, by key.
   const drawn = (scope: ReturnType<Page["locator"]>, panels = ".workspace-panel[data-panel]") => scope.locator(panels).evaluateAll((nodes) => nodes.map((node) => ({
@@ -362,16 +171,16 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       if (!edge.collapsed) await edgeDocks[index]!.dock.locator('.workspace-pane-rail button[aria-current="true"]').click();
     }
   }
-  const rows = await surfaceRows();
+  const card = await readAppCard(page);
   // On demand and not opened, by title: the card names surfaces as the author reads them.
-  const onDemand = rows.filter(({ value }) => value.startsWith("On demand")).map(({ label }) => label);
-  const failed = rows.filter(({ value }) => value.startsWith("Did not open")).map(({ label, value }) => `“${label}”: ${value}`);
+  const onDemand = card?.onDemand.map(({ title }) => title) ?? [];
+  const failed = card?.surfaces.filter(({ state }) => state.startsWith("Did not open")).map(({ title, state }) => `“${title}”: ${state}`) ?? [];
+  // Each surface open with the app once, wherever it sits: a dock's panels are the grid's, and also on its rail.
+  const open = new Set(panels.map((panel) => panel.key)).size;
   // Folded steps have no inner text: read their text content.
   const steps = await builder.locator(".chat-steps ol > li").allTextContents();
   const tools = steps.map((step) => step.split(":")[0]!.trim());
   const errors = await builder.locator(".chat-error").allInnerTexts();
-  const fields = await cardFields();
-  const field = (label: string) => fields.find((each) => each.label === label)?.value ?? null;
   const entries = await usage(page);
   const { refused, notMade, rejected } = await refusals(page);
   const long = await longReplies(page);
@@ -387,18 +196,19 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
   mkdirSync(OUT, { recursive: true });
   const shot = `${each.id}-${repeat}.png`;
   await page.screenshot({ path: join(OUT, shot) });
+  // Its starters, shown only once asked for: read after the screenshot, which shows the page as the build left it.
+  const starters = (await readAppCard(page, { starters: true }))?.starters ?? [];
 
   return {
     case: each.id, repeat, map: { itemId: each.map, title: mapTitle }, ask: each.ask, followedUp,
-    written: await written(),
-    app: {
-      title: (await card.locator(".a2ui-heading").allInnerTexts()).join("\n") || null,
-      intent: field("What it is for"),
-      catalogs: field("Answers can also use"),
-      startersAndSurfaces: [field("Starters"), rows.length ? `Surfaces: ${rows.map(({ label }) => `“${label}”`).join(" · ")}` : null].filter(Boolean).join("\n") || null,
+    written: built.written,
+    app: card && {
+      title: card.title, intent: card.intent, guidance: card.guidance, catalogs: card.catalogs, counts: card.counts, starters,
+      surfaces: card.surfaces.map(({ title }) => title),
     },
+    model: modelsOf(entries),
     surfaces: {
-      open: grid.length + containers.inEdges + containers.inControllers, onDemand: onDemand.length, containers: { ...containers, plain },
+      open, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandTitles: onDemand, failures: failed, notMadeReasons: notMade,
       weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured"),
@@ -415,10 +225,10 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       // A planned surface not made holds the intent and starters back until the builder gives them again.
       heldBack: notMade.some((each) => each.tool === "writeApp"),
       // Written from the plan built, every surface it named made: writeApp refuses names that differ, so the count tells.
-      matched: plannedSurfaces !== undefined && grid.length + containers.inEdges + containers.inControllers + onDemand.length === plannedSurfaces && notMade.length === 0,
+      matched: plannedSurfaces !== undefined && open + onDemand.length === plannedSurfaces && notMade.length === 0,
     },
     errors,
-    ms: { turn: turnMs, settled: settledMs },
+    ms: built.ms,
     usage: usageByAgent(entries),
     refused,
     rejected,

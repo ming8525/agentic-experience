@@ -128,6 +128,19 @@ each measured on the results it was made with (flags `empty`, `single`, `mostlyN
 builder's tool calls, what the checks refused, time and tokens, with a screenshot to rate by hand, in
 `e2e/eval-results/` (ignored by git: a page may show the account), and prints per-case means. `EVAL_REPEATS` and
 `EVAL_CASES` override either set.
+The task evaluation is `E2E_LIVE=tasks pnpm e2e` (one sign-in): fixed questions on Chicago Crime, Chicago Public Schools
+and US Major Cities, each asked in a fresh conversation on the bare map and in an app the builder makes for the map from
+one fixed request, one build per map, saved in the test's browser. As it starts, it asks each question's answer of the
+map's own services (development's `window.restQuery`), and a task whose answer changed since it was stored is flagged,
+not graded. Each answer is graded in code, right, wrong or unclear, a narrowing on what the layer's filter keeps
+(development's `window.mapState`), its words and drawn values kept for a person to check the unclear ones and a sample;
+a trap set of ambiguous questions is scored apart. A date stored at midnight UTC is a calendar date, checked as a run
+starts: an answer that reads it in another time zone is wrong, tagged "shifted". A turn or a build the service failed
+during (a 5xx, a request with no answer), unless right anyway, is "service failed": left out of the score and tried once
+more as the run ends, and the record and the tally say how many were. It records the model each response named, the numbers the chat states
+that are in no result of the session nor in the question, and what the checks refused. Two repeats; `EVAL_REPEATS`,
+`EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and `EVAL_HOLD=1` ends paused in the
+browser holding the saved apps, for the route with no typing, which a person drives.
 
 ## Model connection
 
@@ -169,6 +182,31 @@ responses reported. Observations, not rates; the
 date is when each was last seen. They keep the names of their time: since 12-07 the answer (or map) agent is the app agent and the author
 (or widget) agent the surface agent, and `modelUsage` labels them `agent: "app"` and `"surface"`, was `"answer"` and
 `"author"`.
+
+### Task evaluation — Chicago Crime, Chicago Public Schools and US Major Cities
+
+First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
+baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
+which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for
+planners (three surfaces), three were right before the cities service failed (HTTP 500, then failed fetches): one page
+never loaded, and one answer said it could not reach the data: both the service's, left out of the score. No number in
+the chat was outside the session's results.
+
+The data, read by REST as the tasks were written (12-14):
+
+- Chicago Crime's dates are all at midnight UTC (60 days, 2020-01-01 to 02-29, none empty): calendar dates, so February
+  2020 holds 641 robberies. Read in Chicago time each would be the evening before, and the month 619 (data model #2).
+- Its most recent homicides are two on one day (014XX E 69TH ST and 010XX N CENTRAL AVE).
+- Theft and motor vehicle theft are two types: 8,608 thefts alone, 9,924 with motor vehicle theft, a trap.
+- Its police districts carry numbers only (`DISTRICT_N` is empty): none is named downtown or central, so no
+  "downtown" trap.
+- The parks service is stored in State Plane feet. Asked with its own distance parameter and no output spatial reference,
+  it gives 77 parks within one mile of Palmer; a one-mile circle on the ground holds 12, the app's answer on 12-10. Every
+  query the session sends by a distance names WGS84 (#134), and its rows, counts and statistics give 12, as does
+  zoom's extent, asked in the view's Web Mercator; a filter's place is drawn by the SDK with a geodesic buffer, asking
+  nothing (checked 12-14).
+- Graduation rates are text, but the top is Whitney Young (99.1) by either definition of a high school and sorted as
+  text: that trap does not bite on this data, and was dropped.
 
 ### Builder evaluation set — ChicagoCr and US Major Cities
 
@@ -303,6 +341,13 @@ The builder's one round and the row buttons, slice 2b (12-01, GPT-6 Sol (inferre
 app, 3, 3, 6 and 6 widgets, all clear again, so neither the advice, the builder's round nor the buttons came up; no
 question card. Builder requests 6, 5, 8 and 5; widget agent 6, 5, 8 and 7, with 2, 2, 0 and 1 refusals, each repaired. On this set a
 weak widget has not yet been seen live.
+
+The app card read as the builder draws it today (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, the quick
+set, one run each): the eval reads the app's title, intent, catalogs, starters and surfaces from the card, counts each
+surface that opens with the app once wherever it sits, and reads a plan's surfaces, so a changed plan now drops a view
+where it has three or more. Every app matched the plan it built: 3 (one opening, two on demand), 3, 6 and 6 surfaces.
+Three cases ran again after the maps' services and basemap failed to load for ten minutes; cities-analyst, without
+#169, again had four purposes refused for stating their query's limit.
 
 Siblings in the brief, quick set (12-14, GPT-6 Sol (inferred), `feat/sibling-briefs` against `develop` at `0822dac`, one run each):
 on both, every run wrote an app of 3, 3, 8 and 8 surfaces, none failed or unmade, and no app repeated a breakdown. The

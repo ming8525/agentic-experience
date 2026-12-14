@@ -29,6 +29,8 @@ export interface ModelUsage extends UsageLabel {
   readonly status?: number;
   /** The service's own error code (`invalid_encrypted_content`), when it named one that is an identifier. */
   readonly serviceCode?: string;
+  /** The model that answered, as the response names it, when it is an identifier: what a live result records. */
+  readonly model?: string;
   readonly inputTokens?: number;
   readonly cachedInputTokens?: number;
   readonly outputTokens?: number;
@@ -95,7 +97,7 @@ export function tokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-/** A service error code worth keeping: an identifier, never text, and never the credential. */
+/** A service error code, or a model's name, worth keeping: an identifier, never text, and never the credential. */
 export function serviceCodeOf(value: unknown, token: string): string | undefined {
   return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(value) && !value.includes(token) && !token.includes(value) ? value : undefined;
 }
