@@ -40,8 +40,8 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 
 | 方式 | 例子 | 行 | 列 |
 |---|---|---|---|
-| 整个 rows，由组件迭代 | `List(_template($/results/r1/rows, item))`，`item` 里写 `$count`；`Table(rows=…, columns=[{key:"count"}])`；VegaChart 的 `data.values` + `encoding.field` | 不选行，每行都画 | 模板内是相对名字 |
-| 结果的汇总值 | `${/results/r1/total}`、`/description` | — | — |
+| 整个 rows，由组件迭代 | `List(_template($/results/r1/rows, item))`，`item` 里写 `$count`；`Table(rows=…, columns=[{key:"count"}])`；VegaChart 的 `data.values` + `encoding.field`；一个 surface 有几个结果时，每个一个 `Section(title, rows=$/results/r1/rows, item=…)`，标题旁由 Host 绑定「shown / total」 | 不选行，每行都画 | 模板内是相对名字 |
+| 结果的汇总值 | `${/results/r1/total}`、`/shown`、`/description`；查询的 `limit` 只是上限，文字不能把它当成显示了多少（「最多 10 条，共 6 条」），要绑定 `shown` 和 `total` | — | — |
 | 单个单元格 | `$/results/r3/rows/0/count` | 按位置，来自看过的样本 | 绝对路径 |
 
 大多数回答用第一种，模型不需要选行。第三种在会刷新的面板里很脆弱：刷新后 `rows/0` 可能是另一行。
@@ -65,7 +65,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 - 模型可以绑定没看过的行（如 `rows/150`），`knownPaths` 只检查在保留行之内（见[待评估问题](../open-issues.zh.md)）。
 - 总数和排名来自服务，不是模型数样本行；所以有 `top`、`groupByArea`，模型不需要翻页。
 
-查询回复只在产生它的那一轮内可见。之后的轮次只有地图状态里「Results earlier…」的一行（最近 8 个，无列）；用户回复的答案所指的结果例外，会带图层、保留行数和列。
+查询回复只在产生它的那一轮内可见。之后的轮次只有地图状态里「Results earlier…」的一行，带列：最近 8 个，加上这一轮在历史或某个 key 的槽里提到的每个结果。用户回复某个答案时只列它所指的结果，再带图层和保留行数。
 
 ## 存在哪里，活多久
 

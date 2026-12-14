@@ -131,7 +131,7 @@ builder's tool calls, what the checks refused, time and tokens, with a screensho
 
 ## Model connection
 
-Sign in on the sign-in screen. The default is **GPT-6 Astra** on `devext.arcgis.com`;
+Sign in on the sign-in screen. The model is chosen beside the composer: **GPT-6 Sol** (Medium) by default, or GPT-6 Astra (Advanced), on `devext.arcgis.com`;
 profiles are in [`packages/web/src/model/connection-config.ts`](packages/web/src/model/connection-config.ts).
 
 The client ID (an App ID on the Portal) is built in: `DEFAULT_CLIENT_ID` in `connection-config.ts`, or a deployment's own
@@ -162,15 +162,17 @@ opened before a deploy still loads its chunks.
 against a fake port; turns against a scripted model and a headless A2UI surface; private-WebMap
 loading with the real SDK and stubbed services.
 
-**Live**: the real UI on devext with GPT-6 Astra after a human sign-in, one run each, answers
-checked against independent REST queries. Observations, not rates; the date is when each was
-last seen. They keep the names of their time: since 12-07 the answer (or map) agent is the app agent and the author
+**Live**: the real UI on devext after a human sign-in, one run each, on the model each result names, answers
+checked against independent REST queries. A model marked "(inferred)" was not recorded: it is its day's default, GPT-6
+Astra until 11-12 and GPT-6 Sol since, as no run is known to have chosen another; an unmarked one is the model the
+responses reported. Observations, not rates; the
+date is when each was last seen. They keep the names of their time: since 12-07 the answer (or map) agent is the app agent and the author
 (or widget) agent the surface agent, and `modelUsage` labels them `agent: "app"` and `"surface"`, was `"answer"` and
 `"author"`.
 
 ### Builder evaluation set — ChicagoCr and US Major Cities
 
-Baseline (11-29, `79d6b4d`, 1440×900, two runs per case): all 16 runs wrote an app, no widget failed to
+Baseline (11-29, GPT-6 Sol (inferred), `79d6b4d`, 1440×900, two runs per case): all 16 runs wrote an app, no widget failed to
 open, none overflowed the workspace. 74 widget requests for 45 widgets, 22 refusals. Rated by hand from
 the screenshots, 1 (no) to 3 (yes): serves the intent **2.31**, varied **1.81**, would keep **1.75**.
 Before the layout fix (`1219bfe`, 1280×720): 2.25 / 1.69 / 1.69.
@@ -189,13 +191,13 @@ Before the layout fix (`1219bfe`, 1280×720): 2.25 / 1.69 / 1.69.
 S, V, K: serves the intent, varied, would keep. Seen across runs: breakdowns repeated in two widgets,
 tables where a chart fits (no chart on US Major Cities), and requests only partly covered.
 
-After the stated-number and id-field fixes (11-29, `a136e02`, one run per case, not rated): 22 widgets from
+After the stated-number and id-field fixes (11-29, GPT-6 Sol (inferred), `a136e02`, one run per case, not rated): 22 widgets from
 28 widget requests (the baseline, per run: 22.5 from 37), 5 refusals (11), no widget left unmade, none
 overflowed. No widget in it divided on the service. Checked directly on ChicagoCr's hosted layer: the
 arrest share `CASE WHEN Arrest = 'true' THEN 100 ELSE 0 END / 134` sums to 0 as written, and 21.64
 with the divisor cast to `FLOAT`, as the session now sends it; `* 1.0` and `/ 100.0` stay whole.
 
-On LangChain's `createAgent` (11-30, chicago-audience by hand twice, not rated): an app written in one
+On LangChain's `createAgent` (11-30, GPT-6 Sol (inferred), chicago-audience by hand twice, not rated): an app written in one
 builder round, 3 widgets from 5 widget requests, no refusal, ~50k input (the baseline: 5.5 requests, 1
 refusal, 61.0k). The first run's arrest shares came back whole (6.0 for 6.78): the widget averaged
 `CASE WHEN Arrest = 'TRUE' THEN 100.0 ELSE 0.0 END`, and the hosted layer types an average over an
@@ -204,7 +206,7 @@ over an expression is now sent cast to `FLOAT`; the second run showed 6.8 / 30.2
 preview the answer agent took 4 rounds, no refusal, for the district with the most robberies (7: 6,
 none with an arrest, as REST counts).
 
-`'where' parameter is invalid` (11-30): it failed cities-rich's per-state population sums in two runs
+`'where' parameter is invalid` (11-30, GPT-6 Sol (inferred)): it failed cities-rich's per-state population sums in two runs
 (`a136e02`, `74a2a96`; in the second the widget was not made), and did not come back in eleven more
 (seven cities-rich runs, four asks for that widget alone), so its where clause is not known. On ChicagoCr's hosted
 layer that message, and only it, answers a where clause holding a comment, a `;`, a subquery,
@@ -213,32 +215,32 @@ now refuses each before asking, saying where it belongs, and a query the service
 recorded with what it was sent. Run after (one, uncommitted on `9a8b134`): 3 widgets, none unmade,
 nothing rejected.
 
-Answer agent in Preview on ChicagoCr (11-30, the chicago-audience app; rounds, input per round):
+Answer agent in Preview on ChicagoCr (11-30, GPT-6 Sol (inferred), the chicago-audience app; rounds, input per round):
 a count, 3 rounds, ~12.0k, 59 robberies; a share, 4 rounds, ~12.2k, 16 of 53 battery incidents with an
 arrest, 30.2%; a chart, 2 rounds, ~12.3k, incidents per year 28 / 31 / 27 / 20 / 19 / 9; a closed widget
 opened again, 1 round, ~12.2k; its panel to "only the top 3", 1 round, ~12.5k, retitled (the layer
 has three types, so its rows did not change). All as REST counts; no refusal, no reply over the bound.
 
-Panes and controllers (11-30, full set, two runs per case, not yet rated; `756c10f`): 2–4 widgets per app (mean
+Panes and controllers (11-30, GPT-6 Sol (inferred), full set, two runs per case, not yet rated; `756c10f`): 2–4 widgets per app (mean
 2.7, none failed or unmade); 4 of 16 runs used one pane of 2 widgets, 2 a controller of one widget, 10 neither.
 12 runs called `writeApp` once, 4 twice; each second call followed a placement refusal, none was a rewrite: a
 lone new pane (1), `tabWith: "map"` (2), and `of` naming a layer (1). An earlier run (`bbc67fb`), before the schema said how a
 pane is made, used a pane in 10 of 16 runs and called `writeApp` more than once in 12.
 
-Sized to the intent (11-30, `de6f19a`, no fixed count, at most 8 opening; full set, two runs per case, not yet
+Sized to the intent (11-30, GPT-6 Sol (inferred), `de6f19a`, no fixed count, at most 8 opening; full set, two runs per case, not yet
 rated), against `756c10f`: widgets per app 2–4 still (mean 2.8, was 2.7; none failed or unmade); a pane in 15 of 16
 runs (was 4), a controller in 5 (was 2), plain panels 0.6 per app (was 2.1); widget agent 3.6 requests, 32k input
 and 1.9k output tokens per app (was 3.4, 31k, 1.7k); 2 placement refusals (was 4): `tabWith: "map"` and `tabWith`
 naming a widget of the same call. The map kept 64–70% of the workspace's width in every run; in chicago-rich-1 three
 plain panels stacked below it left it about 40% of the height.
 
-Baseline for rating (11-30, `2c2628a`: plain panels first, a pane only when related views would squeeze the map, a
+Baseline for rating (11-30, GPT-6 Sol (inferred), `2c2628a`: plain panels first, a pane only when related views would squeeze the map, a
 controller only for what is rarely needed; `of` and `tabWith` may name a widget asked earlier in the call; full set,
 two runs per case, all 16 recorded): 2–4 widgets per app (mean 2.7, none failed or unmade), all as plain panels (mean
 2.7); no pane, no controller. One `writeApp` call and no placement refusal in every run. The map kept 54–70% of the
 workspace's width (mean 62) and 70–100% of its height (mean 93).
 
-Planned before written (11-30, `c3709bd`, not yet rated; the script builds the first plan, and in the second repeat
+Planned before written (11-30, GPT-6 Sol (inferred), `c3709bd`, not yet rated; the script builds the first plan, and in the second repeat
 asks one change first — a view added or dropped, by case; two analyst cases ask for six or seven views): all 20
 runs wrote an app, one `writeApp` call each; 19 matched their plan, the other (chicago-analyst-1) planned 7 and made
 6, one not made for want of a time of day in the dates. Plans per run 1.6 (one in the first repeat, two after a
@@ -249,7 +251,7 @@ panes (two or three), no controller, widget agent 10.5 requests and 95k input to
 workspace's width in two of them: chicago-analyst-1 (49% wide, 61% high: a stats panel above it, a year chart
 across the bottom) and cities-analyst-2 (45% wide, full height: a pane on each side).
 
-Read before planned (11-30, `f4b6955`, not yet rated; a plan is refused until the conversation read the map's data,
+Read before planned (11-30, GPT-6 Sol (inferred), `f4b6955`, not yet rated; a plan is refused until the conversation read the map's data,
 and a planned widget not made holds back the intent and starters; the second repeat drops a view when the first plan
 has three or more, otherwise adds one): all 20 runs wrote an app. No plan was asked before a read, so the refusal never
 fired (in `c3709bd`, 4 of 20 runs had planned before any read). 18 matched their plan. Two planned widgets were not
@@ -261,7 +263,7 @@ width (mean 61) and 53–100% of its height (mean 89); no controller; panes only
 app). Builder requests 6.3 per run on the eight cases (4.9) and 7.3 on the analyst ones (4.0); widget agent 3.5
 requests and 31k input tokens (3.2, 28k), and 9.0 and 81k (10.5, 95k).
 
-Widgets measured, slice 0 (12-01, `develop` at `90646dd` with `feat/widget-measures`, not yet rated; nothing changed in
+Widgets measured, slice 0 (12-01, GPT-6 Sol (inferred), `develop` at `90646dd` with `feat/widget-measures`, not yet rated; nothing changed in
 what the builder or the widget agent is told: each widget made is measured on the results it opened with, rows,
 distinct values and nulls, flagged `empty`, `single` or `mostlyNull` as advice, never a refusal; the full set): all 20
 runs wrote an app and matched their plan, 69 widgets, none failed, unmade or held back. 67 measured (one edge pane
@@ -275,14 +277,14 @@ requests, widget agent 9.75 and 87k. The map kept 45–72% of the workspace's wi
 (`a84c703`) had broken the eval's read: it read before Design drew the widgets, and missed the grid (dockview keeps
 none of our classes on its root); no baseline above is affected.
 
-Questions and the app card, slice 1 (12-01, `feat/ask-author`, quick set only, not a baseline; the builder asks with
+Questions and the app card, slice 1 (12-01, GPT-6 Sol (inferred), `feat/ask-author`, quick set only, not a baseline; the builder asks with
 `askAuthor`, the Host's card, and has no `send_ui`; the eval reads the app from the app card and answers a question card
 with its recommended choices): all 4 runs wrote an app and matched their plan, 3, 3, 6 and 6 widgets, none failed,
 unmade or flagged. One question card in four runs (chicago-analyst, one question, before its plan); the vague requests
 went straight to a plan. Builder requests 5, 5, 15 and 6: chicago-analyst read field values 13 times around its
 question (the slice 0 analyst mean was 8.5 requests), one run, to watch in the full set.
 
-Slice 1 baseline (12-01, `develop` at `0069a52`, the full set): 19 of 20 runs read (cities-analyst-2 was lost to the
+Slice 1 baseline (12-01, GPT-6 Sol (inferred), `develop` at `0069a52`, the full set): 19 of 20 runs read (cities-analyst-2 was lost to the
 eval reading an edge pane member twice once the pane opened on its second, since fixed); all wrote an app and matched
 their plan, none failed, unmade or held back, **none flagged**. One question card in 19 runs, in chicago-analyst-1: one
 question, a substitute for a busiest-hours view the data's dates cannot give, the recommended choice first. That run
@@ -291,22 +293,22 @@ five more builder requests. On the eight cases: 2.6 widgets per app, 0.5 panes; 
 (slice 0: 6.1), widget agent 3.6 and 32k input tokens (4.0, 36k). Analyst cases (3 runs): 6.7 widgets; builder 8.3
 requests (8.5), widget agent 8.7 and 78k (9.75, 87k).
 
-The build card and the advice, slice 2a (12-01, `feat/build-card`, quick set only, not a baseline; a widget's flags are
+The build card and the advice, slice 2a (12-01, GPT-6 Sol (inferred), `feat/build-card`, quick set only, not a baseline; a widget's flags are
 told once to the widget agent, which may send it again, and the Host's build card shows each widget's making): all 4
 runs wrote an app, 3, 4, 6 and 6 widgets, all measured clear, so no advice was given and none fixed; the edge pane read
 in cities-analyst now holds. Builder requests 6, 5, 13 (a question card, as in slice 1) and 6; widget agent 3, 5, 8 and
 8, one request per widget as before.
 
-The builder's one round and the row buttons, slice 2b (12-01, `feat/build-round`, quick set only): all 4 runs wrote an
+The builder's one round and the row buttons, slice 2b (12-01, GPT-6 Sol (inferred), `feat/build-round`, quick set only): all 4 runs wrote an
 app, 3, 3, 6 and 6 widgets, all clear again, so neither the advice, the builder's round nor the buttons came up; no
 question card. Builder requests 6, 5, 8 and 5; widget agent 6, 5, 8 and 7, with 2, 2, 0 and 1 refusals, each repaired. On this set a
 weak widget has not yet been seen live.
 
 ### ChicagoCr — 134 crimes, one hosted point layer
 
-- **Builder** (11-29): two widgets, cases by type and cases by arrest status, drafted by the
+- **Builder** (11-29, GPT-6 Sol (inferred)): two widgets, cases by type and cases by arrest status, drafted by the
   widget-authoring agent and both captured; Design and Preview worked, and both opened with the app.
-- **Changing a panel** (11-29): five follow-ups, each sent as `change` with the right handles and no
+- **Changing a panel** (11-29, GPT-6 Sol (inferred)): five follow-ups, each sent as `change` with the right handles and no
   refusal, four without the user naming a panel; one that changed only the look ran no query. Earlier
   answers came back to the chat unchanged; an unrelated question drew a new panel. A panel following the
   filter refreshed under a new filter, and a change to it ("only the top two") kept the filter and started
@@ -314,86 +316,90 @@ weak widget has not yet been seen live.
   model rewrote the heading with every data change, so each was drawn again). Kept-note re-checked 11-29
   after the fix: no note on a widget's own or opening conditions; a look-only change names the earlier
   question.
-- **Prompt cache** (11-29, from `modelUsage`): within a turn, later rounds reuse nearly all their input.
+- **Prompt cache** (11-29, GPT-6 Sol (inferred), from `modelUsage`): within a turn, later rounds reuse nearly all their input.
   Across turns, round 1 reuses ~9.1k of ~9.8k input tokens (tools and system prompt), also after a panel
   opens or refreshes. One round-1 miss in five turns, likely backend routing without affinity.
-- **Widgets** (11-26): asked for in the builder's chat, a ranking of types was made by the app's
+- **Widgets** (11-26, GPT-6 Sol (inferred)): asked for in the builder's chat, a ranking of types was made by the app's
   assistant in author mode with the preview's map left still (ROBBERY 59, BATTERY 53, ASSAULT 22);
   "the last 30 days, from whatever day the app opens" was stored as `Date >= CURRENT_TIMESTAMP -
   INTERVAL '30' DAY AND Date < CURRENT_TIMESTAMP`, which the hosted service takes (0, the data ending
   in 2015). Saved and reopened, the app showed it before any model request.
-- **Arranging widgets** (11-26): in the preview, "Last 30 days" dragged below the map, the
+- **Arranging widgets** (11-26, GPT-6 Sol (inferred)): in the preview, "Last 30 days" dragged below the map, the
   boundary moved and "Arrests" closed; the preview's conversation and map stayed. Saved as
   `row[column[map 50, Last 30 days 50] 45, Crime types 55]`; the app opened so, with no model
   request on the page.
-- **Widgets in turns** (11-26): "How often does an arrest follow a crime?" opened the closed
+- **Widgets in turns** (11-26, GPT-6 Sol (inferred)): "How often does an arrest follow a crime?" opened the closed
   "Arrests" widget by key in one model request (`send_ui {widget: "arrests"}`, 53 output tokens).
   "for robberies only, in the Arrests panel" drew its own answer on its key (59: 4 with an arrest, 55
   without, as REST says); "go back to the original" opened the widget by key again in one request.
-- **Two widgets at once** (11-26): "Add two widgets: crimes per district, and the ten most recent
+- **Two widgets at once** (11-26, GPT-6 Sol (inferred)): "Add two widgets: crimes per district, and the ten most recent
   crimes" made both side by side in one builder turn, 23 s and 8 model requests, ending on the
   change's card with no builder reply; the district breakdown's 22 rows sum to the layer's 134.
   Written as made, each showed in the preview as it landed (11-27: at 15 s and 19 s, the turn ending at
   18 s); the two widgets already open stayed as they were, and each write asked only its new widget's
   query.
-- **One widget, one author request** (11-27): "Add a widget: crimes per district" took 7.3 and 8.0 s
+- **One widget, one author request** (11-27, GPT-6 Sol (inferred)): "Add a widget: crimes per district" took 7.3 and 8.0 s
   with the author-mode queries carried in `send_ui` (2 model requests), against 9.0 and 11.0 s before
   (3 requests); the same 22 districts.
-- **An app written whole, no Apply** (11-27, two runs): Explore app ideas (5.1, 9.6 s) gave two
+- **An app written whole, no Apply** (11-27, GPT-6 Sol (inferred), two runs): Explore app ideas (5.1, 9.6 s) gave two
   directions, each naming three widgets; the first picked, one builder request wrote the app (5.1, 5.7 s)
   and the preview opened with it at 5.2 s; three author runs side by side made its widgets (community
   areas, offense types, weekdays), the first panels landing at 10.8–11.8 s, the turn over at 12.5 and
   16.6 s, all three open. No guidance was written. With a card to apply first it was 17.2 s to the card.
-- **A word's meaning in guidance** (11-27): told "violent crime means robbery, battery, assault and
+- **A word's meaning in guidance** (11-27, GPT-6 Sol (inferred)): told "violent crime means robbery, battery, assault and
   homicide", the builder read the values and wrote guidance naming `ROBBERY`, `BATTERY`, `ASSAULT`, and
   that no homicide type is in the data. Four questions asked it differently and a widget per year all
   used `Primary_Ty IN ('ROBBERY', 'BATTERY', 'ASSAULT')`, written the same or reached by `base`. The layer
   holds only these three types, so the clause could only have dropped one, not added another.
-- **Questions and follow-ups** (11-10): counts by type and year (ROBBERY 59, BATTERY 53,
+- **Questions and follow-ups** (11-10, GPT-6 Astra (inferred)): counts by type and year (ROBBERY 59, BATTERY 53,
   ASSAULT 22); 2015 robberies located (3), filtered, then narrowed "of these"; a statistics
   row's locate button and a follow-up within it by `base` (BATTERY 53 → 4 in 2015). Locate,
   filter and clear buttons run with no model call.
-- **Named places** (11-10): "within 2 km of Union Station" → 4, by one unstored geocode, also
+- **Named places** (11-10, GPT-6 Astra (inferred)): "within 2 km of Union Station" → 4, by one unstored geocode, also
   misspelt; "take me there" marks it; an ambiguous street gets a choice of three; a place only
   a field number names ("The Loop") makes the model ask for it.
-- **Same map, two intents** (11-11): five identical messages under a residents' intent and a
+- **Same map, two intents** (11-11, GPT-6 Astra (inferred)): five identical messages under a residents' intent and a
   patrol commander's intent differed in what was queried, how it was grouped, the columns
   shown and how the map was used, not only in wording.
-- **Catalogs** (11-12): charts bind result rows (bars by type, monthly line, arrest rate by
+- **Catalogs** (11-12, GPT-6 Astra (inferred)): charts bind result rows (bars by type, monthly line, arrest rate by
   year); `format` gives weekdays in the browser's language. The builder adds `format` with
   every chart, unasked for. The dates carry no time, so per-hour groups are all 0, and the
   model says so.
-- **Builder** (11-20): starters about districts and types named only values read with
+- **Builder** (11-20, GPT-6 Sol (inferred)): starters about districts and types named only values read with
   `getFieldValues`; four of them answered 6, 6, 5/3/3 and 2, matching REST. Combinations of two
   values are not checked. Ideas offer two directions; a schema with no meaningful titles gets
   a question instead.
-- **Values** (11-23): asked for "Robbery" and "burglary", the model read the values first and
+- **Values** (11-23, GPT-6 Sol (inferred)): asked for "Robbery" and "burglary", the model read the values first and
   answered 59 and "not in the data"; a three-value combination answered 0, matching REST.
 
-- **Follow-ups** (11-23): after "the recent situation", "where needs most attention" made the
+- **Follow-ups** (11-23, GPT-6 Sol (inferred)): after "the recent situation", "where needs most attention" made the
   model ask which period to compare rather than keep the last one; "and battery?" after 2015
   robberies kept 2015, and the answer said so under it (`Kept from an earlier question`).
-- **Picking and details** (12-03, `3a295c6`, one run): "list the 2015 robberies in a panel where I can tick the ones I
+- **Picking and details** (12-03, GPT-6 Sol (inferred), `3a295c6`, one run): "list the 2015 robberies in a panel where I can tick the ones I
   want" gave a panel of 3 with a `Check()` and a locate button per row, its query leaving the selection as it was;
   "show the details of the ones I tick in another panel" gave a panel queried with `selection` within that list (`base`),
   `watch: ["selection"]`, a count and words for while nothing is ticked. Ticking two and unticking one showed 1, 2 and 1
   cases there with no model call.
-- **Narrowing to the selection** (12-03, on `8e2f025`, uncommitted, one run): "select the 5 most recent incidents", then
+- **Narrowing to the selection** (12-03, GPT-6 Sol (inferred), on `8e2f025`, uncommitted, one run): "select the 5 most recent incidents", then
   "a panel listing whatever incidents are selected, with a checkbox on each so I can drop one" gave a panel queried with
   `selection`, `watch: ["selection"]`, a `Check()` per row. Unticking one left 4 rows with no model call; the model then
   counted 4 on the selection, and "clear the selection" left the panel empty (its words stayed the instructions, saying
   nothing of an empty selection).
-- **Legend** (12-04, on `8ffdf14`, uncommitted, one run): "show me the map's legend beside the map" gave one `send_ui`, a template
+- **Legend** (12-04, GPT-6 Sol (inferred), on `8ffdf14`, uncommitted, one run): "show me the map's legend beside the map" gave one `send_ui`, a template
   over `$legend` inside one over `$/layers/rows`, `Swatch($symbol)` beside `$label`: six coloured circles labelled as the web map's
   renderer labels them (`2,011` … `2,015`, by `Year`, in its order). "Make that a layer list, a box to show or hide each layer,
   with its legend under it" changed the panel to a `Check()` and title per layer, the legend under it.
+- **Smoke, without Express's rules for writing data** (12-14, GPT-6 Sol (inferred), `feat/contract-host-data-model`): the contract no longer
+  teaches `$/path = …` or `deleteSurface`, 380 characters off each prompt. `E2E_LIVE=1` passed: "How many features does
+  the layer have in total?" was answered 134 from a query, with no error. Its first run had failed on the test itself,
+  which read the Host's opening as the answer; it now reads the first answer after it.
 
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.
 
 ### Chicago Crime, Jan–Feb 2020 — 37,037 crimes, 77 community areas, 25 police districts
 
-(12-04) "Which 10 community areas had the most robberies in February 2020, by the Community Areas layer" was one
+(12-04, GPT-6 Sol (inferred)) "Which 10 community areas had the most robberies in February 2020, by the Community Areas layer" was one
 `groupByArea` over all 77 areas, ranked by the session (Austin 57, North Lawndale 40, Near North Side 32 …), in 26 s. With
 at most 60 areas, the model had split them by name into two queries and listed each half's top five.
 Opening a saved app whose panel counts per area fetched the 77 areas' shapes in one request (`loadShapes`), not one
@@ -404,7 +410,7 @@ things as users know them, its first plan asked about "AUSTIN 社区" and named 
 
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 
-(12-04) A plan for parents (find schools near home, compare ratings, see what is near a chosen school) read field values
+(12-04, GPT-6 Sol (inferred)) A plan for parents (find schools near home, compare ratings, see what is near a chosen school) read field values
 four times, with no `describeLayer`, and planned a panel drawn on the map's selection listing what is within 800 m or 1 km
 of the school; asked for the nearest station and park, the builder asked first, saying a query finds what is within a
 distance but measures none, and recommended within 1 km. In Live, the two Level 1+ elementary schools within 2 km of Union Station
@@ -414,7 +420,7 @@ answered 54: the parks within 3,281 m.
 
 ### USA_FeatureLayers — states, highways, 3,557 cities, parcels with a coded domain
 
-(11-10) Counts and rankings past the service's page of 1,000; a coded value by its code (76
+(11-10, GPT-6 Astra (inferred)) Counts and rankings past the service's page of 1,000; a coded value by its code (76
 permitted parcels); `spatial` intersects (I-25, I-70, I-76 through Colorado), touches
 (Nevada's five neighbours), within 20 miles of I-80 (455, 200 kept); `groupByArea` highways per
 state; `top` largest city per state (51); `ignoreFilter` under a user's filter; an outFields
@@ -423,21 +429,21 @@ Springfield answered by asking which state (9 in the layer), and a weak geocoder
 
 ### USA Census states — one MapServer layer, 52 abbreviated fields
 
-(11-10) Abbreviated fields found from the question (`MHH_CHILD`, `AMERI_ES`, `AVG_SIZE97`;
+(11-10, GPT-6 Astra (inferred)) Abbreviated fields found from the question (`MHH_CHILD`, `AMERI_ES`, `AVG_SIZE97`;
 the unit not in the data, and said so); a share computed by the service and formatted
 (65+ share, FL 17.57% … ND 14.71%) with a locate button per row by `ref`; a filter from a
 result (5 of 51). Open: number formatting is a prompt preference, so a raw number may be bound.
 
 ### US Major Cities — `access: org`
 
-- **Private WebMap** (11-17): loads with the sign-in on Portal reads only; feature requests
+- **Private WebMap** (11-17, GPT-6 Sol (inferred)): loads with the sign-in on Portal reads only; feature requests
   anonymous, no token in any URL; 3,557 cities and the first three by name match REST; a
   reload reopens it. Not exercised live: a 498, a redirect, owner-only sharing, private layer
   services.
-- **Builder feedback** (11-18): from a name-ordered answer, "three locatable items by default,
+- **Builder feedback** (11-18, GPT-6 Sol (inferred)): from a name-ordered answer, "three locatable items by default,
   a number for totals" became a general preference; after a purpose-only edit, Save and reload,
   the population ranking returned three (New York, Los Angeles, Chicago) and the total 3,557.
-- **Map change** (11-13, Hydrants → Hydrants Map → ChicagoCr): a matching schema keeps the app;
+- **Map change** (11-13, GPT-6 Sol (inferred), Hydrants → Hydrants Map → ChicagoCr): a matching schema keeps the app;
   missing fields are listed and Save waits for Keep or a Rewrite.
 
 ### DC Wards — `access: private`, four private hosted layers
@@ -446,17 +452,17 @@ Wards (polygons), building footprints, public schools and intermediate care faci
 on the Portal's hosting server. The services are private, so answers are not checked against
 REST.
 
-- **Private layers** (11-23): all four load and draw with the sign-in. Tile queries in `f=pbf`
+- **Private layers** (11-23, GPT-6 Sol (inferred)): all four load and draw with the sign-in. Tile queries in `f=pbf`
   failed until authorized requests were posted: the server refuses the preflight of a GET
   carrying the header. The four-layer schema fits the inline budget.
-- **Questions** (11-23): the highest median household income (Ward 3, $141,849); facilities
+- **Questions** (11-23, GPT-6 Sol (inferred)): the highest median household income (Ward 3, $141,849); facilities
   within 500 m of a school (57, `spatial` between two point layers); footprints intersecting
   Ward 8 (10,807, after reading the ward names with `getFieldValues`); schools per ward by
   `groupByArea` (11, 12, 11, 18, 14, 14, 21, 22, as the service's rows hold them).
 
 ### DC, seven layers — two of 156 coded demographic fields, a 23.4k-character schema
 
-(11-23) Past the inline budget: one ward layer is given by its fields' codes (`DP03_0062E`) and
+(11-23, GPT-6 Sol (inferred)) Past the inline budget: one ward layer is given by its fields' codes (`DP03_0062E`) and
 aliases, its copy outlined, the small layers whole. Eight questions with near-miss fields, each
 described first and checked against REST: median household income (Ward 3 $141,849, not the
 mean), lowest per-capita income (Ward 8 $37,065), unemployment rate per ward (rate, not count),
@@ -467,7 +473,7 @@ memory of census codes; a map with in-house codes would have had nothing to go o
 a ward comparison draft described the layer before writing starters on income, unemployment and
 poverty.
 
-(11-27) The map's tools by chat, in the preview: "hide the building footprints" hid that layer;
+(11-27, GPT-6 Sol (inferred)) The map's tools by chat, in the preview: "hide the building footprints" hid that layer;
 "show only the public schools and the ward data" showed both ward layers and schools and hid the two
 others still shown, naming them; "open the legend" opened it; asked where the (hidden) care facilities
 are, the model showed the layer and opened the app's care-facilities widget; "show all the layers
@@ -476,7 +482,7 @@ now it opens below its button within the map, scrolling (seen at a 1254- and a 4
 
 ### group feature layer — USA cities and states in one group, `access: private`
 
-(11-27) The group hidden in the layer list by hand, both its layers on: "which layers are hidden" named
+(11-27, GPT-6 Sol (inferred)) The group hidden in the layer list by hand, both its layers on: "which layers are hidden" named
 both; "show the states" showed the group, and the reply named the cities as shown with it; "show only
 the cities", the group hidden, showed it with the states off. States per sub-region (S Atl first, 9),
 then "cities in the sub-region in the first row": the model asked within that row (`spatial.ref`),
@@ -484,14 +490,14 @@ then "cities in the sub-region in the first row": the model asked within that ro
 lie outside the generalized outlines). It asked the breakdown again for the row rather than use the
 one shown. No 429 in the run.
 
-(12-03, on `8e2f025`, uncommitted, one run) "a list of the map's layers beside the map, where I can tick each one on or off"
+(12-03, GPT-6 Sol (inferred), on `8e2f025`, uncommitted, one run) "a list of the map's layers beside the map, where I can tick each one on or off"
 gave one `send_ui`, `List(_template($/layers/rows, ListItem(leading=Check(), title=$title)))` in a panel, with no query and
 no `watch`, both boxes ticked; it bound no `group`. Unticking the cities hid them with no model call; "which layers are
 hidden" named the cities; "show all the layers again" and "hide the states" (`setLayerVisibility`) ticked and unticked
 the panel's boxes. The same legend requests as on ChicagoCr (12-04): the cities' point and the states' fill drawn, each under its
 layer's title, with no label (both renderers are a single symbol with an empty label, as Map Viewer's legend shows them).
 
-(12-04, on `93b7f41`, uncommitted, one run) Inputs, each panel one turn of two queries. "A panel where I
+(12-04, GPT-6 Sol (inferred), on `93b7f41`, uncommitted, one run) Inputs, each panel one turn of two queries. "A panel where I
 can pick a state from a dropdown and press a button to list the ten largest cities in it" gave a breakdown of the states by name
 (51) and the cities' top ten asked within the one chosen on its outline (`spatial.ref`; the cities hold only a state code): a
 Choice of the 51 states, "All states" for none, and Run, the national ten shown. Picking Texas sent no
@@ -503,13 +509,13 @@ intersecting the five states (618 by state code: six coastal or island towns lie
 pick a city class, and a button that lists the five largest cities of that class" stayed on the cities (`base`): CDP and Run
 gave Honolulu, Arlington, Paradise, Sunrise Manor, Metairie, as REST ranks them; town asked `class = 'town'`.
 
-(12-04, on `eaf58e7`, uncommitted, one run) A drawn shape. "Make me a panel where I can draw an area on the map and press a button
+(12-04, GPT-6 Sol (inferred), on `eaf58e7`, uncommitted, one run) A drawn shape. "Make me a panel where I can draw an area on the map and press a button
 to count the cities in it, by state" gave one query, cities by state within `spatial: { drawn: true }`, and a Draw (rectangle, polygon)
 with Run: all 51 states with nothing drawn (CA 446 first). A rectangle dragged over the Mountain West (about 2,009 km
 across) sent no query; Run sent one service query on it and none to the model: CO 48, UT 44, NM 11 and ten more, as REST counts
 that envelope by state. Clear and Run gave all the states again.
 
-(12-04, on `2e928ad`, uncommitted, one run) A typed text. "Make me a panel where I can type part of a city's name and press a button
+(12-04, GPT-6 Sol (inferred), on `2e928ad`, uncommitted, one run) A typed text. "Make me a panel where I can type part of a city's name and press a button
 to list the matching cities, largest first" gave one query on the cities, `typed: { field: "areaname" }` (contains), largest first,
 and a TextBox, Run and a table: 3,557 cities with nothing typed. Typing sent nothing; Enter in the box sent only the
 service's queries, none to the model: "spring" asked `UPPER(areaname) LIKE '%SPRING%'`, 54 cities (Colorado Springs, three
@@ -517,14 +523,14 @@ Springfields, Coral Springs…), as REST counts `areaname` holding Spring, sprin
 the quote doubled inside the value; "%" and "_" were sent escaped (`ESCAPE '\'`, which the MapServer took) and matched none, where
 an unescaped `%` matches all 3,557. Emptied, Run gave every city again.
 
-(12-04, same, one run) The builder makes all three. Before, it read a typed name as chat guidance (its prompt said "no forms" and
+(12-04, GPT-6 Sol (inferred), same, one run) The builder makes all three. Before, it read a typed name as chat guidance (its prompt said "no forms" and
 "a surface cannot depend on one user"). Asked for three panels (a name typed, a state from a dropdown, an area drawn), it planned
 three, and Build this made all three: a TextBox, a Choice over the states' codes (51) and a Draw (rectangle, polygon), each with Run,
 in one dock. In Live, "spring" gave 54; TX gave Houston, Dallas…, asked `st = 'TX'`; a rectangle about 1,529 km across gave UT 42,
 ID 11, MT 7…, with one service query on it. No press reached the model. Saved and opened, each panel opened with none set, and
 "o'fallon" gave both O'Fallons.
 
-(12-04, on `827c1a7`, uncommitted, one run) The view at Run. Asked for a panel of the cities in the current view, largest first, asked
+(12-04, GPT-6 Sol (inferred), on `827c1a7`, uncommitted, one run) The view at Run. Asked for a panel of the cities in the current view, largest first, asked
 again only when the user presses its button rather than as the map moves, the builder made one in one turn: a query with
 `spatial: { view: true }`, Run and a table, no `watch`. In Live it opened with all 3,557 and no note; four zooms in over Colorado left it
 at 3,557 with "The view has moved since: Run asks within it"; Run sent one query (and its count) with the view's envelope as its
@@ -532,7 +538,7 @@ geometry and gave 52 (Denver, Colorado Springs, Aurora…), the note gone, no mo
 the view had moved: it was asked before the docks took their room, which narrowed the view's extent, center and height kept. The
 selection at Run is the same path, covered by the unit test only.
 
-(12-04, on `6374876`, uncommitted, one run) A drawn point's distance. Asked to add a surface where the user draws a point and sees the
+(12-04, GPT-6 Sol (inferred), on `6374876`, uncommitted, one run) A drawn point's distance. Asked to add a surface where the user draws a point and sees the
 cities within 50 km of it, largest first, the builder first asked whether to go without each city's distance (none is held), then made
 it: `spatial: { drawn: true, distance: 50, units: "kilometers" }`, a Draw (point), Run and a table. In Live the Draw read "Within [50]
 kilometers of it". A point near Oswego, NY, with Run sent `distance=50`, `esriSRUnit_Kilometer`: Oswego and Fulton, "Drawn: point,
@@ -540,31 +546,31 @@ within 50 kilometers"; set to 10, Run sent `distance=10` and gave none; emptied,
 press reached the model. The model wrote 50 into the title and Run's label, which a user's distance leaves wrong; the inputs rule now
 asks for labels without the number, not yet tried live.
 
-(12-04, on `38a47ad`, uncommitted, one run) TextBox suggestions. The saved app's name search (`typed: { field: "areaname" }`,
+(12-04, GPT-6 Sol (inferred), on `38a47ad`, uncommitted, one run) TextBox suggestions. The saved app's name search (`typed: { field: "areaname" }`,
 contains), opened with no model: typing "spr" key by key sent one query as typing paused, `UPPER(areaname) LIKE '%SPR%'` grouped by
 `areaname`, `count DESC,areaname ASC`, 8 rows, and offered Springfield, Springdale, Spring Valley, Palm Springs, West Springfield,
 Altamonte Springs, Balch Springs, Big Spring under the box, the panel not asked again. Enter then asked "spr": 54
 cities. Chrome draws the list outside the page, so Playwright neither shows nor picks from it; a value picked asking as Enter does is
 covered by the journey's simulated pick only.
 
-(12-04, on `7f4b5bb`, uncommitted, one run) Design says nothing of Run. The builder added a panel of the cities in the view, asked
+(12-04, GPT-6 Sol (inferred), on `7f4b5bb`, uncommitted, one run) Design says nothing of Run. The builder added a panel of the cities in the view, asked
 again at its Run. In Design two zooms left it with no note, its button greyed out; in Live the same two zooms gave "The view has moved
 since: Run asks within it". Before, Design said so too, of a button it does not let be pressed.
 
-(12-06, on `5915ea3`, uncommitted, one run) What "these" refers to, by that name. The map state's line now reads `What "these" and
+(12-06, GPT-6 Sol (inferred), on `5915ea3`, uncommitted, one run) What "these" refers to, by that name. The map state's line now reads `What "these" and
 "of them" refer to (a query's base): …` rather than `Focus (…)`. After TX cities over 500,000 (r5, 6), "which of these are over a
 million" was told r5 and asked `base: "r5"` with `POP2000 > 1000000`: Houston, Dallas, San Antonio. After the five states with the most
 cities, a click on FL's row button (269 selected), "of them, which had over 300,000" was told `r7/2` and asked `base: "r7/2"`, sent as
 `(st = 'FL') AND (POP2000 > 300000)`: Jacksonville, Miami, Tampa. Both as a REST query gives; each drawn with what it kept.
 
-(12-06, on `9f1f939`, one run) What the open panels cost a turn. With 7 panels in a dock, a change to one ("only the top three") was
+(12-06, GPT-6 Sol (inferred), on `9f1f939`, one run) What the open panels cost a turn. With 7 panels in a dock, a change to one ("only the top three") was
 one request of 17,312 input tokens (13,221 cached), the turn message 11.2k characters of them. "Panels you can change" took 6,550
 (656–1,197 a panel): ui 3,790, data 2,210, keys 260. The change kept the panel and drew Houston, Dallas, San Antonio. Not bounded by
 a budget yet: at ~930 characters a panel the section reaches the schema's 16k at ~17 panels, and a cut panel would save ~650
 characters a turn while each change to it costs a round (~10 s here). Worth it once the builder opens more than ~12 or conversations
 keep that many; the gate then also covers placing on a cut panel's key, as `send_ui` can redraw there without its ui.
 
-(12-07, Chicago Crime, one run each, `c49cafb` before, the surface brief after) What the author agent is given of the builder's
+(12-07, GPT-6 Sol (inferred), Chicago Crime, one run each, `c49cafb` before, the surface brief after) What the author agent is given of the builder's
 conversation. Two preferences, each on both code: before the plan, "only the 5 most common, as a horizontal bar chart"; on a
 written app, "fewest first, as a table, not a chart, and name its tab 'Quiet districts'". The builder carried both every time:
 into the plan's `shows` ("Horizontal bar chart ranking only the five most common…") and its instructions, though these are told
@@ -574,7 +580,7 @@ surface went from 11.2k input tokens to 11.4–11.6k (a read of 30 values and on
 path 3.0 to 1.7 (69k to 58k input tokens for 2 surfaces, then 3), the table 5 to 1 (61k to 11k), the before runs reading
 values or querying first; with one run each that is a hint, not a measure.
 
-(12-07, Chicago Crime, one run each) An answer referenced from Live as a surface's start (`surfaceStart`). "For each crime type,
+(12-07, GPT-6 Sol (inferred), Chicago Crime, one run each) An answer referenced from Live as a surface's start (`surfaceStart`). "For each crime type,
 how many incidents led to an arrest? Top 8 as a chart", referenced with "Add this to the app as a panel it opens with": the
 builder was told the surface gets its queries and ui, and the surface agent was given both (one query, `Arrest = 'TRUE'`, top 8;
 a bar chart). The panel made was that answer's: the same eight types, chart and title. It took 3 requests, 34k input tokens: a
@@ -584,7 +590,7 @@ districts: its queries were not given; the builder and the surface agent were to
 each asked. The surface agent asked `District = 11` and a district × type breakdown, made none (a saved surface cannot carry
 "the top district" from one query into another), and the builder asked the author: a district officers choose, or a fixed one.
 
-(12-07, Chicago Crime, one run each, `refactor/surface-data-ids`) A surface's own data named d1, d2…, apart from the session's
+(12-07, GPT-6 Sol (inferred), Chicago Crime, one run each, `refactor/surface-data-ids`) A surface's own data named d1, d2…, apart from the session's
 r1, r2…, in what the surface agent writes and is told. A plan of two (a top-10 bar chart, an arrests table) built with one request
 a surface (10.9k and 11.0k input tokens), where #146's after run took 1.7; both stored as `d1`. The top-5 theft districts
 referenced from Live came to the surface agent as `d1` with its query and chart, and was made in 2 requests (22.7k), a
@@ -594,7 +600,7 @@ Asked for a second query within the first's row 1, the builder wrote it as a typ
 agent was told `reads "District" from each row of /results/d1/rows`, its own id, and the real model sent it right the next
 round. The five surfaces saved opened in the app with no model.
 
-(12-08, Chicago Crime, one conversation, `feat/surface-list`) Each key told once, as its slot stands, with the app's saved
+(12-08, GPT-6 Sol (inferred), Chicago Crime, one conversation, `feat/surface-list`) Each key told once, as its slot stands, with the app's saved
 surface on it. In the app above, opened with its five saved surfaces as panels: "Which crime types are most common?" opened
 the saved chart by key, in one request; "In the crimes by type chart, show only the top 5 types" changed that panel in one
 request, its key then told as the conversation's own panel on the saved surface's key. With "Thefts by police district"
@@ -604,7 +610,7 @@ original crimes by type chart", each opened by key in one request, replacing not
 both ways from the same turn's state: 10,107 → 9,618, 10,357 → 9,868, 9,789 → 9,399, 9,919 → 9,529 and 11,063 → 10,637
 characters on the wide page (−390 to −489).
 
-(12-08, Chicago Crime, one conversation, `fix/row-columns`) Every answer read under the names its query asked by
+(12-08, GPT-6 Sol (inferred), Chicago Crime, one conversation, `fix/row-columns`) Every answer read under the names its query asked by
 (`rowsAsAsked`), nothing refused: the five saved surfaces opened with their values; a chart of crimes by location
 description (`Location_D`, `incidents`); the 8 latest robberies with their dates; a calculated column per feature,
 `Year - 2000 AS yrs`, answered by the service as `yrs`; crimes per month, the service's `EXPR_1` named `Date_month` by the
@@ -614,7 +620,7 @@ Run (349 matching), with no model; and a panel watching the selection, empty at 
 selected. Each in 2 or 3 requests. The service answered every other column by its exact name, so a match by case alone was
 not seen live.
 
-(12-09, Chicago Crime, `fix/panel-checks`) What a panel asked again would get wrong, refused live
+(12-09, GPT-6 Sol (inferred), Chicago Crime, `fix/panel-checks`) What a panel asked again would get wrong, refused live
 (`panelProblems`). Accepted at the first send: a chart of thefts by district following the view (2 requests), the 5 commonest
 types in view under a line of how many crimes are in view and which type leads, its numbers bound (3), and a panel where a
 district is picked and Run shows its types and arrests (3). In a list of burglaries by district following the view, a fixed
@@ -625,7 +631,7 @@ leading district's earliest record, not the layer's, right here only because the
 cannot add a query, which it tried first each time, and a panel following the view holds only results asked within it. A
 placed panel watching nothing is not checked.
 
-(12-09, Chicago Crime, `fix/narrow-workspace`) A narrow page has the workspace. At 900 px and at 420 px the app opened its
+(12-09, GPT-6 Sol (inferred), Chicago Crime, `fix/narrow-workspace`) A narrow page has the workspace. At 900 px and at 420 px the app opened its
 five saved surfaces as panels, the chat a drawer over them (440 px, then the whole width). A list of thefts, then burglaries,
 by district in view was placed in 2 and 4 requests, each turn told the panels and their arrangement. The chat's note closed
 the drawer and brought the panel forward, as the shown tab of its group at 420 px, where the panels are squeezed to 185 px
@@ -633,7 +639,7 @@ wide. The thefts panel followed a pan. Narrowed from 1280 to 900 px as the first
 district in view was placed (3 requests), and the next turn changed it to burglaries with `change` (2). In the builder at a
 1280 px window, Design's 900 px preview drew no chat or drawer, its notes in the app card; Live drew the chat as a column.
 
-(12-09, Chicago Crime, `fix/history-shows`) Each answer that drew is carried in history by a `[Host: …]` line, and every result
+(12-09, GPT-6 Sol (inferred), Chicago Crime, `fix/history-shows`) Each answer that drew is carried in history by a `[Host: …]` line, and every result
 a turn names is listed with its columns. "Show the same numbers as a table here in the chat" bound the earlier r7, named in the
 history, and a card of a burglary total answered in words the turn before bound its r8, shown nowhere, each in one request
 with no refusal. A list placed as a panel with no sentence was in the next turn's history by the Host's line alone, and "which
@@ -641,16 +647,16 @@ district leads in that list?" was answered by a query on r7, the result the line
 137–326 characters of Host lines and 236–293 of columns, of 9.9–11.3k. One first send of the list was refused, its reason not
 captured; asked again in a fresh conversation, it went through at the first send.
 
-(12-09, Chicago Crime, `feat/close-reopen`) A panel closed by hand opens again as it was made. The model opened the app's
+(12-09, GPT-6 Sol (inferred), Chicago Crime, `feat/close-reopen`) A panel closed by hand opens again as it was made. The model opened the app's
 saved chart for "cases per type" (`saved`); closed by its tab, "bring that chart back, please" was `reopen` on its key,
 made from the app's definition (1 request, 9.3 s). A line chart of arrests per year the model drew and placed, closed by
 its tab, came back the same way on "bring the arrests chart back" (`reopen`, 1 request, 11.1 s), its query asked again
 (r9 then r10). Closed again, the chat's note opened it with no model in 0.8 s. The next turn's history carried a Host line
 for each, and the model did not echo them.
 
-(12-10, Chicago Public Schools, `feat/tidy-panels`) The builder made "Find schools" (a level, a community area and a
+(12-10, GPT-6 Sol (inferred), Chicago Public Schools, `feat/tidy-panels`) The builder made "Find schools" (a level, a community area and a
 bilingual-services requirement, then matching schools) from the same message three times on `develop` and three on the branch,
-Medium model, each from the app without it:
+each from the app without it:
 
 | Run | Title repeated as a heading | Help captions | Count line | Badge in every row | Requests |
 |---|---|---|---|---|---|
@@ -667,8 +673,8 @@ new refusal was not met; every making in all six got only the single-value advic
 with code meanings moved into labels). A first branch run stopped when a model request went unanswered for nine minutes,
 before requests had an idle timeout, and it was run again.
 
-(12-10, Chicago Public Schools, `feat/section-macro`) The builder made "Around a school" from the same message three times on
-`develop` (with the tidy-up above) and three on the branch, Medium model, each from the app without it, then a school (PALMER)
+(12-10, GPT-6 Sol (inferred), Chicago Public Schools, `feat/section-macro`) The builder made "Around a school" from the same message three times on
+`develop` (with the tidy-up above) and three on the branch, each from the app without it, then a school (PALMER)
 was selected on the map. The app's own brief, which adds the parks and stations in view before a school is selected, was not
 made on `develop`: a panel watching the selection holds only results asked on it, and its three sends were refused for that.
 Every run below was asked for the selection part alone:
@@ -688,6 +694,13 @@ too, as a caption stood above it. No send on either side stated the `limit`, so 
 were about the selection, empty while the builder makes a surface. The prompt grew by 1,137 characters, 34,177 to 35,314
 for the app agent and 31,433 to 32,570 for the surface agent: `Section`'s schema and the shape that shows it. Since these
 runs, `rows` says a result of one row needs no Section, and a rule has 8px more room above it than below.
+
+(12-14, GPT-6 Sol (inferred), Chicago Public Schools, `develop` at `0822dac`) The surface agent is told nothing is selected while it makes a
+surface, and the two refusals of an empty selection name the fix. The same message as above, once:
+no send was refused, and the surface agent made it in one request, 29 seconds in all. It asked the school with `selection`
+and the parks and stations with `spatial: { selection }` within one mile, and bound each through a Section; with PALMER
+selected it showed 1 school, 12 parks and 1 station, as the branch runs above did. Neither refusal was met, so this run
+shows the rule at work, not the refusals' advice.
 
 ## Dependencies
 

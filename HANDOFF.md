@@ -1,6 +1,6 @@
-# HANDOFF — 2026-12-09
+# HANDOFF — 2026-12-14
 
-`develop` holds everything through PR #162 (panels closed by hand and opened again). Rules and conventions are in
+`develop` holds everything through PR #166 (an empty selection's refusals name the fix). Rules and conventions are in
 `AGENTS.md`, structure in `ARCHITECTURE.md`, live results in `README.md`, the design and what is still open in
 `docs/concepts/` (`decided-design.zh.md`, `open-issues.zh.md`). This file keeps the plan and the decisions not written
 elsewhere.
@@ -9,8 +9,9 @@ elsewhere.
 
 - Express `send_ui`, not JSON messages: half the prompt, a fifth of the surface.
 - Limits (attempts, budgets) are not locked; adjust them from live runs.
-- Per-turn loading of component signatures: not yet. The base contract is ~11k characters;
-  `chart` adds ~0.6k, `format` ~2k. Revisit when an app's contract outgrows its base.
+- Per-turn loading of component signatures: not yet. The contract with the answer catalog is ~19.8k characters
+  (12-14, after Express's rules for writing data and deleting a surface were left out); `chart` adds ~0.6k, `format`
+  ~2k. Revisit when an app's contract outgrows its base.
 - Dates and plurals follow the page's language, not a locale the model names.
 - `session.ts` stays one file: one closure owns the session's state.
 - Openings are drawn by the Host, not the model, as the official samples do.
@@ -89,11 +90,43 @@ as advice, never a refusal, with one more builder round for what is still flagge
 plan card the author edits with no model, and the plan's basis drawn from the Host's own reads. Rules are in `AGENTS.md`
 (Builder); runs against the `E2E_LIVE=eval` baseline are in `README.md`.
 
+## Next phase (agreed 2026-12-14)
+
+Two questions: does the chat alone answer a user's tasks correctly on any map, and can someone who opens a built app do
+common tasks without typing, with the chat taking them further? Evidence first; in order:
+
+1. #166's live "Around a school" making (done 12-14, `README.md`).
+2. Two small slices: Express's rules for writing data and deleting a surface left out of the contract (done 12-14,
+   with one `E2E_LIVE=1` smoke), and each surface's brief naming the others made beside it (12-14,
+   `feat/sibling-briefs`, the quick set no worse than `develop`).
+3. The eval, on `develop` with both: three routes, chat only on the bare map and the built app with chat, scripted from
+   fixed task text and graded in code against REST; the built app with no typing, driven by a person. Chicago Crime,
+   Chicago Public Schools and US Major Cities (nothing built on it yet), one build per map. Tasks (approved 12-14):
+   five per map in a user's words, naming no field, one of them narrowing (graded on the layer's filter or what the
+   panel shows, not the words) and one inspecting a named feature; apart, a trap set of 2–3 ambiguous tasks, right only
+   when correct or saying plainly which reading it took. Graded right, wrong or unclear, each answer's text and drawn
+   values kept; the author checks the unclear and a sample. Each expected answer asked of REST as a run starts, and a
+   task whose answer changed flagged, not graded; a date task's in UTC and Chicago time, with which one the answer
+   matched (evidence for data model #2); any tied top answer is right. Two repeats of the scripted routes, one of the
+   other. Recorded: the model each response reports (reasoning: the service default, none set in code); a number in the
+   chat that is in no result the turn saw nor in the user's message; each app's role coverage and how many surfaces
+   have inputs; raters note any chat answer read as current. The map state the grading reads comes from a
+   development-only record, with no credential; the eval's app-card reader is brought up to the builder.
+4. From its results: the Host trying each surface's inputs at build time, as a record (no more builder rounds until it
+   finds failures; a sample selection and Draw point only in the Host's trial session, never in the brief, the draft
+   or what is saved); tasks in the plan; a line for users on the opening.
+
+Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
+keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or
+promoting a chat answer (revisits #152), refusing chat numbers, address search or a time window, the opening line's
+wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
+
 ## Parked
 
 - Docks and launchers arranged by hand in Design.
 - A phone layout: map and panels stacked rather than squeezed side by side.
-- Apps as Portal items.
+- Apps as Portal items (deferred again 12-14): the author gives the constraints, or approves some proposed; a design
+  first, and no code before the eval's baseline.
 - Streaming. Requests are sent with `stream: false`, so the idle timeout bounds the whole answer, its reasoning
   included; streaming would let it time only the silences between chunks.
 - Whether a search by words finds the field: watch outlined layers for a wrong field picked. Embeddings (Experience

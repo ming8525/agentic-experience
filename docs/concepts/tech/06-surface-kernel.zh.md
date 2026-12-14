@@ -31,17 +31,20 @@ SavedSurface = Surface & {
 |---|---|
 | `captureSurface` | 从画出来的 surface 得到它的配方：模型调用的查询 + 它发的 Express，而不是显示出的值 |
 | `captureSavedSurface` | 从一次 `send_ui` 得到 `SavedSurface`；拒绝只在今天成立的东西（`savedSurfaceProblems`） |
-| `capturePanel` | 从一个打开的面板得到它的 surface，供 `change` 使用 |
-| `panelProblems` | 会被重新查询的面板（有 `watch` 或 Run）不能有的：文字里查询没问的数字、按句柄或 id 保留的行或要素 |
+| `capturePanel` | 从一个面板得到它现在的 surface：打开的供 `change`，关闭的（对话自己的）供重开 |
+| `panelProblems` | 会被重新查询的面板（有 `watch` 或 Run）不能有的：文字里查询没问的数字（包括把查询的 `limit` 说成显示了多少）、按句柄或 id 保留的行或要素 |
+| `staleWords` | 只查文字里查询没问的数字；重开对话自己的面板时用，因为它放下时没有 watch 或 Run，从没查过 |
+| `keptByHandle` | 面板的查询按句柄保留了哪些之前结果的条件，用 Host 的话说（行按它现在的分组），写在面板的提示里 |
 | `openSurface` | 打开一个 surface：按顺序重跑查询（`session.replay`），把 `d1…` 映射到这次的结果（会话的 `r…`），Express 通过 `send_ui` 的检查 |
 | `deriveSurface` | 按 `change` 推出新 surface：被点名的数据按模型的调用重问，其余保留或由 kernel 重问；同一份数据点名两次被拒绝 |
 | `measureSurface` / `measureDrawn` | 度量结果：空、单值、大部分为空 |
 
-`savedSurfaceProblems` 拒绝：文字里出现查询没问的数字、固定日期、按 id 指定的要素或行、对话中找到的地点。其中数字和按句柄或 id 的行、要素也由 `panelProblems` 在会被重新查询的面板上检查，`send_ui` 和 `change` 都查；固定日期和找到的地点只在保存时拒绝（见[已决定的设计](../decided-design.zh.md)）。
+`savedSurfaceProblems` 拒绝：文字里出现查询没问的数字（`limit` 是上限，只在另一个参数也问了同一个数时才算问过，描述里写了不算；拒绝时建议绑定 `shown` 和 `total`）、固定日期、按 id 指定的要素或行、对话中找到的地点。其中数字和按句柄或 id 的行、要素也由 `panelProblems` 在会被重新查询的面板上检查，`send_ui` 和 `change` 都查；固定日期和找到的地点只在保存时拒绝（见[已决定的设计](../decided-design.zh.md)）。
 
 ## 打开 saved surface
 
 - app 打开时按布局打开；对话中 app agent 用 `send_ui {saved: key}` 打开；builder 的 Design view 也这样打开。都不调用模型。
+- 用户关闭的面板也这样重开：模型用 `send_ui {reopen: key}`，或用户点聊天里「已放进工作区」的提示（不调用模型，轮次进行中也立即重开，同 Run）。画 saved surface 的从 app 的定义打开；对话自己的由 `capturePanel` 得到它的 surface 再 `openSurface`，文字写了数字的（`staleWords`）被拒绝。
 - 打不开的被略过，用户和下一轮会被告知。
 
 ## 作者引用的回答作为起点（`surfaceStart`）

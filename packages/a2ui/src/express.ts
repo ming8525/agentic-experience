@@ -146,9 +146,16 @@ function toldCatalog(catalog: Catalog<ComponentApi>, macros: readonly Macro[]): 
   });
 }
 
+/**
+ * What a model may write: components alone. The data model is the Host's and the surface the turn's, so the contract
+ * leaves out its rules for writing data (`$/path = …`) and for deleting a surface; it changes only what the model is told.
+ */
+const MODEL_MESSAGES = ["createSurface", "updateComponents"];
+
 export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOptions = {}): SendUi {
   const name = options.name ?? SEND_UI_TOOL;
-  const processor = new A2uiGenerator([new CatalogConfig(toldCatalog(catalog, options.macros ?? []))], undefined, new ExpressFormatFactory())
+  const processor = new A2uiGenerator([new CatalogConfig(toldCatalog(catalog, options.macros ?? []))], undefined,
+    new ExpressFormatFactory({ allowedMessages: MODEL_MESSAGES }))
     .createProcessor({ supportedCatalogIds: [catalog.id] });
 
   return {

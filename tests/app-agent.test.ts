@@ -84,6 +84,9 @@ test("a surface that writes the data model is refused with what to do; the surfa
     surface('$/results/r1 = {total: 134}\nroot = Text($/results/r1/total)'),
     surface('surface("elsewhere")\nroot = Text("134 起")'),
   ]);
+  // Nor is it taught to: the contract keeps Express's rules for components, not those for writing data or deleting a surface.
+  assert.match(agent.systemPrompt, /Data bindings: prefix absolute paths/);
+  assert.doesNotMatch(agent.systemPrompt, /Data model population|deleteSurface/);
   const result = await agent.generate(TURN);
   assert.match(model.seen[1]!, /the surface writes the data model at \//);
   assert.match(model.seen[1]!, /Remove every \$\/path = \.\.\. assignment/);

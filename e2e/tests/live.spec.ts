@@ -23,9 +23,11 @@ test("live: after a human sign-in, a question about the sample map is answered f
   await composer.fill("How many features does the layer have in total?");
   await page.getByRole("button", { name: "Send" }).click();
   const log = page.getByTestId("chat-log");
-  await expect(log.locator(".chat-assistant").first()).toBeVisible({ timeout: 120_000 });
+  // The answer, not the opening the Host drew before anyone asked.
+  const answer = log.locator(".chat-assistant").filter({ hasNot: page.locator('[data-surface="turn-0"]') }).first();
+  await expect(answer).toBeVisible({ timeout: 120_000 });
   await expect(log.locator(".chat-steps li", { hasText: /^queryFeatures: Result r\d+/ }).first()).toBeAttached();
   await expect(log.getByRole("alert")).toHaveCount(0);
   // The sample map's one layer has 134 features (README, checked against the service).
-  await expect(log.locator(".chat-assistant").first()).toContainText("134");
+  await expect(answer).toContainText("134", { timeout: 120_000 });
 });

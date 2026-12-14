@@ -57,7 +57,7 @@ surface agent 同一骨架：role 是「为作者做一个 saved surface」，5 
 
 ```ts
 TurnMessage = {
-  history: { role, text, replyingTo? }[],        // 最近 12 条，只有句子
+  history: { role, text, replyingTo? }[],        // 最近 12 条：句子；画了 surface 的回答前面加一行 [Host: …]
   schema: Layer[],                                 // 图层与字段，预算 5,500 字符内尽量完整
   map: {                                           // session.describeState()
     view: { extent, scale },
@@ -66,7 +66,7 @@ TurnMessage = {
     highlighted?: { layerId, count, from },
     places: { id, name }[],                        // 最近 6 个找到的地点
     focus?: { id, text },                          // "these" 指什么
-    results: { id, description, total, where }[],  // 最近 8 个，不含列
+    results: { id, description, total, where, columns }[],  // 最近 8 个，加上历史和 key 的槽提到的
   },
   surfaces: {                                      // turnSurfaces(AppState)：每个 key 一条
     key,
@@ -87,5 +87,5 @@ TurnMessage = {
 
 - 渲染出来的 UI 和面板里的行值，只知道结果 id 和描述。
 - Filter 选中了哪组、哪些行被选中；只能从地图状态的 filter 和 highlight 间接看到。
-- 之前聊天里的 surface：历史只留句子；没有句子的 surface 回答在历史里完全消失。
-- 第 9 个及更早的结果；未打开的 saved surface 的内部内容。
+- 之前聊天里的 surface 本身：历史只有句子和 Host 的一行（`[Host: this answer drew r3 "…"; placed as panel "…"]`），说它绑定了哪些结果、放到哪里，不给它的 Express。
+- 第 9 个及更早、而且历史和 key 的槽都没提到的结果；未打开的 saved surface 的内部内容。
