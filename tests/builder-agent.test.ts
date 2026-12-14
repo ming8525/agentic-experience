@@ -293,11 +293,12 @@ test("a new app is written only from the plan the author built: its surfaces the
   assert.match(model.seen.join("\n"), /the surfaces must be the plan's \(p1\), each given its name: missing from this call: “逮捕”; not in the plan: “地区”; to change what the app opens with, propose a new plan with proposePlan/);
   assert.deepEqual(state.surfaces.map((surface) => surface.key), ["types", "arrests"]);
   assert.equal(describeLayout(state.layout), 'row(map 60%, dock("types", "arrests"; showing "types") 40%)');
-  // Each surface's brief: its plan entry and the values its basis read, without their counts; the author typed nothing
-  // this turn, and no other turn's text, the builder's or the author's, reaches it.
+  // Each surface's brief: its plan entry, the one made beside it by its own, and the values its basis read, without their
+  // counts; the author typed nothing this turn, and no other turn's text, the builder's or the author's, reaches it.
   const briefs = model.seen.filter((seen) => seen.endsWith("Make the surface."));
   const typesBrief = briefs.find((seen) => seen.includes("names this surface \"类型\""))!;
   assert.match(typesBrief, /The plan the author built names this surface "类型": it shows 各类型案件数/);
+  assert.match(typesBrief, /Made beside it in this turn, each its own surface \(show what they do not show\):\n- "逮捕": 是否逮捕\n/);
   assert.match(typesBrief, /Values the app's builder read on the map[^\n]*\n- Primary_Ty on layer "crimes": "ROBBERY", "THEFT"\n/);
   assert.doesNotMatch(typesBrief, /Arrest on layer|ROBBERY 2|The author wrote|Build this|做一个辖区|就这样建吧|两个视图放一个面板组/);
   assert.equal(node("build", planCard)?.["isValid"], false, "built once");

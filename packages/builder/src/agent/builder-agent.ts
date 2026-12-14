@@ -464,11 +464,18 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     async function makeOne(instructions: string, revised: string | undefined, index: number, wrote: (key: string) => void) {
       // Its brief: the author's own words this turn, and, for one of the plan the author built, its entry and the reads it
       // rests on; otherwise what the turn read.
-      const planned = revised === undefined ? submission.built?.surfaces.find((surface) => surface.name === asked[index]!.name) : undefined;
+      const plannedFor = (entry: SurfaceEntry) => entry.key === undefined ? submission.built?.surfaces.find((surface) => surface.name === entry.name) : undefined;
+      const planned = plannedFor(asked[index]!);
       const reads = planned?.basis ?? submission.reads;
+      // The others asked beside it, so that it shows what they do not: each by name, and its plan entry or the builder's words.
+      const beside = asked.flatMap((entry, other) => other === index ? [] : [{
+        name: entry.name ?? have.find((surface) => surface.key === entry.key)?.title ?? shortName(entry.instructions),
+        shows: plannedFor(entry)?.shows ?? entry.instructions,
+      }]);
       const brief: SurfaceBrief = {
         ...(submission.authorSaid ? { authorSaid: submission.authorSaid } : {}), ...(submission.referenced ? { referenced: submission.referenced } : {}),
         ...(planned ? { planned: { name: planned.name, shows: planned.shows } } : {}), ...(reads.length > 0 ? { reads } : {}),
+        ...(beside.length > 0 ? { beside } : {}),
       };
       const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have);
       if ("problem" in outcome) {
