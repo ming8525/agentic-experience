@@ -1297,6 +1297,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const surface = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({
     calls: "send_ui", args: { data: queries.map((query) => ({ query })), ui, key, title, purpose: `${title}，按类型` },
   });
+  const purposed = (step: ScriptStep, purpose: string): ScriptStep => "args" in step ? { ...step, args: { ...step.args as object, purpose } } : step;
   // A number the question asked, said in its description, is not one the answer saw.
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
@@ -1304,18 +1305,19 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))";
   const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
-    surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起，最多 10 起"), first, List(_template($/results/d1/rows, row))])',
-      { ...(ROBBERIES as { readonly args: object }).args, limit: 10 }),
+    // Its purpose describes it as made, so it may state its limit, but not a number seen.
+    purposed(surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起，最多 10 起"), first, List(_template($/results/d1/rows, row))])',
+      { ...(ROBBERIES as { readonly args: object }).args, limit: 10 }), "抢劫案，最多 10 起，共 3 起"),
     // A day written in any form: a date literal was caught, '6/1/2015' was not.
     surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= '6/1/2015'" }),
     // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
     { calls: "send_ui", args: { data: [{ id: "d2", query: BY_TYPE }], ui: LIST, key: "types", title: "类型", purpose: "类型" } },
     // Found live: none, one, an asked year shortened ("2015–16"), and a chart's expressions and formats were refused as
     // numbers seen; they are not.
-    surface("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
+    purposed(surface("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
       + 'chart = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
       + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
-      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/d1/rows, row)), chart])', BY_TYPE),
+      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/d1/rows, row)), chart])', { ...BY_TYPE, limit: 15 }), "案件数最多的 15 种类型"),
     // Advised once that it holds one group, it is kept as sent with a sentence.
     { says: "这两年只有一种类型，照原样保留。" },
     // Another run: a value guessed in a where clause.
@@ -1335,15 +1337,15 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const told = model.seen.join("\n");
   assert.match(told, /a "zoomTo" button names features by their ids/);
   // Said with the words it is in, so the model can find it.
-  assert.match(told, /its words state 2 \(in “共 2 起，最多 10 起”\), which its queries do not ask for/);
+  assert.match(told, /its words state 3 \(in “抢劫案，最多 10 起，共 3 起”\), 2 \(in “共 2 起，最多 10 起”\), which its queries do not ask for/);
   // A limit is the most it shows, not how many: the counts to bind are named by the surface's own ids.
   assert.match(told, /its words state 10 \(in “共 2 起，最多 10 起”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/d1\/shown for how many it shows, and \/results\/d1\/total for how many matched\./);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= '6\/1\/2015'\)/);
   assert.match(told, /data\[0\]\.id must be "d1": data is numbered in order/);
   // Kept: the query as the model called it and the Express as it sent it, its data numbered from d1.
   assert.ok(outcome.saved);
-  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "d1", query: BY_TYPE }]]);
-  assert.deepEqual([outcome.saved.key, outcome.saved.title, outcome.saved.purpose], ["types", "前 10 种案件类型", "前 10 种案件类型，按类型"]);
+  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "d1", query: { ...BY_TYPE, limit: 15 } }]]);
+  assert.deepEqual([outcome.saved.key, outcome.saved.title, outcome.saved.purpose], ["types", "前 10 种案件类型", "案件数最多的 15 种类型"]);
   assert.match(outcome.saved.ui, /_template\(\$\/results\/d1\/rows, row\)/);
   // A thin surface is advice, once, never a refusal: by the surface's own id, never a value.
   assert.match(told, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./);
@@ -1377,7 +1379,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // Then its panel is the conversation's: the turn is told it, as the saved surface it draws, and the surface that did not open.
   await opened.runner.ask("这些是什么？");
   // Each key once: the slot, and the saved surface it draws.
-  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", a panel, showing r1; from saved surface — 前 10 种案件类型，按类型\n/);
+  assert.match(opened.model.seen[0]!, /- key "types": "前 10 种案件类型", a panel, showing r1; from saved surface — 案件数最多的 15 种类型\n/);
   assert.equal(opened.model.seen[0]!.match(/- key "types"/g)?.length, 1);
   assert.match(opened.model.seen[0]!, /Arranged around the map: row\(map 60%, "types" 40%\)\./);
   assert.match(opened.model.seen[0]!, /- key "gone": "旧组件", did not open with the app: [^\n]*; saved surface — 已删除的图层\n/);
@@ -1386,7 +1388,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   room.close("types");
   await opened.runner.ask("再看看各类型");
   // Closed, a saved surface is told with its purpose, to open again by key.
-  assert.match(opened.model.seen[1]!, /- key "types": "前 10 种案件类型", closed by the user; from saved surface — 前 10 种案件类型，按类型\n/);
+  assert.match(opened.model.seen[1]!, /- key "types": "前 10 种案件类型", closed by the user; from saved surface — 案件数最多的 15 种类型\n/);
   assert.deepEqual(room.getState().panels.map(({ key, from }) => ({ key, from })), [{ key: "types", from: "turn-2" }]);
 });
 

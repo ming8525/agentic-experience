@@ -13,8 +13,9 @@
  *   map as it is then (`openSurface`); one that no longer holds throws why;
  * - **check**: what a saved surface may not hold, because it would be true
  *   only the day it was made (`savedSurfaceProblems`): words that state a
- *   number its queries do not ask, a fixed date, features or a row chosen by
- *   id, a place found in that conversation; and what a panel asked again
+ *   number its queries do not ask (its purpose may state a limit), a fixed
+ *   date, features or a row chosen by id, a place found in that
+ *   conversation; and what a panel asked again
  *   with no model may not (`panelProblems`): the same numbers, and a
  *   condition or features kept by handle or id, which keep the filter and
  *   place their result was asked under;
@@ -243,10 +244,12 @@ function dateProblems(asked: ReadonlyMap<string, Readonly<Record<string, unknown
 /**
  * The numbers a surface's words state that its queries do not ask, each with the words it is in: numbers seen in what
  * it showed (`seen`), and a query's `limit`, the most rows it asks for, stated as if it were how many it shows
- * (`capped`). `said` is its own words beside its Express.
+ * (`capped`). `said` is its own words beside its Express; `purpose`, a saved surface's, describes it as made, to whoever
+ * chooses it, so it may state a limit ("ranks the 15 largest"), which is saved with it, but never a number seen.
  */
 function statedNumbers(
   surface: Pick<DrawnSurface, "messages">, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+  purpose?: string,
 ): { readonly seen?: string; readonly capped?: string } {
   // A number in words is something the answer saw, unless the question asked it: its arguments, or its description,
   // which is written before the query runs ("the last 30 days" asked as 29 days before today). A limit is a cap, not a
@@ -262,9 +265,13 @@ function statedNumbers(
   }));
   const stated = new Map<string, string>();
   const capped = new Map<string, string>();
-  for (const text of [...said, ...wordsOf(surface.messages)]) {
+  const texts: { readonly text: string; readonly describes?: true }[] = [
+    ...said.map((text) => ({ text })), ...purpose === undefined ? [] : [{ text: purpose, describes: true as const }], ...wordsOf(surface.messages).map((text) => ({ text })),
+  ];
+  for (const { text, describes } of texts) {
     for (const { number, before, phrase } of numbersAt(text)) {
       if (held.has(number) || statedFreely(number, before, held) || stated.has(number) || capped.has(number)) continue;
+      if (describes && limits.has(number)) continue;
       (limits.has(number) ? capped : stated).set(number, phrase);
     }
   }
@@ -283,9 +290,9 @@ function statedNumbers(
 
 /** What in a surface would be true only when it was made, each with what to do instead. */
 function frozenProblems(
-  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
+  surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession, purpose?: string,
 ): string[] {
-  const { seen, capped } = statedNumbers(surface, said, asked, session);
+  const { seen, capped } = statedNumbers(surface, said, asked, session, purpose);
   return [
     ...conversationProblems(surface, asked, session), ...dateProblems(asked, session),
     ...seen ? [`${seen}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
@@ -368,10 +375,13 @@ export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "da
   };
 }
 
-/** What in a drawn surface would not hold as a saved one: what cannot be asked again, or is true only today. `said` is its own words. */
-export function savedSurfaceProblems(surface: DrawnSurface, said: readonly string[], session: MapSession): string[] {
+/**
+ * What in a drawn surface would not hold as a saved one: what cannot be asked again, or is true only today. `said` is its
+ * own words, `purpose` what it answers.
+ */
+export function savedSurfaceProblems(surface: DrawnSurface, said: readonly string[], session: MapSession, purpose?: string): string[] {
   const { asked, problems } = askedBehind(surface.shows, session);
-  return [...new Set([...problems, ...frozenProblems(surface, said, asked, session)])];
+  return [...new Set([...problems, ...frozenProblems(surface, said, asked, session, purpose)])];
 }
 
 /**
@@ -430,7 +440,7 @@ export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "message
 export function captureSavedSurface(
   drawn: DrawnSurface, meta: Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon">, session: MapSession,
 ): { readonly saved: SavedSurface } | { readonly problems: readonly string[] } {
-  const problems = savedSurfaceProblems(drawn, [meta.title, meta.purpose], session);
+  const problems = savedSurfaceProblems(drawn, [meta.title], session, meta.purpose);
   if (problems.length > 0) return { problems };
   const { watch, ...named } = meta;
   try {

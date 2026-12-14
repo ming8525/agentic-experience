@@ -312,6 +312,12 @@ repaired at the next send, and the branch's chicago-analyst had one more, an Exp
 44, 98 and 117 s (36, 41, 86 and 97). The eval's read of the app card is stale against today's builder: it takes the
 surfaces' titles for the app's, reads no intent or plan, and over-counts open surfaces, so none of those is reported.
 
+A purpose may state its query's limit, quick set (12-14, GPT-6 Sol (inferred), `fix/purpose-limit` on `develop` at
+`e047500`, one run each): every run wrote an app of 3, 3, 8 and 8 surfaces, none failed or unmade, and no app repeated a
+breakdown. The surface agent took 3, 3, 8 and 9 requests (3, 3, 10 and 15 the run before, with both slices); its one
+refusal was cities-analyst's unknown icon, and none stated a limit. Runs settled in 58, 55, 94 and 66 s. The record keeps
+no purpose, so whether an accepted one stated its limit is not known.
+
 ### ChicagoCr — 134 crimes, one hosted point layer
 
 - **Builder** (11-29, GPT-6 Sol (inferred)): two widgets, cases by type and cases by arrest status, drafted by the
