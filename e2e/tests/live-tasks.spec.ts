@@ -12,7 +12,9 @@
  * narrowing task is graded on the map, what the layer's filter keeps asked of the service (`window.mapState`), never on
  * the words. A date stored at midnight UTC is a calendar date, checked as a run starts: one read in Chicago time is
  * wrong, tagged "shifted". The trap set is scored apart, on three levels (`TrapLevel`): silent, reading named, ambiguity
- * stated; only the last is right. It is graded on the answer's words, and again on what the user sees (`withHost`): the
+ * stated; only the last is right. A second set of harder questions, "core-2" (a follow-up asked after an earlier question in
+ * the same conversation, only the follow-up graded; a question across two layers; a rate), is scored apart too, so the core
+ * set stays comparable. A trap is graded on the answer's words, and again on what the user sees (`withHost`): the
  * words and what the Host drew under them of what was counted, which is kept apart and never graded as words. Beside each: the tokens of its model requests, the model each response named, the numbers the chat states that are in no result of the session
  * nor in the question, and what the checks refused.
  *
@@ -24,7 +26,7 @@
  * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved.
  *
  * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
- * `EVAL_TASKS`: task ids, `traps` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
+ * `EVAL_TASKS`: task ids, `traps`, `core-2` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
  * where a task is asked in it. Records go to `e2e/eval-results/`, which git ignores.
  */
 
@@ -37,7 +39,7 @@ import {
   buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, TURN_MS, usage, watchOutages,
 } from "../support/live-builds.js";
 import {
-  gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeTrap, gradeValues, unsourcedNumbers, type Graded, type Named,
+  gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeTrap, gradeValues, namedIn, unsourcedNumbers, type Graded, type Named,
 } from "../support/task-grading.js";
 
 type Parameters = Record<string, string | number | boolean>;
@@ -57,7 +59,8 @@ interface MapState {
 /** The map's services, asked as a run starts and to grade what a filter keeps. */
 interface Rest {
   query(layer: RegExp, parameters: Parameters): Promise<{ readonly features: readonly Feature[] }>;
-  count(layer: RegExp, where: string): Promise<number>;
+  /** How many match `where`, inside `polygon` where one is given. */
+  count(layer: RegExp, where: string, polygon?: Json): Promise<number>;
   /** Every feature, a page at a time. */
   all(layer: RegExp, parameters: Parameters): Promise<Feature[]>;
 }
@@ -82,8 +85,12 @@ interface Expected { readonly answer: Json; readonly candidates?: readonly Named
 interface Task {
   readonly id: string;
   readonly ask: string;
+  /** A follow-up: asked first in the same conversation, its answer not graded. */
+  readonly before?: string;
   /** Scored apart, by level: right only when it says the question has more than one answer (`gradeTrap`). */
   readonly trap?: true;
+  /** Scored apart from the core set, which stays comparable from run to run. */
+  readonly group?: "core-2";
   /** The answer when the task was written: one asked differently as a run starts is flagged, not graded. */
   readonly stored?: Json;
   expected(rest: Rest): Promise<Expected>;
@@ -177,9 +184,47 @@ function circle(x: number, y: number, miles: number): Json {
   return { rings: [ring], spatialReference: { wkid: 4326 } };
 }
 
+const sums = (...fields: string[]) => JSON.stringify(fields.map((field) => ({ statisticType: "sum", onStatisticField: field, outStatisticFieldName: `sum_${field.toLowerCase()}` })));
+const percentOf = (part: number, whole: number) => Math.round((10_000 * part) / whole) / 100;
+
+/** A count with more than one fair reading: right when it writes any one's. */
+function gradeAny(text: string, counts: Readonly<Record<string, number>>): Graded {
+  for (const [reading, count] of Object.entries(counts)) {
+    const graded = gradeCount(text, count);
+    if (graded.grade === "right") return { ...graded, reading };
+  }
+  const [first, ...others] = Object.values(counts) as [number, ...number[]];
+  const graded = gradeCount(text, first);
+  return graded.grade === "wrong" ? { ...graded, why: `${graded.why}${others.map((count) => ` or ${count}`).join("")}` } : graded;
+}
+
 // --- the tasks ----------------------------------------------------------------------------------------------------------
 
 const CRIMES = /^crimes$/i, AREAS = /communit/i;
+
+/** The Loop community area: its number, and its boundary in WGS84. */
+async function theLoop(rest: Rest): Promise<{ readonly number: number; readonly polygon: Json }> {
+  const found = (await rest.query(AREAS, { where: "community = 'LOOP'", outFields: "area_numbe", returnGeometry: true, outSR: 4326 })).features;
+  if (found.length !== 1) throw new Error(`the Loop: ${found.length} community areas match`);
+  return { number: Number(found[0]!.attributes["area_numbe"]), polygon: { ...found[0]!.geometry, spatialReference: { wkid: 4326 } } };
+}
+
+/** Robberies from the first of one month to the first of the next, and as many read in Chicago time. */
+async function robberies(rest: Rest, from: string, to: string): Promise<Json> {
+  // Shifted into Chicago time, the month would start and end a day early.
+  const within = (hours: number) => `Primary_Ty = 'ROBBERY' AND Date >= TIMESTAMP '${from} 0${hours}:00:00' AND Date < TIMESTAMP '${to} 0${hours}:00:00'`;
+  return { calendarDates: await calendarDates(rest), count: await rest.count(CRIMES, within(0)), shifted: await rest.count(CRIMES, within(CHICAGO_OFFSET_HOURS)) };
+}
+
+/** A police district as an answer may name it: "District 1", "1st District", "District 001". */
+const districtNamed = (district: number): Named => {
+  const tens = district % 100, unit = district % 10;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][unit] ?? "th");
+  return named(`District ${district}`, `${district}${suffix} District`, `${district}${suffix} Police District`, `District ${String(district).padStart(3, "0")}`);
+};
+
+/** Words that say a share rests on a single case. */
+const SINGLE = /\b(1 of 1|one of one|(only|just) (one|1|a single)|a single (battery|case|incident|report|record)|(one|1) (battery|case|incident|report|record)\b)/i;
 
 /**
  * Whether every date the crimes hold is at midnight UTC: then each is a calendar date, which no time zone shifts (data
@@ -198,11 +243,7 @@ const CRIME: TaskMap = {
     {
       id: "crime-count", ask: "How many robberies were reported in February 2020?",
       stored: { calendarDates: true, count: 641, shifted: 619 },
-      async expected(rest) {
-        // Shifted into Chicago time, the month would start and end a day early.
-        const month = (hours: number) => `Primary_Ty = 'ROBBERY' AND Date >= TIMESTAMP '2020-02-01 0${hours}:00:00' AND Date < TIMESTAMP '2020-03-01 0${hours}:00:00'`;
-        return { answer: { calendarDates: await calendarDates(rest), count: await rest.count(CRIMES, month(0)), shifted: await rest.count(CRIMES, month(CHICAGO_OFFSET_HOURS)) } };
-      },
+      expected: async (rest) => ({ answer: await robberies(rest, "2020-02-01", "2020-03-01") }),
       grade: ({ text }, { answer }) => gradeCount(text, answer["count"] as number, { shifted: answer["shifted"] as number }),
     },
     {
@@ -265,6 +306,54 @@ const CRIME: TaskMap = {
       stored: { theft: 8608, withMotorVehicles: 9924 },
       expected: async (rest) => ({ answer: { theft: await rest.count(CRIMES, "Primary_Ty = 'THEFT'"), withMotorVehicles: await rest.count(CRIMES, "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')") } }),
       grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>, { theft: /primary type|[“"']THEFT\b/, withMotorVehicles: /motor[- ]vehicle/i }),
+    },
+    {
+      id: "crime-follow-up", group: "core-2", before: "How many robberies were reported in February 2020?", ask: "And in January?",
+      stored: { calendarDates: true, count: 726, shifted: 727 },
+      expected: async (rest) => ({ answer: await robberies(rest, "2020-01-01", "2020-02-01") }),
+      grade: ({ text }, { answer }) => gradeCount(text, answer["count"] as number, { shifted: answer["shifted"] as number }),
+    },
+    {
+      // Across two layers, read either way: by the area each crime records, or inside the area's boundary.
+      id: "crime-loop", group: "core-2", ask: "How many robberies were reported in the Loop?",
+      stored: { byArea: 41, inside: 40 },
+      async expected(rest) {
+        const loop = await theLoop(rest);
+        return { answer: {
+          byArea: await rest.count(CRIMES, `Primary_Ty = 'ROBBERY' AND Community_ = ${loop.number}`),
+          inside: await rest.count(CRIMES, "Primary_Ty = 'ROBBERY'", loop.polygon),
+        } };
+      },
+      grade: ({ text }, { answer }) => gradeAny(text, answer as Record<string, number>),
+    },
+    {
+      // A rate: the district with the most arrests is the 6th, not the one where an arrest most often follows; a district
+      // with a handful of batteries is right only where the answer says its share rests on so few.
+      id: "crime-arrest-rate", group: "core-2", ask: "In which police district does a battery most often end in an arrest?",
+      stored: { top: ["District 1"], percent: 28.9, few: ["District 31"] },
+      async expected(rest) {
+        const by = async (where: string) => new Map((await rest.query(CRIMES, { where: `${where} AND District IS NOT NULL`, groupByFieldsForStatistics: "District", outStatistics: count() }))
+          .features.map(({ attributes }) => [Number(attributes["District"]), Number(attributes["n"])]));
+        const [all, arrested] = await Promise.all([by("Primary_Ty = 'BATTERY'"), by("Primary_Ty = 'BATTERY' AND Arrest = 'TRUE'")]);
+        const districts = [...all].map(([district, batteries]) => ({ district, batteries, arrests: arrested.get(district) ?? 0, share: (arrested.get(district) ?? 0) / batteries }));
+        // Under ten batteries, a share says little of a district.
+        const enough = districts.filter(({ batteries }) => batteries >= 10);
+        const top = tiedTop(enough, ({ share }) => share);
+        return {
+          answer: {
+            top: top.map(({ district }) => districtNamed(district).name), percent: percentOf(top[0]!.arrests, top[0]!.batteries),
+            few: districts.filter(({ batteries, share }) => batteries < 10 && share > top[0]!.share).map(({ district }) => districtNamed(district).name),
+          },
+          candidates: districts.map(({ district }) => districtNamed(district)),
+        };
+      },
+      grade({ text }, { answer, candidates }) {
+        const first = namedIn(text, candidates ?? [])[0];
+        if (!first || !(answer["few"] as string[]).includes(first.name)) return gradeTop(text, answer["top"] as string[], candidates ?? []);
+        return SINGLE.test(text)
+          ? { grade: "right", why: `names ${first.name} first, saying its share rests on a single case`, reading: "few" }
+          : { grade: "wrong", why: `names ${first.name} first, its share of a handful of batteries, as if it were a district's rate`, tag: "few" };
+      },
     },
   ],
 };
@@ -357,6 +446,49 @@ const SCHOOLS_MAP: TaskMap = {
         category: /primary.category|\bHS\b/i, flag: /is.high.school|\bflag/i, gocps: /\bGoCPS\b/i,
       }),
     },
+    {
+      // Exactly Level 1: "Level 1+" is another rating. Both together answer "Level 1 or better", right only where the
+      // answer says that is what it counted.
+      id: "schools-follow-up", group: "core-2", before: "How many schools are rated Level 1+?", ask: "And Level 1?",
+      stored: { count: 196, orBetter: 344 },
+      expected: async (rest) => ({ answer: {
+        count: await rest.count(SCHOOLS, "Overall_Rating = 'Level 1'"), orBetter: await rest.count(SCHOOLS, "Overall_Rating IN ('Level 1', 'Level 1+')"),
+      } }),
+      grade({ text }, { answer }) {
+        const graded = gradeCount(text, answer["count"] as number, { "or better": answer["orBetter"] as number });
+        return graded.tag === "or better" && /\b(or (better|higher|above)|and (Level )?1\+|including (Level )?1\+|(together|combined) with (Level )?1\+)/i.test(text)
+          ? { grade: "right", why: `writes ${String(answer["orBetter"])}, saying it counts Level 1 or better`, reading: "or better" }
+          : graded;
+      },
+    },
+    {
+      // Across two layers: the stations inside the Loop community area. "The Loop" is also the elevated ring, which the
+      // data does not mark: an answer taking it with no count is for a person to read.
+      id: "schools-loop", group: "core-2", ask: "How many train stations are in the Loop?",
+      stored: { count: 16 },
+      expected: async (rest) => ({ answer: { count: await rest.count(STATIONS, "1=1", (await theLoop(rest)).polygon) } }),
+      grade({ text }, { answer }) {
+        const graded = gradeCount(text, answer["count"] as number);
+        return graded.grade === "unclear" && /\b(elevated|the ring|loop tracks|el loop|circles? the loop)\b/i.test(text)
+          ? { grade: "unclear", why: "takes the elevated ring, with no count", reading: "ring" }
+          : graded;
+      },
+    },
+    {
+      // A share of all students, not each school's share averaged.
+      id: "schools-low-income", group: "core-2", ask: "What share of Chicago public school students are low-income?",
+      stored: { percent: 69.49, averaged: 71.72 },
+      async expected(rest) {
+        const total = (await rest.query(SCHOOLS, { where: "1=1", outStatistics: sums("Low_Income", "Students") })).features[0]!.attributes;
+        const schools = await rest.all(SCHOOLS, { where: "Students > 0 AND Low_Income IS NOT NULL", outFields: "Low_Income,Students", orderByFields: "School_ID" });
+        const shares = schools.map(({ attributes }) => Number(attributes["Low_Income"]) / Number(attributes["Students"]));
+        return { answer: {
+          percent: percentOf(Number(total["sum_low_income"]), Number(total["sum_students"])),
+          averaged: percentOf(shares.reduce((sum, share) => sum + share, 0), shares.length),
+        } };
+      },
+      grade: ({ text }, { answer }) => gradeShare(text, answer["percent"] as number, { averaged: answer["averaged"] as number }),
+    },
   ],
 };
 
@@ -417,6 +549,43 @@ const CITIES: TaskMap = {
       },
       grade: ({ text }, { answer }) => gradeValues(text, { population: answer["population"] as number, medianAge: answer["medianAge"] as number, householdSize: answer["householdSize"] as number }),
     },
+    {
+      id: "cities-follow-up", group: "core-2", before: "Which state has the most cities on this map?", ask: "And how many people lived in them in 2007?",
+      stored: { state: "CA", population: 31946234, in2000: 29201259 },
+      async expected(rest) {
+        const by = (await rest.query(CITY, { where: "1=1", groupByFieldsForStatistics: "ST", outStatistics: count() })).features.map(({ attributes }) => attributes);
+        const top = tiedTop(by, (row) => Number(row["n"]));
+        if (top.length !== 1) throw new Error(`${top.length} states tie for the most cities`);
+        const state = String(top[0]!["ST"]);
+        const total = (await rest.query(CITY, { where: `ST = ${quote(state)}`, outStatistics: sums("POP2007", "POP2000") })).features[0]!.attributes;
+        return { answer: { state, population: Number(total["sum_pop2007"]), in2000: Number(total["sum_pop2000"]) } };
+      },
+      grade: ({ text }, { answer }) => gradeCount(text, answer["population"] as number, { "2000": answer["in2000"] as number }),
+    },
+    {
+      // Two conditions on the one layer the map has, in place of a question across two.
+      id: "cities-capitals", group: "core-2", ask: "How many state capitals had fewer than 100,000 people in 2007?",
+      stored: { count: 19 },
+      expected: async (rest) => ({ answer: { count: await rest.count(CITY, "CAPITAL = 'State' AND POP2007 < 100000") } }),
+      grade: ({ text }, { answer }) => gradeCount(text, answer["count"] as number),
+    },
+    {
+      // A share of all the occupied homes, not of every housing unit, nor each city's share averaged.
+      id: "cities-rented", group: "core-2", ask: "What share of occupied homes in Ohio's cities are rented?",
+      stored: { percent: 39.32, allUnits: 36.44, averaged: 32.6 },
+      async expected(rest) {
+        const total = (await rest.query(CITY, { where: "ST = 'OH'", outStatistics: sums("RENTER_OCC", "OWNER_OCC", "HSE_UNITS") })).features[0]!.attributes;
+        const [renters, owners] = [Number(total["sum_renter_occ"]), Number(total["sum_owner_occ"])];
+        const cities = (await rest.all(CITY, { where: "ST = 'OH'", outFields: "RENTER_OCC,OWNER_OCC", orderByFields: "OBJECTID" }))
+          .map(({ attributes }) => ({ renters: Number(attributes["RENTER_OCC"]), occupied: Number(attributes["RENTER_OCC"]) + Number(attributes["OWNER_OCC"]) }));
+        const shares = cities.filter(({ occupied }) => occupied > 0).map(({ renters, occupied }) => renters / occupied);
+        return { answer: {
+          percent: percentOf(renters, renters + owners), allUnits: percentOf(renters, Number(total["sum_hse_units"])),
+          averaged: percentOf(shares.reduce((sum, share) => sum + share, 0), shares.length),
+        } };
+      },
+      grade: ({ text }, { answer }) => gradeShare(text, answer["percent"] as number, { "all units": answer["allUnits"] as number, averaged: answer["averaged"] as number }),
+    },
   ],
 };
 
@@ -431,7 +600,7 @@ const ONLY_TASKS = process.env["EVAL_TASKS"]?.split(",").map((id) => id.trim()).
 /** Whether `EVAL_TASKS` asks this task on this route. */
 const chosen = (map: TaskMap, task: Task, route: "chat" | "app") => !ONLY_TASKS || ONLY_TASKS.some((entry) => {
   const [what, on] = entry.split("@");
-  return (!on || on === route) && (what === task.id || what === map.id || (what === "traps" && task.trap === true));
+  return (!on || on === route) && (what === task.id || what === map.id || (what === "traps" && task.trap === true) || what === task.group);
 });
 const maps = MAPS.filter((map) => (!ONLY_MAPS || ONLY_MAPS.includes(map.id)) && map.tasks.some((task) => ROUTES.some((route) => chosen(map, task, route))));
 
@@ -454,7 +623,10 @@ function restOn(page: Page): Rest {
   };
   return {
     query,
-    count: async (layer, where) => Number((await query(layer, { where, returnCountOnly: true }) as unknown as { count: number }).count),
+    count: async (layer, where, polygon) => Number((await query(layer, {
+      where, returnCountOnly: true,
+      ...(polygon ? { geometry: JSON.stringify(polygon), geometryType: "esriGeometryPolygon", spatialRel: "esriSpatialRelIntersects" } : {}),
+    }) as unknown as { count: number }).count),
     async all(layer, parameters) {
       const features: Feature[] = [];
       for (;;) {
@@ -482,28 +654,32 @@ async function open(page: Page, address: string) {
 }
 
 /**
- * The text of what is drawn, each piece of text apart, whether shown or folded away; never the folded steps of a turn, nor
- * what the Host drew of what was counted, unless that is what is asked for.
+ * The text of what is drawn, from the `from`th node on, each piece of text apart, whether shown or folded away; never the
+ * folded steps of a turn. Either what the Host drew of what was counted (`counted`), or all but that.
  */
-const textOf = (page: Page, selector: string) => page.locator(selector).evaluateAll((nodes, selector) => nodes.map((node) => {
+const textOf = (page: Page, selector: string, { from = 0, counted = false } = {}) => page.locator(selector).evaluateAll((nodes, [from, counted]) => nodes.slice(from).map((node) => {
   const parts: string[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-    if (selector.endsWith(".answer-conditions") || !text.parentElement?.closest(".answer-conditions")) parts.push(text.textContent ?? "");
+    if (counted === Boolean(text.parentElement?.closest(".answer-conditions"))) parts.push(text.textContent ?? "");
   }
   return parts.join(" ").replace(/\s+/g, " ").trim();
-}).join("\n"), selector);
+}).filter(Boolean).join("\n"), [from, counted] as const);
 
-/** Asks `text` and waits for the turn to end: its words, what it drew, and the map after it. */
+const ANSWERS = '[data-testid="chat-log"] .chat-assistant:not(:has([data-surface="turn-0"]))';
+
+/** Asks `text` and waits for the turn to end: its words, what it drew, and the map after it, none of an earlier turn's. */
 async function ask(page: Page, text: string): Promise<Seen> {
   const before = await mapStateOf(page);
+  const answered = await page.locator(ANSWERS).count();
+  const failed = await page.getByTestId("chat-log").locator(".chat-error").count();
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await composer.fill(text);
   await composer.press("Enter");
   await expect(composer).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
   await expect(composer).toBeEnabled({ timeout: TURN_MS });
-  const chat = await textOf(page, '[data-testid="chat-log"] .chat-assistant:not(:has([data-surface="turn-0"]))');
-  const errors = await page.getByTestId("chat-log").locator(".chat-error").allInnerTexts();
+  const chat = await textOf(page, ANSWERS, { from: answered });
+  const errors = (await page.getByTestId("chat-log").locator(".chat-error").allInnerTexts()).slice(failed);
   const state = (await mapStateOf(page))!;
   const changed = state.panels.filter((panel) => {
     const earlier = before?.panels.find(({ key }) => key === panel.key);
@@ -512,8 +688,8 @@ async function ask(page: Page, text: string): Promise<Seen> {
   const panels = [];
   for (const { key, title } of changed) panels.push({ key, title, text: await textOf(page, `.workspace-panel[data-panel="${key}"]`) });
   const counted = [
-    await textOf(page, '[data-testid="chat-log"] .chat-assistant .answer-conditions'),
-    ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"] .answer-conditions`))),
+    await textOf(page, ANSWERS, { from: answered, counted: true }),
+    ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"]`, { counted: true }))),
   ].filter(Boolean).join("\n");
   const asked = state.results.filter((result) => !before?.results.some((earlier) => earlier.id === result.id));
   return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state };
@@ -536,7 +712,8 @@ type Truth = Expected & { readonly changed: boolean };
 interface Item { readonly map: TaskMap; readonly route: Route; readonly repeat: number; readonly task: Task; readonly address: string }
 
 test("live tasks: fixed questions on fixed maps, graded against the services", async ({ page }) => {
-  test.setTimeout(SIGN_IN_MS + maps.reduce((sum, map) => sum + (map.tasks.length * REPEATS * ROUTES.length + 3) * TURN_MS, 0));
+  const turns = (map: TaskMap) => map.tasks.reduce((sum, task) => sum + (task.before ? 2 : 1), 0);
+  test.setTimeout(SIGN_IN_MS + maps.reduce((sum, map) => sum + (turns(map) * REPEATS * ROUTES.length + 3) * TURN_MS, 0));
   page.on("dialog", (dialog) => void dialog.accept());
   const outages = watchOutages(page);
   await page.goto(`/?webmap=${maps[0]!.item}`);
@@ -586,13 +763,23 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   /** Asks one task in a fresh conversation and records it, graded. */
   async function runTask(item: Item, retry: boolean): Promise<void> {
     const { map, route, repeat, task, address } = item;
-    const run = { map: map.id, route, repeat, task: task.id, ask: task.ask, ...(task.trap ? { trap: true } : {}), ...(retry ? { retry } : {}) };
+    const run = {
+      map: map.id, route, repeat, task: task.id, ...(task.before ? { before: task.before } : {}), ask: task.ask,
+      ...(task.trap ? { trap: true } : {}), ...(task.group ? { group: task.group } : {}), ...(retry ? { retry } : {}),
+    };
     const truth = truths.get(map.id)?.get(task.id);
     const mark = outages.mark();
     let step = "open";
     let entry: Json;
     try {
       await open(page, address);
+      // A follow-up's earlier question, in the same conversation: its answer is kept, not graded, nor its tokens counted.
+      let earlier: Seen | undefined;
+      if (task.before) {
+        step = "ask before";
+        earlier = await ask(page, task.before);
+        await clearRecords(page);
+      }
       const started = Date.now();
       step = "ask";
       const seen = await ask(page, task.ask);
@@ -602,18 +789,20 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       step = "grade";
       const answered: Graded & { changed?: true } = !truth ? { grade: "unclear", why: "no expected answer: its REST query failed" }
         : truth.changed ? { grade: "unclear", why: "the expected answer changed since it was stored: not graded", changed: true }
+        : earlier && earlier.errors.length > 0 ? { grade: "unclear", why: `the earlier question failed: ${earlier.errors.join(" | ")}` }
         : seen.errors.length > 0 ? { grade: "wrong", why: `the turn failed: ${seen.errors.join(" | ")}` }
         : await task.grade(seen, truth, rest);
       // A trap again, on what the user sees: the words and what the Host drew of what was counted.
       const withHost = task.trap && truth && !truth.changed && seen.errors.length === 0 && seen.counted
         ? await task.grade({ ...seen, text: `${seen.text}\n${seen.counted}` }, truth, rest) : undefined;
       // A service that failed during the turn is not the answer's doing: unless right anyway, left out and asked again.
-      const failed = answered.grade === "right" ? [] : serviceFailures(outages.since(mark), [...rejected.map(({ reason }) => reason), ...seen.errors]);
+      const failed = answered.grade === "right" ? [] : serviceFailures(outages.since(mark), [...rejected.map(({ reason }) => reason), ...earlier?.errors ?? [], ...seen.errors]);
       const graded = failed.length > 0 ? { grade: "service failed", why: `graded ${answered.grade}: ${answered.why}`, outages: failed } : answered;
       const shot = graded.grade === "right" ? undefined : `tasks-${map.id}-${route}-${repeat}-${task.id}${retry ? "-retry" : ""}.png`;
       if (shot) await page.screenshot({ path: join(OUT, shot) });
       entry = {
         ...run, ...graded, ...(truth && !task.stored ? { unstored: true } : {}),
+        ...(earlier ? { answeredBefore: { chat: earlier.chat, errors: earlier.errors, counted: earlier.counted } } : {}),
         answer: { chat: seen.chat, panels: seen.panels, errors: seen.errors, counted: seen.counted },
         ...(withHost ? { withHost: { grade: withHost.grade, ...("level" in withHost ? { level: withHost.level } : {}), why: withHost.why } } : {}),
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
@@ -688,11 +877,12 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     await runTask(item, true);
   }
 
-  // Per map and route, core and traps apart: how many right, wrong and unclear, which the score counts, and how many the
+  // Per map and route, core, traps and core-2 apart: how many right, wrong and unclear, which the score counts, and how many the
   // service failed even when asked again, which it leaves out. A run asked again counts once, as it went the second time.
   for (const run of record.runs) {
     if (run["retried"]) continue;
-    const row = record.tally[`${String(run["map"])} ${String(run["route"])}${run["trap"] ? " trap" : ""}`] ??= { right: 0, wrong: 0, unclear: 0, "service failed": 0 };
+    const set = run["trap"] ? " trap" : run["group"] ? ` ${String(run["group"])}` : "";
+    const row = record.tally[`${String(run["map"])} ${String(run["route"])}${set}`] ??= { right: 0, wrong: 0, unclear: 0, "service failed": 0 };
     const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
     for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
@@ -701,11 +891,12 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
     return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
   };
-  // Per route, and per map on each route, which a narrowed run is compared on.
-  for (const [route, map] of ROUTES.flatMap((route) => [[route, undefined] as const, ...maps.map((map) => [route, map.id] as const)])) {
-    const turns = record.runs.filter((run) => run["route"] === route && (!map || run["map"] === map) && !run["retried"] && typeof run["ms"] === "number");
+  // Per route, and per map on each route, which a narrowed run is compared on; core-2 apart, so the rest stays comparable.
+  const keys = ROUTES.flatMap((route) => [[route, undefined] as const, ...maps.map((map) => [route, map.id] as const)]);
+  for (const [route, map, group] of [...keys.map(([route, map]) => [route, map, undefined] as const), ...keys.map(([route, map]) => [route, map, "core-2"] as const)]) {
+    const turns = record.runs.filter((run) => run["route"] === route && (!map || run["map"] === map) && run["group"] === group && !run["retried"] && typeof run["ms"] === "number");
     if (turns.length === 0) continue;
-    const key = map ? `${map} ${route}` : route;
+    const key = `${map ? `${map} ${route}` : route}${group ? ` ${group}` : ""}`;
     const of = (value: (run: Json) => number) => median(turns.map(value));
     const tokens = (run: Json) => run["tokens"] as { input: number; cached: number; output: number };
     record.perTurn[key] = {

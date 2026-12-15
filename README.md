@@ -134,12 +134,14 @@ one fixed request, one build per map, saved in the test's browser. As it starts,
 map's own services (development's `window.restQuery`), and a task whose answer changed since it was stored is flagged,
 not graded. Each answer is graded in code, right, wrong or unclear, a narrowing on what the layer's filter keeps
 (development's `window.mapState`), its words and drawn values kept for a person to check the unclear ones and a sample;
-a trap set of ambiguous questions is scored apart. A date stored at midnight UTC is a calendar date, checked as a run
+a trap set of ambiguous questions is scored apart, and so is "core-2", harder questions (a follow-up asked after an
+earlier question in the same conversation, only the follow-up graded; a question across two layers; a rate), so the core
+set stays comparable. A date stored at midnight UTC is a calendar date, checked as a run
 starts: an answer that reads it in another time zone is wrong, tagged "shifted". A turn or a build the service failed
 during (a 5xx, a request with no answer), unless right anyway, is "service failed": left out of the score and tried once
 more as the run ends, and the record and the tally say how many were. It records the model each response named, each model request's tools (by name) and time, the numbers the chat states
 that are in no result of the session nor in the question, and what the checks refused. Two repeats; `EVAL_REPEATS`,
-`EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps` or a map, each
+`EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps`, `core-2` or a map, each
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for
 the route with no typing, which a person drives.
 
@@ -313,6 +315,31 @@ only when it holds the compared one, the field's values read once a page, the sc
   and the scoped count, where it sent one before Part 2 (counted on stubbed services, panning; the values are not read
   again). The count moves with the view, so no cache removes it; accepted, to revisit if a service limits the rate or a
   panel is slow to pan.
+
+Core-2's baseline (12-15, gpt-6-sol in all 36 turns, `eval/core-2` at `c6e8169` on `develop` with each request's tools,
+`EVAL_TASKS=core-2`, two repeats of both scripted routes, 25 minutes): nine harder tasks, three a map, a follow-up asked
+after an earlier question in the same conversation (only the second graded), a question across two layers and a share.
+Nothing was asked again. It is the reference for dropping the rule to read a field's values first.
+
+| | Bare map | Built app |
+|---|---|---|
+| Chicago Crime, 3 tasks × 2 | 6 right | 6 right |
+| Chicago Public Schools, 3 × 2 | 6 right | 6 right |
+| US Major Cities, 3 × 2 | 6 right | 6 right |
+
+- Follow-ups: 726 robberies in January; 196 schools at Level 1, the app's two saying it leaves out Level 1+; California's
+  446 cities held 31,946,234 people in 2007. The Loop: 40 robberies inside its boundary all four times (41 by the area
+  each crime records, also right), and 16 stations. District 31 came first by its share in all four, each saying it rests
+  on one report, once only as "1 of 1", which the grader accepts; District 6 by arrests. Shares: 69.5% of students
+  low-income and 39.3% of Ohio's occupied homes rented, each summed before dividing, never the per-row average (71.7%,
+  32.6%).
+- Requests: a median of 3 a turn (2–8). `getFieldValues` came first in 26 of the 36 turns, 36 calls in all (the Loop and
+  the arrest rate read two fields); not in the crime follow-up, whose earlier turn had read the values, nor the schools
+  share, which compares no string. One schools follow-up answered from the values read, with no query, so its 196 was
+  flagged as in no result.
+- Medians per turn: on the bare map 42,545 tokens in (40,967 cached) and 199 out, 9.7 s in the model and 1.8 s outside it;
+  in the app 50,729 in (45,630 cached) and 274 out, 9.7 s and 2.0 s. Longest turn 48 s (the arrest rate in the app, 5
+  requests). No check refused anything. Builds 101 s, 74 s and 22 s.
 
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
