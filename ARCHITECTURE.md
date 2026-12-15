@@ -168,8 +168,9 @@ queries are asked through the run's own `queryFeatures` (a layer to describe fir
 opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
 renumbered d1…dn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
 not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
-Each surface accepted is measured on the results it opened with (`measureSurface`): one that matched nothing, holds a single value or is mostly empty is
-advised so, once, by handle and column (`SurfaceRun.advise`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
+Each surface accepted is measured on the results it opened with (`measureSurface`) and on its words bound to no data (`measureProse`): one that matched
+nothing, holds a single value, is mostly empty or says more than about one sentence is advised so, once, by handle and column or by its words
+(`SurfaceRun.advise`); words a later surface of the app says as an earlier one does flag it once the call's surfaces are all written (`repeated`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
 it answers in a sentence and the first stands. Each surface is written to the draft as soon as it is made, the turn's writes one change with an Undo, and Design opens each as it lands (`runtime/agent/design-view.ts`).
 The turn's build card (`builder-changes.ts`) is drawn as the first surface starts, a row each, Making… until the Host sets what its making returned: made,
 fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a surface that opens shows it in Design (`Workspace.show`).

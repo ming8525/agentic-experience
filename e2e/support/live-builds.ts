@@ -31,7 +31,11 @@ export interface Refused { readonly agent?: string; readonly tool: string; reado
 
 export interface LongReply { readonly agent?: string; readonly tool: string; readonly characters: number }
 
-export interface Measured { readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly advised?: readonly string[]; readonly results: readonly unknown[] }
+export interface Measured {
+  readonly key: string; readonly title: string; readonly flags: readonly string[]; readonly advised?: readonly string[]; readonly results: readonly unknown[];
+  /** How many words it says bound to no data. */
+  readonly words?: number;
+}
 
 /** Empties the development records, so what is read after belongs to what follows. */
 export async function clearRecords(page: Page): Promise<void> {
@@ -41,8 +45,8 @@ export async function clearRecords(page: Page): Promise<void> {
 /** Each surface's last measure, as it was last made: a surface changed later is measured again. */
 export async function measures(page: Page): Promise<Map<string, Measured>> {
   const all = await page.evaluate(() => {
-    const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
-    return (log?.measures ?? []).map(({ key, title, flags, advised, results }) => ({ key, title, flags, ...(advised ? { advised } : {}), results }));
+    const log = (window as unknown as { modelUsage?: { measures?: (Measured & { prose?: { words: number } })[] } }).modelUsage;
+    return (log?.measures ?? []).map(({ key, title, flags, advised, results, prose }) => ({ key, title, flags, ...(advised ? { advised } : {}), results, ...(prose ? { words: prose.words } : {}) }));
   });
   return new Map(all.map((each) => [each.key, each]));
 }

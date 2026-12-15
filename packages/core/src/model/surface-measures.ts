@@ -1,20 +1,29 @@
 /**
  * Each surface the surface agent made, measured on the results it opened with
  * (`measureSurface`, `app-agent/src/surface-kernel.ts`), for whoever is watching in
- * development: how much it holds, and flags for what is likely weak. Advice,
+ * development: how much it holds and says, and flags for what is likely weak. Advice,
  * never a refusal: the surface agent is told it once, and may send again.
  *
  * Reported only while someone listens, as refusals are (`refusals.ts`): the
  * app installs a listener in development alone
- * (`apps/app/src/dev/model-usage-log.ts`). Numbers, column names and flags,
- * never a value. It is how an evaluation counts weak surfaces.
+ * (`apps/app/src/dev/model-usage-log.ts`). Numbers, column names, flags and the
+ * model's own words, never a value. It is how an evaluation counts weak surfaces.
  */
 
 /**
  * What may make a surface weak, as advice, never a refusal: `empty`, nothing matched; `single`, a breakdown of one
- * group, or a column with one value across its rows; `mostlyNull`, a column empty in most of its rows.
+ * group, or a column with one value across its rows; `mostlyNull`, a column empty in most of its rows; `wordy`, more
+ * words than a panel needs that no data is bound to; `repeated`, words another of the app's surfaces says too.
  */
-export type SurfaceFlag = "empty" | "single" | "mostlyNull";
+export type SurfaceFlag = "empty" | "single" | "mostlyNull" | "wordy" | "repeated";
+
+/** What a surface says in words no data is bound to: its Text and captions longer than a label. */
+export interface ProseMeasure {
+  readonly words: number;
+  readonly said: readonly string[];
+  /** Words another of the app's surfaces says too, by its title. */
+  readonly repeated?: readonly { readonly words: string; readonly in: string }[];
+}
 
 export interface ColumnMeasure {
   readonly name: string;
@@ -40,7 +49,8 @@ export interface ResultMeasure {
 
 export interface SurfaceMeasure {
   readonly results: readonly ResultMeasure[];
-  /** Every result's flags, once each. */
+  readonly prose?: ProseMeasure;
+  /** Every result's flags and its words', once each. */
   readonly flags: readonly SurfaceFlag[];
 }
 

@@ -1362,7 +1362,9 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // A thin surface is advice, once, never a refusal: by the surface's own id, never a value.
   assert.match(told, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./);
   assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
-  assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count null in the fake row");
+  // So are its words, the model's own, past about one short sentence, in any script.
+  assert.match(told, /\nThe surface would hold, but it says more in words than a panel needs:\n- Its words bound to no data come to 14, more than 12: "2015–16 年，0 起的类型不列，每类至少 1 起"\.\nSend it again, changed, if a different query shows more \(another field, a wider condition, a column left out\), or fewer words say what is needed: /);
+  assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull", "wordy"], "one group, its count null in the fake row, and 14 words");
   assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
   map.rows = [[], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 }]];
   const guessed = await surfaceAgent.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });

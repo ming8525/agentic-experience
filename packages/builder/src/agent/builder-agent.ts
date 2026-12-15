@@ -58,6 +58,7 @@ import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createSurfaceAgent, measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
+import { proseOf, sharedWords, withProse } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { SurfaceBrief } from "@agentic-workspace/app-agent/surface-prompt.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle,
@@ -165,17 +166,20 @@ interface SurfaceEntry { readonly instructions: string; readonly key?: string; r
 function stillFlagged(surfaces: readonly {
   readonly key: string; readonly title: string; readonly measure: SurfaceMeasure; readonly advised: readonly SurfaceFlag[] | undefined;
   readonly kept: string | undefined; readonly shows: string | undefined;
+  /** Flagged only once all were written, on what it says that another says too: the app's assistant was not advised. */
+  readonly unadvised?: boolean;
 }[]): string {
   return [
-    `${surfaces.length === 1 ? "A surface" : "Surfaces"} may show the app's users little, measured on the results ${surfaces.length === 1 ? "it" : "each"} opened with:`,
-    ...surfaces.map(({ key, title, measure, advised, kept, shows }) => [
+    `${surfaces.length === 1 ? "A surface" : "Surfaces"} may show the app's users little, measured on the results ${surfaces.length === 1 ? "it" : "each"} opened with, or say more in words than a panel needs:`,
+    ...surfaces.map(({ key, title, measure, advised, kept, shows, unadvised }) => [
       `"${key}" (${title}):`,
       ...measureLines(measure).map((line) => `- ${line}`),
-      advised ? "The app's assistant was advised and sent it again; this is as it was sent again." : `The app's assistant was advised and kept it${kept ? `, answering: ${kept}` : "."}`,
+      unadvised ? "Made side by side with the others, the app's assistant was not advised."
+        : advised ? "The app's assistant was advised and sent it again; this is as it was sent again." : `The app's assistant was advised and kept it${kept ? `, answering: ${kept}` : "."}`,
       ...(shows ? [`The plan the author built says it shows: ${shows}`] : []),
     ].join("\n")),
     `You have one round for ${surfaces.length === 1 ? "it" : "them"}: change one with ${DRAFT_SURFACE_TOOL}, by its key, with instructions for a query that shows more`
-      + " and still shows what it was asked to; or, when the only fix changes what it shows or puts another surface in its place, ask the author with"
+      + " and still shows what it was asked to, or for fewer words, naming those to leave out; or, when the only fix changes what it shows or puts another surface in its place, ask the author with"
       + ` ${ASK_AUTHOR_TOOL}; or keep it, when a thin result is right, and say why in a sentence. A thin result may be true only today. The next surfaces`
       + " written end your turn; whatever is still flagged then is left to the author, with Try again and Remove on its row.",
   ].join("\n\n");
@@ -526,19 +530,35 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         ].join("\n"),
       };
     }
+    // Made side by side, each was measured alone: once all are written, words one says that a surface before it in the
+    // app says too flag the later one, which the builder's round and the author's row are told.
+    const surfaces = draft.get().surfaces;
+    const measured = made.map((outcome, index) => {
+      if (!("saved" in outcome) || !outcome.measure?.prose) return outcome;
+      const at = surfaces.findIndex((surface) => surface.key === outcome.key);
+      const repeated = surfaces.slice(0, Math.max(0, at)).flatMap((other) => {
+        const words = sharedWords(outcome.measure!.prose!.said, proseOf(other.ui));
+        return words ? [{ words, in: other.title }] : [];
+      });
+      if (repeated.length === 0) return outcome;
+      const measure = withProse(outcome.measure, { ...outcome.measure.prose, repeated });
+      const fixed = (outcome.advised ?? []).filter((flag) => !measure.flags.includes(flag));
+      setRow(index, { state: "flagged", name: outcome.title, key: outcome.key, opens: layoutKeys(draft.get().layout).includes(outcome.key), fixed, flags: measure.flags });
+      return { ...outcome, measure, flags: measure.flags, ...(outcome.flags.length === 0 ? { unadvised: true } : {}) };
+    });
     // Ones still flagged once made, after the app's assistant's advice, give the builder one more round, once a turn.
-    const flagged = submission.reviewed ? [] : made.flatMap((outcome, index) => ("flags" in outcome && outcome.flags.length > 0 ? [{ outcome, index }] : []));
-    const lines = made.map((outcome) => outcome.line);
+    const flagged = submission.reviewed ? [] : measured.flatMap((outcome, index) => ("flags" in outcome && outcome.flags.length > 0 ? [{ outcome, index }] : []));
+    const lines = measured.map((outcome) => outcome.line);
     if (flagged.length > 0) {
       submission.reviewed = true;
       lines.push(stillFlagged(flagged.map(({ outcome, index }) => ({
-        key: outcome.key, title: outcome.title, measure: outcome.measure!, advised: outcome.advised, kept: outcome.kept,
+        key: outcome.key, title: outcome.title, measure: outcome.measure!, advised: outcome.advised, kept: outcome.kept, unadvised: "unadvised" in outcome,
         shows: submission.built?.surfaces.find((planned) => planned.name === asked[index]!.name)?.shows,
       }))));
-    } else if (made.every((outcome) => "saved" in outcome)) {
+    } else if (measured.every((outcome) => "saved" in outcome)) {
       // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
       // One kept after the advice, with why.
-      submission.drafted.push(...made.map((outcome) => ("said" in outcome ? [outcome.said, outcome.kept].filter(Boolean).join(" ") : "")));
+      submission.drafted.push(...measured.map((outcome) => ("said" in outcome ? [outcome.said, outcome.kept].filter(Boolean).join(" ") : "")));
       submission.ended = true;
     }
     return lines.join("\n\n");
@@ -710,7 +730,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       name: WRITE_APP_TOOL,
       description: "Writes the whole app at once, and the Design view shows it: each part as setIntent, setGuidance, setTitle, setCatalogs and setStarters take it,"
         + " and the surfaces it opens with, which the app's assistant makes from your instructions, each written as it is made (as long as an answer in the app)."
-        + " The author can undo it. Every surface made ends your turn, unless one may show its users little: the reply says what then.",
+        + " The author can undo it. Every surface made ends your turn, unless one may show its users little or say too much: the reply says what then.",
       schema: {
         type: "object",
         properties: {
@@ -815,7 +835,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       new ContractTool({
         name: DRAFT_SURFACE_TOOL,
         description: "Asks the app's assistant to make surfaces from your instructions, or to change ones by key, all at once, and writes them to the app;"
-          + " the Design view shows them. Takes as long as an answer in the app. Surfaces written end your turn, unless one may show its users little: the reply says what then.",
+          + " the Design view shows them. Takes as long as an answer in the app. Surfaces written end your turn, unless one may show its users little or say too much: the reply says what then.",
         schema: {
           type: "object",
           properties: {

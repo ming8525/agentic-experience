@@ -24,8 +24,9 @@
  *   saved surface would hold them, or, where they hold what only that
  *   conversation had, why not and what it asked, in words;
  * - **measure**: how much a drawn surface's results hold (`measureSurface`):
- *   rows, distinct values, nulls, and flags for what is likely weak. Advice
- *   for whoever made it, never a refusal;
+ *   rows, distinct values, nulls, and flags for what is likely weak; and how
+ *   much it says in words bound to no data (`measureProse`). Advice for
+ *   whoever made it, never a refusal;
  * - **derive**: a new surface from a change to a panel's current one: new
  *   queries for some of its data, new Express, or both (`deriveSurface`),
  *   written in the surface's ids or in the handles the session holds its
@@ -39,7 +40,7 @@
 import { ARCADE } from "@agentic-workspace/a2ui/arcade.js";
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
-import type { ColumnMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
+import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
 import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { handleWords } from "@agentic-workspace/map/conditions.js";
@@ -604,6 +605,65 @@ export function measureSurface(shown: readonly { readonly result: MapResult; rea
     return { id: result.id, kind: result.kind, total: result.total, rows: rows.length, whole: rows.length >= result.total, grouped, columns, flags };
   });
   return { results, flags: [...new Set(results.flatMap((result) => result.flags))] };
+}
+
+/** Words a surface may say bound to no data, its Text and captions together: about one short sentence. A preference, tuned from live runs. */
+export const PROSE_WORDS = 12;
+/** A Text of at most this many words is a label, not prose. */
+const LABEL_WORDS = 3;
+/** Words in a row two surfaces both say, read as one saying what the other does. */
+export const SHARED_WORDS = 4;
+
+const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** `text`'s words, in any script, those written without spaces too, each where it stands in `text`. */
+function segmentsOf(text: string): { readonly word: string; readonly at: number; readonly end: number }[] {
+  return [...WORDS.segment(text)].filter((segment) => segment.isWordLike)
+    .map((segment) => ({ word: segment.segment.toLowerCase(), at: segment.index, end: segment.index + segment.segment.length }));
+}
+
+/** `text`'s words, lower-cased, in any script: those written without spaces, too. */
+export function wordList(text: string): string[] {
+  return segmentsOf(text).map((segment) => segment.word);
+}
+
+/** A string literal as Express writes it, its escapes read. */
+const LITERAL = String.raw`"((?:[^"\\]|\\.)*)"`;
+/** A Text's own words, and a caption a Section takes (`note`): not a heading, a label, a column's name or a bound value. */
+const PROSE = new RegExp(String.raw`\bText\(\s*(?:text\s*=\s*)?${LITERAL}|\bnote\s*[=:]\s*${LITERAL}`, "g");
+
+/** What `ui` says in words bound to no data, each Text or caption longer than a label. */
+export function proseOf(ui: string): string[] {
+  return [...ui.matchAll(PROSE)].flatMap((match) => {
+    const raw = match[1] ?? match[2] ?? "";
+    const text = (() => { try { return JSON.parse(`"${raw}"`) as string; } catch { return raw; } })();
+    return wordList(text).length > LABEL_WORDS ? [text] : [];
+  });
+}
+
+/** How much `ui` says in words bound to no data. */
+export function measureProse(ui: string): ProseMeasure {
+  const said = proseOf(ui);
+  return { words: said.reduce((sum, text) => sum + wordList(text).length, 0), said };
+}
+
+/** The first `SHARED_WORDS` words in a row that `said` shares with `other`, as `said` writes them; undefined when none. */
+export function sharedWords(said: readonly string[], other: readonly string[]): string | undefined {
+  const runs = (texts: readonly string[]) => texts.flatMap((text) => {
+    const words = segmentsOf(text);
+    return words.slice(0, Math.max(0, words.length - SHARED_WORDS + 1)).map((first, at) => {
+      const run = words.slice(at, at + SHARED_WORDS);
+      return { key: run.map((each) => each.word).join(" "), written: text.slice(first.at, run.at(-1)!.end) };
+    });
+  });
+  const theirs = new Set(runs(other).map((run) => run.key));
+  return runs(said).find((run) => theirs.has(run.key))?.written;
+}
+
+/** `measure` with what its surface says in words, flagged `wordy` past `PROSE_WORDS`. */
+export function withProse(measure: SurfaceMeasure, prose: ProseMeasure): SurfaceMeasure {
+  const flags: SurfaceFlag[] = [...measure.flags, ...(prose.words > PROSE_WORDS ? ["wordy" as const] : []), ...(prose.repeated?.length ? ["repeated" as const] : [])];
+  return { ...measure, prose, flags: [...new Set(flags)] };
 }
 
 /** How much each result a drawn surface shows holds, with the query it was asked by. */

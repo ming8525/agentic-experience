@@ -49,8 +49,17 @@ export type BuildRowState =
 
 export type BuildRow = BuildRowState & { readonly name: string };
 
-const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = { empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty" };
-export const flagWords = (flags: readonly SurfaceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
+const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
+  empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty", wordy: "many words", repeated: "words another surface says",
+};
+const SAYS_MUCH: readonly SurfaceFlag[] = ["wordy", "repeated"];
+/** The flags by name: "nothing matched, many words". */
+export const flagNames = (flags: readonly SurfaceFlag[]) => flags.map((flag) => FLAG_WORDS[flag]).join(", ");
+/** What the flags say of a surface: "may show little: a single value; says much: many words". */
+export function flagWords(flags: readonly SurfaceFlag[]): string {
+  const little = flags.filter((flag) => !SAYS_MUCH.includes(flag)), much = flags.filter((flag) => SAYS_MUCH.includes(flag));
+  return [little.length > 0 ? `may show little: ${flagNames(little)}` : "", much.length > 0 ? `says much: ${flagNames(much)}` : ""].filter(Boolean).join("; ");
+}
 
 /** A row as the card shows it; `place`, where its surface sits once the turn ended. */
 function shownRow(row: BuildRow, place?: (key: string) => string) {
@@ -59,8 +68,8 @@ function shownRow(row: BuildRow, place?: (key: string) => string) {
     : row.state === "notMade" ? [`Not made: ${row.problem}`]
     : [
       "Made", where,
-      ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagWords(row.fixed)}`] : []),
-      ...(row.state !== "made" && row.flags.length > 0 ? [`may show little: ${flagWords(row.flags)}`] : []),
+      ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagNames(row.fixed)}`] : []),
+      ...(row.state !== "made" && row.flags.length > 0 ? [flagWords(row.flags)] : []),
     ];
   // As the turn reads it: what became of it and where, then what was fixed or may show little.
   const detail = parts[0] === "Made" ? [`Made${place ? " · " : "; "}${where}`, ...parts.slice(2)].join("; ") : parts.join("; ");
@@ -272,13 +281,13 @@ export interface FlaggedSurface {
 /** A build card's surfaces still flagged, each with Try again and Remove, while the app holds them as made. */
 export function buildFixes(surfaceId: string, flagged: readonly FlaggedSurface[], idle: boolean): AgentToRendererMessage[] {
   return [{ version: "1.0", updateDataModel: {
-    surfaceId, path: "/fixes", value: flagged.map(({ key, title, flags }) => ({ key, idle, label: `“${title}” may show little: ${flagWords(flags)}.` })),
+    surfaceId, path: "/fixes", value: flagged.map(({ key, title, flags }) => ({ key, idle, label: `“${title}” ${flagWords(flags)}.` })),
   } }];
 }
 
 /** What the author asks with a flagged surface's Try again, in the Host's words. */
 export function tryAgainText({ key, title, flags }: FlaggedSurface): string {
-  return `Try “${title}” (${key}) again: it may show little (${flagWords(flags)}).`;
+  return `Try “${title}” (${key}) again: it ${flagWords(flags)}.`;
 }
 
 /** The rows as the next turns read them. */

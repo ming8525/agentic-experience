@@ -99,6 +99,12 @@ const surfaceMade = (layer: string, field: string, key: string, say?: string): S
   ui: `row = Text($${field})\nroot = List(_template($/results/d1/rows, row))`,
   key, title: `各${field}`, purpose: "哪种最多", ...(say ? { say } : {}),
 } });
+/** The surface agent, sending a breakdown of crimes by type under a sentence of its own, the same each time. */
+const noted = (key: string): ScriptStep => ({ calls: "send_ui", args: {
+  data: [{ query: { layer: "crimes", description: "各Primary_Ty数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+  ui: 'note = Text("数字是报告的案件，不代表当前治安", "caption")\nrow = Text($Primary_Ty)\nroot = Column([note, List(_template($/results/d1/rows, row))])',
+  key, title: key, purpose: "哪种最多",
+} });
 /** A map holding every layer the tests open, each query answered with a row of each one's fields. */
 function everyMap(): MapPort {
   const port = createFakeMap([CRIMES, HYDRANTS, CRIMES_AGAIN, CENSUS]);
@@ -800,6 +806,10 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "draftSurface", args: { surfaces: [{ key: "status", instructions: "各类型案件数，所有年份" }] } },
     surfaceMade("crimes", "Primary_Ty", "status"),
     { says: "还是只有一种。" },
+    // Two made side by side, the later saying what the earlier says.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型，附说明" }, { instructions: "各类型排行，附说明" }] } },
+    noted("noted"), noted("ranked"),
+    { says: "两处说明不同，都保留。" },
   ], { intent: INTENT, port, onShowSurface: (key) => shown.push(key) });
   // Drawn as the surface starts, before the app's assistant is asked.
   const generate = model._generate.bind(model);
@@ -839,7 +849,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
   port.rows = [[...ONE, { Primary_Ty: "THEFT", count: 5 }]];
   await click("tryAgain", "/fixes/0", view);
-  assert.match(model.seen[8]!, /Try “各Primary_Ty” \(robbery\) again: it may show little \(a single value\)\./, "a turn, in the Host's words");
+  assert.match(model.seen[8]!, /Try “各Primary_Ty” \(robbery\) again: it may show little: a single value\./, "a turn, in the Host's words");
   assert.deepEqual(fixes(), [], "changed, it is no longer the card's to fix");
 
   // Changed in its round and still flagged: the turn ends, its row kept, with no third round of the builder's.
@@ -849,6 +859,14 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value");
   const told = runner.getState().entries.at(-1);
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "还是只有一种。");
+
+  // Measured alone as each is made, the words the later says as the earlier does flag it once both are written: the
+  // builder's round, and its row.
+  port.rows = [[...ONE, { Primary_Ty: "THEFT", count: 5 }]];
+  await runner.ask("再加两个，附说明");
+  assert.match(model.seen.at(-1)!, /\n"ranked" \(ranked\):\n- It says "数字是报告的…" as "noted" does: say it in one surface, or none\.\nMade side by side with the others, the app's assistant was not advised\.\n[^]*or for fewer words, naming those to leave out/);
+  assert.equal(buildCardOf(runner, "builder-change-6")?.surface?.dialogueText,
+    "noted: Made · Right of the map, below “各Primary_Ty”, a tab with “ranked”\nranked: Made · Right of the map, below “各Primary_Ty”, a tab with “noted”; says much: words another surface says");
 });
 
 test("the author's questions are the Host's card: several are answered one choice each and sent together in the Host's words, Other… is the page's, and a card takes answers only until the next turn", async () => {

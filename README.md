@@ -124,7 +124,7 @@ Cities — vague, for an audience, rich, the first idea taken, and an analyst's 
 `/build`. By default it runs the quick set, the vague and analyst requests on each map once, the analyst plans changed
 once before they are built (about 5 minutes); `EVAL_SET=full` runs every request twice, the second time changing the plan
 (about 20 minutes), and is what a baseline below is recorded from. It records per run the surfaces and what each draws,
-each measured on the results it was made with (flags `empty`, `single`, `mostlyNull`), those not made and why, the
+each measured on the results it was made with (flags `empty`, `single`, `mostlyNull`, and `wordy` for its words bound to no data), those not made and why, the
 builder's tool calls, what the checks refused, time and tokens, with a screenshot to rate by hand, in
 `e2e/eval-results/` (ignored by git: a page may show the account), and prints per-case means. `EVAL_REPEATS` and
 `EVAL_CASES` override either set.
