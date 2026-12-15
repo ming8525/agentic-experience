@@ -141,7 +141,9 @@ more as the run ends, and the record and the tally say how many were. It records
 that are in no result of the session nor in the question, and what the checks refused. Two repeats; `EVAL_REPEATS`,
 `EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps` or a map, each
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for
-the route with no typing, which a person drives.
+the route with no typing, which a person drives, with a sheet in the record to fill in (`noTyping`): per
+app, what it first seemed to be for and whether its opening helped; per task, the result, the surface and clicks, the
+value read beside the expected one, whether the chat was needed and what would have been typed, and what confused. `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds the three apps and holds.
 
 ## Model connection
 
