@@ -26,6 +26,7 @@ import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurfa
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
+import { foldedCounted } from "@agentic-workspace/map/conditions.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
@@ -38,7 +39,7 @@ import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSu
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
-import { conditionsSurface, conditionsUpdate } from "./ui/conditions.js";
+import { conditionsSurface, conditionsUpdate, type ConditionsBlock } from "./ui/conditions.js";
 import type { Workspace } from "./ui/workspace.js";
 import { reportStage } from "./stage-watch.js";
 import { WorkspaceView } from "./Workspace.js";
@@ -259,28 +260,37 @@ let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
 
 /**
  * What an answer's or a panel's queries counted (`conditions.ts`): fixed Express, drawn on its own surface, the lines put
- * in as its data, and put in again when they change, as when a panel is asked again.
+ * in as its data, and put in again when they change, as when a panel is asked again. A panel's is folded to one line
+ * (`foldedCounted`), what was not counted still shown, and its user opens it; folded, what it hides is not drawn.
  */
-function ConditionsView({ block, of }: { readonly block: Conditions; readonly of: string }) {
+function ConditionsView({ block, of, fold = false }: { readonly block: Conditions; readonly of: string; readonly fold?: boolean }) {
   const surfaceId = `${of}-counted`;
+  const [open, setOpen] = useState(false);
+  const folded = fold ? foldedCounted(block.lines) : undefined;
+  const shown: ConditionsBlock = folded && !open ? { heading: `${block.heading}: ${folded.line}`, lines: folded.shown } : block;
   const view = useMemo(() => {
     hostCatalog ??= pageCatalog();
     const surface = createAnswerSurface(hostCatalog.drawn, { onAction: () => undefined });
-    surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, block));
+    surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, shown));
     return surface;
   }, [surfaceId]);
-  const lines = block.lines.join("\n");
+  const lines = shown.lines.join("\n");
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    view.ingest(conditionsUpdate(surfaceId, block));
-  }, [view, block.heading, lines]);
+    view.ingest(conditionsUpdate(surfaceId, shown));
+  }, [view, shown.heading, lines]);
   useEffect(() => () => view.dispose(), [view]);
-  return <div className="answer-conditions" data-conditions={block.heading}>{renderSurface(view, (body) => body)}</div>;
+  return <div className="answer-conditions" data-conditions={block.heading} {...(folded ? { "data-folded": String(!open) } : {})}>
+    {renderSurface(view, (body) => body)}
+    {folded ? <button type="button" className="answer-conditions-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Show less" : folded.more > 0 ? `${folded.more} more` : "Show all"}
+    </button> : null}
+  </div>;
 }
 
 const renderConditions = (block: Conditions, of: string) => <ConditionsView key={of} block={block} of={of} />;
-const renderCounted = (lines: readonly string[], of: string) => renderConditions({ heading: "Counted", lines }, of);
+const renderCounted = (lines: readonly string[], of: string) => <ConditionsView key={of} block={{ heading: "Counted", lines }} of={of} fold />;
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
 export function MapApp({ source, connection, onOpened, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {

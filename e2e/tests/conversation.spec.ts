@@ -872,6 +872,10 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await expect(choice).toHaveValue("");
   await expect(choice.locator("option")).toHaveText(["All types", "ROBBERY (3)", "BATTERY (2)"]);
   await expect(panel.locator(".workspace-note"), "nothing chosen, nothing said").toHaveCount(0);
+  // Under it, what it counted, less the query that narrowed nothing, which the chat's answer says.
+  const counted = panel.locator(".answer-conditions");
+  await expect(counted).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*“ChicagoCr”: every feature\s*$/);
   // Asked without the choice: every case, inside the layer's own scope.
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe").get("where")).toBe("1=1");
 
@@ -882,6 +886,11 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect.poll(() => stubs.queries.slice(before).map((params) => params.get("where"))).toContain("Primary_Ty = 'BATTERY'");
   await expect(panel.locator(".workspace-note")).toHaveText("Chosen: BATTERY");
+  // Folded to one line, the one naming a condition, which its user opens.
+  await expect(counted).toHaveText(/^\s*Counted: “ChicagoCr”: Primary_Ty is “BATTERY”\s*1 more\s*$/);
+  await counted.getByRole("button", { name: "1 more" }).click();
+  await expect(counted).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*“ChicagoCr”: Primary_Ty is “BATTERY”\s*Show less\s*$/);
+  await counted.getByRole("button", { name: "Show less" }).click();
   await choice.selectOption({ label: "All types" });
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect(panel.locator(".workspace-note")).toHaveCount(0);

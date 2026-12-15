@@ -659,12 +659,14 @@ async function open(page: Page, address: string) {
 
 /**
  * The text of what is drawn, from the `from`th node on, each piece of text apart, whether shown or folded away; never the
- * folded steps of a turn. Either what the Host drew of what was counted (`counted`), or all but that.
+ * folded steps of a turn. Either what the Host drew of what was counted (`counted`), or all but that; a panel's folded is
+ * what it shows, its one line and what was not counted, less its button.
  */
 const textOf = (page: Page, selector: string, { from = 0, counted = false } = {}) => page.locator(selector).evaluateAll((nodes, [from, counted]) => nodes.slice(from).map((node) => {
   const parts: string[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (text.parentElement?.closest(".answer-conditions-more")) continue;
     if (counted === Boolean(text.parentElement?.closest(".answer-conditions"))) parts.push(text.textContent ?? "");
   }
   return parts.join(" ").replace(/\s+/g, " ").trim();

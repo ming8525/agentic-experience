@@ -148,7 +148,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
   inside, what it keeps of an earlier question, and what it did not count that the question may have meant ("Not counted",
   below) (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
-  binds; under a text answer, "Asked this turn", its turn's every query. A panel's is what it was asked with this time. Fixed
+  binds; under a text answer, "Asked this turn", its turn's every query. A panel's is what it was asked with this time, less
+  a result that counted every feature, grouped by nothing, inside no filter, which a chat answer keeps as the sign a
+  condition was not asked; folded to one line, the first naming a condition, long value lists said as how many, what was not
+  counted still shown, and its user opens it (`foldedCounted`). Fixed
   Express (`runtime/src/ui/conditions.ts`), outside what an answer copies or quotes, and no model is told it
   (`tests/map-turns.test.ts`, `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one

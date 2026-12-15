@@ -151,10 +151,12 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /**
    * What a panel's results counted, in the Host's words, as they were asked this time: each result's condition, its place
    * and the map's filter it ran inside, then what its queries keep of an earlier result by handle, a row by its group as
-   * it is now. Asked again, or opened again, the panel shows within it as it stands.
+   * it is now. Asked again, or opened again, the panel shows within it as it stands. A result that narrowed nothing is not
+   * said here: a saved surface's queries are the author's, and the chat's answer that placed one says it.
    */
   function countedOf(shows: readonly string[]): Pick<Panel<S>, "counted"> {
-    const lines = [...countedLines(shows.flatMap((id) => session.results.get(id) ?? []), session.port.layers), ...keptByHandle(shows, session)];
+    const results = shows.flatMap((id) => session.results.get(id) ?? []);
+    const lines = [...countedLines(results, session.port.layers, { narrowing: true }), ...keptByHandle(shows, session)];
     return lines.length > 0 ? { counted: lines } : {};
   }
 

@@ -10,7 +10,8 @@
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
 
 export interface ConditionsBlock {
-  readonly heading: "Counted" | "Asked this turn";
+  /** "Counted" or "Asked this turn"; a panel's folded, "Counted: " and the one line it shows (`foldedCounted`). */
+  readonly heading: string;
   readonly lines: readonly string[];
 }
 
