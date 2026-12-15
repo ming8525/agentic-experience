@@ -549,14 +549,14 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   // chat's answer, what it counted, in the Host's words.
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
-  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature\s*$/);
-  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature\s*$/);
+  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
 
   await ask(page, "Only 2015.");
   await expect(page.getByText("The chart shows 2015 now.")).toBeVisible();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(1);
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
-  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: inside the map's filter: Year is 2015\s*$/);
+  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: inside the map's filter: Year is 2015, counted per Primary_Ty\s*$/);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(4);
 });

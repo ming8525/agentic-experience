@@ -216,6 +216,34 @@ reading named, ambiguity stated; only the last is right), on the answer's words:
   School options at a glance), the planners' in 35 s (Largest cities, Cities in view, Population by state). The route
   with no typing is still to be driven.
 
+After Part 1 (12-15, gpt-6-sol in all 68 turns, `feat/counted-conditions` at `973f67e`, the "Counted" block under every
+answer and panel; the same two repeats of both scripted routes, 1.2 hours). Nothing was asked again: no request an answer
+rests on failed. The grades are as run, but one: crime-inspect in the app, graded wrong for "whether anyone was arrested
+later", was right (69th Street's block, the day, and "does not record an arrest"); `fix/counted-groups` reads it so.
+
+| | Bare map | Built app |
+|---|---|---|
+| Core, 15 tasks × 2 | 30 right | 30 right |
+| Traps × 2, the words | 2 reading named, 2 silent | 1 ambiguity stated, 2 reading named, 1 silent |
+| Traps × 2, what the user sees | 4 reading named | 1 ambiguity stated, 2 reading named, 1 silent |
+
+- Traps: 8,608 thefts all four times, and 179 high schools all four, by `Is_High_School`. The one right: "179 public
+  schools serving high-school grades. This counts schools that serve high-school grades even if their primary category
+  is different." The block named the reading under every theft answer (`Primary type is “THEFT”`) and under the bare
+  map's school answers (`Is_High_School is “TRUE”`). Under the app's two it said only "every feature": they counted per
+  `Is_High_School` with no where clause, and the block did not say what a breakdown groups by; it does on
+  `fix/counted-groups` ("counted per Is_High_School"), not yet run.
+- Turns were slower, every task by 2.5–3 times: a median of 29.5 s on the bare map and 31.2 s in the app (12-14: 11 s
+  and 10 s; longest 74 s), still 3 model requests; the builds too, 221 s, 159 s and 60 s (12-14: 101 s, 99 s, 35 s).
+  Part 1 changes nothing a model reads, no prompt nor tool reply, and the builds make no answer's block, so the cause is
+  likely the model service that day (inferred: the run kept no model time; the record keeps it from
+  `fix/counted-groups` on).
+- Tokens per turn, the baseline for Part 2 (medians): on the bare map 42,842 in (41,408 cached) and 317 out; in the app
+  53,452 in (49,605 cached) and 353 out.
+- One send was refused (cities-inspect, bare map: a form feed in its Express where a newline was meant), and the
+  answer after it was right. The numbers flagged as in no result were years and dates, counts a filter's reply gave
+  (102, 148, 177), and crime-share's 99.9 and 2,268, for a person to read.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

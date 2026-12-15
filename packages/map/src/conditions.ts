@@ -253,11 +253,15 @@ export function whereWords(where: string | undefined, layer: LayerInfo): string 
 /** Results a block names one by one; past it, how many more. */
 export const COUNTED_LINES = 4;
 
-/** What a result counted, as one line: `“Crimes”: Primary Type is “THEFT”, within 1 miles of PALMER; inside the map's filter: …`. */
+/**
+ * What a result counted, as one line: `“Crimes”: Primary Type is “THEFT”, within 1 miles of PALMER; inside the map's
+ * filter: …`, and what a breakdown counted each group by: `“Schools”: every feature, counted per Is_High_School`.
+ */
 export function countedLine(result: MapResult, layer: LayerInfo): string {
-  const { where, place, filter } = result.counted ?? {};
+  const { where, by, place, filter } = result.counted ?? {};
   const own = [where, place].filter(Boolean).join(", ");
-  return `“${layer.title}”: ${[own, filter && `inside the map's filter: ${filter}`].filter(Boolean).join("; ") || "every feature"}`;
+  const said = [own, filter && `inside the map's filter: ${filter}`].filter(Boolean).join("; ");
+  return `“${layer.title}”: ${said || "every feature"}${by ? `, counted per ${by}` : ""}`;
 }
 
 /** The lines for `results`, each said once, at most `COUNTED_LINES` of them and then how many more. */

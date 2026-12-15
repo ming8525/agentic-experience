@@ -35,7 +35,7 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
-import { whereWords } from "./conditions.js";
+import { fieldLabel, whereWords } from "./conditions.js";
 import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
@@ -850,14 +850,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
    * SQL) and the result names `<field>_<part>`. Grouping by a period is what a
    * model would otherwise do by hand, a statistic per period.
    */
-  function groupsOf(layer: LayerInfo, value: unknown): { names: string[]; calculated: Calculated[] } | undefined {
+  function groupsOf(layer: LayerInfo, value: unknown): { names: string[]; calculated: Calculated[]; words: string[] } | undefined {
     if (value === undefined) return undefined;
     if (!Array.isArray(value) || value.length === 0) throw new Refusal('"groupBy" is a list of fields, or of { field, part } for a date field\'s period');
     const names: string[] = [];
     const calculated: Calculated[] = [];
+    /** Each group in a person's words: its field's label, or a date field's period of it. */
+    const words: string[] = [];
     for (const entry of value) {
       if (typeof entry === "string") {
-        names.push(fieldNamed(layer, entry).name);
+        const field = fieldNamed(layer, entry);
+        names.push(field.name);
+        words.push(fieldLabel(field));
         continue;
       }
       const { field: name, part } = (entry ?? {}) as { field?: unknown; part?: unknown };
@@ -873,8 +877,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       calculated.push({ expression: `EXTRACT(${part.toUpperCase()} FROM ${field.name})`, as });
       names.push(as);
+      words.push(`${part} of ${fieldLabel(field)}`);
     }
-    return { names, calculated };
+    return { names, calculated, words };
   }
 
   /**
@@ -1519,6 +1524,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const ownWords = whereWords(base ? and(base.condition.where, asked?.trim() || "1=1") : asked, layer);
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),
+      ...(groups ? { by: groups.words.join(", ") } : {}),
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };

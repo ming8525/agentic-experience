@@ -93,6 +93,8 @@ export interface KeptCondition {
 export interface Counted {
   /** Its query's own condition, with what a panel's user chose or typed; absent when it asked every feature. */
   readonly where?: string;
+  /** What a breakdown counted each group by: the fields' labels, a date's period of its field. */
+  readonly by?: string;
   /** The layer's filter it ran inside, when one was on. */
   readonly filter?: string;
   /** Its place: near or inside what, or on what selection. */
