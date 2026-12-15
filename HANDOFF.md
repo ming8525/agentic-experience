@@ -1,6 +1,6 @@
-# HANDOFF — 2026-12-14
+# HANDOFF — 2026-12-15
 
-`develop` holds everything through PR #166 (an empty selection's refusals name the fix). Rules and conventions are in
+`develop` holds everything through PR #171 (the task evaluation's grading fixes). Rules and conventions are in
 `AGENTS.md`, structure in `ARCHITECTURE.md`, live results in `README.md`, the design and what is still open in
 `docs/concepts/` (`decided-design.zh.md`, `open-issues.zh.md`). This file keeps the plan and the decisions not written
 elsewhere.
@@ -103,8 +103,8 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    fixed task text and graded in code against REST; the built app with no typing, driven by a person. Chicago Crime,
    Chicago Public Schools and US Major Cities (nothing built on it yet), one build per map. Tasks (approved 12-14):
    five per map in a user's words, naming no field, one of them narrowing (graded on the layer's filter or what the
-   panel shows, not the words) and one inspecting a named feature; apart, a trap set of 2–3 ambiguous tasks, right only
-   when correct or saying plainly which reading it took. Graded right, wrong or unclear, each answer's text and drawn
+   panel shows, not the words) and one inspecting a named feature; apart, a trap set of 2–3 ambiguous tasks, graded silent, reading named or
+   ambiguity stated (12-15), right only when it says the question has more than one answer. Graded right, wrong or unclear, each answer's text and drawn
    values kept; the author checks the unclear and a sample. Each expected answer asked of REST as a run starts, and a
    task whose answer changed flagged, not graded; a date stored at midnight UTC is a calendar date, and an answer that
    shifts it into Chicago time is wrong, tagged "shifted" (data model #2); any tied top answer is right. A turn or a
@@ -114,13 +114,26 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    chat that is in no result the turn saw nor in the user's message; each app's role coverage and how many surfaces
    have inputs; raters note any chat answer read as current. The map state the grading reads comes from a
    development-only record, with no credential; the eval's app-card reader is brought up to the builder. Built 12-14
-   (`E2E_LIVE=tasks`). Baseline 12-14 (`README.md`): core 60 of 60 right on both scripted routes, traps 0 of 8, every
-   trap answer one reading given as the answer; the route with no typing is still to be driven (`EVAL_HOLD=1`).
-   Traps (12-14): how many high schools (176 by category, 179 by flag) and how many thefts (8,608, or 9,924
+   (`E2E_LIVE=tasks`). Baseline 12-14 (`README.md`): core 60 of 60 right on both scripted routes, traps 0 of 8 (6 reading
+   named, 2 silent, none stating the ambiguity); the route with no typing is still to be driven (`EVAL_HOLD=1`).
+   Traps (12-14): how many high schools (176 by category, 179 by flag, 132 by the GoCPS flag) and how many thefts (8,608, or 9,924
    with motor vehicle theft); the graduation rate's does not bite on this data, and "downtown" has no district reading.
-4. From its results: the Host trying each surface's inputs at build time, as a record (no more builder rounds until it
-   finds failures; a sample selection and Draw point only in the Host's trial session, never in the brief, the draft
-   or what is saved); tasks in the plan; a line for users on the opening.
+4. Ambiguity, the baseline's one failure, fixed in the Host, not the prompt (approved 12-15), each its own PR with a
+   full task run after it (the core stays 60 of 60, turn time and tokens no worse):
+   - The trap levels and tokens per turn in the record (12-15).
+   - Under every answer and panel, the Host draws in plain words, by field labels, what its queries counted: the where
+     clause, the map's filter, its place, inputs and what it keeps; "Counted" for what a surface binds, "Asked this
+     turn" under a text answer; a panel's filter and kept notes move into it (the AGENTS.md invariant and its check
+     change with it). The model reads none of it, so its run sets the token baseline.
+   - Tool replies name neighbouring readings: a compared string value's other values sharing a term, counted in the
+     answer's own scope by one grouped query (no counts if it fails), and other fields tying the best search score
+     for the query's description; the Host draws them as "Not counted". False positives on the core set are counted
+     and sampled; if the field part alone is noisy it is left out and reported. Traps still silent are reported, with
+     no prompt rule added.
+5. From the no-typing results: harder core tasks per map (a follow-up, a question across layers, a rate); the Host
+   trying each surface's inputs at build time, as a record (no more builder rounds until it finds failures; a sample
+   selection and Draw point only in the Host's trial session, never in the brief, the draft or what is saved); tasks
+   in the plan; a line for users on the opening; then the fixed prompt measured per agent, and cuts proposed.
 
 Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
 keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or

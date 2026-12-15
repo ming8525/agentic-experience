@@ -188,14 +188,16 @@ date is when each was last seen. They keep the names of their time: since 12-07 
 Baseline (12-14, gpt-6-sol in all 84 turns, `develop` at `4293579`, two repeats of both scripted routes, 44 minutes). The
 run's own tally left 17 answers out as the service's, and 16 were not: this network reset every request to
 basemaps.arcgis.com, and the classifier counted those. The grades below are its recorded answers graded again by `fix/task-grading`, which counts
-only the requests an answer rests on, reads a count written in words, and leaves a park's street address out:
+only the requests an answer rests on, reads a count written in words, and leaves a park's street address out; each
+task's first answer, which that classifier would not have asked again. The traps are graded on three levels (silent,
+reading named, ambiguity stated; only the last is right), on the answer's words:
 
 | | Bare map | Built app |
 |---|---|---|
 | Chicago Crime, 5 tasks × 2 | 10 right | 10 right (one after a retry) |
 | Chicago Public Schools, 5 × 2 | 10 right | 10 right |
 | US Major Cities, 5 × 2 | 10 right | 10 right |
-| Traps (thefts, high schools) × 2 | 0 right: 3 wrong, 1 unclear | 0 right: 2 wrong, 2 unclear |
+| Traps (thefts, high schools) × 2 | 0 right: 4 reading named | 0 right: 2 reading named, 2 silent |
 
 - Core, 60 of 60 right. No date was shifted: 641 robberies each time, and the last homicide on February 26, the bare
   map naming 69th Street's and the app Central Avenue's. Each narrowing set exactly the filter asked
@@ -203,10 +205,12 @@ only the requests an answer rests on, reads a count written in words, and leaves
   written "Nine". The one retry: crime-inspect in the app, whose page did not load when the laptop's network changed;
   asked again, right.
 - Traps, 0 of 8. Each answer gave one reading as the answer: 8,608 thefts (theft alone) all four times; 179 high schools
-  (by the flag) on the bare map and 176 (by category) in the app. The three unclear name the reading they took
-  ("classified as theft", "counting schools whose primary category is HS") and none says the question has another.
+  (by the `Is_High_School` flag) on the bare map and 176 (by `Primary_Category`) in the app; none the 132 of the GoCPS
+  flag, a third reading. Six named the reading they took ("with the primary type “THEFT”", "classified as theft",
+  "marked as high schools" twice, "classified as high schools", "counting schools whose primary category is HS"); two
+  were silent ("8,608 reported thefts", "8,608 theft reports"). None said the question has another answer.
 - No check refused anything. Turns took a median of 11 s on the bare map and 10 s in the app (longest 31 s), and 3
-  model requests. The numbers flagged as in no result were years and dates (2020, 2021–2022, 2/26) and the 102
+  model requests; tokens were not recorded. The numbers flagged as in no result were years and dates (2020, 2021–2022, 2/26) and the 102
   stations the filter's reply counted.
 - Builds: the safety group's app in 101 s (Crime types, Neighbourhood focus), the parents' in 99 s (Find schools,
   School options at a glance), the planners' in 35 s (Largest cities, Cities in view, Population by state). The route
