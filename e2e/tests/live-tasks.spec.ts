@@ -535,6 +535,8 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   const record = {
     commit, dirty, startedAt, repeats: REPEATS, routes: ROUTES, reasoning: "service default",
     expected: [] as unknown[], apps: [] as Json[], runs: [] as Json[], tally: {} as Record<string, Record<string, number>>, retried: { builds: 0, runs: 0 },
+    /** Per route, medians per turn: what "no worse" is judged on (tokens, time outside the model), and model time, reported. */
+    perTurn: {} as Record<string, Record<string, number>>,
   };
   const write = () => { mkdirSync(OUT, { recursive: true }); writeFileSync(file, JSON.stringify(record, null, 2)); };
   const rest = restOn(page);
@@ -669,9 +671,20 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
     for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
+  const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  for (const route of ROUTES) {
+    const turns = record.runs.filter((run) => run["route"] === route && !run["retried"] && typeof run["ms"] === "number");
+    const of = (value: (run: Json) => number) => median(turns.map(value));
+    const tokens = (run: Json) => run["tokens"] as { input: number; cached: number; output: number };
+    record.perTurn[route] = {
+      turns: turns.length, input: of((run) => tokens(run).input), cached: of((run) => tokens(run).cached), output: of((run) => tokens(run).output),
+      outsideModelMs: of((run) => Number(run["ms"]) - Number(run["modelMs"])), modelMs: of((run) => Number(run["modelMs"])), ms: of((run) => Number(run["ms"])),
+    };
+  }
   write();
   console.log(`[tasks] ${record.runs.length} runs in ${file}; asked again after the service failed: ${record.retried.runs} runs, ${record.retried.builds} builds`);
   console.table(record.tally);
+  console.table(record.perTurn);
   if (process.env["EVAL_HOLD"] === "1") {
     console.log(`[tasks] the apps saved, for the route with no typing: ${record.apps.map(({ address }) => address).filter(Boolean).join(", ")}`);
     await page.pause();

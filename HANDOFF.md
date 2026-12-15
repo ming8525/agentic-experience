@@ -119,14 +119,19 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    Traps (12-14): how many high schools (176 by category, 179 by flag, 132 by the GoCPS flag) and how many thefts (8,608, or 9,924
    with motor vehicle theft); the graduation rate's does not bite on this data, and "downtown" has no district reading.
 4. Ambiguity, the baseline's one failure, fixed in the Host, not the prompt (approved 12-15), each its own PR with a
-   full task run after it (the core stays 60 of 60, turn time and tokens no worse):
+   full task run after it: the core stays 60 of 60, and "no worse" is judged on tokens per turn and time outside the
+   model (turn time less model time: the Host and the map's services), never on wall-clock turn time, which moves with
+   the model service from day to day; model time is recorded and reported, not gated (decided 12-15, after Part 1's
+   run was 2.5–3 times slower with its builds as slow, which draw no block):
    - The trap levels and tokens per turn in the record (12-15, #172).
    - Under every answer and panel, the Host draws in plain words, by field labels, what its queries counted: the where
      clause, the map's filter, its place, inputs and what it keeps; "Counted" for what a surface binds, "Asked this
      turn" under a text answer; a panel's filter and kept notes move into it (the AGENTS.md invariant and its check
      change with it). The model reads none of it, so its run sets the token baseline. Done 12-15 (#173; run in
      `README.md`): core 60 of 60, traps on the words 1 stated, 4 named, 3 silent; turns 2.5–3 times slower, builds too,
-     with no model time recorded to say why (kept from `fix/counted-groups` on); a breakdown's grouping added after.
+     with no model time recorded to say why (kept from #174 on), so the gate changed as above; a breakdown's grouping
+     added after (#174). Part 2 is judged against a short baseline on `develop` after #174: cities, bare map, one
+     repeat, with model time.
    - Tool replies name neighbouring readings: a compared string value's other values sharing a term, counted in the
      answer's own scope by one grouped query (no counts if it fails), and other fields tying the best search score
      for the query's description; the Host draws them as "Not counted". False positives on the core set are counted
