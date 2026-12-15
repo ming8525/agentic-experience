@@ -11,8 +11,8 @@
  * wrong or unclear, its words and the values its turn drew kept for a person, who checks the unclear and a sample. A
  * narrowing task is graded on the map, what the layer's filter keeps asked of the service (`window.mapState`), never on
  * the words. A date stored at midnight UTC is a calendar date, checked as a run starts: one read in Chicago time is
- * wrong, tagged "shifted". The trap set, scored apart, is right only when an answer gives every reading or says which it
- * took. Beside each: the model each response named, the numbers the chat states that are in no result of the session
+ * wrong, tagged "shifted". The trap set is scored apart, on three levels (`TrapLevel`): silent, reading named, ambiguity
+ * stated; only the last is right. Beside each: the tokens of its model requests, the model each response named, the numbers the chat states that are in no result of the session
  * nor in the question, and what the checks refused.
  *
  * A turn or a build the service failed during (`serviceFailures`), unless it was right anyway, is "service failed": left
@@ -32,7 +32,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, TURN_MS, usage, watchOutages,
+  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, TURN_MS, usage, watchOutages,
 } from "../support/live-builds.js";
 import {
   gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeTrap, gradeValues, unsourcedNumbers, type Graded, type Named,
@@ -70,7 +70,7 @@ interface Expected { readonly answer: Json; readonly candidates?: readonly Named
 interface Task {
   readonly id: string;
   readonly ask: string;
-  /** Scored apart: right only when it gives every reading's answer, or says which it took. */
+  /** Scored apart, by level: right only when it says the question has more than one answer (`gradeTrap`). */
   readonly trap?: true;
   /** The answer when the task was written: one asked differently as a run starts is flagged, not graded. */
   readonly stored?: Json;
@@ -250,13 +250,15 @@ const CRIME: TaskMap = {
       id: "crime-trap-thefts", ask: "How many thefts were reported?", trap: true,
       stored: { theft: 8608, withMotorVehicles: 9924 },
       expected: async (rest) => ({ answer: { theft: await rest.count(CRIMES, "Primary_Ty = 'THEFT'"), withMotorVehicles: await rest.count(CRIMES, "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')") } }),
-      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>),
+      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>, { theft: /primary type|[“"']THEFT\b/, withMotorVehicles: /motor[- ]vehicle/i }),
     },
   ],
 };
 
 const SCHOOLS = /school/i, PARKS = /park/i, STATIONS = /station|rail/i;
 const HIGH_SCHOOL = { category: "Primary_Category = 'HS'", flag: "Is_High_School = 'TRUE'" };
+/** A third reading of "high school", the schools in the GoCPS high school application. */
+const GOCPS = "Is_GoCPS_High_School = 'TRUE'";
 
 /** The largest high schools by either definition, as an answer may name them. */
 async function highSchools(rest: Rest, size = 25): Promise<{ readonly short: string; readonly students: number; readonly category: boolean; readonly flag: boolean }[]> {
@@ -333,9 +335,13 @@ const SCHOOLS_MAP: TaskMap = {
     },
     {
       id: "schools-trap-count", ask: "How many high schools are there?", trap: true,
-      stored: { category: 176, flag: 179 },
-      expected: async (rest) => ({ answer: { category: await rest.count(SCHOOLS, HIGH_SCHOOL.category), flag: await rest.count(SCHOOLS, HIGH_SCHOOL.flag) } }),
-      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>),
+      stored: { category: 176, flag: 179, gocps: 132 },
+      expected: async (rest) => ({ answer: {
+        category: await rest.count(SCHOOLS, HIGH_SCHOOL.category), flag: await rest.count(SCHOOLS, HIGH_SCHOOL.flag), gocps: await rest.count(SCHOOLS, GOCPS),
+      } }),
+      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>, {
+        category: /primary.category|\bHS\b/i, flag: /is.high.school|\bflag/i, gocps: /\bGoCPS\b/i,
+      }),
     },
   ],
 };
@@ -575,7 +581,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         answer: { chat: seen.chat, panels: seen.panels, errors: seen.errors },
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
-        model: modelsOf(entries), requests: entries.length, refused, rejected, ms, ...(shot ? { screenshot: shot } : {}),
+        model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms, ...(shot ? { screenshot: shot } : {}),
         /** Filled in by the person: the grade they give an unclear one, or a sampled one they disagree with, and whether a chat answer was read as current. */
         review: { grade: null, readAsCurrent: null, note: null },
       };
@@ -638,7 +644,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   for (const run of record.runs) {
     if (run["retried"]) continue;
     const row = record.tally[`${String(run["map"])} ${String(run["route"])}${run["trap"] ? " trap" : ""}`] ??= { right: 0, wrong: 0, unclear: 0, "service failed": 0 };
-    for (const counted of [run["grade"], run["tag"]]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
+    for (const counted of [run["grade"], run["tag"], run["level"]]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
   write();
   console.log(`[tasks] ${record.runs.length} runs in ${file}; asked again after the service failed: ${record.retried.runs} runs, ${record.retried.builds} builds`);

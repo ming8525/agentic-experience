@@ -86,6 +86,13 @@ export function usageByAgent(entries: readonly Usage[]) {
   return by;
 }
 
+/** A turn's tokens over its model requests: input, the part of it cached, and output. */
+export function tokensOf(entries: readonly Usage[]): { input: number; cached: number; output: number } {
+  return entries.reduce((sum, entry) => ({
+    input: sum.input + (entry.inputTokens ?? 0), cached: sum.cached + (entry.cachedInputTokens ?? 0), output: sum.output + (entry.outputTokens ?? 0),
+  }), { input: 0, cached: 0, output: 0 });
+}
+
 /** The models that answered, as the responses named them, each once. */
 export function modelsOf(entries: readonly Usage[]): string[] {
   return [...new Set(entries.flatMap((entry) => (entry.model ? [entry.model] : [])))];

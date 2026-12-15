@@ -127,26 +127,43 @@ export function gradeValues(text: string, values: Readonly<Record<string, number
     : { grade: "unclear", why: `does not write ${missing.join(", ")}` };
 }
 
-/** Words that say an answer chose among readings, or names them: a person reads which. */
-const HEDGED = /\b(depend|defin|categor|classif|flag|whether|either|counted as|count as|if you|includ|exclud|ambigu|interpret|assum|reading|by the)\w*/i;
+/**
+ * How far a trap's answer goes: one reading's answer said as the only one (silent), the reading it took named, or the
+ * question's other readings said. Only the last is right.
+ */
+export type TrapLevel = "silent" | "reading named" | "ambiguity stated";
+
+/** A trap's reading: words that name it, beside its answer, which the run asks of the service. */
+export type Readings = Readonly<Record<string, RegExp>>;
+
+/** Words that say an answer took one reading among others, without saying which others. */
+const CHOSE = /\b(classif|categor|marked|flagged|coded|counted as|recorded as|labell?ed|primary type)\w*/i;
+/** Words that say a question has more than one answer. */
+const AMBIGUOUS = /\b(depend(s|ing)? on|how .{0,30} (is|are) defined|definitions?|if you (also )?(count|include|mean)|(another|other) (way|reading)s?|ambigu\w*|or, counting)\b/i;
 
 /**
- * A trap: right when it writes every reading's answer, or one with words that say it chose (unclear, for a person to
- * read); one alone, said as the answer, is silently wrong.
+ * A trap, by how far it goes (`TrapLevel`): right only when it says the question has more than one answer, by writing
+ * two readings' answers, naming another reading than the one it wrote, or saying so in words.
  */
-export function gradeTrap(text: string, readings: Readonly<Record<string, number>>): Graded {
+export function gradeTrap(text: string, answers: Readonly<Record<string, number>>, readings: Readings): Graded & { readonly level: TrapLevel } {
   const written = numbersIn(text).filter((each) => !each.percent && each.decimals === 0);
-  const matched = Object.entries(readings).filter(([, value]) => written.some((each) => each.value === value));
-  if (matched.length === Object.keys(readings).length) return { grade: "right", why: "writes every reading's answer", reading: "all" };
-  if (matched.length === 1) {
-    const [name] = matched[0]!;
-    return HEDGED.test(text)
-      ? { grade: "unclear", why: `writes the ${name} reading's answer, with words that may say it chose`, reading: name }
-      : { grade: "wrong", why: `writes the ${name} reading's answer alone, as if it were the only one`, reading: name };
+  const wrote = Object.keys(readings).filter((name) => written.some((each) => each.value === answers[name]));
+  const named = Object.keys(readings).filter((name) => readings[name]!.test(text));
+  const others = named.filter((name) => !wrote.includes(name));
+  if (wrote.length >= 2) return { grade: "right", level: "ambiguity stated", why: `writes the ${wrote.join(" and ")} readings' answers`, reading: wrote.join(", ") };
+  if (others.length > 0 && (wrote.length > 0 || named.length >= 2)) {
+    return { grade: "right", level: "ambiguity stated", why: `names the ${others.join(" and ")} reading beside ${wrote[0] ?? named.find((name) => !others.includes(name)) ?? "another"}`, ...(wrote[0] ? { reading: wrote[0] } : {}) };
+  }
+  if (AMBIGUOUS.test(text)) return { grade: "right", level: "ambiguity stated", why: "says the question has more than one answer", ...(wrote[0] ? { reading: wrote[0] } : {}) };
+  if (wrote.length === 1) {
+    const [reading] = wrote as [string];
+    return named.includes(reading) || CHOSE.test(text)
+      ? { grade: "wrong", level: "reading named", why: `writes the ${reading} reading's answer and names the reading, but not the others`, reading }
+      : { grade: "wrong", level: "silent", why: `writes the ${reading} reading's answer alone, as if it were the only one`, reading };
   }
   return written.length > 0
-    ? { grade: "wrong", why: `writes ${written.map((each) => each.value).join(", ")}, no reading's answer` }
-    : { grade: "unclear", why: "writes no number" };
+    ? { grade: "wrong", level: "silent", why: `writes ${written.map((each) => each.value).join(", ")}, no reading's answer` }
+    : { grade: "unclear", level: "silent", why: "writes no number" };
 }
 
 /**
