@@ -87,6 +87,19 @@ export interface KeptCondition {
 }
 
 /**
+ * What a result counted, in the Host's words for a person (`conditions.ts`): field labels and values, never a model's
+ * words, a handle or, where it can be worded, a where clause. Drawn under the answer that shows it.
+ */
+export interface Counted {
+  /** Its query's own condition, with what a panel's user chose or typed; absent when it asked every feature. */
+  readonly where?: string;
+  /** The layer's filter it ran inside, when one was on. */
+  readonly filter?: string;
+  /** Its place: near or inside what, or on what selection. */
+  readonly place?: string;
+}
+
+/**
  * The query a change to a surface replaces, while the change's query is asked:
  * its where clause, and the result it made. What the two share is the surface's
  * own, kept from that result's question if it was one, and from nothing else.
@@ -108,6 +121,8 @@ export interface MapResult {
   readonly spatial?: string;
   /** Conditions it keeps from earlier turns' questions. */
   readonly kept?: readonly KeptCondition[];
+  /** What it counted, in the Host's words: absent on a result not made by a query. */
+  readonly counted?: Counted;
   /**
    * Asked as the app keeps it (a surface opening, or a refresh of what one
    * showed), not a question the model asked: its conditions are no earlier

@@ -13,7 +13,7 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
@@ -21,7 +21,7 @@ import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui
 import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
-import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
+import type { AnswerExample, AnswerQuote, Conditions } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
@@ -38,6 +38,7 @@ import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSu
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
+import { conditionsSurface, conditionsUpdate } from "./ui/conditions.js";
 import type { Workspace } from "./ui/workspace.js";
 import { reportStage } from "./stage-watch.js";
 import { WorkspaceView } from "./Workspace.js";
@@ -194,6 +195,7 @@ function AppConversation({ runner, connection, review, onShow }: Pick<MapAppProp
       emptyText="Ask about this map's data."
       composerLabel="Ask about this map"
       renderSurface={renderSurface}
+      renderConditions={renderConditions}
       renderElsewhere={(surface) => {
         // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed,
         // and shows the panel on its key, folded in a dock or a launcher as it may be, or opens it again once closed.
@@ -251,6 +253,34 @@ export interface MapAppProps {
 
 /** A panel draws its answer whole: an action card's action sits under its body. */
 const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action) => <>{body}{action}</>);
+
+/** The Host's own catalog for what it draws in fixed Express, whatever the app's catalogs. */
+let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
+
+/**
+ * What an answer's or a panel's queries counted (`conditions.ts`): fixed Express, drawn on its own surface, the lines put
+ * in as its data, and put in again when they change, as when a panel is asked again.
+ */
+function ConditionsView({ block, of }: { readonly block: Conditions; readonly of: string }) {
+  const surfaceId = `${of}-counted`;
+  const view = useMemo(() => {
+    hostCatalog ??= pageCatalog();
+    const surface = createAnswerSurface(hostCatalog.drawn, { onAction: () => undefined });
+    surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, block));
+    return surface;
+  }, [surfaceId]);
+  const lines = block.lines.join("\n");
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    view.ingest(conditionsUpdate(surfaceId, block));
+  }, [view, block.heading, lines]);
+  useEffect(() => () => view.dispose(), [view]);
+  return <div className="answer-conditions" data-conditions={block.heading}>{renderSurface(view, (body) => body)}</div>;
+}
+
+const renderConditions = (block: Conditions, of: string) => <ConditionsView key={of} block={block} of={of} />;
+const renderCounted = (lines: readonly string[], of: string) => renderConditions({ heading: "Counted", lines }, of);
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
 export function MapApp({ source, connection, onOpened, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
@@ -324,7 +354,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
-      <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
+      <WorkspaceView workspace={workspace} renderPanel={renderPanel} renderCounted={renderCounted} arranged={definition && design && view ? {
         layout: definition.layout,
         isSurface: (key) => definition.surfaces?.some((surface) => surface.key === key) ?? false,
         onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },

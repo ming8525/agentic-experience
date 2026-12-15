@@ -15,6 +15,7 @@ import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } fro
 import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
+import { whereWords } from "@agentic-workspace/map/conditions.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { CRIMES, DRAWN_RECTANGLE, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
@@ -1020,8 +1021,8 @@ test("a statistic per area is one query per area feature, their shapes fetched t
   }), new RegExp(`groupByArea would make ${MAX_AREAS + 1} groups; at most ${MAX_AREAS}\\. Narrow them with groupByArea\\.where\\.`));
 });
 
-test("a filter may keep a place; queries run inside it, and a second place is refused rather than half-applied", async () => {
-  const { map, session, call } = usa();
+test("a filter may keep a place; queries run inside it, and a second place is refused rather than half-applied; what each counted is recorded in the Host's words", async () => {
+  const { map, session, call, produced } = usa();
   const colorado = { source: { layerId: "states", where: "state_name = 'Colorado'" }, relation: "inside" };
   map.counts["state_name = 'Colorado'"] = 1;
   map.counts["pop2000 > 1000"] = 12;
@@ -1034,6 +1035,21 @@ test("a filter may keep a place; queries run inside it, and a second place is re
 
   await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'CO'", select: "none", zoom: false });
   assert.deepEqual([map.queries().at(-1)!.where, map.queries().at(-1)!.spatial], ["(pop2000 > 1000) AND (st = 'CO')", colorado]);
+  // Its own condition apart from the map's filter, and the filter's place, by field and value, never a where clause or handle.
+  assert.deepEqual(produced.at(-1)!.counted, { where: "st is “CO”", filter: "pop2000 is more than 1000, inside 1 feature of “USA - States” where state_name is “Colorado”" });
+  // Fields by their alias, then their pop-up label; a code by what it means; a date as written, never moved; what cannot be
+  // worded whole is given as written.
+  const layer: LayerInfo = { ...CRIMES, fields: [
+    { name: "Primary_Ty", alias: "Primary Type", type: "string" }, { name: "Beat", label: "Police beat", type: "integer" }, { name: "Date", type: "date" },
+    { name: "Arrest", type: "string", codes: [{ code: "Y", name: "Arrested" }] }, { name: "Block", type: "string" },
+  ] };
+  for (const [where, words] of [
+    ["1=1", undefined], ["Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT') AND Beat >= 1000", "Primary Type is one of “THEFT”, “MOTOR VEHICLE THEFT” and Police beat is at least 1000"],
+    ["(Beat = 2015 OR Beat > 12000) AND NOT Arrest = 'Y'", "(Police beat is 2015 or Police beat is more than 12,000) and not (Arrest is “Arrested”)"],
+    ["Date >= TIMESTAMP '2020-02-26 00:00:00' AND Date < DATE '2020-03-01'", "Date is on or after 2020-02-26 and Date is before 2020-03-01"],
+    ["UPPER(Block) LIKE '%HY28\\%%' ESCAPE '\\'", "Block contains “HY28%”, case aside"], ["Block NOT LIKE '%AVE'", "Block does not end with “AVE”"],
+    ["Block IS NULL", "Block has no value"], ["Block LIKE 'A_B'", "where Block LIKE 'A_B'"], ["EXTRACT(YEAR FROM Date) = 2020", "where EXTRACT(YEAR FROM Date) = 2020"],
+  ] as const) assert.equal(whereWords(where, layer), words, where);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true } }),
     /already keeps only features inside 1 feature of "USA - States".*cannot add a second place\. Use ignoreFilter/);
   assert.match(await session.describeState(), /filtered to pop2000 > 1000, and only features inside 1 feature of "USA - States" where state_name = 'Colorado' — 12 of 3500/);

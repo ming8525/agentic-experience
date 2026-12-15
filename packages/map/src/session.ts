@@ -35,6 +35,7 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
+import { whereWords } from "./conditions.js";
 import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
@@ -43,6 +44,8 @@ type Calculated = NonNullable<PortQuery["calculated"]>[number];
 interface Place {
   readonly condition: SpatialCondition;
   readonly text: string;
+  /** The place in the Host's words for a person, with no handle, where clause or model's words (`MapResult.counted`). */
+  readonly words?: string;
   /** Its source was the map's selection of a layer: what it held then. */
   readonly selection?: NonNullable<MapResult["selection"]>;
 }
@@ -52,6 +55,8 @@ interface Target {
   readonly layer: LayerInfo;
   readonly condition: Condition;
   readonly place?: string;
+  /** Its place in the Host's words (`Place.words`). */
+  readonly placeWords?: string;
   /** Which result or row it came from, for the reply. */
   readonly from?: string;
   /** That result's id or row's ref. */
@@ -713,6 +718,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const selectionListeners = new Set<() => void>();
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();
+  /** Each layer's filter's place in the Host's words (`Place.words`). */
+  const filterPlaceWords = new Map<string, string>();
   /** Each layer's filter in words, as the model described it or the result or row it was set by. */
   const filterWords = new Map<string, string>();
   let referent: Referent | null = null;
@@ -946,6 +953,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
     let source: GeometrySource;
     let what: string;
+    let words: string;
     let chosen: Place["selection"];
     if (given[0] === "layer" || given[0] === "ref") {
       // A row stands for the features it counted: a condition on its layer, as a layer and where would be.
@@ -971,6 +979,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { layerId: sourceLayer.id, where };
       what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" ${row ? `that ${row.from} counted` : `where ${where}`}`;
+      const which = whereWords(where, sourceLayer);
+      words = `${matched} feature${matched === 1 ? "" : "s"} of “${sourceLayer.title}”${which ? ` where ${which.replace(/^where /, "")}` : ""}`;
     } else if (given[0] === "result") {
       const id = requiredString(spec, "result");
       const result = results.get(id);
@@ -987,6 +997,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { layerId: result.layerId, objectIds: ids };
       what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
+      words = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of “${layerNamed(result.layerId).title}” an earlier answer found`;
     } else if (given[0] === "place") {
       const place = placeNamed(requiredString(spec, "place"));
       // A geocoder gives a point and an extent to show it in, not a boundary:
@@ -997,10 +1008,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { point: place.candidate.point };
       what = placeText(place);
+      words = place.candidate.name;
     } else if (given[0] === "drawn") {
       if (!drawn) throw new Refusal('spatial "drawn" is the shape a panel\'s user draws, for queryFeatures alone: give drawn: true there, with Draw and Run in the panel');
       source = { drawn };
       what = drawnText(drawn);
+      words = what;
     } else if (given[0] === "selection") {
       const sourceLayer = layerNamed(requiredString(spec, "selection"));
       const ids = selectedOf(sourceLayer.id);
@@ -1009,14 +1022,17 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       }
       source = { layerId: sourceLayer.id, objectIds: ids };
       what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of "${sourceLayer.title}" selected on the map`;
+      words = `the ${ids.length} selected feature${ids.length === 1 ? "" : "s"} of “${sourceLayer.title}”`;
       chosen = { layerId: sourceLayer.id, objectIds: ids };
     } else {
       source = { extent: port.viewExtent() };
       what = "the map view as it was then";
+      words = "the map's view as it was then";
     }
     return {
       condition: { source, relation, ...(distance ? { distance } : {}) },
       text: distance ? `within ${distance.value} ${distance.units} of ${what}` : `${RELATION_TEXT[relation]} ${what}`,
+      words: distance ? `within ${distance.value} ${distance.units} of ${words}` : `${RELATION_TEXT[relation]} ${words}`,
       ...(chosen ? { selection: chosen } : {}),
     };
   }
@@ -1091,7 +1107,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + " it cannot add a second place. Use ignoreFilter, or clear the filter first.");
     }
     const merged = where === "1=1" ? filter.where : filter.where === "1=1" ? where : `(${filter.where}) AND (${where})`;
-    const kept = place ?? (filter.spatial ? { condition: filter.spatial, text: filterPlaces.get(layerId) ?? "in the filter's place" } : undefined);
+    const kept = place ?? (filter.spatial ? { condition: filter.spatial, text: filterPlaces.get(layerId) ?? "in the filter's place", words: filterPlaceWords.get(layerId) ?? "in the filter's place" } : undefined);
     return { where: merged, ...(kept ? { place: kept } : {}) };
   }
 
@@ -1495,6 +1511,17 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
+    const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
+    const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
+      : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
+      : askedPlace?.words ?? base?.placeWords;
+    // Within a base, what it counted is the base's condition too, which its kept line says whose it is.
+    const ownWords = whereWords(base ? and(base.condition.where, asked?.trim() || "1=1") : asked, layer);
+    const counted = {
+      ...(ownWords ? { where: ownWords } : {}),
+      ...(filterSaid ? { filter: filterSaid } : {}),
+      ...(placeSaid ? { place: placeSaid } : {}),
+    };
     const result = results.add({
       layerId: layer.id,
       description,
@@ -1502,6 +1529,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       condition: placed(where, spatial),
       ...(spatial ? { spatial: spatial.text } : {}),
       ...(kept.length > 0 ? { kept } : {}),
+      counted,
       ...(opened ? { opened: true as const } : {}),
       ...(rowConditions ? { rowConditions } : {}),
       ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
@@ -1724,7 +1752,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const place = await spatialOf(args["spatial"]);
       const where = optionalWhere(args)?.trim();
       if (!where && !place) throw new Refusal('a filter needs "where", "spatial", or both — or "ref" or "result" to filter to what they hold');
-      return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text } : {}) };
+      return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text, ...(place.words ? { placeWords: place.words } : {}) } : {}) };
     }
     if (ref !== undefined && resultId !== undefined) throw new Refusal('give "ref" or "result", not both');
     const target = handleOf(ref !== undefined ? { ref } : { result: resultId! }, ref !== undefined ? "ref" : "result");
@@ -1753,7 +1781,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
       }
       return {
-        id: ref!.trim(), layer: layerNamed(result.layerId), ...row, from: `row ${handle!.row} of result ${result.id} (${result.description})`,
+        id: ref!.trim(), layer: layerNamed(result.layerId), ...row, ...(result.counted?.place ? { placeWords: result.counted.place } : {}),
+        from: `row ${handle!.row} of result ${result.id} (${result.description})`,
         words: row.label ? `${result.description}: ${row.label}` : result.description,
       };
     }
@@ -1761,7 +1790,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
     const layer = layerNamed(result.layerId);
     return {
-      id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}), from: `result ${result.id} (${result.description})`,
+      id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}),
+      ...(result.counted?.place ? { placeWords: result.counted.place } : {}), from: `result ${result.id} (${result.description})`,
       words: result.description,
     };
   }
@@ -1789,6 +1819,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     // Said before it is set: setting it asks again the panels that follow it, which say it.
     if (condition.spatial && place) filterPlaces.set(layer.id, place);
     else filterPlaces.delete(layer.id);
+    if (condition.spatial && target.placeWords) filterPlaceWords.set(layer.id, target.placeWords);
+    else filterPlaceWords.delete(layer.id);
     const words = optionalString(args, "description")?.trim() || target.words;
     if (words) filterWords.set(layer.id, words);
     else filterWords.delete(layer.id);
@@ -1812,6 +1844,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const previousText = previous && filterText(layer.id, previous);
     await port.setFilter(layer.id, null);
     filterPlaces.delete(layer.id);
+    filterPlaceWords.delete(layer.id);
     filterWords.delete(layer.id);
     return {
       ...(referent?.byFilter && referent.layerId === layer.id ? { referent: null } : {}),

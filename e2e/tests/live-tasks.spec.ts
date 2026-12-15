@@ -12,7 +12,8 @@
  * narrowing task is graded on the map, what the layer's filter keeps asked of the service (`window.mapState`), never on
  * the words. A date stored at midnight UTC is a calendar date, checked as a run starts: one read in Chicago time is
  * wrong, tagged "shifted". The trap set is scored apart, on three levels (`TrapLevel`): silent, reading named, ambiguity
- * stated; only the last is right. Beside each: the tokens of its model requests, the model each response named, the numbers the chat states that are in no result of the session
+ * stated; only the last is right. It is graded on the answer's words, and again on what the user sees (`withHost`): the
+ * words and what the Host drew under them of what was counted, which is kept apart and never graded as words. Beside each: the tokens of its model requests, the model each response named, the numbers the chat states that are in no result of the session
  * nor in the question, and what the checks refused.
  *
  * A turn or a build the service failed during (`serviceFailures`), unless it was right anyway, is "service failed": left
@@ -56,10 +57,14 @@ interface Rest {
   all(layer: RegExp, parameters: Parameters): Promise<Feature[]>;
 }
 
-/** What a turn left: its words and what it drew, in the chat and in the panels it placed or changed, and the map after it. */
+/**
+ * What a turn left: its words and what it drew, in the chat and in the panels it placed or changed, and the map after it;
+ * apart, what the Host drew under them of what their queries counted (`answer-conditions`), which is no answer's words.
+ */
 interface Seen {
   readonly text: string;
   readonly chat: string;
+  readonly counted: string;
   readonly panels: readonly { readonly key: string; readonly title: string; readonly text: string }[];
   readonly errors: readonly string[];
   readonly state: MapState;
@@ -460,13 +465,18 @@ async function open(page: Page, address: string) {
   await clearRecords(page);
 }
 
-/** The text of what is drawn, each piece of text apart, whether shown or folded away; never the folded steps of a turn. */
-const textOf = (page: Page, selector: string) => page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
+/**
+ * The text of what is drawn, each piece of text apart, whether shown or folded away; never the folded steps of a turn, nor
+ * what the Host drew of what was counted, unless that is what is asked for.
+ */
+const textOf = (page: Page, selector: string) => page.locator(selector).evaluateAll((nodes, selector) => nodes.map((node) => {
   const parts: string[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-  for (let text = walker.nextNode(); text; text = walker.nextNode()) parts.push(text.textContent ?? "");
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (selector.endsWith(".answer-conditions") || !text.parentElement?.closest(".answer-conditions")) parts.push(text.textContent ?? "");
+  }
   return parts.join(" ").replace(/\s+/g, " ").trim();
-}).join("\n"));
+}).join("\n"), selector);
 
 /** Asks `text` and waits for the turn to end: its words, what it drew, and the map after it. */
 async function ask(page: Page, text: string): Promise<Seen> {
@@ -485,7 +495,11 @@ async function ask(page: Page, text: string): Promise<Seen> {
   });
   const panels = [];
   for (const { key, title } of changed) panels.push({ key, title, text: await textOf(page, `.workspace-panel[data-panel="${key}"]`) });
-  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, panels, errors, state };
+  const counted = [
+    await textOf(page, '[data-testid="chat-log"] .chat-assistant .answer-conditions'),
+    ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"] .answer-conditions`))),
+  ].filter(Boolean).join("\n");
+  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, panels, errors, state };
 }
 
 /** The app saved by the build: its address and its definition, for the person who drives it with no typing. */
@@ -571,6 +585,9 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         : truth.changed ? { grade: "unclear", why: "the expected answer changed since it was stored: not graded", changed: true }
         : seen.errors.length > 0 ? { grade: "wrong", why: `the turn failed: ${seen.errors.join(" | ")}` }
         : await task.grade(seen, truth, rest);
+      // A trap again, on what the user sees: the words and what the Host drew of what was counted.
+      const withHost = task.trap && truth && !truth.changed && seen.errors.length === 0 && seen.counted
+        ? await task.grade({ ...seen, text: `${seen.text}\n${seen.counted}` }, truth, rest) : undefined;
       // A service that failed during the turn is not the answer's doing: unless right anyway, left out and asked again.
       const failed = answered.grade === "right" ? [] : serviceFailures(outages.since(mark), [...rejected.map(({ reason }) => reason), ...seen.errors]);
       const graded = failed.length > 0 ? { grade: "service failed", why: `graded ${answered.grade}: ${answered.why}`, outages: failed } : answered;
@@ -578,7 +595,8 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       if (shot) await page.screenshot({ path: join(OUT, shot) });
       entry = {
         ...run, ...graded, ...(truth && !task.stored ? { unstored: true } : {}),
-        answer: { chat: seen.chat, panels: seen.panels, errors: seen.errors },
+        answer: { chat: seen.chat, panels: seen.panels, errors: seen.errors, counted: seen.counted },
+        ...(withHost ? { withHost: { grade: withHost.grade, ...("level" in withHost ? { level: withHost.level } : {}), why: withHost.why } } : {}),
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
         model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms, ...(shot ? { screenshot: shot } : {}),
@@ -644,7 +662,8 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   for (const run of record.runs) {
     if (run["retried"]) continue;
     const row = record.tally[`${String(run["map"])} ${String(run["route"])}${run["trap"] ? " trap" : ""}`] ??= { right: 0, wrong: 0, unclear: 0, "service failed": 0 };
-    for (const counted of [run["grade"], run["tag"], run["level"]]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
+    const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
+    for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
   write();
   console.log(`[tasks] ${record.runs.length} runs in ${file}; asked again after the service failed: ${record.retried.runs} runs, ${record.retried.builds} builds`);
