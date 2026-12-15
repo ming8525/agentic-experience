@@ -623,12 +623,12 @@ test("a table placed in the workspace goes below the map, scrolls under its head
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a table of what is in view watches the view: a pan asks again once, without the model; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+test("a table of what is in view watches the view: a pan asks again once, without the model, with its other readings counted alongside; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen.
       { call: "zoomTo", args: { layer: LAYER_ID, objectIds: [2] } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in view", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false, select: "none" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Thefts in view", where: "Primary_Ty = 'THEFT'", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false, select: "none" } },
       {
         call: "send_ui",
         args: {
@@ -638,6 +638,10 @@ test("a table of what is in view watches the view: a pan asks again once, withou
         },
       },
     ],
+    // The field's common values, read once a page; then, in view, the other readings counted.
+    statistics: (params) => params.get("where") === "1=1"
+      ? [{ Primary_Ty: "THEFT", count: 5 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 2 }]
+      : [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 1 }],
   });
   await page.setViewportSize({ width: 1280, height: 1000 });
   await ask(page, "Which cases are in view?");
@@ -649,7 +653,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
 
   // A row selects its feature and the view stays, so the table keeps its rows. (The panel set out below
   // shrinks the map, which is a new view the panel is asked again on, once; under load that comes late, so it is awaited.)
-  const inView = () => stubs.queries.filter((params) => params.has("geometry") && params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
+  const inView = () => stubs.queries.filter((params) => params.has("geometry") && params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true" && !params.has("outStatistics"));
   await expect.poll(() => inView().length).toBe(2);
   const asked = inView().length;
   const zooms = () => stubs.queries.filter((params) => params.get("returnExtentOnly") === "true").length;
@@ -669,8 +673,13 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await expect(marked).toHaveText(/HY288269/);
 
-  // A pan comes to rest once: the panel's query is asked once more, inside the new view.
+  await expect(page.locator('.workspace-panel[data-panel="in-view"] .answer-conditions')).toContainText("Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (1)");
+
+  // A pan comes to rest once: the panel's query is asked once more, inside the new view, and its other readings counted
+  // there alongside it; their values are not read again. Two requests a refresh, where it was one before they were named.
   const before = inView();
+  const sent = stubs.queries.length;
+  const sentSince = () => stubs.queries.slice(sent).filter((params) => params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2, { steps: 10 });
@@ -679,6 +688,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(inView().at(-1)!.get("geometry")).not.toBe(before.at(-1)!.get("geometry"));
   await page.waitForTimeout(1500);
   expect(inView().length, "one query per pan").toBe(before.length + 1);
+  expect(sentSince().map((params) => (params.get("outStatistics") ? params.get("where") : "rows")), "two requests per pan").toEqual(["rows", "(Primary_Ty IN ('MOTOR VEHICLE THEFT'))"]);
   await expect(table.getByRole("row")).toHaveCount(7);
   expect(stubs.modelRequests).toHaveLength(3);
 });

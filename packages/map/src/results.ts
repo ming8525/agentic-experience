@@ -100,7 +100,7 @@ export interface Counted {
   /** Its place: near or inside what, or on what selection. */
   readonly place?: string;
   /**
-   * Other values of a field it compared that share a word with the ones compared, each with how many the same question
+   * Other values of a field it compared that hold one compared as a whole word, each with how many the same question
    * would have counted with it, where that could be asked: "Primary Type is “MOTOR VEHICLE THEFT” (1,316)".
    */
   readonly notCounted?: readonly string[];

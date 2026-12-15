@@ -19,7 +19,11 @@ elsewhere.
   `app abilities (shelved until edits)`, not in any clone — if revived, per-ability defaults,
   not “absent means all”), persisted versions/rollback, author-configured layer scope, an
   audience/scenario field and a locked view. Named conditions (terms): what a word means in an app is
-  guidance, read every turn; revisit only if live runs show one meaning applied differently.
+  guidance, read every turn; revisit only if live runs show one meaning applied differently. 12-15, they have: "how many
+  high schools" is 179 by `Is_High_School` on the bare map and 176 by `Primary_Category` in the app, each answer naming
+  only its own (`open-issues.zh.md`). The candidate is in the builder: its reads finding more than one field for a
+  concept, it proposes a definition the author approves on the plan card, and the block under an answer shows it. Not
+  built yet.
   A surface's own inputs, built and reverted once (11-27) as a choice that looked like a Filter yet reached only its panel,
   came back 12-04 as a panel's inputs with Run: a staged condition the user sets, the panel saying what was chosen, so it
   no longer passes for the map's filter. Inputs stay local to their panel; named views shared by several, as Experience
@@ -138,7 +142,10 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      and sampled; if the field part alone is noisy it is left out and reported. Traps still silent are reported, with
      no prompt rule added. Run 12-15 (`README.md`): thefts stated in the answer's words 4 of 4, high schools 0 of 4 (a
      reading named); core 60 of 60; tokens and time outside the model level with the short baseline. Other fields under
-     a query were noise in most of 10 core turns and are taken out (#176); a field search's tie stays.
+     a query were noise in most of 10 core turns and are taken out (#176); a field search's tie stays. Then (#176) a value is
+     named only when it holds the compared one ("Level 1" beside "Level 1+" was another category), the field's values
+     are read once a page, and the scoped count is sent alongside the main query; a traps-only run checks it. The
+     high-schools trap is a known limit (`open-issues.zh.md`, named conditions above).
 5. From the no-typing results: harder core tasks per map (a follow-up, a question across layers, a rate); the Host
    trying each surface's inputs at build time, as a record (no more builder rounds until it finds failures; a sample
    selection and Draw point only in the Host's trial session, never in the brief, the draft or what is saved); tasks

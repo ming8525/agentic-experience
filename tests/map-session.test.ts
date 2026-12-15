@@ -280,7 +280,7 @@ test("getFieldValues lists exact values, most common first, across the whole lay
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
 });
 
-test("a clause that matches nothing is told which compared values the layer does not hold, and which it does; one that matches is told the field's other values sharing a word with one compared, counted in its own scope; a field search finding several fields tied says so", async () => {
+test("a clause that matches nothing is told which compared values the layer does not hold, and which it does; one that matches is told the field's other values holding one compared as a whole word, counted in its own scope, never those it holds; a field search finding several fields tied says so", async () => {
   const { map, call } = setup();
   const types = [{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "BATTERY", count: 53 }];
   const arrests = [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }];
@@ -306,9 +306,9 @@ test("a clause that matches nothing is told which compared values the layer does
   await call("queryFeatures", { layer: "crimes", description: "x", where: "Year = 2015" });
   assert.equal(map.queries().length, 1, "a clause that matched is not checked");
 
-  // A value with other readings: the field's common values that share a whole word with it ("THEFTS" does not), counted in
+  // A value with other readings: the field's common values that hold it as a whole word ("THEFTS" does not), counted in
   // the answer's own scope (the layer's filter and its place, less the comparison), by one grouped query; one counting none
-  // there is left out. A field's values are read once a session: this is another.
+  // there is left out. A field's values are read once a page, whichever conversation asks: this is another map.
   const { map: theftMap, call: theftCall, produced: theftProduced } = setup();
   theftMap.values = { Primary_Ty: [
     { Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }, { Primary_Ty: "THEFTS", count: 1 },
@@ -321,7 +321,7 @@ test("a clause that matches nothing is told which compared values the layer does
   const theft = await theftCall("queryFeatures", { layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] });
   assert.deepEqual(theftMap.queries().at(-1)!.where, "(Year = 2015) AND (Primary_Ty IN ('MOTOR VEHICLE THEFT', 'IDENTITY THEFT'))");
   assert.deepEqual(theftMap.queries().at(-1)!.groupBy, ["Primary_Ty"]);
-  assert.match(theft, /Not counted here: other values of Primary_Ty that share a word with "THEFT": "MOTOR VEHICLE THEFT" \(9\), each counted within the same filter and place\. The user is shown them under the answer\./);
+  assert.match(theft, /Not counted here: other values of Primary_Ty that contain "THEFT": "MOTOR VEHICLE THEFT" \(9\), each counted within the same filter and place\. The user is shown them under the answer\./);
   assert.deepEqual(theftProduced.at(-1)!.counted?.notCounted, ["Primary_Ty is “MOTOR VEHICLE THEFT” (9)"]);
   // Drawn by the Host under the answer, under what it counted.
   assert.deepEqual(countedLines([theftProduced.at(-1)!], [CRIMES]), [
@@ -332,7 +332,7 @@ test("a clause that matches nothing is told which compared values the layer does
   theftMap.rows = [[{ count: 3 }]];
   theftMap.counts["Primary_Ty = 'THEFT' OR Arrest = 'TRUE'"] = 3;
   const either = await theftCall("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT' OR Arrest = 'TRUE'", statistics: [{ type: "count", as: "count" }] });
-  assert.match(either, /share a word with "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
+  assert.match(either, /contain "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
   theftMap.rows = [[{ count: 40 }]];
   theftMap.counts["Primary_Ty = 'THEFT'"] = 40;
   const asked = theftMap.queries().length;
@@ -343,13 +343,23 @@ test("a clause that matches nothing is told which compared values the layer does
     return rows;
   };
   assert.match(await theftCall("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] }),
-    /share a word with "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
+    /contain "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
   assert.equal(theftMap.queries().length, asked + 2, "the answer's query, then the count that failed");
   theftMap.query = answer;
   // A filter on a value is told the same, counted as the same filter would keep them.
   theftMap.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }]];
   assert.match(await theftCall("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'THEFT'" }),
-    /Not kept here: other values of Primary_Ty that share a word with "THEFT": "MOTOR VEHICLE THEFT" \(13\), each counted within the same place\./);
+    /Not kept here: other values of Primary_Ty that contain "THEFT": "MOTOR VEHICLE THEFT" \(13\), each counted within the same place\./);
+  // Never a value the compared one holds: "THEFT" beside "MOTOR VEHICLE THEFT" is another category, not another reading. A
+  // new conversation on the same map reads no values again.
+  const read = theftMap.calls.filter((entry) => entry.method === "values").length;
+  const next = Object.fromEntries(createMapSession(theftMap).tools().map((tool) => [tool.name, tool]));
+  theftMap.rows = [[{ count: 13 }]];
+  theftMap.counts["Primary_Ty = 'MOTOR VEHICLE THEFT'"] = 13;
+  const before = theftMap.queries().length;
+  assert.doesNotMatch(String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "x", where: "Primary_Ty = 'MOTOR VEHICLE THEFT'", statistics: [{ type: "count", as: "count" }] })), /Not counted/);
+  assert.equal(theftMap.queries().length, before + 1, "no count of other readings");
+  assert.equal(theftMap.calls.filter((entry) => entry.method === "values").length, read, "values read once a page");
 
   // Other fields for a concept are said where a field search finds several tied, never under a query (12-15: named under
   // queries, they were mostly noise: a ranking's student count, a named school's rating).
@@ -477,7 +487,7 @@ test("a query may name the group a user chooses of a breakdown (<id>/chosen), th
   map.rows = [[{ FID: 2 }]];
   map.calls.length = 0;
   const theft = await session.choose("r2", { chosen: new Map([["r1", "r1/2"]]) });
-  assert.deepEqual(methods(map), ["query", "count", "values"], "the map stays as it was; the chosen type's field's values are read for other readings");
+  assert.deepEqual(methods(map), ["values", "query", "count"], "the map stays as it was; the chosen type's field's values are read for other readings, alongside it");
   assert.equal(map.queries()[0]!.where, "(Year = 2015) AND (Primary_Ty = 'THEFT')");
   assert.deepEqual([theft.chosen, theft.layerFilter, session.askedOf(theft.id)!["base"]], [[{ of: "r1", ref: "r1/2", group: "Primary_Ty = 'THEFT'", label: "THEFT" }], "Year = 2015", "r1/chosen"]);
 

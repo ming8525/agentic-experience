@@ -268,7 +268,9 @@ fields a query's description found as well (b); the block drew both as "Not coun
 - Thefts, all four: the ambiguity in the answer's own words, "8,608 crimes classified as THEFT. It lists 1,316 MOTOR
   VEHICLE THEFT reports separately", the block under it `Not counted: Primary type is “MOTOR VEHICLE THEFT” (1,316)`.
   High schools, all four: one reading named (179 by `Is_High_School` on the bare map, 176 by `Primary_Category` in the
-  app). The block named other fields under each, the app's with noise beside them (`School_ID`, `Is_Middle_School`).
+  app). The block named other fields under each, the app's with noise beside them (`School_ID`, `Is_Middle_School`):
+  the app's two "ambiguity stated" on what the user sees came from those lines, (b). With (b) taken out (#176), the
+  block under a high-schools answer shows only the reading it took.
 - Noise over the 60 core turns: (a) in 4, all schools-count, "Level 1" (196) beside "Level 1+", a rating level below
   rather than another reading of it; (b) in 10: `Community area number` under the robbery ranking by area (4), apt;
   `Is_GoCPS_High_School` under the high-school ranking, apt, beside `Students` and `College_Enrollment_Rate_School` (4);

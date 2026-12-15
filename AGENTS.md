@@ -257,9 +257,9 @@ A reply must let the model repair a mistake and never let it believe something f
 - A query or filter matching nothing names the compared string values the layer lacks, and those it
   holds.
 - A query or filter that matches names other readings of the string values it compared: the field's other values
-  sharing a whole word with one ("Y X" beside "X"), each counted in the answer's own scope (its filter and place, less
-  the comparison) by one grouped query, or named with no count where that cannot be asked. The Host draws them as "Not
-  counted". A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
+  holding one as a whole word ("Y X" beside "X", never "X" beside "X+", another category), each counted in the answer's
+  own scope (its filter and place, less the comparison) by one grouped query asked alongside it, or named with no count
+  where that cannot be asked. The Host draws them as "Not counted". A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
   `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.

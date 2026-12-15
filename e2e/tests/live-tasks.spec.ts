@@ -23,8 +23,9 @@
  * The third route, the built app with no typing, is a person's: each app's definition is kept in the record, and with
  * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved.
  *
- * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it. Records go to
- * `e2e/eval-results/`, which git ignores.
+ * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
+ * `EVAL_TASKS`: task ids, `traps` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
+ * where a task is asked in it. Records go to `e2e/eval-results/`, which git ignores.
  */
 
 import { execSync } from "node:child_process";
@@ -426,7 +427,13 @@ const MAPS: readonly TaskMap[] = [CRIME, SCHOOLS_MAP, CITIES];
 const REPEATS = Number(process.env["EVAL_REPEATS"] ?? 2);
 const ONLY_MAPS = process.env["EVAL_MAPS"]?.split(",").map((id) => id.trim()).filter(Boolean);
 const ROUTES = (process.env["EVAL_ROUTES"]?.split(",").map((id) => id.trim()) ?? ["chat", "app"]).filter((route): route is "chat" | "app" => route === "chat" || route === "app");
-const maps = MAPS.filter((map) => !ONLY_MAPS || ONLY_MAPS.includes(map.id));
+const ONLY_TASKS = process.env["EVAL_TASKS"]?.split(",").map((id) => id.trim()).filter(Boolean);
+/** Whether `EVAL_TASKS` asks this task on this route. */
+const chosen = (map: TaskMap, task: Task, route: "chat" | "app") => !ONLY_TASKS || ONLY_TASKS.some((entry) => {
+  const [what, on] = entry.split("@");
+  return (!on || on === route) && (what === task.id || what === map.id || (what === "traps" && task.trap === true));
+});
+const maps = MAPS.filter((map) => (!ONLY_MAPS || ONLY_MAPS.includes(map.id)) && map.tasks.some((task) => ROUTES.some((route) => chosen(map, task, route))));
 
 test.use({ headless: false, viewport: { width: 1440, height: 900 } });
 
@@ -636,7 +643,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
 
   async function runRoute(map: TaskMap, route: Route, address: string): Promise<void> {
     for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
-      for (const task of map.tasks) await runTask({ map, route, repeat, task, address }, false);
+      for (const task of map.tasks.filter((each) => chosen(map, each, route))) await runTask({ map, route, repeat, task, address }, false);
     }
   }
 
@@ -657,7 +664,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     }
     write();
 
-    for (const route of ROUTES) {
+    for (const route of ROUTES.filter((each) => map.tasks.some((task) => chosen(map, task, each)))) {
       const address = route === "app" ? await build(map, false) : `/?webmap=${map.item}`;
       if (address) await runRoute(map, route, address);
     }
@@ -685,18 +692,21 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
   const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-  for (const route of ROUTES) {
-    const turns = record.runs.filter((run) => run["route"] === route && !run["retried"] && typeof run["ms"] === "number");
+  // Per route, and per map on each route, which a narrowed run is compared on.
+  for (const [route, map] of ROUTES.flatMap((route) => [[route, undefined] as const, ...maps.map((map) => [route, map.id] as const)])) {
+    const turns = record.runs.filter((run) => run["route"] === route && (!map || run["map"] === map) && !run["retried"] && typeof run["ms"] === "number");
+    if (turns.length === 0) continue;
+    const key = map ? `${map} ${route}` : route;
     const of = (value: (run: Json) => number) => median(turns.map(value));
     const tokens = (run: Json) => run["tokens"] as { input: number; cached: number; output: number };
-    record.perTurn[route] = {
+    record.perTurn[key] = {
       turns: turns.length, input: of((run) => tokens(run).input), cached: of((run) => tokens(run).cached), output: of((run) => tokens(run).output),
       outsideModelMs: of((run) => Number(run["ms"]) - Number(run["modelMs"])), modelMs: of((run) => Number(run["modelMs"])), ms: of((run) => Number(run["ms"])),
     };
     // Core turns whose replies named other readings, and under which the Host drew "Not counted": each a possible false
     // positive, for a person to sample.
     const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; drawn: boolean } | undefined);
-    record.perTurn[`${route} core readings`] = {
+    record.perTurn[`${key} core readings`] = {
       turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
     };
   }

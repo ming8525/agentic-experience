@@ -418,12 +418,14 @@ const NEIGHBOURS = 5;
 const escaped = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Whether two values of a field are near readings of each other: one holds the other as a whole word, case aside ("Y X"
- * beside "X"), and they are not the same value.
+ * Whether a value of a field is another reading of one compared: it holds the compared value as a whole word, case aside
+ * ("Y X" beside "X"), and is not the same value. Never the other way: a value the compared one holds ("X" beside "X+") is
+ * another category, not another reading of the same words.
  */
-function sharesWord(value: string, compared: string): boolean {
-  const holds = (text: string, part: string) => part.trim() !== "" && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped(part.trim())}(?:$|[^\\p{L}\\p{N}])`, "iu").test(text);
-  return value.toLowerCase() !== compared.toLowerCase() && (holds(value, compared) || holds(compared, value));
+function holdsWord(value: string, compared: string): boolean {
+  const part = compared.trim();
+  return part !== "" && value.toLowerCase() !== compared.toLowerCase()
+    && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped(part)}(?:$|[^\\p{L}\\p{N}])`, "iu").test(value);
 }
 
 /** Whether a part of a where clause is only `field = '…'` or `field IN ('…', …)`. */
@@ -705,6 +707,12 @@ const sentBy = new WeakMap<object, Record<string, unknown>>();
 function sameIds(left: readonly number[], right: readonly number[]): boolean {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
+
+/**
+ * Each open map's fields' most common values, read once for the life of the page, whichever conversation asks: across the
+ * whole layer, so no filter, turn or conversation changes them.
+ */
+const VALUES_READ = new WeakMap<MapPort, Map<string, Promise<readonly Row[]>>>();
 
 function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promise<unknown>>): MapPort {
   const sending = <T>(sent: Record<string, unknown>, ask: () => Promise<T>): Promise<T> => ask().catch((error: unknown) => {
@@ -1453,6 +1461,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(condition ? { spatial: condition } : {}),
     });
 
+    // Other readings of what it compared, in its own scope, asked alongside it; never on an empty selection.
+    const neighbouring = none ? Promise.resolve([]) : neighboursOf(layer, asked, where, spatial?.condition).catch(() => []);
+
     let rows: readonly Row[];
     let total: number;
     let shape = "";
@@ -1546,8 +1557,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
-    // Other readings of what it compared, in its own scope; never on an empty selection.
-    const neighbours = none ? [] : await neighboursOf(layer, asked, where, spatial?.condition);
+    const neighbours = await neighbouring;
     const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
       : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
@@ -1649,8 +1659,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     });
   }
 
-  /** Each field's most common values, read once a session: across the whole layer, so no filter or turn changes them. */
-  const valuesRead = new Map<string, Promise<readonly Row[]>>();
+  /** Each field's most common values, read once a page (`VALUES_READ`). */
+  const valuesRead = VALUES_READ.get(given) ?? new Map<string, Promise<readonly Row[]>>();
+  VALUES_READ.set(given, valuesRead);
   function valuesOf(layer: LayerInfo, field: FieldInfo): Promise<readonly Row[]> {
     const key = `${layer.id}\u0000${field.name}`;
     let read = valuesRead.get(key);
@@ -1664,7 +1675,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   /**
    * Other readings of the string values a condition compares: for each field it compares (`=`, `IN`), the field's other
-   * common values that share a whole word with one compared ("MOTOR VEHICLE THEFT" beside "THEFT"). Each is counted by
+   * common values that hold one compared as a whole word ("MOTOR VEHICLE THEFT" beside "THEFT", `holdsWord`). Each is counted by
    * one grouped query in the condition's own scope, `where` and `spatial` less the comparison, so a count is what the
    * same question would have counted with that value; one counting none there is left out. Where the comparison is not a
    * part of its own, under an OR, or the count fails, they are named with no count. The common values only choose which.
@@ -1681,7 +1692,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       } catch {
         continue; // Advice, not the answer.
       }
-      const near = held.filter((value) => !values.includes(value) && values.some((each) => sharesWord(value, each))).slice(0, NEIGHBOURS);
+      const near = held.filter((value) => !values.includes(value) && values.some((each) => holdsWord(value, each))).slice(0, NEIGHBOURS);
       if (near.length === 0) continue;
       const parts = conjuncts(where);
       const rest = parts.filter((part) => !comparesOnly(part, field.name));
@@ -1713,7 +1724,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return [
       ...neighbours.map(({ field, compared, values, scoped }) => {
         const said = values.map(({ value, count }) => `${JSON.stringify(value)}${count !== undefined ? ` (${count})` : ""}`);
-        return `Not ${counted} here: other values of ${field.name} that share a word with ${quoteList(compared.map((value) => JSON.stringify(value)))}: `
+        return `Not ${counted} here: other values of ${field.name} that contain ${quoteList(compared.map((value) => JSON.stringify(value)))}: `
           + `${quoteList(said.slice(0, Math.max(1, fitting(said, VALUES_CHARACTERS / 3))))}`
           + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}. The user is shown them under the answer.`;
       }),
@@ -1918,6 +1929,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
     const aimed = referentOf(target, true);
+    // A written condition's other readings, counted as the same filter would keep them, asked alongside what it keeps; a
+    // result's or row's is its own.
+    const neighbouring = target.id ? Promise.resolve([]) : neighboursOf(layer, condition.where, condition.where, condition.spatial).catch(() => []);
     let matched: number;
     try {
       matched = await port.count(layer.id, condition.where, condition.spatial);
@@ -1935,8 +1949,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const words = optionalString(args, "description")?.trim() || target.words;
     if (words) filterWords.set(layer.id, words);
     else filterWords.delete(layer.id);
-    // A written condition's other readings, counted as the same filter would keep them; a result's or row's is its own.
-    const neighbours = target.id || matched === 0 ? [] : await neighboursOf(layer, condition.where, condition.where, condition.spatial);
+    const neighbours = matched === 0 ? [] : await neighbouring;
     await port.setFilter(layer.id, condition);
     if (matched > 0) await port.goTo(layer.id, condition);
     const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
