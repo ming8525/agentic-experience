@@ -250,6 +250,12 @@ export function whereWords(where: string | undefined, layer: LayerInfo): string 
   return words(node, false);
 }
 
+/** Other values of `field`, as the block says what was not counted: `Primary Type is “MOTOR VEHICLE THEFT” (1,316)`. */
+export function notCountedWords(field: FieldInfo, values: readonly { readonly value: string; readonly count?: number }[]): string {
+  const said = values.map(({ value, count }) => `${valueWords(field, { string: value })}${count !== undefined ? ` (${NUMBER.format(count)})` : ""}`);
+  return `${fieldLabel(field)} ${said.length === 1 ? "is" : "is one of"} ${said.join(", ")}`;
+}
+
 /** Results a block names one by one; past it, how many more. */
 export const COUNTED_LINES = 4;
 
@@ -264,13 +270,22 @@ export function countedLine(result: MapResult, layer: LayerInfo): string {
   return `“${layer.title}”: ${said || "every feature"}${by ? `, counted per ${by}` : ""}`;
 }
 
-/** The lines for `results`, each said once, at most `COUNTED_LINES` of them and then how many more. */
+/**
+ * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more; under each, what it
+ * did not count that a question might have meant (`Counted.notCounted`).
+ */
 export function countedLines(results: readonly MapResult[], layers: readonly LayerInfo[]): string[] {
-  const lines = [...new Set(results.flatMap((result) => {
+  const seen = new Set<string>();
+  const groups = results.flatMap((result) => {
     const layer = layers.find((each) => each.id === result.layerId);
-    return layer && result.counted ? [countedLine(result, layer)] : [];
-  }))];
-  return lines.length <= COUNTED_LINES ? lines : [...lines.slice(0, COUNTED_LINES - 1), `and ${lines.length - COUNTED_LINES + 1} more`];
+    if (!layer || !result.counted) return [];
+    const lines = [countedLine(result, layer), ...(result.counted.notCounted ?? []).map((words) => `Not counted: ${words}`)];
+    const key = lines.join("\n");
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [lines];
+  });
+  return groups.length <= COUNTED_LINES ? groups.flat() : [...groups.slice(0, COUNTED_LINES - 1).flat(), `and ${groups.length - COUNTED_LINES + 1} more`];
 }
 
 /**

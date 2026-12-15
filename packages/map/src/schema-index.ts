@@ -170,6 +170,11 @@ function akin(a: string, b: string): boolean {
  * it asks again in other words when none match.
  */
 export function searchFields(layer: LayerInfo, search: string): FieldInfo[] {
+  return scoredFields(layer, search).map((entry) => entry.field);
+}
+
+/** `searchFields` with how well each was found: how many of the words it holds, one akin to a word counting half. */
+export function scoredFields(layer: LayerInfo, search: string): { readonly field: FieldInfo; readonly score: number }[] {
   const asked = [...new Set(wordsOf(search).filter((word) => !COMMON_WORDS.has(word)))];
   if (asked.length === 0) return [];
   return described(layer)
@@ -181,7 +186,13 @@ export function searchFields(layer: LayerInfo, search: string): FieldInfo[] {
     })
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.rest - b.rest || a.index - b.index)
-    .map((entry) => entry.field);
+    .map(({ field, score }) => ({ field, score }));
+}
+
+/** The fields a search finds best, all tied at the top score: more than one is more than one field for what it asks. */
+export function bestFields(layer: LayerInfo, search: string): FieldInfo[] {
+  const scored = scoredFields(layer, search);
+  return scored.filter((entry) => entry.score === scored[0]?.score).map((entry) => entry.field);
 }
 
 /** The words a layer's fields are named by, most frequent first: what a search that found nothing can try. */

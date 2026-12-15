@@ -143,7 +143,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   by handle says so under it, in what it counted: whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
 - Under every answer and panel the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
-  inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
+  inside, what it keeps of an earlier question, and what it did not count that the question may have meant ("Not counted",
+  below) (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
   binds; under a text answer, "Asked this turn", its turn's every query. A panel's is what it was asked with this time. Fixed
   Express (`runtime/src/ui/conditions.ts`), outside what an answer copies or quotes, and no model is told it
   (`tests/map-turns.test.ts`, `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
@@ -255,6 +256,11 @@ A reply must let the model repair a mistake and never let it believe something f
 - A refusal names what exists (layers, fields, columns).
 - A query or filter matching nothing names the compared string values the layer lacks, and those it
   holds.
+- A query or filter that matches names other readings of the string values it compared: the field's other values
+  holding one as a whole word ("Y X" beside "X", never "X" beside "X+", another category), each counted in the answer's
+  own scope (its filter and place, less the comparison) by one grouped query asked alongside it, or named with no count
+  where that cannot be asked. The Host draws them as "Not counted". A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
+  `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.

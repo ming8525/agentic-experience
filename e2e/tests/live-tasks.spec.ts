@@ -23,8 +23,9 @@
  * The third route, the built app with no typing, is a person's: each app's definition is kept in the record, and with
  * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved.
  *
- * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it. Records go to
- * `e2e/eval-results/`, which git ignores.
+ * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
+ * `EVAL_TASKS`: task ids, `traps` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
+ * where a task is asked in it. Records go to `e2e/eval-results/`, which git ignores.
  */
 
 import { execSync } from "node:child_process";
@@ -46,7 +47,11 @@ type Feature = { readonly attributes: Json; readonly geometry?: Json };
 interface MapState {
   readonly layers: readonly { readonly id: string; readonly title: string; readonly shown: boolean; readonly filter: string | null; readonly filterHasPlace: boolean }[];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly shows: readonly string[] }[];
-  readonly results: readonly { readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[] }[];
+  readonly results: readonly {
+    readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[];
+    /** Other values its reply named, which the Host draws as "Not counted". */
+    readonly notCounted?: number;
+  }[];
 }
 
 /** The map's services, asked as a run starts and to grade what a filter keeps. */
@@ -65,6 +70,8 @@ interface Seen {
   readonly text: string;
   readonly chat: string;
   readonly counted: string;
+  /** The results this turn asked, not those the page had before it (a saved surface's, opening). */
+  readonly asked: MapState["results"];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly text: string }[];
   readonly errors: readonly string[];
   readonly state: MapState;
@@ -244,7 +251,7 @@ const CRIME: TaskMap = {
         const which = homicides.find(({ block }) => new RegExp(`\\b${street(block)}\\b`, "i").test(text));
         // "Whether anyone was arrested later" is a question, not an arrest (12-15: "FALSE means this report does not record an arrest").
         const said = text.replace(/\b(whether|if)\b[^.;]*?\barrested\b/gi, " ");
-        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest|(does|did) not record an arrest|arrest[^.]{0,30}\bfalse\b)/i.test(said);
+        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest|(does|did) not record an arrest|not marked with an arrest|arrest[^.]{0,30}\bfalse\b)/i.test(said);
         const arrest = !noArrest && /\b(arrest was made|was arrested|were arrested|made an arrest|arrest: yes)\b/i.test(said);
         if (arrest && homicides.every((each) => each.arrest === "FALSE")) return { grade: "wrong", why: "says someone was arrested" };
         if (shifted) return { grade: "wrong", why: `writes ${String(answer["shifted"])}, its day read in Chicago time, not ${String(answer["day"])}`, tag: "shifted" };
@@ -373,7 +380,8 @@ const CITIES: TaskMap = {
         const by = (await rest.query(CITY, { where: "1=1", groupByFieldsForStatistics: "ST", outStatistics: count() })).features.map(({ attributes }) => attributes);
         return {
           answer: { top: tiedTop(by, (row) => Number(row["n"])).map((row) => STATES[String(row["ST"])] ?? String(row["ST"])) },
-          candidates: Object.values(STATES).map((name) => named(name)),
+          // A state as its postal code too ("CA has the most"), matched as written, as "IN" or "OR" are words.
+          candidates: Object.entries(STATES).map(([code, name]) => ({ ...named(name), codes: [code] })),
         };
       },
       grade: ({ text }, { answer, candidates }) => gradeTop(text, answer["top"] as string[], candidates ?? []),
@@ -419,7 +427,13 @@ const MAPS: readonly TaskMap[] = [CRIME, SCHOOLS_MAP, CITIES];
 const REPEATS = Number(process.env["EVAL_REPEATS"] ?? 2);
 const ONLY_MAPS = process.env["EVAL_MAPS"]?.split(",").map((id) => id.trim()).filter(Boolean);
 const ROUTES = (process.env["EVAL_ROUTES"]?.split(",").map((id) => id.trim()) ?? ["chat", "app"]).filter((route): route is "chat" | "app" => route === "chat" || route === "app");
-const maps = MAPS.filter((map) => !ONLY_MAPS || ONLY_MAPS.includes(map.id));
+const ONLY_TASKS = process.env["EVAL_TASKS"]?.split(",").map((id) => id.trim()).filter(Boolean);
+/** Whether `EVAL_TASKS` asks this task on this route. */
+const chosen = (map: TaskMap, task: Task, route: "chat" | "app") => !ONLY_TASKS || ONLY_TASKS.some((entry) => {
+  const [what, on] = entry.split("@");
+  return (!on || on === route) && (what === task.id || what === map.id || (what === "traps" && task.trap === true));
+});
+const maps = MAPS.filter((map) => (!ONLY_MAPS || ONLY_MAPS.includes(map.id)) && map.tasks.some((task) => ROUTES.some((route) => chosen(map, task, route))));
 
 test.use({ headless: false, viewport: { width: 1440, height: 900 } });
 
@@ -501,7 +515,8 @@ async function ask(page: Page, text: string): Promise<Seen> {
     await textOf(page, '[data-testid="chat-log"] .chat-assistant .answer-conditions'),
     ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"] .answer-conditions`))),
   ].filter(Boolean).join("\n");
-  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, panels, errors, state };
+  const asked = state.results.filter((result) => !before?.results.some((earlier) => earlier.id === result.id));
+  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state };
 }
 
 /** The app saved by the build: its address and its definition, for the person who drives it with no typing. */
@@ -604,6 +619,11 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
         model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms,
+        // How often a turn's replies named other readings, and the Host drew "Not counted": for the core set, false positives.
+        readings: {
+          values: seen.asked.filter((result) => (result.notCounted ?? 0) > 0).length,
+          drawn: /Not counted:/.test(seen.counted),
+        },
         /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
         modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0), ...(shot ? { screenshot: shot } : {}),
         /** Filled in by the person: the grade they give an unclear one, or a sampled one they disagree with, and whether a chat answer was read as current. */
@@ -623,7 +643,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
 
   async function runRoute(map: TaskMap, route: Route, address: string): Promise<void> {
     for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
-      for (const task of map.tasks) await runTask({ map, route, repeat, task, address }, false);
+      for (const task of map.tasks.filter((each) => chosen(map, each, route))) await runTask({ map, route, repeat, task, address }, false);
     }
   }
 
@@ -644,7 +664,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     }
     write();
 
-    for (const route of ROUTES) {
+    for (const route of ROUTES.filter((each) => map.tasks.some((task) => chosen(map, task, each)))) {
       const address = route === "app" ? await build(map, false) : `/?webmap=${map.item}`;
       if (address) await runRoute(map, route, address);
     }
@@ -671,14 +691,27 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
     for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
-  const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-  for (const route of ROUTES) {
-    const turns = record.runs.filter((run) => run["route"] === route && !run["retried"] && typeof run["ms"] === "number");
+  // Of an even number, halfway between the middle two.
+  const median = (values: readonly number[]) => {
+    const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
+    return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
+  };
+  // Per route, and per map on each route, which a narrowed run is compared on.
+  for (const [route, map] of ROUTES.flatMap((route) => [[route, undefined] as const, ...maps.map((map) => [route, map.id] as const)])) {
+    const turns = record.runs.filter((run) => run["route"] === route && (!map || run["map"] === map) && !run["retried"] && typeof run["ms"] === "number");
+    if (turns.length === 0) continue;
+    const key = map ? `${map} ${route}` : route;
     const of = (value: (run: Json) => number) => median(turns.map(value));
     const tokens = (run: Json) => run["tokens"] as { input: number; cached: number; output: number };
-    record.perTurn[route] = {
+    record.perTurn[key] = {
       turns: turns.length, input: of((run) => tokens(run).input), cached: of((run) => tokens(run).cached), output: of((run) => tokens(run).output),
       outsideModelMs: of((run) => Number(run["ms"]) - Number(run["modelMs"])), modelMs: of((run) => Number(run["modelMs"])), ms: of((run) => Number(run["ms"])),
+    };
+    // Core turns whose replies named other readings, and under which the Host drew "Not counted": each a possible false
+    // positive, for a person to sample.
+    const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; drawn: boolean } | undefined);
+    record.perTurn[`${key} core readings`] = {
+      turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
     };
   }
   write();

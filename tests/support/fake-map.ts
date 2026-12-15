@@ -33,6 +33,11 @@ export interface FakeMap extends MapPort {
   readonly calls: { readonly method: string; readonly args: readonly unknown[] }[];
   /** Rows the next queries return, in order; the last one repeats. */
   rows: Row[][];
+  /**
+   * A field's common values, by field name, as the session reads them (all features, counted per the field, the 100 most
+   * common first): answered from here, none where a test gives none, and recorded apart as "values", not taking `rows`.
+   */
+  values: Record<string, Row[]>;
   /** Counts by exact where clause; anything else counts 0. */
   counts: Record<string, number>;
   /** Thrown by the next query, once. */
@@ -88,6 +93,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     layers,
     calls,
     rows: [[]],
+    values: {},
     counts: {},
     failNext: null,
     filters: new Map(),
@@ -96,6 +102,12 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     legends: new Map(),
     queries: () => calls.filter((call) => call.method === "query").map((call) => call.args[1] as PortQuery),
     async query(layerId, query) {
+      const [stat] = query.statistics ?? [];
+      if (query.where === "1=1" && query.groupBy?.length === 1 && query.outFields.length === 1 && query.statistics?.length === 1
+        && stat?.type === "count" && stat.as === "count" && query.orderBy?.join() === "count DESC" && query.num === 100 && !query.spatial) {
+        calls.push({ method: "values", args: [layerId, query] });
+        return fake.values[query.groupBy[0]!] ?? [];
+      }
       calls.push({ method: "query", args: [layerId, query] });
       if (fake.failNext) {
         const error = fake.failNext;

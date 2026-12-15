@@ -47,6 +47,8 @@
 
 ## 仍未决定
 
+- 已知局限（2026-12-15）：「有多少所高中」这类问题，同一个概念落在不同字段上。Chicago Public Schools 里按 `Is_High_School` 是 179 所，按 `Primary_Category` 是 176 所；裸地图上的回答用前者，app 里的用后者，每次只说自己用的读法，不说还有别的。在回复里检测它（查询描述找到的其他字段）大多是噪声：核心任务的 10 轮里多数无关（一个排名旁的学生数、一所学校的评级），已去掉（#176）。查询值的其他读法（`THEFT` 旁的 `MOTOR VEHICLE THEFT`）留着，盗窃陷阱 4 次都说出了歧义。候选的修法在 builder：它读数据时发现一个概念有不止一个字段，就提出一个定义，作者在计划卡上批准，回答下的块显示它。这就是 HANDOFF 里搁置的「命名条件」等的证据。暂不做
+
 - 没有数据的 surface 不能保存（`checkSavedSurface` 要求至少一个查询）；要支持纯文字的 saved surface 就得改。
 - ~~围绕选择、没选时退回视图的 surface，与「监听 selection 的面板只放按选择查询的结果」冲突。2026-12-10 在 Chicago Public Schools 上让 builder 做 app 自己的「Around a school」（选中学校一英里内的公园和 CTA 站，没选学校时显示视图内的）：`develop` 上三次发送都被拒，先是 d1 为空、无法从中取形状，然后同时监听 `selection` 和 `view` 被拒（选择查询不在视图内），去掉 `view` 后又因视图查询不按选择被拒。builder 告诉作者：“I couldn’t add “Around a school”: the surface builder couldn’t make it update when a school is selected. Would you like me to try a version where users choose a school within the panel, or one that shows only parks and stations in the current map view?”~~ 已决定（2026-12-11）：规则不变，是两个 surface，一个按选择、一个按视图；作者要两者就做两个；builder 被拒后提议的按视图那个就是其中之一。
 - ~~surface agent 在空的选择上做围绕选择的 surface，只能猜行。同一天的分支上，三次里两次第一次发送被拒：一次以选择结果 d1 为 `spatial.result`（“result d1 has no features to take a shape from”），一次绑定 d1 的第 0 行（“names row "0", but d1 kept rows 0 to -1”），都在第二次改对。Host 是否应在 brief 里告诉它选择现在是空的、哪些查询因此没有行，让它不必靠拒绝才知道？~~ 已完成（#166）：surface agent 的规则里有一句，做 surface 时什么都没选，按选择的查询现在没有行；空的选择结果被当作位置或按行号绑定时，拒绝会说明原因，并指向 `spatial: { selection }` 或按模板绑定它的行

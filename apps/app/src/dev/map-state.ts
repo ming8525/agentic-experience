@@ -23,7 +23,11 @@ function read({ opened, session, workspace }: StageSeen) {
     }),
     selection: session.selection().map(({ layerId, objectIds }) => ({ layerId, objectIds: [...objectIds] })),
     panels: workspace.getState().panels.map(({ key, title, shows, saved, note }) => ({ key, title, shows: [...shows], ...(saved ? { saved } : {}), ...(note ? { note } : {}) })),
-    results: session.results.list().map(({ id, layerId, description, kind, total, columns, rows }) => ({ id, layerId, description, kind, total, columns: [...columns], rows: [...rows] })),
+    // With the other readings its reply named (`Counted.notCounted`), for the eval to count.
+    results: session.results.list().map(({ id, layerId, description, kind, total, columns, rows, counted }) => ({
+      id, layerId, description, kind, total, columns: [...columns], rows: [...rows],
+      notCounted: counted?.notCounted?.length ?? 0,
+    })),
   };
 }
 

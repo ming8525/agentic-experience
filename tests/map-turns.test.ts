@@ -1312,6 +1312,8 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: null }]];
+  // A field's values are read once a session.
+  map.values = { Primary_Ty: [{ Primary_Ty: "ROBBERY", count: 59 }] };
   const LIST = "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))";
   const PICKED = { layer: "crimes", description: "选中的案件", selection: true };
   const model = new ScriptedModel([
@@ -1362,7 +1364,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   assert.equal(outcome.advised, undefined, "kept as sent, not sent again");
   assert.deepEqual(outcome.measure?.flags, ["single", "mostlyNull"], "one group, its count null in the fake row");
   assert.equal(model.seen.length, 5, "each surface in one call, refused or accepted, and the advice answered");
-  map.rows = [[], [{ Primary_Ty: "ROBBERY", count: 59 }], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 }]];
+  map.rows = [[], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 }]];
   const guessed = await surfaceAgent.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
   assert.equal(guessed.saved, undefined);
   assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
