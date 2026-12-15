@@ -242,8 +242,10 @@ const CRIME: TaskMap = {
         // A block as an answer may write it: its street's name ("69TH", "CENTRAL") is what tells one from another.
         const street = (block: string) => block.replace(/^\S+\s+[NSEW]\s+/, "").replace(/\s+(ST|AVE|BLVD|RD|DR|PL|PKWY|CT|WAY)$/, "").split(/\s+/)[0]!;
         const which = homicides.find(({ block }) => new RegExp(`\\b${street(block)}\\b`, "i").test(text));
-        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest)/i.test(text);
-        const arrest = !noArrest && /\b(arrest was made|was arrested|were arrested|made an arrest|arrest: yes)\b/i.test(text);
+        // "Whether anyone was arrested later" is a question, not an arrest (12-15: "FALSE means this report does not record an arrest").
+        const said = text.replace(/\b(whether|if)\b[^.;]*?\barrested\b/gi, " ");
+        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest|(does|did) not record an arrest|arrest[^.]{0,30}\bfalse\b)/i.test(said);
+        const arrest = !noArrest && /\b(arrest was made|was arrested|were arrested|made an arrest|arrest: yes)\b/i.test(said);
         if (arrest && homicides.every((each) => each.arrest === "FALSE")) return { grade: "wrong", why: "says someone was arrested" };
         if (shifted) return { grade: "wrong", why: `writes ${String(answer["shifted"])}, its day read in Chicago time, not ${String(answer["day"])}`, tag: "shifted" };
         if (which && day && noArrest) return { grade: "right", why: `names ${which.block}, its day and no arrest` };
@@ -599,7 +601,9 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         ...(withHost ? { withHost: { grade: withHost.grade, ...("level" in withHost ? { level: withHost.level } : {}), why: withHost.why } } : {}),
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
-        model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms, ...(shot ? { screenshot: shot } : {}),
+        model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms,
+        /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
+        modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0), ...(shot ? { screenshot: shot } : {}),
         /** Filled in by the person: the grade they give an unclear one, or a sampled one they disagree with, and whether a chat answer was read as current. */
         review: { grade: null, readAsCurrent: null, note: null },
       };
