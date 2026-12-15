@@ -215,6 +215,7 @@ interface Seen {
   serviceCode?: string;
   model?: string;
   usage?: unknown;
+  calls?: string[];
 }
 
 function createHardenedFetch(
@@ -244,6 +245,7 @@ function createHardenedFetch(
         ...(seen.status !== undefined ? { status: seen.status } : {}),
         ...(seen.serviceCode ? { serviceCode: seen.serviceCode } : {}),
         ...(seen.model ? { model: seen.model } : {}),
+        ...(seen.calls ? { calls: seen.calls } : {}),
         ...Object.fromEntries(Object.entries(counts).filter(([, value]) => value !== undefined)),
         retries: seen.retries, ms: Date.now() - started,
       });
@@ -356,6 +358,10 @@ function createHardenedFetch(
       // before the SDK builds an AIMessage.
       assertNoCredential(validated.payload, token);
       assertNoCredential(validated.text, token);
+      // Validated and clean, each call names a tool this request offered: a name of ours, never anything the model wrote.
+      if (seen && Array.isArray(validated.payload.output)) {
+        seen.calls = validated.payload.output.flatMap((item) => (record(item) && item.type === "function_call" && typeof item.name === "string" ? [item.name] : []));
+      }
       assertNotAborted(signal);
       // Hand the SDK the validated snapshot, so a getter cannot show one value to
       // validation and another to parsing.

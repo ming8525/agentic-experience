@@ -22,6 +22,8 @@ export interface Usage {
   readonly inputTokens?: number;
   readonly cachedInputTokens?: number;
   readonly outputTokens?: number;
+  /** The tools the response called, by name. */
+  readonly calls?: readonly string[];
   readonly ms: number;
 }
 
@@ -68,7 +70,7 @@ export async function longReplies(page: Page): Promise<LongReply[]> {
 export async function usage(page: Page): Promise<Usage[]> {
   return page.evaluate(() => {
     const log = (window as unknown as { modelUsage?: { entries: Usage[] } }).modelUsage;
-    return (log?.entries ?? []).map(({ agent, ok, model, inputTokens, cachedInputTokens, outputTokens, ms }) => ({ agent, ok, ...(model ? { model } : {}), inputTokens, cachedInputTokens, outputTokens, ms }));
+    return (log?.entries ?? []).map(({ agent, ok, model, inputTokens, cachedInputTokens, outputTokens, calls, ms }) => ({ agent, ok, ...(model ? { model } : {}), inputTokens, cachedInputTokens, outputTokens, ...(calls ? { calls } : {}), ms }));
   });
 }
 
