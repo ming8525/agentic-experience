@@ -99,6 +99,13 @@ export interface Counted {
   readonly filter?: string;
   /** Its place: near or inside what, or on what selection. */
   readonly place?: string;
+  /**
+   * Other values of a field it compared that share a word with the ones compared, each with how many the same question
+   * would have counted with it, where that could be asked: "Primary Type is “MOTOR VEHICLE THEFT” (1,316)".
+   */
+  readonly notCounted?: readonly string[];
+  /** Other fields for what it asked, which its description's words find as well or better than the ones it used, by label. */
+  readonly otherFields?: readonly string[];
 }
 
 /**

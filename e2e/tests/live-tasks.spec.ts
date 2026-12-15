@@ -46,7 +46,11 @@ type Feature = { readonly attributes: Json; readonly geometry?: Json };
 interface MapState {
   readonly layers: readonly { readonly id: string; readonly title: string; readonly shown: boolean; readonly filter: string | null; readonly filterHasPlace: boolean }[];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly shows: readonly string[] }[];
-  readonly results: readonly { readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[] }[];
+  readonly results: readonly {
+    readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[];
+    /** Other values (a) and other fields (b) its reply named, which the Host draws as "Not counted". */
+    readonly notCounted?: number; readonly otherFields?: number;
+  }[];
 }
 
 /** The map's services, asked as a run starts and to grade what a filter keeps. */
@@ -65,6 +69,8 @@ interface Seen {
   readonly text: string;
   readonly chat: string;
   readonly counted: string;
+  /** The results this turn asked, not those the page had before it (a saved surface's, opening). */
+  readonly asked: MapState["results"];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly text: string }[];
   readonly errors: readonly string[];
   readonly state: MapState;
@@ -501,7 +507,8 @@ async function ask(page: Page, text: string): Promise<Seen> {
     await textOf(page, '[data-testid="chat-log"] .chat-assistant .answer-conditions'),
     ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"] .answer-conditions`))),
   ].filter(Boolean).join("\n");
-  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, panels, errors, state };
+  const asked = state.results.filter((result) => !before?.results.some((earlier) => earlier.id === result.id));
+  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state };
 }
 
 /** The app saved by the build: its address and its definition, for the person who drives it with no typing. */
@@ -604,6 +611,12 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
         model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms,
+        // How often a turn's replies named other readings, and the Host drew "Not counted": for the core set, false positives.
+        readings: {
+          values: seen.asked.filter((result) => (result.notCounted ?? 0) > 0).length,
+          fields: seen.asked.filter((result) => (result.otherFields ?? 0) > 0).length,
+          drawn: /Not counted:/.test(seen.counted),
+        },
         /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
         modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0), ...(shot ? { screenshot: shot } : {}),
         /** Filled in by the person: the grade they give an unclear one, or a sampled one they disagree with, and whether a chat answer was read as current. */
@@ -679,6 +692,13 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     record.perTurn[route] = {
       turns: turns.length, input: of((run) => tokens(run).input), cached: of((run) => tokens(run).cached), output: of((run) => tokens(run).output),
       outsideModelMs: of((run) => Number(run["ms"]) - Number(run["modelMs"])), modelMs: of((run) => Number(run["modelMs"])), ms: of((run) => Number(run["ms"])),
+    };
+    // Core turns whose replies named other readings, and under which the Host drew "Not counted": each a possible false
+    // positive, for a person to sample.
+    const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; fields: number; drawn: boolean } | undefined);
+    record.perTurn[`${route} core readings`] = {
+      turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length,
+      fields: core.filter((each) => (each?.fields ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
     };
   }
   write();

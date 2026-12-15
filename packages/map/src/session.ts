@@ -35,8 +35,8 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
-import { fieldLabel, whereWords } from "./conditions.js";
-import { DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
+import { fieldLabel, notCountedWords, whereWords } from "./conditions.js";
+import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
 
@@ -48,6 +48,16 @@ interface Place {
   readonly words?: string;
   /** Its source was the map's selection of a layer: what it held then. */
   readonly selection?: NonNullable<MapResult["selection"]>;
+}
+
+/** Other values of a compared field, near readings of the ones compared (`neighboursOf`). */
+interface Neighbours {
+  readonly field: FieldInfo;
+  readonly compared: readonly string[];
+  /** Each with how many the same question would have counted with it, where that could be asked. */
+  readonly values: readonly { readonly value: string; readonly count?: number }[];
+  /** Whether the counts are in the condition's own scope; false where none could be asked. */
+  readonly scoped: boolean;
 }
 
 /** Features an action is aimed at, named by a result or a row of one rather than by retyped values. */
@@ -399,6 +409,32 @@ function stringComparisons(where: string): Map<string, string[]> {
     for (const [literal] of list!.matchAll(new RegExp(STRING_LITERAL, "g"))) add(field!, literal);
   }
   return found;
+}
+
+/**
+ * How well a query's description must find a field for it to be named as another field for what it asks: by more than
+ * one of its words, one at least whole and another akin ("high schools", Is_High_School), not one alone.
+ */
+const CONCEPT_WORDS = 1.5;
+
+/** Values a reply names at most for each compared field, as other readings of what it compared. */
+const NEIGHBOURS = 5;
+
+/** `part` in a regular expression, as itself. */
+const escaped = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether two values of a field are near readings of each other: one holds the other as a whole word, case aside ("Y X"
+ * beside "X"), and they are not the same value.
+ */
+function sharesWord(value: string, compared: string): boolean {
+  const holds = (text: string, part: string) => part.trim() !== "" && new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped(part.trim())}(?:$|[^\\p{L}\\p{N}])`, "iu").test(text);
+  return value.toLowerCase() !== compared.toLowerCase() && (holds(value, compared) || holds(compared, value));
+}
+
+/** Whether a part of a where clause is only `field = '…'` or `field IN ('…', …)`. */
+function comparesOnly(part: string, field: string): boolean {
+  return new RegExp(`^${escaped(field)}\\s*(?:=\\s*${STRING_LITERAL}|IN\\s*\\((?:\\s*${STRING_LITERAL}\\s*,?)+\\))$`, "i").test(part.trim());
 }
 
 /**
@@ -1516,6 +1552,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
+    // Other readings of what it compared, in its own scope, and other fields for what it asks; never on an empty selection.
+    const neighbours = none ? [] : await neighboursOf(layer, asked, where, spatial?.condition);
+    const others = none ? [] : otherFieldsOf(layer, description, asked, groups?.names ?? []);
     const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
       : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
@@ -1525,6 +1564,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),
       ...(groups ? { by: groups.words.join(", ") } : {}),
+      ...(neighbours.length > 0 ? { notCounted: neighbours.map((each) => notCountedWords(each.field, each.values)) } : {}),
+      ...(others.length > 0 ? { otherFields: others.map(fieldLabel) } : {}),
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };
@@ -1579,6 +1620,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
+      ...neighboursText(layer, neighbours, others, "query"),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
       ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
@@ -1615,6 +1657,92 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     });
   }
 
+  /** Each field's most common values, read once a session: across the whole layer, so no filter or turn changes them. */
+  const valuesRead = new Map<string, Promise<readonly Row[]>>();
+  function valuesOf(layer: LayerInfo, field: FieldInfo): Promise<readonly Row[]> {
+    const key = `${layer.id}\u0000${field.name}`;
+    let read = valuesRead.get(key);
+    if (!read) {
+      read = distinctValues(layer, field);
+      valuesRead.set(key, read);
+      read.catch(() => valuesRead.delete(key));
+    }
+    return read;
+  }
+
+  /**
+   * Other readings of the string values a condition compares: for each field it compares (`=`, `IN`), the field's other
+   * common values that share a whole word with one compared ("MOTOR VEHICLE THEFT" beside "THEFT"). Each is counted by
+   * one grouped query in the condition's own scope, `where` and `spatial` less the comparison, so a count is what the
+   * same question would have counted with that value; one counting none there is left out. Where the comparison is not a
+   * part of its own, under an OR, or the count fails, they are named with no count. The common values only choose which.
+   */
+  async function neighboursOf(layer: LayerInfo, compared: string | undefined, where: string, spatial: SpatialCondition | undefined): Promise<Neighbours[]> {
+    if (!compared) return [];
+    const found: Neighbours[] = [];
+    for (const [name, values] of [...stringComparisons(compared)].slice(0, MAX_CHECKED_FIELDS)) {
+      const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
+      if (!field || field.type !== "string") continue;
+      let held: string[];
+      try {
+        held = (await valuesOf(layer, field)).map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
+      } catch {
+        continue; // Advice, not the answer.
+      }
+      const near = held.filter((value) => !values.includes(value) && values.some((each) => sharesWord(value, each))).slice(0, NEIGHBOURS);
+      if (near.length === 0) continue;
+      const parts = conjuncts(where);
+      const rest = parts.filter((part) => !comparesOnly(part, field.name));
+      let counts: Map<string, number> | undefined;
+      if (rest.length < parts.length && !rest.some((part) => stringComparisons(part).has(name))) {
+        try {
+          const inList = `${field.name} IN (${near.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`;
+          const rows = await port.query(layer.id, {
+            where: [...rest, inList].map((part) => `(${part})`).join(" AND "),
+            outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+            ...(spatial ? { spatial } : {}),
+          });
+          counts = new Map(rows.map((row) => [String(row[field.name]), Number(row["count"])]));
+        } catch {
+          counts = undefined;
+        }
+      }
+      const named = counts
+        ? near.flatMap((value) => ((counts.get(value) ?? 0) > 0 ? [{ value, count: counts.get(value)! }] : [])).sort((a, b) => b.count - a.count)
+        : near.map((value) => ({ value }));
+      if (named.length > 0) found.push({ field, compared: [...new Set(values)], values: named, scoped: counts !== undefined });
+    }
+    return found;
+  }
+
+  /**
+   * Other fields for what a query asks: those its description's words find best, tied at the top (`bestFields`), less
+   * the ones its condition or groups use; none when it uses no field, as a plain listing names nothing it chose, and none
+   * found by fewer than two of its words (`CONCEPT_WORDS`), as one is mostly what is counted ("cases" finding a case
+   * number), not a reading of it.
+   */
+  function otherFieldsOf(layer: LayerInfo, description: string, compared: string | undefined, grouped: readonly string[]): FieldInfo[] {
+    const used = layer.fields.filter((field) => grouped.includes(field.name)
+      || (compared !== undefined && new RegExp(`(?:^|[^\\w.])${escaped(field.name)}(?![\\w.])`, "i").test(compared)));
+    if (used.length === 0) return [];
+    return bestFields(layer, description, CONCEPT_WORDS).filter((field) => !used.includes(field)).slice(0, MAX_CHECKED_FIELDS);
+  }
+
+  /** What a reply says of other readings, `neighboursOf` and `otherFieldsOf`, which the user is shown under the answer. */
+  function neighboursText(layer: LayerInfo, neighbours: readonly Neighbours[], others: readonly FieldInfo[], what: "query" | "filter"): string[] {
+    const counted = what === "query" ? "counted" : "kept";
+    return [
+      ...neighbours.map(({ field, compared, values, scoped }) => {
+        const said = values.map(({ value, count }) => `${JSON.stringify(value)}${count !== undefined ? ` (${count})` : ""}`);
+        return `Not ${counted} here: other values of ${field.name} that share a word with ${quoteList(compared.map((value) => JSON.stringify(value)))}: `
+          + `${quoteList(said.slice(0, Math.max(1, fitting(said, VALUES_CHARACTERS / 3))))}`
+          + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}. The user is shown them under the answer.`;
+      }),
+      ...(others.length > 0 ? [`Not used here: other fields of "${layer.title}" its description's words find as well or better: `
+        + `${quoteList(others.map((field) => field.name))}. The user is shown them under the answer.`] : []),
+    ];
+  }
+
   /**
    * When a where clause matched nothing: each string value it compares that no
    * feature of the layer holds, and the values the field does hold. A model
@@ -1635,7 +1763,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     for (const [name, compared] of [...stringComparisons(where)].slice(0, MAX_CHECKED_FIELDS)) {
       const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
       if (!field || field.type !== "string") continue;
-      const rows = await distinctValues(layer, field);
+      const rows = await valuesOf(layer, field);
       const held = rows.map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
       const complete = rows.length < MAX_DISTINCT_VALUES;
       const missing: string[] = [];
@@ -1830,6 +1958,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const words = optionalString(args, "description")?.trim() || target.words;
     if (words) filterWords.set(layer.id, words);
     else filterWords.delete(layer.id);
+    // A written condition's other readings, counted as the same filter would keep them; a result's or row's is its own.
+    const neighbours = target.id || matched === 0 ? [] : await neighboursOf(layer, condition.where, condition.where, condition.spatial);
     await port.setFilter(layer.id, condition);
     if (matched > 0) await port.goTo(layer.id, condition);
     const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
@@ -1840,6 +1970,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
         + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : "")
         + keptText(kept, "filter").map((line) => ` ${line}`).join("")
+        + neighboursText(layer, neighbours, [], "filter").map((line) => ` ${line}`).join("")
         + hiddenNote(layer).map((line) => ` ${line}`).join(""),
     };
   }
@@ -1988,11 +2119,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       fields.push(field);
     }
     const more = named.length + found.length - fields.length;
+    // More than one field found best is more than one field for what was asked: said, each named.
+    const tied = search ? bestFields(layer, search) : [];
     described.add(layer.id);
     return {
       text: `Layer "${layer.id}", ${fields.length} of its ${layer.fields.length} fields${search ? ` (${named.length > 0 ? "those named, then " : ""}those "${search}" finds, best first)` : ""},`
         + ` which this turn may now query and filter:\n${describeLayer(layer, fields)}`
-        + (more > 0 ? `\n${more} more fields match less well; search with more exact words if none of these is the one.` : ""),
+        + (more > 0 ? `\n${more} more fields match less well; search with more exact words if none of these is the one.` : "")
+        + (tied.length > 1 ? `\n${tied.length} fields are found equally well by "${search}": ${quoteList(tied.map((field) => field.name))}; each may count different features.` : ""),
     };
   }
 

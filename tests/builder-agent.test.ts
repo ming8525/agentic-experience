@@ -103,6 +103,8 @@ const surfaceMade = (layer: string, field: string, key: string, say?: string): S
 function everyMap(): MapPort {
   const port = createFakeMap([CRIMES, HYDRANTS, CRIMES_AGAIN, CENSUS]);
   port.rows = [[{ Primary_Ty: "ROBBERY", PRIMARY_TY: "ROBBERY", Status: "OK", Arrest: "Y", count: 2 }, { Primary_Ty: "THEFT", PRIMARY_TY: "THEFT", Status: "NO", Arrest: "N", count: 5 }]];
+  // getFieldValues reads a field's common values, each field from the same row of each one's fields.
+  port.values = Object.fromEntries(["Primary_Ty", "PRIMARY_TY", "Status", "Arrest"].map((field) => [field, port.rows[0]!]));
   return port;
 }
 
@@ -434,13 +436,14 @@ test("an app written again keeps the surfaces it names by key, where the author 
 test("a value a starter names is read from the open map, with the map's own tool, which only queries it; a schema past its budget is given as the app's model gets it, a layer found by search", async () => {
   const port = createFakeMap([CRIMES]);
   port.rows = [[{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "BATTERY", count: 25 }]];
+  port.values = { Primary_Ty: port.rows[0]! };
   const { runner, model } = builderRunning([
     { calls: "getFieldValues", args: { layer: "crimes", field: "primary_ty" } },
     { says: "最多的是盗窃。" },
   ], { port });
   await runner.ask("首问里可以写哪些案件类型？");
   assert.match(model.seen[1]!, /Primary_Ty on layer "crimes" has 2 distinct value\(s\)[^]*"THEFT" \(40\)/);
-  assert.deepEqual(port.calls.map((call) => call.method), ["query"], "no filter, highlight or view change");
+  assert.deepEqual(port.calls.map((call) => call.method), ["values"], "a read of its values: no filter, highlight or view change");
   assert.ok(!model.boundTools.includes("describeLayer"), "a schema given whole needs no describing");
 
   const census = builderRunning([
