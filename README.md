@@ -134,12 +134,14 @@ one fixed request, one build per map, saved in the test's browser. As it starts,
 map's own services (development's `window.restQuery`), and a task whose answer changed since it was stored is flagged,
 not graded. Each answer is graded in code, right, wrong or unclear, a narrowing on what the layer's filter keeps
 (development's `window.mapState`), its words and drawn values kept for a person to check the unclear ones and a sample;
-a trap set of ambiguous questions is scored apart. A date stored at midnight UTC is a calendar date, checked as a run
+a trap set of ambiguous questions is scored apart, and so is "core-2", harder questions (a follow-up asked after an
+earlier question in the same conversation, only the follow-up graded; a question across two layers; a rate), so the core
+set stays comparable. A date stored at midnight UTC is a calendar date, checked as a run
 starts: an answer that reads it in another time zone is wrong, tagged "shifted". A turn or a build the service failed
 during (a 5xx, a request with no answer), unless right anyway, is "service failed": left out of the score and tried once
 more as the run ends, and the record and the tally say how many were. It records the model each response named, each model request's tools (by name) and time, the numbers the chat states
 that are in no result of the session nor in the question, and what the checks refused. Two repeats; `EVAL_REPEATS`,
-`EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps` or a map, each
+`EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps`, `core-2` or a map, each
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for
 the route with no typing, which a person drives.
 

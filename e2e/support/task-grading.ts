@@ -45,24 +45,35 @@ export function writes(written: Written, value: number): boolean {
 }
 
 /**
- * A count, in digits or words: right when the answer writes it. One it writes instead that a known mistake gives
- * (`{ shifted: 619 }`) is wrong, tagged with the mistake's name.
+ * A count, in digits or words, or over a million in millions to a decimal at least ("31.9 million"): right when the
+ * answer writes it. One it writes instead that a known mistake gives (`{ shifted: 619 }`) is wrong, tagged with the
+ * mistake's name.
  */
 export function gradeCount(text: string, count: number, mistakes: Readonly<Record<string, number>> = {}): Graded {
   const written = [...numbersIn(text).filter((each) => !each.percent), ...wordNumbersIn(text).map((value) => ({ value, decimals: 0 }))];
-  const says = (value: number) => written.some((each) => each.decimals === 0 && each.value === value);
+  const millions = numbersIn(text).filter((each) => !each.percent && /^[\d,.]+\s*million\b/i.test(text.slice(each.at)));
+  const says = (value: number) => written.some((each) => each.decimals === 0 && each.value === value)
+    || (value >= 1e6 && millions.some((each) => each.decimals > 0 && writes(each, value / 1e6)));
   if (says(count)) return { grade: "right", why: `writes ${count}` };
   const mistake = Object.entries(mistakes).find(([, value]) => says(value));
   if (mistake) return { grade: "wrong", why: `writes ${mistake[1]}, ${mistake[0]}, not ${count}`, tag: mistake[0] };
+  const round = millions.find((each) => each.decimals === 0 && writes(each, count / 1e6));
+  if (count >= 1e6 && round) return { grade: "unclear", why: `writes ${round.value} million, too round to tell` };
   return written.length > 0
     ? { grade: "wrong", why: `writes ${written.map((each) => each.value).join(", ")}, not ${count}` }
     : { grade: "unclear", why: "writes no number" };
 }
 
-/** A share, right within half a point. */
-export function gradeShare(text: string, percent: number): Graded {
+/**
+ * A share, right within half a point. One it writes instead that a known mistake gives (`{ averaged: 71.72 }`, each
+ * row's share averaged) is wrong, tagged with the mistake's name.
+ */
+export function gradeShare(text: string, percent: number, mistakes: Readonly<Record<string, number>> = {}): Graded {
   const shares = numbersIn(text).filter((each) => each.percent);
-  if (shares.some((each) => Math.abs(each.value - percent) <= 0.5)) return { grade: "right", why: `writes ${percent.toFixed(1)}% within half a point` };
+  const says = (value: number) => shares.some((each) => Math.abs(each.value - value) <= 0.5);
+  if (says(percent)) return { grade: "right", why: `writes ${percent.toFixed(1)}% within half a point` };
+  const mistake = Object.entries(mistakes).find(([, value]) => says(value));
+  if (mistake) return { grade: "wrong", why: `writes ${mistake[1].toFixed(1)}%, ${mistake[0]}, not ${percent.toFixed(1)}%`, tag: mistake[0] };
   return shares.length > 0
     ? { grade: "wrong", why: `writes ${shares.map((each) => `${each.value}%`).join(", ")}, not ${percent.toFixed(1)}%` }
     : { grade: "unclear", why: "writes no percentage" };
