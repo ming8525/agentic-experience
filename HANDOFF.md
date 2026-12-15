@@ -144,7 +144,8 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      reading named); core 60 of 60; tokens and time outside the model level with the short baseline. Other fields under
      a query were noise in most of 10 core turns and are taken out (#176); a field search's tie stays. Then (#176) a value is
      named only when it holds the compared one ("Level 1" beside "Level 1+" was another category), the field's values
-     are read once a page, and the scoped count is sent alongside the main query; a traps-only run checks it. The
+     are read once a page, and the scoped count is sent alongside the main query; a traps-only run (`README.md`) kept
+     thefts stated 4 of 4 and the gates level. The
      high-schools trap is a known limit (`open-issues.zh.md`, named conditions above).
 5. From the no-typing results: harder core tasks per map (a follow-up, a question across layers, a rate); the Host
    trying each surface's inputs at build time, as a record (no more builder rounds until it finds failures; a sample
