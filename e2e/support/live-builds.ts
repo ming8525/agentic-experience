@@ -95,16 +95,21 @@ export function modelsOf(entries: readonly Usage[]): string[] {
 const OUTAGE = /status: 5\d\d|Failed to fetch|timeout/i;
 
 /**
- * The page's requests to a service that failed from now on, by host and path alone: a 5xx, or no answer. Requests the
- * page cancelled, the dev server's, and a basemap's tiles, fonts and styles are not an answer's, and are left out.
+ * The requests an answer rests on: the web map's item, a layer's description, a query of it, a place found, the model's
+ * response. Not a basemap's, nor a server's `rest/info`, which some networks refuse on every page (12-14:
+ * basemaps.arcgis.com reset each one, and all 16 answers not right were taken for the service's).
+ */
+const ANSWER_RESTS_ON = /\/sharing\/rest\/content\/items\/[^/]+(\/data)?$|\/(FeatureServer|MapServer)\/\d+(\/query)?$|\/GeocodeServer\/\w+$|\/responses$/i;
+
+/**
+ * The page's requests an answer rests on that failed from now on, by host and path alone: a 5xx, or no answer. Requests
+ * the page cancelled are left out.
  */
 export function watchOutages(page: Page): { mark(): number; since(mark: number): string[] } {
   const failed: string[] = [];
   const note = (url: string, what: string) => {
-    const { protocol, hostname, host, pathname } = new URL(url);
-    if (!/^https?:$/.test(protocol) || hostname === "localhost" || hostname === "127.0.0.1") return;
-    if (/\/(tile|tiles|tilemap|resources)\//i.test(pathname)) return;
-    failed.push(`${what}: ${host}${pathname}`);
+    const { protocol, host, pathname } = new URL(url);
+    if (/^https?:$/.test(protocol) && ANSWER_RESTS_ON.test(pathname)) failed.push(`${what}: ${host}${pathname}`);
   };
   page.on("response", (response) => { if (response.status() >= 500) note(response.url(), `status ${response.status()}`); });
   page.on("requestfailed", (request) => {

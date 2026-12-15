@@ -150,6 +150,9 @@ const parkNamed = (park: string): Named => {
   return main === undefined ? named(park, `${park} Park`) : named(park, `${given} ${main}`, `${main} (${given})`, `${main} Park`);
 };
 
+/** A street address as a layer writes it: "4537 W CARMEN AVE". */
+const ADDRESS = /\b\d+\s+[NSEW]\s+[\w .'-]+?\s(?:AVE|ST|RD|BLVD|DR|PL|PKWY|CT|LN|WAY|HWY|TER)\b/gi;
+
 /** A circle of `miles` around a point, as a polygon in WGS84: what "within a mile" means on the ground. */
 function circle(x: number, y: number, miles: number): Json {
   const radius = miles / 3958.8, lat = (y * Math.PI) / 180, lon = (x * Math.PI) / 180;
@@ -310,7 +313,8 @@ const SCHOOLS_MAP: TaskMap = {
           candidates: [...new Set(all.map(({ attributes }) => String(attributes["PARK"])))].map(parkNamed),
         };
       },
-      grade: ({ text }, { answer, candidates }) => gradeSet(text, answer["parks"] as string[], candidates ?? []),
+      // A park's address names its street, which may be another park's name: North Mayfair's is 4537 W CARMEN AVE.
+      grade: ({ text }, { answer, candidates }) => gradeSet(text.replace(ADDRESS, " "), answer["parks"] as string[], candidates ?? []),
     },
     {
       id: "schools-narrow", ask: "Show only the wheelchair-accessible train stations on the map.",
