@@ -137,7 +137,7 @@ not graded. Each answer is graded in code, right, wrong or unclear, a narrowing 
 a trap set of ambiguous questions is scored apart. A date stored at midnight UTC is a calendar date, checked as a run
 starts: an answer that reads it in another time zone is wrong, tagged "shifted". A turn or a build the service failed
 during (a 5xx, a request with no answer), unless right anyway, is "service failed": left out of the score and tried once
-more as the run ends, and the record and the tally say how many were. It records the model each response named, the numbers the chat states
+more as the run ends, and the record and the tally say how many were. It records the model each response named, each model request's tools (by name) and time, the numbers the chat states
 that are in no result of the session nor in the question, and what the checks refused. Two repeats; `EVAL_REPEATS`,
 `EVAL_MAPS` (crime, schools, cities), `EVAL_ROUTES` (chat, app) and `EVAL_TASKS` (task ids, `traps` or a map, each
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for

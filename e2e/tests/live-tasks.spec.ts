@@ -625,7 +625,12 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
           drawn: /Not counted:/.test(seen.counted),
         },
         /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
-        modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0), ...(shot ? { screenshot: shot } : {}),
+        modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0),
+        /** Each model request in order: its agent, the tools it called (none: it answered in words), its time and tokens. */
+        rounds: entries.map(({ agent, ok, calls, ms, inputTokens, cachedInputTokens, outputTokens }) => ({
+          agent, ...(ok ? {} : { failed: true }), calls: calls ?? [], ms, input: inputTokens, cached: cachedInputTokens, output: outputTokens,
+        })),
+        ...(shot ? { screenshot: shot } : {}),
         /** Filled in by the person: the grade they give an unclear one, or a sampled one they disagree with, and whether a chat answer was read as current. */
         review: { grade: null, readAsCurrent: null, note: null },
       };

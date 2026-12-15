@@ -60,7 +60,8 @@ export function installModelUsageLog(): void {
     const what = usage.ok
       ? `${usage.inputTokens ?? "?"} in (${usage.cachedInputTokens ?? 0} cached), ${usage.outputTokens ?? "?"} out`
       : `failed: ${usage.code}${usage.status ? ` ${usage.status}` : ""}${usage.serviceCode ? ` ${usage.serviceCode}` : ""}`;
-    console.debug(`[model] ${usage.conversation}/${usage.agent} round ${usage.round}: ${what}, ${(usage.ms / 1000).toFixed(1)} s`);
+    const called = usage.calls?.length ? `, called ${usage.calls.join(", ")}` : "";
+    console.debug(`[model] ${usage.conversation}/${usage.agent} round ${usage.round}: ${what}${called}, ${(usage.ms / 1000).toFixed(1)} s`);
   });
   watchRefusals((refusal) => {
     refusals.push({ ...refusal, at: new Date().toISOString() });

@@ -224,8 +224,8 @@ test('the current token never reaches fetch, and a response that echoes it fails
   }
 
   // Watched, a labelled turn reports each round: its tokens, or how it failed, and the service's code and the model that
-  // answered only when each is an identifier; never the token, a header, or anything asked or answered. An unlabelled
-  // model reports nothing.
+  // answered only when each is an identifier, and the tools it called by name; never the token, a header, a call's
+  // arguments or anything asked or answered. An unlabelled model reports nothing.
   const entries: ModelUsage[] = [];
   const unwatch = watchModelUsage((usage) => entries.push(usage));
   try {
@@ -236,6 +236,7 @@ test('the current token never reaches fetch, and a response that echoes it fails
       errorBody('invalid_encrypted_content'), errorBody(TOKEN), errorBody('a message, not a code'),
       completed([textItem(`echo ${TOKEN}`)], { usage, model: TOKEN }),
       completed([textItem()], { usage }),
+      completed([functionCallItem({ args: { file_path: '/called-marker.txt' } })], { usage }),
     ]);
     const turn = createModel({ fetch }).forTurn({ conversation: 'app', agent: 'answer' });
     const asked = [new HumanMessage('asked-marker')];
@@ -243,12 +244,14 @@ test('the current token never reaches fetch, and a response that echoes it fails
     for (let i = 0; i < 3; i++) await assert.rejects(turn.invoke(asked, { callbacks: [] }), safeError('http_error'));
     await assert.rejects(turn.invoke(asked, { callbacks: [] }), safeError('credential_echo'));
     await createModel({ fetch }).invoke(asked, { callbacks: [] });
+    await turn.bindTools([simpleTool()]).invoke(asked, { callbacks: [] });
     assert.deepEqual(entries.map(({ ms, ...entry }) => (assert.ok(ms >= 0), entry)), [
-      { conversation: 'app', agent: 'answer', round: 1, ok: true, status: 200, model: 'gpt-6-sol-2026-11-12', inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 1, ok: true, status: 200, model: 'gpt-6-sol-2026-11-12', calls: [], inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
       { conversation: 'app', agent: 'answer', round: 2, ok: false, code: 'http_error', status: 400, serviceCode: 'invalid_encrypted_content', retries: 0 },
       { conversation: 'app', agent: 'answer', round: 3, ok: false, code: 'http_error', status: 400, retries: 0 },
       { conversation: 'app', agent: 'answer', round: 4, ok: false, code: 'http_error', status: 400, retries: 0 },
       { conversation: 'app', agent: 'answer', round: 5, ok: false, code: 'credential_echo', status: 200, inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
+      { conversation: 'app', agent: 'answer', round: 6, ok: true, status: 200, calls: ['read_file'], inputTokens: 1200, cachedInputTokens: 1024, outputTokens: 30, reasoningTokens: 0, retries: 0 },
     ]);
     const recorded = JSON.stringify(entries);
     for (const secret of [TOKEN, 'Bearer', 'marker', 'Authorization']) assert.ok(!recorded.includes(secret), secret);

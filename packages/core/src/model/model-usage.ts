@@ -5,7 +5,8 @@
  * and only while someone listens: the app installs a listener in development
  * alone, so the production build reports to no one. An entry is numbers and
  * names only — never a header, a token, a cookie, or anything asked or
- * answered — so it can be kept and read in the console. It says when a round
+ * answered, the tools a response called named but never their arguments — so
+ * it can be kept and read in the console. It says when a round
  * failed, and with which code, so a later evaluation of replayed reasoning can
  * count failures per round.
  */
@@ -35,6 +36,8 @@ export interface ModelUsage extends UsageLabel {
   readonly cachedInputTokens?: number;
   readonly outputTokens?: number;
   readonly reasoningTokens?: number;
+  /** The tools the response called, by name, from those the request offered; never what it called them with. */
+  readonly calls?: readonly string[];
   /** Requests asked again after a busy service or a refused token. */
   readonly retries: number;
   /** From the request's start to its answer or failure, waits included. */
