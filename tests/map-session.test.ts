@@ -280,7 +280,7 @@ test("getFieldValues lists exact values, most common first, across the whole lay
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
 });
 
-test("a clause that matches nothing is told which compared values the layer does not hold, and which it does; one that matches is told the field's other values sharing a word with one compared, counted in its own scope, and other fields its description finds as well", async () => {
+test("a clause that matches nothing is told which compared values the layer does not hold, and which it does; one that matches is told the field's other values sharing a word with one compared, counted in its own scope; a field search finding several fields tied says so", async () => {
   const { map, call } = setup();
   const types = [{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "BATTERY", count: 53 }];
   const arrests = [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }];
@@ -351,7 +351,8 @@ test("a clause that matches nothing is told which compared values the layer does
   assert.match(await theftCall("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'THEFT'" }),
     /Not kept here: other values of Primary_Ty that share a word with "THEFT": "MOTOR VEHICLE THEFT" \(13\), each counted within the same place\./);
 
-  // Other fields for what it asks: those its description finds best, tied, less the ones it used; none for a plain listing.
+  // Other fields for a concept are said where a field search finds several tied, never under a query (12-15: named under
+  // queries, they were mostly noise: a ranking's student count, a named school's rating).
   const schools: LayerInfo = { ...CRIMES, id: "schools", title: "Schools", fields: [
     { name: "FID", type: "oid" }, { name: "Category", type: "string" },
     { name: "Is_High_School", type: "string" }, { name: "Is_Partner_High_School", type: "string" },
@@ -359,15 +360,8 @@ test("a clause that matches nothing is told which compared values the layer does
   const other = createFakeMap([schools]);
   other.counts["Category = 'HS'"] = 176;
   other.rows = [[{ count: 176 }]];
-  const schoolResults: MapResult[] = [];
-  const tools = Object.fromEntries(createMapSession(other).tools({ onResult: (result) => schoolResults.push(result) }).map((tool) => [tool.name, tool]));
-  const ask = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
-  assert.match(await ask("queryFeatures", { layer: "schools", description: "high schools", where: "Category = 'HS'", statistics: [{ type: "count", as: "count" }] }),
-    /Not used here: other fields of "Schools" its description's words find as well or better: Is_High_School, Is_Partner_High_School\. The user is shown them under the answer\./);
-  assert.deepEqual(countedLines(schoolResults, [schools]), [
-    "“Schools”: Category is “HS”", "Not counted: Is_High_School, Is_Partner_High_School, fields that may mean the same",
-  ]);
-  assert.doesNotMatch(await ask("queryFeatures", { layer: "schools", description: "high schools" }), /Not used here/, "a listing uses no field");
+  const tools = Object.fromEntries(createMapSession(other).tools().map((tool) => [tool.name, tool]));
+  assert.doesNotMatch(String(await tools["queryFeatures"]!.invoke({ layer: "schools", description: "high schools", where: "Category = 'HS'", statistics: [{ type: "count", as: "count" }] })), /fields/);
   // A layer not given whole is described first, and a search finding several fields alike says so.
   const described = Object.fromEntries(createMapSession(createFakeMap([schools]), { describeFirst: ["schools"] }).tools().map((tool) => [tool.name, tool]));
   assert.match(String(await described["describeLayer"]!.invoke({ layer: "schools", search: "high school" })), /2 fields are found equally well by "high school": Is_High_School, Is_Partner_High_School; each may count different features\./);

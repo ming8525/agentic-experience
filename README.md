@@ -253,6 +253,35 @@ Short baseline for Part 2 (12-15, gpt-6-sol, `develop` at `7454fdd` with the eva
 bare map, one repeat): 5 of 5 right. Medians per turn: 28.0k tokens in (26.6k cached) and 175 out; 3.3 s outside the
 model (2.1–7.8 s, the most where a turn set a filter or zoomed to a feature), 12.3 s in it, 15.4 s in all.
 
+After Part 2 (12-15, gpt-6-sol in all 68 turns, `feat/neighbouring-readings` at `b50833d`; both scripted routes, two
+repeats). Replies named a compared value's other values sharing a word, counted in the answer's scope (a), and other
+fields a query's description found as well (b); the block drew both as "Not counted". Nothing was asked again.
+
+| | Bare map | Built app |
+|---|---|---|
+| Core, 15 tasks × 2 | 30 right | 30 right |
+| Traps × 2, the words | 2 ambiguity stated, 2 reading named | 2 ambiguity stated, 2 reading named |
+| Traps × 2, what the user sees | 2 ambiguity stated, 2 reading named | 4 ambiguity stated |
+
+- Core as run was 56 right and 4 unclear, all four right: "Not marked with an arrest" (crime-inspect, app, twice) and "CA
+  has the most cities" (cities-ranking, once each route), which the grader now reads.
+- Thefts, all four: the ambiguity in the answer's own words, "8,608 crimes classified as THEFT. It lists 1,316 MOTOR
+  VEHICLE THEFT reports separately", the block under it `Not counted: Primary type is “MOTOR VEHICLE THEFT” (1,316)`.
+  High schools, all four: one reading named (179 by `Is_High_School` on the bare map, 176 by `Primary_Category` in the
+  app). The block named other fields under each, the app's with noise beside them (`School_ID`, `Is_Middle_School`).
+- Noise over the 60 core turns: (a) in 4, all schools-count, "Level 1" (196) beside "Level 1+", a rating level below
+  rather than another reading of it; (b) in 10: `Community area number` under the robbery ranking by area (4), apt;
+  `Is_GoCPS_High_School` under the high-school ranking, apt, beside `Students` and `College_Enrollment_Rate_School` (4);
+  `Is_High_School`, `Overall_Rating`, `School_Year` under one named school (2). (b) under a query is taken out on the
+  branch; a field search finding several fields tied still says so (not met in this run). Not run again since.
+- Against the short baseline, US Major Cities on the bare map: tokens per turn 27,968 in and 173 out (baseline 27,968
+  and 175); 3.8 s outside the model (3.3 s; by turn 1.3–6.3 s: lower in three tasks, higher in one, one each way in the last). Few cities turns
+  name other readings, so it cannot judge their grouped queries: in this run, turns that named them took 4.4 s outside
+  the model and the rest 5.9 s; the four theft turns 3.0–22.8 s (median 11.5 s) beside the same layer's count task's
+  6.3–18.3 s (6.8 s), where the field's values and the scoped count are read cold in each fresh conversation (inferred).
+  Over all turns: 43,479 in and 338 out on the bare map (after Part 1: 42,842 and 317), 49,499 and 361 in the app
+  (53,452 and 353). Model time, reported: a median of 20.7 s and 20.0 s a turn. Builds 77 s, 100 s and 65 s.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

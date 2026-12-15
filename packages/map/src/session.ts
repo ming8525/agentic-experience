@@ -411,12 +411,6 @@ function stringComparisons(where: string): Map<string, string[]> {
   return found;
 }
 
-/**
- * How well a query's description must find a field for it to be named as another field for what it asks: by more than
- * one of its words, one at least whole and another akin ("high schools", Is_High_School), not one alone.
- */
-const CONCEPT_WORDS = 1.5;
-
 /** Values a reply names at most for each compared field, as other readings of what it compared. */
 const NEIGHBOURS = 5;
 
@@ -1552,9 +1546,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
-    // Other readings of what it compared, in its own scope, and other fields for what it asks; never on an empty selection.
+    // Other readings of what it compared, in its own scope; never on an empty selection.
     const neighbours = none ? [] : await neighboursOf(layer, asked, where, spatial?.condition);
-    const others = none ? [] : otherFieldsOf(layer, description, asked, groups?.names ?? []);
     const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
       : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
@@ -1565,7 +1558,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(ownWords ? { where: ownWords } : {}),
       ...(groups ? { by: groups.words.join(", ") } : {}),
       ...(neighbours.length > 0 ? { notCounted: neighbours.map((each) => notCountedWords(each.field, each.values)) } : {}),
-      ...(others.length > 0 ? { otherFields: others.map(fieldLabel) } : {}),
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };
@@ -1620,7 +1612,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
-      ...neighboursText(layer, neighbours, others, "query"),
+      ...neighboursText(neighbours, "query"),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
       ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
@@ -1715,21 +1707,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return found;
   }
 
-  /**
-   * Other fields for what a query asks: those its description's words find best, tied at the top (`bestFields`), less
-   * the ones its condition or groups use; none when it uses no field, as a plain listing names nothing it chose, and none
-   * found by fewer than two of its words (`CONCEPT_WORDS`), as one is mostly what is counted ("cases" finding a case
-   * number), not a reading of it.
-   */
-  function otherFieldsOf(layer: LayerInfo, description: string, compared: string | undefined, grouped: readonly string[]): FieldInfo[] {
-    const used = layer.fields.filter((field) => grouped.includes(field.name)
-      || (compared !== undefined && new RegExp(`(?:^|[^\\w.])${escaped(field.name)}(?![\\w.])`, "i").test(compared)));
-    if (used.length === 0) return [];
-    return bestFields(layer, description, CONCEPT_WORDS).filter((field) => !used.includes(field)).slice(0, MAX_CHECKED_FIELDS);
-  }
-
-  /** What a reply says of other readings, `neighboursOf` and `otherFieldsOf`, which the user is shown under the answer. */
-  function neighboursText(layer: LayerInfo, neighbours: readonly Neighbours[], others: readonly FieldInfo[], what: "query" | "filter"): string[] {
+  /** What a reply says of other readings of what it compared (`neighboursOf`), which the user is shown under the answer. */
+  function neighboursText(neighbours: readonly Neighbours[], what: "query" | "filter"): string[] {
     const counted = what === "query" ? "counted" : "kept";
     return [
       ...neighbours.map(({ field, compared, values, scoped }) => {
@@ -1738,8 +1717,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           + `${quoteList(said.slice(0, Math.max(1, fitting(said, VALUES_CHARACTERS / 3))))}`
           + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}. The user is shown them under the answer.`;
       }),
-      ...(others.length > 0 ? [`Not used here: other fields of "${layer.title}" its description's words find as well or better: `
-        + `${quoteList(others.map((field) => field.name))}. The user is shown them under the answer.`] : []),
     ];
   }
 
@@ -1970,7 +1947,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
         + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : "")
         + keptText(kept, "filter").map((line) => ` ${line}`).join("")
-        + neighboursText(layer, neighbours, [], "filter").map((line) => ` ${line}`).join("")
+        + neighboursText(neighbours, "filter").map((line) => ` ${line}`).join("")
         + hiddenNote(layer).map((line) => ` ${line}`).join(""),
     };
   }

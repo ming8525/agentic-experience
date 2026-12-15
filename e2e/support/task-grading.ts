@@ -69,13 +69,21 @@ export function gradeShare(text: string, percent: number): Graded {
 }
 
 /** A name as an answer may write it: any of its forms, a whole word, case aside. */
-export interface Named { readonly name: string; readonly forms: readonly string[] }
+export interface Named {
+  readonly name: string;
+  readonly forms: readonly string[];
+  /** Forms matched only as written, case and all: a code that is also a word ("IN", "OR"). */
+  readonly codes?: readonly string[];
+}
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Where the answer first writes the name, or -1. */
 export function firstAt(text: string, named: Named): number {
-  const at = named.forms.map((form) => text.search(new RegExp(`(?<![\\w])${escape(form)}(?![\\w])`, "i"))).filter((index) => index >= 0);
+  const at = [
+    ...named.forms.map((form) => text.search(new RegExp(`(?<![\\w])${escape(form)}(?![\\w])`, "i"))),
+    ...(named.codes ?? []).map((code) => text.search(new RegExp(`(?<![\\w])${escape(code)}(?![\\w])`))),
+  ].filter((index) => index >= 0);
   return at.length > 0 ? Math.min(...at) : -1;
 }
 

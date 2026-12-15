@@ -136,7 +136,9 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      answer's own scope by one grouped query (no counts if it fails), and other fields tying the best search score
      for the query's description; the Host draws them as "Not counted". False positives on the core set are counted
      and sampled; if the field part alone is noisy it is left out and reported. Traps still silent are reported, with
-     no prompt rule added.
+     no prompt rule added. Run 12-15 (`README.md`): thefts stated in the answer's words 4 of 4, high schools 0 of 4 (a
+     reading named); core 60 of 60; tokens and time outside the model level with the short baseline. Other fields under
+     a query were noise in most of 10 core turns and are taken out (#176); a field search's tie stays.
 5. From the no-typing results: harder core tasks per map (a follow-up, a question across layers, a rate); the Host
    trying each surface's inputs at build time, as a record (no more builder rounds until it finds failures; a sample
    selection and Draw point only in the Host's trial session, never in the brief, the draft or what is saved); tasks

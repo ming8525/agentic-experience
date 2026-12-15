@@ -189,14 +189,10 @@ export function scoredFields(layer: LayerInfo, search: string): { readonly field
     .map(({ field, score }) => ({ field, score }));
 }
 
-/**
- * The fields a search finds best, all tied at the top score, when they hold at least `least` of its words: more than one
- * is more than one field for what it asks.
- */
-export function bestFields(layer: LayerInfo, search: string, least = 0): FieldInfo[] {
+/** The fields a search finds best, all tied at the top score: more than one is more than one field for what it asks. */
+export function bestFields(layer: LayerInfo, search: string): FieldInfo[] {
   const scored = scoredFields(layer, search);
-  const top = scored[0]?.score ?? 0;
-  return top < least ? [] : scored.filter((entry) => entry.score === top).map((entry) => entry.field);
+  return scored.filter((entry) => entry.score === scored[0]?.score).map((entry) => entry.field);
 }
 
 /** The words a layer's fields are named by, most frequent first: what a search that found nothing can try. */

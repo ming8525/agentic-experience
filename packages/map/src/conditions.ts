@@ -272,18 +272,14 @@ export function countedLine(result: MapResult, layer: LayerInfo): string {
 
 /**
  * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more; under each, what it
- * did not count that a question might have meant (`Counted.notCounted`, `Counted.otherFields`).
+ * did not count that a question might have meant (`Counted.notCounted`).
  */
 export function countedLines(results: readonly MapResult[], layers: readonly LayerInfo[]): string[] {
   const seen = new Set<string>();
   const groups = results.flatMap((result) => {
     const layer = layers.find((each) => each.id === result.layerId);
     if (!layer || !result.counted) return [];
-    const { notCounted = [], otherFields = [] } = result.counted;
-    const lines = [
-      countedLine(result, layer), ...notCounted.map((words) => `Not counted: ${words}`),
-      ...(otherFields.length > 0 ? [`Not counted: ${otherFields.join(", ")}, ${otherFields.length === 1 ? "a field" : "fields"} that may mean the same`] : []),
-    ];
+    const lines = [countedLine(result, layer), ...(result.counted.notCounted ?? []).map((words) => `Not counted: ${words}`)];
     const key = lines.join("\n");
     if (seen.has(key)) return [];
     seen.add(key);

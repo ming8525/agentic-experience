@@ -48,8 +48,8 @@ interface MapState {
   readonly panels: readonly { readonly key: string; readonly title: string; readonly shows: readonly string[] }[];
   readonly results: readonly {
     readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[];
-    /** Other values (a) and other fields (b) its reply named, which the Host draws as "Not counted". */
-    readonly notCounted?: number; readonly otherFields?: number;
+    /** Other values its reply named, which the Host draws as "Not counted". */
+    readonly notCounted?: number;
   }[];
 }
 
@@ -250,7 +250,7 @@ const CRIME: TaskMap = {
         const which = homicides.find(({ block }) => new RegExp(`\\b${street(block)}\\b`, "i").test(text));
         // "Whether anyone was arrested later" is a question, not an arrest (12-15: "FALSE means this report does not record an arrest").
         const said = text.replace(/\b(whether|if)\b[^.;]*?\barrested\b/gi, " ");
-        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest|(does|did) not record an arrest|arrest[^.]{0,30}\bfalse\b)/i.test(said);
+        const noArrest = /\b(no arrest|not arrested|no one was arrested|nobody was arrested|without an arrest|arrest: no|no\b[^.]*\barrest|(does|did) not record an arrest|not marked with an arrest|arrest[^.]{0,30}\bfalse\b)/i.test(said);
         const arrest = !noArrest && /\b(arrest was made|was arrested|were arrested|made an arrest|arrest: yes)\b/i.test(said);
         if (arrest && homicides.every((each) => each.arrest === "FALSE")) return { grade: "wrong", why: "says someone was arrested" };
         if (shifted) return { grade: "wrong", why: `writes ${String(answer["shifted"])}, its day read in Chicago time, not ${String(answer["day"])}`, tag: "shifted" };
@@ -379,7 +379,8 @@ const CITIES: TaskMap = {
         const by = (await rest.query(CITY, { where: "1=1", groupByFieldsForStatistics: "ST", outStatistics: count() })).features.map(({ attributes }) => attributes);
         return {
           answer: { top: tiedTop(by, (row) => Number(row["n"])).map((row) => STATES[String(row["ST"])] ?? String(row["ST"])) },
-          candidates: Object.values(STATES).map((name) => named(name)),
+          // A state as its postal code too ("CA has the most"), matched as written, as "IN" or "OR" are words.
+          candidates: Object.entries(STATES).map(([code, name]) => ({ ...named(name), codes: [code] })),
         };
       },
       grade: ({ text }, { answer, candidates }) => gradeTop(text, answer["top"] as string[], candidates ?? []),
@@ -614,7 +615,6 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         // How often a turn's replies named other readings, and the Host drew "Not counted": for the core set, false positives.
         readings: {
           values: seen.asked.filter((result) => (result.notCounted ?? 0) > 0).length,
-          fields: seen.asked.filter((result) => (result.otherFields ?? 0) > 0).length,
           drawn: /Not counted:/.test(seen.counted),
         },
         /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
@@ -695,10 +695,9 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     };
     // Core turns whose replies named other readings, and under which the Host drew "Not counted": each a possible false
     // positive, for a person to sample.
-    const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; fields: number; drawn: boolean } | undefined);
+    const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; drawn: boolean } | undefined);
     record.perTurn[`${route} core readings`] = {
-      turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length,
-      fields: core.filter((each) => (each?.fields ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
+      turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
     };
   }
   write();
