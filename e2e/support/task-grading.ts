@@ -28,17 +28,28 @@ export function numbersIn(text: string): Written[] {
   });
 }
 
+const UNITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+/** The whole numbers below a hundred an answer writes in words: "Nine cities", "twenty-one". "One" is a number here too. */
+export function wordNumbersIn(text: string): number[] {
+  const pattern = new RegExp(`\\b(?:(${TENS.join("|")})(?:[-\\s](${UNITS.slice(1, 10).join("|")}))?|(${UNITS.join("|")}))\\b`, "gi");
+  return [...text.matchAll(pattern)].map(([, tens, unit, alone]) => tens
+    ? 20 + 10 * TENS.indexOf(tens.toLowerCase()) + (unit ? UNITS.indexOf(unit.toLowerCase()) : 0)
+    : UNITS.indexOf(alone!.toLowerCase()));
+}
+
 /** Whether `written` is `value` as rounded to the decimals it was written with. */
 export function writes(written: Written, value: number): boolean {
   return Math.abs(written.value - value) <= 0.5 * 10 ** -written.decimals + 1e-9;
 }
 
 /**
- * A count: right when the answer writes it. One it writes instead that a known mistake gives (`{ shifted: 619 }`) is wrong,
- * tagged with the mistake's name.
+ * A count, in digits or words: right when the answer writes it. One it writes instead that a known mistake gives
+ * (`{ shifted: 619 }`) is wrong, tagged with the mistake's name.
  */
 export function gradeCount(text: string, count: number, mistakes: Readonly<Record<string, number>> = {}): Graded {
-  const written = numbersIn(text).filter((each) => !each.percent);
+  const written = [...numbersIn(text).filter((each) => !each.percent), ...wordNumbersIn(text).map((value) => ({ value, decimals: 0 }))];
   const says = (value: number) => written.some((each) => each.decimals === 0 && each.value === value);
   if (says(count)) return { grade: "right", why: `writes ${count}` };
   const mistake = Object.entries(mistakes).find(([, value]) => says(value));
