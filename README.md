@@ -285,6 +285,35 @@ fields a query's description found as well (b); the block drew both as "Not coun
   Over all turns: 43,479 in and 338 out on the bare map (after Part 1: 42,842 and 317), 49,499 and 361 in the app
   (53,452 and 353). Model time, reported: a median of 20.7 s and 20.0 s a turn. Builds 77 s, 100 s and 65 s.
 
+Traps again (12-15, gpt-6-sol in all 22 turns, `feat/neighbouring-readings` at `5d28b45`: (b) taken out, a value named
+only when it holds the compared one, the field's values read once a page, the scoped count sent alongside the query;
+`EVAL_TASKS=traps,crime-count,cities@chat`, two repeats, 20 minutes). Nothing was asked again.
+
+| | Bare map | Built app |
+|---|---|---|
+| Thefts × 2 | 2 ambiguity stated, in the words and as seen | 2 ambiguity stated, in the words and as seen |
+| High schools × 2 | 1 reading named, 1 silent; as seen, 2 reading named | 2 reading named, in the words and as seen |
+| Robberies in February 2020 × 2 | 2 right | 2 right |
+| US Major Cities, 5 tasks × 2 | 10 right | not asked |
+
+- Thefts: "8,608 crimes classified as THEFT. This excludes the separate MOTOR VEHICLE THEFT category", or with its 1,316;
+  the block under each `Not counted: Primary type is “MOTOR VEHICLE THEFT” (1,316)`. High schools: 179 by `Is_High_School`
+  on the bare map, 176 by `Primary_Category` in the app, the block naming only that reading; a known limit
+  (`docs/concepts/open-issues.zh.md`). No core turn named other readings or drew "Not counted" (0 of 12); schools-count,
+  where "Level 1" was named beside "Level 1+", was not asked.
+- Against the short baseline, US Major Cities on the bare map: tokens per turn 27,972 in and 164 out (27,968 and 175);
+  3.9 s outside the model (3.3 s, one repeat; by task lower in three, the count 1.6 s against 3.1 s, higher in two, the
+  inspection 8.0 s against 7.0 s and the change 3.9 s against 3.3 s). Model time, reported: 15.3 s a turn there; 16.8 s
+  on the bare map and 18.7 s in the app over all turns. Builds 95 s and 191 s.
+- Time outside the model, thefts beside the same layer's robbery count, both comparing a string value: 3.3 s and 2.8 s
+  (after Part 2: 11.5 s and 6.8 s). The eval opens each task in a fresh page, so this measures the values read and the
+  scoped count sent alongside the query, not the cache, which only a second conversation on one page uses (the
+  builder's Live runs and Design); some of the fall may be the day's services (inferred).
+- A panel watching the view that compares a string value with other readings sends two requests a refresh, its query
+  and the scoped count, where it sent one before Part 2 (counted on stubbed services, panning; the values are not read
+  again). The count moves with the view, so no cache removes it; accepted, to revisit if a service limits the rate or a
+  panel is slow to pan.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

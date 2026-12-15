@@ -691,7 +691,11 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
     for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
-  const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  // Of an even number, halfway between the middle two.
+  const median = (values: readonly number[]) => {
+    const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
+    return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
+  };
   // Per route, and per map on each route, which a narrowed run is compared on.
   for (const [route, map] of ROUTES.flatMap((route) => [[route, undefined] as const, ...maps.map((map) => [route, map.id] as const)])) {
     const turns = record.runs.filter((run) => run["route"] === route && (!map || run["map"] === map) && !run["retried"] && typeof run["ms"] === "number");
