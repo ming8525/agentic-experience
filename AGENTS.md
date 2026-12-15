@@ -68,6 +68,9 @@ Each names its check; `(no check yet)` marks one without.
   `{key, title, purpose, mode: "live", data: [{id, query}], ui, watch?, icon?}`, data empty only where the ui binds the
   map's layers, its ids its own, d1, d2… in order, never the session's r1, r2…; an app saved as `widgets`, with sidebars (`edges`),
   or with data numbered r1, r2…, is refused.
+- An app goes to another browser as a file of its definition alone (`appFile`), nothing of the browser that saved it, and
+  is imported only through `parseDefinition`, saved under a new id, never replacing an app (`tests/app-store.test.ts`,
+  `e2e/tests/conversation.spec.ts`).
 
 ### Surfaces
 

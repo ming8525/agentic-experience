@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
-import { createAppStore } from "@agentic-workspace/definition/app-store.js";
+import { appFile, createAppStore } from "@agentic-workspace/definition/app-store.js";
 
 const CHICAGO: MapAppDefinition = {
   title: "芝加哥案件查询",
@@ -34,7 +34,7 @@ function clock(...times: string[]) {
   return () => new Date(times[Math.min(index++, times.length - 1)]!);
 }
 
-test("a saved app is the definition, an id, a format version and when it was saved, replaced under its id, listed newest first", () => {
+test("a saved app is the definition, an id, a format version and when it was saved, replaced under its id, listed newest first; it goes to another browser as a file of its definition alone, saved there under a new id", () => {
   const storage = memoryStorage();
   const store = createAppStore(storage, { now: clock("2026-11-06T10:20:00Z"), newId: () => "a7f3c2" });
   const app = store.save(CHICAGO);
@@ -58,6 +58,23 @@ test("a saved app is the definition, an id, a format version and when it was sav
   ]);
   later.remove("a7f3c2");
   assert.deepEqual(later.list().map((entry) => entry.id), ["b8e4d1"]);
+
+  // A file holds the definition alone, nothing of this browser's record; imported, it is a new app, never a replacement.
+  const file = appFile(app);
+  assert.equal(file.name, "芝加哥案件查询.app.json");
+  assert.deepEqual(JSON.parse(file.text), CHICAGO);
+  const elsewhere = createAppStore(memoryStorage(), { newId: () => "c9d0e1" });
+  elsewhere.save(CHICAGO, "a7f3c2");
+  const imported = elsewhere.importFile(file.text);
+  assert.deepEqual([imported.id, imported.definition], ["c9d0e1", CHICAGO]);
+  assert.deepEqual(elsewhere.list().map((entry) => entry.id).sort(), ["a7f3c2", "c9d0e1"]);
+  // Read only through parseDefinition: what is not a definition is refused, with why, and nothing is saved.
+  const refused = (text: string, reason: RegExp) =>
+    assert.throws(() => elsewhere.importFile(text), (error: unknown) => error instanceof AppDefinitionError && reason.test(error.message));
+  refused("{\"map\":", /not valid JSON/);
+  refused(JSON.stringify({ id: "a7f3c2", version: 1, savedAt: "2026-11-06T10:20:00Z", definition: CHICAGO }), /map is missing/);
+  refused(JSON.stringify({ ...CHICAGO, widgets: [] }), /widgets is not read/);
+  assert.equal(elsewhere.list().length, 2);
 });
 
 test("a definition that would have to be guessed about is refused before it is saved, and what is saved is normalised", () => {

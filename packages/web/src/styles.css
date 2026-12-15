@@ -538,6 +538,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .apps-list li { display: grid; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .apps-list .subtle { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps-actions { display: flex; gap: 12px; font-size: 12px; }
+.apps-commands { display: flex; align-items: center; gap: 16px; }
 .builder { display: flex; flex-direction: column; height: 100vh; overflow: clip; }
 .builder-title { flex: 0 1 280px; min-width: 120px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); }
 .builder-title:hover, .builder-title:focus { border-color: var(--line); background: var(--paper); outline: none; }

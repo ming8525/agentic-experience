@@ -143,7 +143,8 @@ that are in no result of the session nor in the question, and what the checks re
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for
 the route with no typing, which a person drives, with a sheet in the record to fill in (`noTyping`): per
 app, what it first seemed to be for and whether its opening helped; per task, the result, the surface and clicks, the
-value read beside the expected one, whether the chat was needed and what would have been typed, and what confused. `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds the three apps and holds.
+value read beside the expected one, whether the chat was needed and what would have been typed, and what confused. `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds the three apps and holds. Each app built is also written beside the
+record as a file (`<record>-<map>.app.json`), which **Import app…** on the Apps page saves as a new app in any browser.
 
 ## Model connection
 
