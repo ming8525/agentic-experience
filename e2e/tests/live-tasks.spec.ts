@@ -22,8 +22,12 @@
  * out of the score and tried once more as the run ends, a build then with its tasks. The record and the tally say how
  * many were.
  *
- * The third route, the built app with no typing, is a person's: each app's definition is kept in the record, and with
- * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved.
+ * The third route, the built app with no typing, is a person's: each app's definition is kept in the record, and its file
+ * beside it (`<record>-<map>.app.json`), which the Apps page imports as a new app; with
+ * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved, and the record holds a sheet per app for the
+ * person (`noTyping`): what they first took the app to be for and whether its opening helped, and each of the map's
+ * tasks, to fill in as they try it with no typing. `EVAL_ROUTES=app EVAL_REPEATS=0
+ * EVAL_HOLD=1` only builds and holds.
  *
  * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
  * `EVAL_TASKS`: task ids, `traps`, `core-2` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
@@ -32,7 +36,7 @@
 
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -744,7 +748,13 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     try {
       const built = await buildApp(page, { map: map.item, ask: map.build }, progress);
       const saved = await save(page);
-      record.apps.push({ map: map.id, ask: map.build, ...(retry ? { retry } : {}), address: saved.address, written: built.written, ms: built.ms, definition: saved.definition });
+      // Its file beside the record, as the Apps page exports it: imported, it outlives this browser.
+      const appFile = file.replace(/\.json$/, `-${map.id}${retry ? "-retry" : ""}.app.json`);
+      mkdirSync(OUT, { recursive: true });
+      writeFileSync(appFile, `${JSON.stringify((saved.definition as { definition: unknown }).definition, null, 2)}\n`);
+      record.apps.push({
+        map: map.id, ask: map.build, ...(retry ? { retry } : {}), address: saved.address, file: basename(appFile), written: built.written, ms: built.ms, definition: saved.definition,
+      });
       write();
       return saved.address;
     } catch (error) {
@@ -915,7 +925,24 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   console.table(record.tally);
   console.table(record.perTurn);
   if (process.env["EVAL_HOLD"] === "1") {
-    console.log(`[tasks] the apps saved, for the route with no typing: ${record.apps.map(({ address }) => address).filter(Boolean).join(", ")}`);
+    // For the person, per app: what they first took it to be for, before any task, and whether its opening helped; per
+    // task: done, done with difficulty or not possible; how (the surface, about how many clicks); what they read the answer
+    // from, beside the expected one; whether they would have needed the chat, and what they would have typed; and what
+    // confused them (something read as current that was not, a label, a panel not found).
+    const noTyping = record.apps.filter(({ address }) => address).map(({ map: id, address, definition }) => ({
+      map: id, address,
+      // The record holds the app as stored: its definition is one level in.
+      surfaces: ((definition as { definition?: { surfaces?: { title: string }[] } } | null)?.definition?.surfaces ?? []).map(({ title }) => title),
+      firstUnderstood: null, openingHelped: null,
+      tasks: (maps.find((map) => map.id === id)?.tasks ?? []).map((task) => ({
+        task: task.id, ask: task.ask, ...(task.trap ? { trap: true } : {}), expected: truths.get(id as TaskMap["id"])?.get(task.id)?.answer ?? null,
+        result: null as "done" | "done with difficulty" | "not possible" | null,
+        how: { surface: null, clicks: null }, read: { value: null, differs: null }, chat: { needed: null, wouldType: null }, confusion: null,
+      })),
+    }));
+    Object.assign(record, { noTyping });
+    write();
+    console.log(`[tasks] the apps saved, for the route with no typing: ${record.apps.map(({ address }) => address).filter(Boolean).join(", ")}; its sheet is in ${file}`);
     await page.pause();
   }
 });

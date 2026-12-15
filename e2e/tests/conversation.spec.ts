@@ -5,6 +5,7 @@
  * back — and what the page drew.
  */
 
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 import { ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
@@ -1049,7 +1050,7 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
-test("a saved app opens with what its map holds and its starters, before any model call; a starter asks itself", async ({ page }) => {
+test("a saved app, exported as a file of its definition and imported as a new app, opens with what its map holds and its starters, before any model call; a starter asks itself; a file that is no definition is refused, saying why", async ({ page }) => {
   const stubs = await stub(page, { model: [{ say: "Theft is the most common." }] });
   await seedCredential(page);
   const app = {
@@ -1059,7 +1060,25 @@ test("a saved app opens with what its map holds and its starters, before any mod
     definition: { map: { portal: PORTAL, itemId: ITEM_ID }, intent: "Help residents follow cases.", starters: ["Which type of case is most common?", "Where were the robberies?"] },
   };
   await page.addInitScript((stored) => localStorage.setItem(`agentic-workspace/app/${stored.id}`, JSON.stringify(stored)), app);
-  await page.goto(`/?app=${app.id}`);
+  await page.goto("/");
+  const apps = page.locator(".apps-list > li");
+  const downloaded = page.waitForEvent("download");
+  await apps.getByRole("button", { name: "Export" }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe("opening.app.json");
+  const text = readFileSync((await file.path())!, "utf8");
+  expect(JSON.parse(text), "the definition alone, nothing of this browser's record").toEqual(app.definition);
+
+  const picker = page.locator('input[type="file"]');
+  await picker.setInputFiles({ name: "record.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(app)) });
+  await expect(page.getByRole("alert")).toHaveText("record.json was not imported: map is missing.");
+  await expect(apps).toHaveCount(1);
+  await picker.setInputFiles({ name: "opening.app.json", mimeType: "application/json", buffer: Buffer.from(text) });
+  await expect(page.getByRole("status")).toHaveText(`Imported “${ITEM_ID}” as a new app.`);
+  await expect(apps).toHaveCount(2);
+  const opened = (await apps.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")))).find((href) => !href?.endsWith(`?app=${app.id}`));
+  expect(opened, "under a new id").toMatch(/\?app=[0-9a-f]{12}$/);
+  await page.goto(opened!);
 
   const opening = page.locator('[data-surface="turn-0"]');
   await expect(opening.getByText(/^This map has one layer: /)).toBeVisible();
