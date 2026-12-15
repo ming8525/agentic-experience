@@ -8,6 +8,7 @@
  * and that every answer keeps its own surface.
  */
 
+import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -99,6 +100,12 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   });
   return { map, session, model, runner, surfaces, ingested, built };
 }
+
+/** The lines of what an answer counted that say what it kept from earlier (`keptLine`); undefined when it kept nothing. */
+const keptOf = (entry: ChatEntry<unknown> | undefined) => {
+  const kept = entry?.kind === "assistant" ? entry.conditions?.lines.filter((line) => line.startsWith("Kept from")) ?? [] : [];
+  return kept.length > 0 ? kept : undefined;
+};
 
 const entryKinds = (runner: ReturnType<typeof setup>["runner"]) => runner.getState().entries.map((entry) => entry.kind);
 
@@ -399,7 +406,7 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
   assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
 });
 
-test("an answer that keeps an earlier question's condition, by a query or a filter, has it drawn under it by the Host; one whose surface binds only a fresh result does not", async () => {
+test("under every answer the Host draws what its queries counted, in its own words: what a surface binds, or a text answer's every query; and what it keeps of an earlier question's condition, by a query or a filter, which one binding only a fresh result does not", async () => {
   const { runner, map } = setup([
     ROBBERIES, { says: "2 起。" },
     { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的盗窃", where: "Primary_Ty = 'THEFT' AND Year = 2015" } }, { says: "没有。" },
@@ -414,9 +421,12 @@ test("an answer that keeps an earlier question's condition, by a query or a filt
   await runner.ask("列出案件");
   await runner.ask("那殴打呢");
   const answers = runner.getState().entries.filter((entry) => entry.kind === "assistant");
-  assert.deepEqual(answers.map((entry) => entry.kind === "assistant" ? entry.caveats : null), [
-    undefined, ["Kept from an earlier question: “2015 年的抢劫案” (Year = 2015)"], undefined,
-    ["Kept from an earlier question: “2015 年的案件” (Year = 2015)"],
+  // Field names where the layer gives no label, values quoted; never the model's descriptions.
+  assert.deepEqual(answers.map((entry) => entry.kind === "assistant" ? entry.conditions : null), [
+    { heading: "Asked this turn", lines: ["“ChicagoCr”: Year is 2015 and Primary_Ty is “ROBBERY”"] },
+    { heading: "Asked this turn", lines: ["“ChicagoCr”: Primary_Ty is “THEFT” and Year is 2015", "Kept from an earlier question: “ChicagoCr” where Year is 2015"] },
+    { heading: "Counted", lines: ["“ChicagoCr”: every feature"] },
+    { heading: "Asked this turn", lines: ["Kept from an earlier question: “ChicagoCr” where Year is 2015"] },
   ]);
 });
 
@@ -560,7 +570,9 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
-  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2015');
+  // What it counted is drawn under it in the Host's words: the filter it ran inside, as it was asked this time.
+  assert.equal(workspace.getState().panels[0]!.note, undefined);
+  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2015"]);
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
   const calls = model.calls;
@@ -572,8 +584,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "哪个最多？", "THEFT"]);
   assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
-  // The note says the filter in words where it was described, as a filter set before any was is said by its where clause.
-  assert.deepEqual({ shows: now!.shows, note: now!.note }, { shows: ["r3"], note: 'Map filter on "ChicagoCr": 2016 年的案件' });
+  // In the Host's words, never the description the click carried.
+  assert.deepEqual({ shows: now!.shows, counted: now!.counted }, { shows: ["r3"], counted: ["“ChicagoCr”: inside the map's filter: Year is 2016"] });
 
   // Its buttons act on what it shows now, the whole result's as the row's: the features of r3, under the new filter.
   for (const [id, dataPath] of [["all", undefined], ["pick", panel!.nodes().find((node) => node.componentId === "pick")!["dataPath"] as string]] as const) {
@@ -604,11 +616,11 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2017" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(shown(), [["types", ["r4"]]]);
-  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": Year = 2017', "a click's where clause, undescribed");
-  // A filter set by a row is said by its result and the row's values.
+  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2017"]);
+  // A filter set by a row is said by what the row stands for.
   await runner.click("setLayerFilter", { ref: "r4/1" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(workspace.getState().panels[0]!.note, 'Map filter on "ChicagoCr": 各类型案件数: BATTERY');
+  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2017 and Primary_Ty is “BATTERY”"]);
 });
 
 test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was; a panel never asked again may state what it saw, but a change keeping those words for other results may not", async () => {
@@ -647,7 +659,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the surface makes: bind r1/);
   const changed = runner.getState().entries.at(-1)!;
   assert.ok(changed.kind === "assistant");
-  assert.deepEqual(changed.caveats, ["Kept from an earlier question: “2015 年各类型案件数” (Year = 2015)"], "what the changed query keeps is drawn under it");
+  assert.deepEqual(keptOf(changed), ["Kept from an earlier question: “ChicagoCr” where Year is 2015"], "what the changed query keeps is drawn under it");
   // Only the data changed: the same panel view, given the new answer's results; the chat holds both answers apart.
   const [now] = workspace.getState().panels;
   assert.deepEqual({ from: now!.from, title: now!.title, shows: now!.shows, same: now!.view === view }, { from: "turn-2", title: "有逮捕的各类型案件", shows: ["r3"], same: true });
@@ -706,10 +718,7 @@ test("what an answer keeps is only an earlier question's, named as that question
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 3 }]];
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(room.getState().panels.map(({ key, shows }) => ({ key, shows })), [{ key: "types", shows: ["r1"] }, { key: "arrests", shows: ["r2", "r3"] }]);
-  const caveats = () => {
-    const last = runner.getState().entries.at(-1)!;
-    return last.kind === "assistant" ? last.caveats : null;
-  };
+  const caveats = () => keptOf(runner.getState().entries.at(-1));
 
   // The condition is this turn's, though a surface's opening query had it: that was no question.
   await runner.ask("只看有逮捕的");
@@ -719,12 +728,12 @@ test("what an answer keeps is only an earlier question's, named as that question
   assert.deepEqual(caveats(), undefined);
   // What the panel still shows was asked a turn ago, and is named as that question; so is what a change keeps of it.
   await runner.ask("换个样子");
-  assert.deepEqual(caveats(), ["Kept from an earlier question: “有逮捕的各类型案件数”"]);
+  assert.deepEqual(caveats(), ["Kept from an earlier question: “ChicagoCr” where Arrest is “true”"]);
   await runner.ask("只看 2015 年");
-  assert.deepEqual(caveats(), ["Kept from an earlier question: “有逮捕的各类型案件数” (Arrest = 'true')"]);
+  assert.deepEqual(caveats(), ["Kept from an earlier question: “ChicagoCr” where Arrest is “true”"]);
   // Named by handle, what the app showed is still kept: said as the app's, not as a question.
   await runner.ask("那些有逮捕的里有多少");
-  assert.deepEqual(caveats(), ["Kept from what the app showed: “有逮捕的案件数”"]);
+  assert.deepEqual(caveats(), ["Kept from what the app showed: “ChicagoCr” where Arrest is “true”"]);
 });
 
 test("a table panel placed to refresh on the view asks again when the view comes to rest, one query at a time; it marks the rows selected, whether by its query, a row or the map, and a table whose selected the model wrote is refused", async () => {
@@ -1472,7 +1481,10 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   const reopened = room.getState().panels.find((each) => each.key === "robberies")!;
   assert.deepEqual({ from: reopened.from, title: reopened.title, shows: reopened.shows }, { from: "turn-6", title: "第一类", shows: ["r6"] });
   assert.match(session.results.get("r6")!.description, /第一类的案件/);
-  assert.equal(reopened.note, "Kept from “各类型的案件数”: ROBBERY");
+  // Under it, what it counts, the row's condition with it, and whose that row is, by its group as it is now.
+  assert.deepEqual({ note: reopened.note, counted: reopened.counted }, {
+    note: undefined, counted: ["“ChicagoCr”: Primary_Ty is “ROBBERY”", "Kept from what the app showed: “ChicagoCr” where Primary_Ty is “ROBBERY”"],
+  });
   assert.match(describeLayout(room.getState().layout), /^row\("robberies" \d+%, map/);
   assert.equal(runner.placedAs("turn-6")?.key, "robberies");
 

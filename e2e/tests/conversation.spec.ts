@@ -438,9 +438,10 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   expect(left.width / (left.width + beside.width)).toBeCloseTo(0.3, 1);
   // Its one chart fills the panel: as wide as the panel's content, and as tall as the panel has room for.
   const chart = panel.locator(".a2ui-vega-chart svg").first();
+  // Under it, what it counted, which the Host draws.
   const fills = async () => {
-    const [box, room] = [(await chart.boundingBox())!, (await panel.boundingBox())!];
-    return { width: box.width / (room.width - 32), bottom: room.y + room.height - (box.y + box.height) };
+    const [box, room, counted] = [(await chart.boundingBox())!, (await panel.boundingBox())!, (await panel.locator(".answer-conditions").boundingBox())!];
+    return { width: box.width / (room.width - 32), bottom: room.y + room.height - (box.y + box.height) - counted.height };
   };
   await expect.poll(async () => (await fills()).width).toBeGreaterThan(0.95);
   await expect.poll(async () => (await fills()).bottom).toBeLessThan(40);
@@ -511,7 +512,7 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
 
-test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which; the chat's answer keeps what it showed", async ({ page }) => {
+test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which, and what it counted is drawn under it and under the chat's answer; the chat's answer keeps what it showed", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
@@ -544,14 +545,18 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await page.setViewportSize({ width: 1100, height: 900 });
   await expect.poll(async () => (await drawn()).width).toBeLessThan(wide - 10);
   expect(Math.round((await drawn()).height)).toBe(180);
-  // No filter, nothing to say; and a bound filter is empty rather than the Host's words.
+  // No filter, nothing to say; and a bound filter is empty rather than the Host's words. Under the chart, and under the
+  // chat's answer, what it counted, in the Host's words.
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
+  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature\s*$/);
+  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature\s*$/);
 
   await ask(page, "Only 2015.");
   await expect(page.getByText("The chart shows 2015 now.")).toBeVisible();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(1);
-  await expect(panel.locator(".workspace-note")).toHaveText(`Map filter on "ChicagoCr": Year = 2015`);
+  await expect(panel.locator(".workspace-note")).toHaveCount(0);
+  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: inside the map's filter: Year is 2015\s*$/);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(4);
 });
@@ -1365,7 +1370,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over).toHaveAccessibleName("Types on the map");
   await expect(over.locator('.workspace-panel[data-panel="legend-types"]')).toContainText("BATTERY");
   const box = (await over.boundingBox())!;
-  expect(box.height, "as tall as what it holds: a title and two rows, the long one wrapped").toBeLessThan(220);
+  const counted = (await over.locator(".answer-conditions").boundingBox())!.height;
+  expect(box.height - counted, "as tall as what it holds: a title and two rows, the long one wrapped, and what it counted").toBeLessThan(220);
   expect(box.x >= before.x && box.x + box.width <= before.x + before.width + 1 && box.y + box.height <= before.y + before.height + 1, "it opens over the map").toBe(true);
   expect(await map.boundingBox(), "the map keeps its size").toEqual(before);
   await page.screenshot({ path: testInfo.outputPath("controller-1440x900.png") });

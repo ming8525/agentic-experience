@@ -193,8 +193,9 @@ definition when the slot drew a saved surface (`Panel.saved`), else from the sur
 whose data are asked again in order by the kernel (`openSurface`), the results a row of them names included. With no model, the chat's note of an
 answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen`), at once, like Run, while a turn runs or not; a turn that then
 places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
-a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. A panel whose queries keep a result's
-condition by handle says so in its note, a row by its group as it is now (`keptByHandle`).
+a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every answer and panel the Host
+draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`): a panel's as it was asked this time,
+with what its queries keep of a result by handle, a row by what it stands for now (`keptByHandle`).
 A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
 the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
 where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The

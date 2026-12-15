@@ -42,6 +42,7 @@ import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
 import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
+import { handleWords } from "@agentic-workspace/map/conditions.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
@@ -354,15 +355,13 @@ export function capturePanel(
 
 /**
  * The earlier results the queries behind `shows` keep a condition of by handle, as a base or a spatial source, in the
- * Host's words: each by its description and, for a row, the group it is now.
+ * Host's words: whose, the app's or an earlier answer's, and what it stands for now, a row by its group as it is now.
  */
 export function keptByHandle(shows: readonly string[], session: MapSession): string[] {
   const kept = shows.flatMap((id) => handlesOf(session.askedOf(id) ?? {})).flatMap((handle) => {
-    const named = parseHandle(handle);
-    const result = named && session.results.get(named.id);
-    if (!result) return [];
-    const label = named.row !== undefined ? result.rowConditions?.[named.row - 1]?.label : undefined;
-    return [`“${result.description}”${label ? `: ${label}` : ""}`];
+    const result = session.results.get(resultOf(handle));
+    const words = handleWords(handle, session.results, session.port.layers);
+    return result && words ? [`Kept from ${result.opened ? "what the app showed" : "an earlier answer"}: ${words}`] : [];
   });
   return [...new Set(kept)];
 }

@@ -26,9 +26,10 @@
  */
 
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
-import { askedText, createTranscript, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, createTranscript, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type Conditions, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { TYPED } from "@agentic-workspace/map/results.js";
+import { countedLines, keptLine } from "@agentic-workspace/map/conditions.js";
+import { TYPED, type MapResult } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
@@ -258,10 +259,14 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         actions: [...new Set(eventNames(components))],
       } : undefined;
       if (example && startsFrom) starts.set(example, startsFrom);
-      // A follow-up may mean an earlier question's condition or not; either way the user sees that it was kept.
-      const caveats = outcome.kept.map((entry) => `${entry.opened ? "Kept from what the app showed" : "Kept from an earlier question"}: “${entry.description}”${entry.where ? ` (${entry.where})` : ""}`);
+      // What the answer counted, in the Host's words: what its surface binds, or every query of a text answer's turn, some
+      // only looked at on the way; and, whether a follow-up meant it or not, what it kept from an earlier question.
+      const counted: readonly MapResult[] = outcome.surface.length > 0
+        ? boundResults(outcome.surface).flatMap((id) => session.results.get(id) ?? []) : outcome.results;
+      const lines = [...countedLines(counted, session.port.layers), ...outcome.kept.map((entry) => keptLine(entry, session.results, session.port.layers))];
+      const conditions: Conditions | undefined = lines.length > 0 ? { heading: outcome.surface.length > 0 ? "Counted" : "Asked this turn", lines } : undefined;
       append({
-        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(caveats.length > 0 ? { caveats } : {}),
+        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(conditions ? { conditions } : {}),
         ...(surface ? { surface: { ...surface, dialogueText: drewText(boundResults(outcome.surface), placed?.key, opened?.key) } } : {}),
       });
       // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.

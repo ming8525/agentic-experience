@@ -106,7 +106,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   answer never changes, and one the chat draws anyway (a saved surface opened with no workspace, as headless) has no
   box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
   `e2e/tests/conversation.spec.ts`).
-- Host-drawn surfaces (opening, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
+- Host-drawn surfaces (opening, what an answer counted, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
   put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
   `tests/builder-agent.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
@@ -140,7 +140,13 @@ Checked by `tests/map-turns.test.ts` unless named.
   a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a row or features result named by handle or id, which keeps the filter and place it
   was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
   the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`). A panel whose queries keep a condition
-  by handle says so in its note: whose, and a row's group as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
+  by handle says so under it, in what it counted: whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
+- Under every answer and panel the Host draws what its queries counted, in its own words and never a model's: each
+  result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
+  inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
+  binds; under a text answer, "Asked this turn", its turn's every query. A panel's is what it was asked with this time. Fixed
+  Express (`runtime/src/ui/conditions.ts`), outside what an answer copies or quotes, and no model is told it
+  (`tests/map-turns.test.ts`, `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 

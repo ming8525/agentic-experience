@@ -37,11 +37,12 @@ import { componentsOf, withoutLeadingRule, withoutTitle } from "@agentic-workspa
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
-import { DISTANCE, DRAWN, inputPath, layersPath, NO_FILTER, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
+import { DISTANCE, DRAWN, inputPath, layersPath, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { countedLines } from "@agentic-workspace/map/conditions.js";
 import { DRAW_TOOLS, runApi } from "@agentic-workspace/a2ui/inputs.js";
 import { withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
@@ -116,18 +117,6 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   const { session, workspace, answers, pressable = true } = options;
   const layerOf = (result: string) => session.results.get(result)?.layerId;
 
-  /**
-   * What the Host says on a panel asked again on filters: the filter its results are under, per layer, in words where the
-   * model described it or a result or row set it, else its where clause; nothing while there is none.
-   */
-  function filterNote(shows: readonly string[]): string {
-    const results = shows.flatMap((id) => session.results.get(id) ?? []).filter((result) => result.layerFilter !== undefined && result.layerFilter !== NO_FILTER);
-    return [...new Map(results.map((result) => [result.layerId, result])).values()].map((result) => {
-      const title = session.port.layers.find((layer) => layer.id === result.layerId)?.title ?? result.layerId;
-      return `Map filter on "${title}": ${result.layerFilterWords ?? result.layerFilter}`;
-    }).join(" · ");
-  }
-
   /** What the Host says on a panel with inputs: the group its results were asked within, in its values; nothing until one is chosen. */
   function chosenNote(shows: readonly string[]): string {
     const inputs = shows.flatMap((id) => session.results.get(id)?.chosen ?? []);
@@ -160,21 +149,22 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
-   * What the Host says on a panel whose queries keep an earlier result's condition by handle, as a base or a spatial source:
-   * whose, and, for a row, which group it is now. Asked again, or opened again, the panel shows within it as it stands.
+   * What a panel's results counted, in the Host's words, as they were asked this time: each result's condition, its place
+   * and the map's filter it ran inside, then what its queries keep of an earlier result by handle, a row by its group as
+   * it is now. Asked again, or opened again, the panel shows within it as it stands.
    */
-  function keptNote(shows: readonly string[]): string {
-    return keptByHandle(shows, session).map((kept) => `Kept from ${kept}`).join(" · ");
+  function countedOf(shows: readonly string[]): Pick<Panel<S>, "counted"> {
+    const lines = [...countedLines(shows.flatMap((id) => session.results.get(id) ?? []), session.port.layers), ...keptByHandle(shows, session)];
+    return lines.length > 0 ? { counted: lines } : {};
   }
 
   /**
-   * What the Host says on a panel showing `shows`: the filter they are under, when it watches the map, what was chosen,
-   * drawn and typed, the conditions kept by handle, and, when it has Run, what has changed since that it would take.
+   * What the Host says on a panel showing `shows`: what was chosen, drawn and typed, and, when it has Run, what has changed
+   * since that it would take. What they counted is said apart (`countedOf`).
    */
   function noteOf(watching: boolean, runs: boolean, shows: readonly string[], more: readonly string[] = []): string {
     return [
-      watching ? filterNote(shows) : "", chosenNote(shows), drawnNote(shows), typedNote(shows), keptNote(shows),
-      runs && pressable && !watching ? sinceNote(shows) : "", ...more,
+      chosenNote(shows), drawnNote(shows), typedNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more,
     ].filter(Boolean).join(" · ");
   }
 
@@ -273,7 +263,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const after = workspace.getState().panels.find((each) => each.key === key);
     if (after?.view !== panel.view || after.from !== panel.from) return;
     putResults(panel, stale.filter((index) => shows[index] !== panel.shows[index]).map((index) => [index, shows[index]!]));
-    workspace.refreshed(key, { shows, note: noteOf(watching, runsIn(panel.from), shows, failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : []) });
+    workspace.refreshed(key, { shows, note: noteOf(watching, runsIn(panel.from), shows, failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : []), ...countedOf(shows) });
     markSelection(key);
   }
 
@@ -327,10 +317,10 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     putDrawn(panel, held ? capitalized(shapeWords(held)) : "");
   }
 
-  /** What the Host says on a panel showing `shows` of `surface`: the filter they are under, when it watches the map, and what was chosen. */
-  function noted(surface: Surface, runs: boolean, shows: readonly string[]): Pick<Panel<S>, "note"> {
+  /** What the Host says on a panel showing `shows` of `surface`: what was chosen, drawn or typed, and what they counted. */
+  function noted(surface: Surface, runs: boolean, shows: readonly string[]): Pick<Panel<S>, "note" | "counted"> {
     const note = noteOf(watchingOf({ surface, shows }, layerOf) !== undefined, runs, shows);
-    return note ? { note } : {};
+    return { ...note ? { note } : {}, ...countedOf(shows) };
   }
 
   /** Whether the answer `from` has a Run, which asks again what took the view or the selection as they are at the press. */
@@ -360,7 +350,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     if (!pressable || !panel?.surface || !runsIn(panel.from)) return;
     const { note } = noted(panel.surface, true, panel.shows);
-    if ((note ?? "") !== (panel.note ?? "")) workspace!.refreshed(key, { shows: panel.shows, note });
+    if ((note ?? "") !== (panel.note ?? "")) workspace!.refreshed(key, { shows: panel.shows, note, ...countedOf(panel.shows) });
   }
 
   let drawnCount = 0;
@@ -398,7 +388,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const panel = answer && workspace?.getState().panels.find((each) => each.key === answer.key);
     const shows = answer && showsOf(answer);
     if (!answer || !shows || !panel || panel.from !== dataOf || panel.boundAt.length !== shows.length) return undefined;
-    const { note: _note, saved: _saved, ...kept } = panel;
+    const { note: _note, counted: _counted, saved: _saved, ...kept } = panel;
     const next: Panel<S> = {
       ...kept, from: surfaceId, title: answer.title, surface: answer.surface, shows, ...(answer.saved ? { saved: answer.saved } : {}),
       ...noted(answer.surface, runsIn(surfaceId), shows),

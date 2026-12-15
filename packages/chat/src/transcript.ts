@@ -40,12 +40,21 @@ export interface AnswerExample extends AnswerQuote {
   readonly actions: readonly string[];
 }
 
+/** What an answer's queries counted, as the Host words it (`ChatEntry`'s `conditions`). */
+export interface Conditions {
+  readonly heading: "Counted" | "Asked this turn";
+  readonly lines: readonly string[];
+}
+
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote }
   | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample;
-    /** Lines the Host draws under the answer, which the model cannot leave out. Not carried to the next turn. */
-    readonly caveats?: readonly string[];
+    /**
+     * What the answer's queries counted, which the Host draws under it in its own words and the model cannot leave out:
+     * "Counted" for the results its surface binds, "Asked this turn" for a text answer. Not carried to the next turn.
+     */
+    readonly conditions?: Conditions;
     readonly surface?: {
     readonly id: string; readonly view: S;
     /** Visible surface content needed in the dialogue, without repeating it below the surface. */

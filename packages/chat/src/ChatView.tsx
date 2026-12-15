@@ -13,13 +13,14 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { AnswerToolbar } from "./AnswerToolbar.js";
-import type { ChatActivity, ChatEntry, ChatSource } from "./transcript.js";
+import type { ChatActivity, ChatEntry, ChatSource, Conditions } from "./transcript.js";
 
 type Answer<S> = Extract<ChatEntry<S>, { kind: "assistant" }>;
 type Surface<S> = NonNullable<Answer<S>["surface"]>;
 
 /** `renderElsewhere` for this conversation's entries; an earlier conversation's workspace is gone, so it gets none. */
 const ElsewhereRenderer = createContext<((surface: Surface<unknown>) => ReactNode) | undefined>(undefined);
+const ConditionsRenderer = createContext<ChatViewProps<unknown>["renderConditions"]>(undefined);
 
 export interface ChatViewProps<S> {
   readonly source: ChatSource<S>;
@@ -36,6 +37,8 @@ export interface ChatViewProps<S> {
    * one drawn here. It is said once and stands, wherever the surface goes after.
    */
   readonly renderElsewhere?: (surface: Surface<S>) => ReactNode;
+  /** Draws what an answer's queries counted under it (`ChatEntry`'s `conditions`), by its entry's surface id or index. */
+  readonly renderConditions?: (conditions: Conditions, key: string) => ReactNode;
   /** Controls beside the composer, such as which model answers. */
   readonly composerTools?: ReactNode;
   readonly composerContext?: ReactNode;
@@ -153,6 +156,8 @@ function SurfaceFrame({ id, children, action, foldable = true }: { readonly id: 
 function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Exclude<ChatEntry<S>, Step>; readonly renderSurface?: ChatViewProps<S>["renderSurface"]; readonly answerAction?: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const renderElsewhere = useContext(ElsewhereRenderer);
+  const renderConditions = useContext(ConditionsRenderer);
+  const key = useId();
   switch (entry.kind) {
     case "user":
       return <li className="chat-user">{entry.replyTo && <small className="chat-reply-source">Replying to: {entry.replyTo.question}</small>}{entry.text}</li>;
@@ -167,10 +172,11 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
       const body = <>
         {drawn && renderSurface?.(surface.view, (content, action) => <SurfaceFrame id={surface.id} action={action} foldable={surface.foldable}>{content}</SurfaceFrame>)}
         {entry.text && <p>{entry.text}</p>}
-        {entry.caveats?.map((caveat, index) => <p key={index} className="chat-caveat">{caveat}</p>)}
       </>;
+      // The Host's, not the answer's: under it, outside what is copied or quoted.
+      const conditions = entry.conditions && renderConditions?.(entry.conditions, surface?.id ?? key);
       // Set out elsewhere with no words of its own, the answer is only what the chat says of it.
-      const said = drawn || !!entry.text || (entry.caveats?.length ?? 0) > 0;
+      const said = drawn || !!entry.text;
       return (
         <li className="chat-assistant">
           {answerAction ? <>
@@ -178,6 +184,7 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
             {said && <div className="chat-answer-bubble" ref={content}>{body}</div>}
           </> : said && body}
           {elsewhere}
+          {conditions}
         </li>
       );
     }
@@ -239,7 +246,7 @@ function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: rea
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the map changed" }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, renderConditions, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the map changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
@@ -266,6 +273,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
 
   return (
     <>
+      <ConditionsRenderer.Provider value={renderConditions as ChatViewProps<unknown>["renderConditions"]}>
       <ol className="chat-log" data-testid="chat-log">
         {earlier.map((entries, index) => [
           <Earlier key={`earlier-${index}`} entries={entries} changed={changed} renderSurface={renderSurface} />,
@@ -280,6 +288,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
         {state.busy && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>
+      </ConditionsRenderer.Provider>
       {ready
         ? (
           <form
