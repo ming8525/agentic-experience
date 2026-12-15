@@ -185,6 +185,11 @@ date is when each was last seen. They keep the names of their time: since 12-07 
 
 ### Task evaluation — Chicago Crime, Chicago Public Schools and US Major Cities
 
+A change is judged no worse on tokens per turn and time outside the model (turn time less its model requests' time: the
+Host and the map's services). Model time is recorded and reported, not judged: wall-clock time moves with the model
+service from day to day (12-15: turns 2.5–3 times and builds 1.6–2.2 times slower, with no change a model reads). Each run gives
+these per route as medians (`perTurn` in its record).
+
 Baseline (12-14, gpt-6-sol in all 84 turns, `develop` at `4293579`, two repeats of both scripted routes, 44 minutes). The
 run's own tally left 17 answers out as the service's, and 16 were not: this network reset every request to
 basemaps.arcgis.com, and the classifier counted those. The grades below are its recorded answers graded again by `fix/task-grading`, which counts
@@ -236,13 +241,17 @@ later", was right (69th Street's block, the day, and "does not record an arrest"
 - Turns were slower, every task by 2.5–3 times: a median of 29.5 s on the bare map and 31.2 s in the app (12-14: 11 s
   and 10 s; longest 74 s), still 3 model requests; the builds too, 221 s, 159 s and 60 s (12-14: 101 s, 99 s, 35 s).
   Part 1 changes nothing a model reads, no prompt nor tool reply, and the builds make no answer's block, so the cause is
-  likely the model service that day (inferred: the run kept no model time; the record keeps it from
-  `fix/counted-groups` on).
+  likely the model service that day (inferred: the run kept no model time; the record keeps it from #174 on). Since
+  then, wall-clock time is not what a change is judged on (above).
 - Tokens per turn, the baseline for Part 2 (medians): on the bare map 42,842 in (41,408 cached) and 317 out; in the app
   53,452 in (49,605 cached) and 353 out.
 - One send was refused (cities-inspect, bare map: a form feed in its Express where a newline was meant), and the
   answer after it was right. The numbers flagged as in no result were years and dates, counts a filter's reply gave
   (102, 148, 177), and crime-share's 99.9 and 2,268, for a person to read.
+
+Short baseline for Part 2 (12-15, gpt-6-sol, `develop` at `7454fdd` with the eval's per-turn summary, US Major Cities on the
+bare map, one repeat): 5 of 5 right. Medians per turn: 28.0k tokens in (26.6k cached) and 175 out; 3.3 s outside the
+model (2.1–7.8 s, the most where a turn set a filter or zoomed to a feature), 12.3 s in it, 15.4 s in all.
 
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,

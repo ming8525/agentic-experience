@@ -8,6 +8,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
+import { serviceFailures, watchOutages } from "../support/live-builds.js";
 import { MODEL_URL, seedCredential, stub, STUB_TOKEN, THUMBNAIL_URL, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
@@ -258,9 +259,12 @@ test("a calculated column goes out as <expression> AS <name>, ordered by the exp
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toContain("each with: objectId, Case_Numbe, scaled.");
 });
 
-test("a calculated column on a layer that does not advertise it is refused to the model, and nothing is sent", async ({ page }) => {
+test("a calculated column on a layer that does not advertise it is refused to the model, and nothing is sent; a query the service fails is told to the model, and the task eval takes it for the service's, a basemap's failure not", async ({ page }) => {
   const stubs = await openMap(page, {
-    model: [CALCULATED, { say: "That layer cannot calculate columns." }],
+    model: [
+      CALCULATED, { say: "That layer cannot calculate columns." },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "All cases", where: "1=1" } }, { say: "The service failed." },
+    ],
     layer: (layer) => ({ ...layer, advancedQueryCapabilities: { ...layer.advancedQueryCapabilities, supportsOutFieldSQLExpression: false } }),
   });
   await ask(page, "Scale the ids.");
@@ -268,6 +272,20 @@ test("a calculated column on a layer that does not advertise it is refused to th
   await expect(page.getByText("That layer cannot calculate columns.")).toBeVisible();
   expect(toolOutputs(stubs.modelRequests[1]!)[0]).toMatch(new RegExp(`^queryFeatures was refused: layer "${LAYER_ID}" does not return calculated columns`));
   expect(stubs.queries.filter((params) => params.get("outFields")?.includes(" AS ") === true)).toEqual([]);
+
+  // A layer query the service fails during a turn, and a basemap request no answer rests on, failing beside it: only the
+  // first is the service failing the turn (`watchOutages`; 12-14, a network refused every basemap request).
+  const outages = watchOutages(page);
+  const mark = outages.mark();
+  await page.route(`${LAYER_URL}/query**`, (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.evaluate(() => fetch("https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer?f=json").catch(() => undefined));
+  await ask(page, "How many cases are there?");
+  await expect(page.getByText("The service failed.")).toBeVisible();
+  expect(toolOutputs(stubs.modelRequests[3]!)[0]).toMatch(/^queryFeatures was refused: the query failed/);
+  const failed = serviceFailures(outages.since(mark), []);
+  expect(failed.length).toBeGreaterThan(0);
+  expect(failed.every((each) => each.endsWith(`${new URL(LAYER_URL).host}${new URL(LAYER_URL).pathname}/query`)), failed.join("\n")).toBe(true);
+  expect(stubs.aborted, "the basemap request failed, and was not counted").toContain("https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer");
 });
 
 test("a layer that lacks a capability every tool needs stops the map, saying what is missing", async ({ page }) => {
