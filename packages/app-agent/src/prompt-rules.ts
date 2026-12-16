@@ -81,9 +81,10 @@ const SHAPE_NOTES: readonly string[] = [
   + " show; and offer a button that filters the map to all of them.",
   "A panel's header shows its title: start below it rather than repeating it as a heading.",
   "An input's label says what to choose, draw or type; no sentence explains how to use it.",
-  "Words are few. A panel's header shows its title, and under every answer and panel the app draws what its queries"
-  + " counted, so do not restate what was counted, its scope or where the data comes from. A caveat the author's guidance"
-  + " gives is said where an answer turns on it, not in every surface. Codes a surface shows may be explained in one line.",
+  "Words are few. Under an answer in the chat the app draws what its queries counted, so it is not restated; a panel's"
+  + " header shows its title, which with its labels says what it shows, so no sentence restates what was counted, its"
+  + " scope or where the data comes from. A caveat the author's guidance gives is said where an answer turns on it, not"
+  + " in every surface. Codes a surface shows may be explained in one line.",
   "What every row shares, such as what a Choice or a filter already fixed, is said once or not at all, not as a badge"
   + " or a word in each row.",
   "A coded value — TRUE or FALSE, Y or N, a code — means something in words: say it as a badge or a label you word,"

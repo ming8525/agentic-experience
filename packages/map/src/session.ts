@@ -236,6 +236,11 @@ export interface MapSession {
   replay(args: Readonly<Record<string, unknown>>): Promise<MapResult>;
   /** Whether a result ran inside its layer's filter, and the view it followed, as they are now. */
   isCurrent(id: string): boolean;
+  /**
+   * The filters this conversation set, a layer at a time, in the Host's words: its where clause by field labels and
+   * values, and its place; never the web map's own expression, which is the layer's scope.
+   */
+  filters(): readonly { readonly layerId: string; readonly title: string; readonly words: string }[];
   /** The map's selection, a layer at a time: empty when nothing is selected. */
   selection(): readonly LayerSelection[];
   /** Calls `listener` each time the selection changes, whoever changed it. */
@@ -1461,8 +1466,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(condition ? { spatial: condition } : {}),
     });
 
-    // Other readings of what it compared, in its own scope, asked alongside it; never on an empty selection.
-    const neighbouring = none ? Promise.resolve([]) : neighboursOf(layer, asked, where, spatial?.condition).catch(() => []);
+    // Other readings of what it compared, in its own scope, asked alongside it; never on an empty selection, nor when the
+    // app asks it again with no model (a refresh, Run, a choice, a saved surface opened), whose panel draws none of them.
+    // A still session's query is still a model's question: what it did not count is its author's to see.
+    const neighbouring = none || still ? Promise.resolve([]) : neighboursOf(layer, asked, where, spatial?.condition).catch(() => []);
 
     let rows: readonly Row[];
     let total: number;
@@ -1718,7 +1725,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return found;
   }
 
-  /** What a reply says of other readings of what it compared (`neighboursOf`), which the user is shown under the answer. */
+  /**
+   * What a reply says of other readings of what it compared (`neighboursOf`), which the user is shown under the answer, or,
+   * on a still session, the author as the surface is made.
+   */
   function neighboursText(neighbours: readonly Neighbours[], what: "query" | "filter"): string[] {
     const counted = what === "query" ? "counted" : "kept";
     return [
@@ -1726,7 +1736,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         const said = values.map(({ value, count }) => `${JSON.stringify(value)}${count !== undefined ? ` (${count})` : ""}`);
         return `Not ${counted} here: other values of ${field.name} that contain ${quoteList(compared.map((value) => JSON.stringify(value)))}: `
           + `${quoteList(said.slice(0, Math.max(1, fitting(said, VALUES_CHARACTERS / 3))))}`
-          + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}. The user is shown them under the answer.`;
+          + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}.`
+          + (options.still ? " The author is shown them as the surface is made; its users are not." : " The user is shown them under the answer.");
       }),
     ];
   }
@@ -2257,6 +2268,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         && (!result.view || JSON.stringify(result.view) === JSON.stringify(port.viewExtent()))
         && (!result.selection || sameIds(result.selection.objectIds, selectedOf(result.selection.layerId)));
     },
+    filters: () => port.layers.flatMap((layer) => {
+      const filter = port.filterOf(layer.id);
+      if (!filter) return [];
+      const place = filter.spatial ? filterPlaceWords.get(layer.id) ?? "in a place" : undefined;
+      return [{ layerId: layer.id, title: layer.title, words: [whereWords(filter.where, layer), place].filter(Boolean).join(", ") || "every feature" }];
+    }),
     selection: () => selection,
     chosenRows(id) {
       const result = results.get(id);

@@ -116,6 +116,11 @@ export interface SurfaceOutcome {
   readonly advised?: readonly SurfaceFlag[];
   /** Advised and kept as it was sent: what the model answered the advice. */
   readonly kept?: string;
+  /**
+   * What its queries did not count that their questions may have meant, in the Host's words (`Counted.notCounted`): its
+   * author's to see as it is made, as its users never do.
+   */
+  readonly notCounted?: readonly string[];
 }
 
 const FLAG_WORDS: Readonly<Record<"empty" | "single" | "mostlyNull", string>> = {
@@ -138,8 +143,8 @@ export function measureAdvice(measure: SurfaceMeasure): string | undefined {
     "Send it again, changed, if"
       + (results.length > 0 ? " a different query shows more (another field, a wider condition, a column left out)" : "")
       + (results.length > 0 && words.length > 0 ? ", or" : "")
-      + (words.length > 0 ? " fewer words say what is needed: its header shows its title, the app draws under it what its"
-        + " queries counted, and a label says what an input is for, so keep one short line or none" : "")
+      + (words.length > 0 ? " fewer words say what is needed: its header shows its title, which with its labels says what"
+        + " it shows, and a label says what an input is for, so keep one short line or none" : "")
       + "; this is the only advice you get."
       + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
   ].join("\n");
@@ -181,7 +186,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
     async generate(request, signal) {
       // What the surface advice was given on held, before it was sent again.
       let firstFlags: readonly SurfaceFlag[] = [];
-      const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure }>({
+      const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure; readonly notCounted: readonly string[] }>({
         message: buildSurfaceTurnMessage(request),
         parameters,
         /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
@@ -213,6 +218,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
             return {
               messages: drawn.messages, ui: drawn.ui, saved: taken.saved,
               measure: { ...measure, results: measure.results.map((result) => ({ ...result, id: ours(result.id) })) },
+              notCounted: [...new Set(drawn.shows.flatMap((id) => session.results.get(id)?.counted?.notCounted ?? []))],
             };
           } catch (error) {
             const said = ours(error instanceof Error ? error.message : String(error));
@@ -227,11 +233,11 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         },
       }, systemPrompt, signal);
       if (!played.made) return { text: played.text };
-      const { saved, measure } = played.made;
+      const { saved, measure, notCounted } = played.made;
       const advised = played.advised?.sentAgain ? firstFlags : undefined;
       if (surfaceMeasuresWatched()) reportSurfaceMeasure({ key: saved.key, title: saved.title, ...measure, ...(advised ? { advised } : {}) });
       const kept = played.advised?.reply;
-      return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}) };
+      return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}), ...(notCounted.length > 0 ? { notCounted } : {}) };
 
     },
   };

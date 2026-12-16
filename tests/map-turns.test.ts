@@ -547,7 +547,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
       place: { key: "types", title: "各类型案件", watch: ["layerFilter"] },
     },
   });
-  const { runner, map, model, surfaces } = setup([
+  const { runner, map, model, surfaces, session } = setup([
     { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], limit: 10 } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
@@ -570,10 +570,9 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
-  // What it counted is drawn under it in the Host's words: the filter it ran inside, as it was asked this time, and what
-  // it counted each group by.
-  assert.equal(workspace.getState().panels[0]!.note, undefined);
-  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2015, counted per Primary_Ty"]);
+  // Nothing of what it counted is drawn under it, its title says it; the filter it ran inside is said once over the map.
+  assert.deepEqual([workspace.getState().panels[0]!.note, workspace.getState().panels[0]!.kept], [undefined, undefined]);
+  assert.deepEqual(session.filters(), [{ layerId: "crimes", title: "ChicagoCr", words: "Year is 2015" }]);
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
   const calls = model.calls;
@@ -585,8 +584,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   assert.deepEqual(texts(panel!), ["案件 — Year = 2016", "哪个最多？", "THEFT"]);
   assert.deepEqual(texts(chat!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"], "the chat's answer is what it was answered with");
   const [now] = workspace.getState().panels;
-  // In the Host's words, never the description the click carried.
-  assert.deepEqual({ shows: now!.shows, counted: now!.counted }, { shows: ["r3"], counted: ["“ChicagoCr”: inside the map's filter: Year is 2016, counted per Primary_Ty"] });
+  // Over the map, in the Host's words, never the description the click carried.
+  assert.deepEqual({ shows: now!.shows, filters: session.filters() }, { shows: ["r3"], filters: [{ layerId: "crimes", title: "ChicagoCr", words: "Year is 2016" }] });
 
   // Its buttons act on what it shows now, the whole result's as the row's: the features of r3, under the new filter.
   for (const [id, dataPath] of [["all", undefined], ["pick", panel!.nodes().find((node) => node.componentId === "pick")!["dataPath"] as string]] as const) {
@@ -617,11 +616,11 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   await runner.click("setLayerFilter", { layer: "crimes", where: "Year = 2017" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(shown(), [["types", ["r4"]]]);
-  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2017, counted per Primary_Ty"]);
+  assert.deepEqual(session.filters().map(({ words }) => words), ["Year is 2017"]);
   // A filter set by a row is said by what the row stands for.
   await runner.click("setLayerFilter", { ref: "r4/1" });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(workspace.getState().panels[0]!.counted, ["“ChicagoCr”: inside the map's filter: Year is 2017 and Primary_Ty is “BATTERY”, counted per Primary_Ty"]);
+  assert.deepEqual(session.filters().map(({ words }) => words), ["Year is 2017 and Primary_Ty is “BATTERY”"]);
 });
 
 test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was; a panel never asked again may state what it saw, but a change keeping those words for other results may not", async () => {
@@ -1486,9 +1485,9 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   const reopened = room.getState().panels.find((each) => each.key === "robberies")!;
   assert.deepEqual({ from: reopened.from, title: reopened.title, shows: reopened.shows }, { from: "turn-6", title: "第一类", shows: ["r6"] });
   assert.match(session.results.get("r6")!.description, /第一类的案件/);
-  // Under it, what it counts, the row's condition with it, and whose that row is, by its group as it is now.
-  assert.deepEqual({ note: reopened.note, counted: reopened.counted }, {
-    note: undefined, counted: ["“ChicagoCr”: Primary_Ty is “ROBBERY”", "Kept from what the app showed: “ChicagoCr” where Primary_Ty is “ROBBERY”"],
+  // Under it, whose row its query keeps, by its group as it is now; nothing else of what it counts.
+  assert.deepEqual({ note: reopened.note, kept: reopened.kept }, {
+    note: undefined, kept: { heading: "Kept from what the app showed", lines: ["“ChicagoCr” where Primary_Ty is “ROBBERY”"] },
   });
   assert.match(describeLayout(room.getState().layout), /^row\("robberies" \d+%, map/);
   assert.equal(runner.placedAs("turn-6")?.key, "robberies");

@@ -21,14 +21,13 @@ import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui
 import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
-import type { AnswerExample, AnswerQuote, Conditions } from "@agentic-workspace/chat/transcript.js";
+import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { foldedCounted } from "@agentic-workspace/map/conditions.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
-import { createMapSession } from "@agentic-workspace/map/session.js";
+import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
@@ -90,7 +89,7 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
 /** What a stage of the page runs on the map (`app-stage.ts`): the app's conversation, or the builder's Design view. */
-type PageRun = StageRun & ({ readonly kind: "chat"; readonly runner: ChatRunner<SurfaceRuntime> } | { readonly kind: "design"; readonly view: DesignView });
+type PageRun = StageRun & ({ readonly kind: "chat"; readonly runner: ChatRunner<SurfaceRuntime>; readonly session: MapSession } | { readonly kind: "design"; readonly view: DesignView });
 
 /**
  * What Design's checks of on-demand surfaces found, per opened map and the catalogs that compile them: entering Design
@@ -140,7 +139,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   });
   const chat = runner;
   return {
-    kind: "chat", runner: chat, dispose() { ended(); chat.dispose(); session.dispose(); },
+    kind: "chat", runner: chat, session, dispose() { ended(); chat.dispose(); session.dispose(); },
     idle: async () => { await untilIdle(() => chat.getState().busy, chat.subscribe); await session.idle(); },
   };
 }
@@ -259,38 +258,52 @@ const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action)
 let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
 
 /**
- * What an answer's or a panel's queries counted (`conditions.ts`): fixed Express, drawn on its own surface, the lines put
- * in as its data, and put in again when they change, as when a panel is asked again. A panel's is folded to one line
- * (`foldedCounted`), what was not counted still shown, and its user opens it; folded, what it hides is not drawn.
+ * What an answer's queries counted, or what a panel's keep by handle (`conditions.ts`): fixed Express, drawn on its own
+ * surface, the lines put in as its data, and put in again when they change, as when a panel is asked again.
  */
-function ConditionsView({ block, of, fold = false }: { readonly block: Conditions; readonly of: string; readonly fold?: boolean }) {
+function ConditionsView({ block, of }: { readonly block: ConditionsBlock; readonly of: string }) {
   const surfaceId = `${of}-counted`;
-  const [open, setOpen] = useState(false);
-  const folded = fold ? foldedCounted(block.lines) : undefined;
-  const shown: ConditionsBlock = folded && !open ? { heading: `${block.heading}: ${folded.line}`, lines: folded.shown } : block;
   const view = useMemo(() => {
     hostCatalog ??= pageCatalog();
     const surface = createAnswerSurface(hostCatalog.drawn, { onAction: () => undefined });
-    surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, shown));
+    surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, block));
     return surface;
   }, [surfaceId]);
-  const lines = shown.lines.join("\n");
+  const lines = block.lines.join("\n");
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    view.ingest(conditionsUpdate(surfaceId, shown));
-  }, [view, shown.heading, lines]);
+    view.ingest(conditionsUpdate(surfaceId, block));
+  }, [view, block.heading, lines]);
   useEffect(() => () => view.dispose(), [view]);
-  return <div className="answer-conditions" data-conditions={block.heading} {...(folded ? { "data-folded": String(!open) } : {})}>
-    {renderSurface(view, (body) => body)}
-    {folded ? <button type="button" className="answer-conditions-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Show less" : folded.more > 0 ? `${folded.more} more` : "Show all"}
-    </button> : null}
-  </div>;
+  return <div className="answer-conditions" data-conditions={block.heading}>{renderSurface(view, (body) => body)}</div>;
 }
 
-const renderConditions = (block: Conditions, of: string) => <ConditionsView key={of} block={block} of={of} />;
-const renderCounted = (lines: readonly string[], of: string) => <ConditionsView key={of} block={{ heading: "Counted", lines }} of={of} fold />;
+const renderConditions = (block: ConditionsBlock, of: string) => <ConditionsView key={of} block={block} of={of} />;
+
+/**
+ * The filters this conversation set on the map's layers, in the Host's words, one row over the map whatever follows them,
+ * each cleared with a click that runs the map's own action, with no model; the next turn reads it from the map's state.
+ * The web map's own expressions are its layers' scope, never shown here.
+ */
+function MapFilters({ session }: { readonly session: MapSession }) {
+  const [filters, setFilters] = useState(() => session.filters());
+  useEffect(() => {
+    setFilters(session.filters());
+    return session.port.onFilterChange(() => setFilters(session.filters()));
+  }, [session]);
+  if (filters.length === 0) return null;
+  return <div className="map-filters" role="group" aria-label="Map filters">
+    <span className="map-filters-label">Filtered</span>
+    {filters.map(({ layerId, title, words }) => <span key={layerId} className="map-filter" title={`“${title}”: ${words}`}>
+      <span className="map-filter-words">“{title}”: {words}</span>
+      <button type="button" className="map-filter-clear" aria-label={`Clear the filter on “${title}”`}
+        onClick={() => void session.act("clearLayerFilter", { layer: layerId })}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+      </button>
+    </span>)}
+  </div>;
+}
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
 export function MapApp({ source, connection, onOpened, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
@@ -364,12 +377,13 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
-      <WorkspaceView workspace={workspace} renderPanel={renderPanel} renderCounted={renderCounted} arranged={definition && design && view ? {
+      <WorkspaceView workspace={workspace} renderPanel={renderPanel} renderKept={renderConditions} arranged={definition && design && view ? {
         layout: definition.layout,
         isSurface: (key) => definition.surfaces?.some((surface) => surface.key === key) ?? false,
         onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },
       } : undefined} map={<div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />
+        {stage.run?.kind === "chat" && <MapFilters session={stage.run.session} />}
         {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
         {state.phase === "failed" && (
           <p className="map-app-status dialogue-error" role="alert">

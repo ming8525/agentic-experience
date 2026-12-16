@@ -71,7 +71,8 @@ interface Rest {
 
 /**
  * What a turn left: its words and what it drew, in the chat and in the panels it placed or changed, and the map after it;
- * apart, what the Host drew under them of what their queries counted (`answer-conditions`), which is no answer's words.
+ * apart, what the Host drew under the chat's answers of what their queries counted (`answer-conditions`), which is no answer's
+ * words; a panel draws none.
  */
 interface Seen {
   readonly text: string;
@@ -659,14 +660,12 @@ async function open(page: Page, address: string) {
 
 /**
  * The text of what is drawn, from the `from`th node on, each piece of text apart, whether shown or folded away; never the
- * folded steps of a turn. Either what the Host drew of what was counted (`counted`), or all but that; a panel's folded is
- * what it shows, its one line and what was not counted, less its button.
+ * folded steps of a turn. Either what the Host drew of what was counted (`counted`), or all but that.
  */
 const textOf = (page: Page, selector: string, { from = 0, counted = false } = {}) => page.locator(selector).evaluateAll((nodes, [from, counted]) => nodes.slice(from).map((node) => {
   const parts: string[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-    if (text.parentElement?.closest(".answer-conditions-more")) continue;
     if (counted === Boolean(text.parentElement?.closest(".answer-conditions"))) parts.push(text.textContent ?? "");
   }
   return parts.join(" ").replace(/\s+/g, " ").trim();
@@ -693,10 +692,8 @@ async function ask(page: Page, text: string): Promise<Seen> {
   });
   const panels = [];
   for (const { key, title } of changed) panels.push({ key, title, text: await textOf(page, `.workspace-panel[data-panel="${key}"]`) });
-  const counted = [
-    await textOf(page, ANSWERS, { from: answered, counted: true }),
-    ...await Promise.all(changed.map(({ key }) => textOf(page, `.workspace-panel[data-panel="${key}"]`, { counted: true }))),
-  ].filter(Boolean).join("\n");
+  // What was counted is drawn under the chat's answers alone, the one that placed a panel too: a panel draws none.
+  const counted = await textOf(page, ANSWERS, { from: answered, counted: true });
   const asked = state.results.filter((result) => !before?.results.some((earlier) => earlier.id === result.id));
   return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state };
 }

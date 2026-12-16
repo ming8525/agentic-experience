@@ -143,17 +143,16 @@ Checked by `tests/map-turns.test.ts` unless named.
   a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a row or features result named by handle or id, which keeps the filter and place it
   was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
   the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`). A panel whose queries keep a condition
-  by handle says so under it, in what it counted: whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
-- Under every answer and panel the Host draws what its queries counted, in its own words and never a model's: each
+  by handle says so under it, under a heading saying whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
+- Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
   inside, what it keeps of an earlier question, and what it did not count that the question may have meant ("Not counted",
   below) (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
-  binds; under a text answer, "Asked this turn", its turn's every query. A panel's is what it was asked with this time, less
-  a result that counted every feature, grouped by nothing, inside no filter, which a chat answer keeps as the sign a
-  condition was not asked; folded to one line, the first naming a condition, long value lists said as how many, what was not
-  counted still shown, and its user opens it (`foldedCounted`). Fixed
-  Express (`runtime/src/ui/conditions.ts`), outside what an answer copies or quotes, and no model is told it
-  (`tests/map-turns.test.ts`, `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
+  binds; under a text answer, "Asked this turn", its turn's every query; a result that counted every feature is the sign a
+  condition was not asked. A panel draws none, whether the builder made it or the chat placed it: its title and labels say
+  what it shows, and the chat's answer that placed one keeps its block. Fixed Express (`runtime/src/ui/conditions.ts`),
+  outside what an answer copies or quotes, and no model is told it (`tests/map-turns.test.ts`, `tests/map-session.test.ts`,
+  `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 
@@ -200,6 +199,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   yet).
 - A layer's web-map definition expression scopes every query and is never cleared
   (`e2e/tests/conversation.spec.ts`).
+- The filters a conversation set are said once, over the map, never on each panel: a layer each, in the Host's words
+  (`MapSession.filters`), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model;
+  plain chrome, clear of the launchers (`tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 - The map has one selection, whoever makes it: the user's click, a button, a row's Check, a model's tool all change it through the
   session's `select`, as asked (replace, add, remove, clear), and the reply says what it held before. The SDK's
   `selectionManager` draws it; a table and a row's Check mark it. Asking a result again, opening a saved surface or a query on
@@ -237,6 +239,8 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   (`tests/map-turns.test.ts`); words two of the app's surfaces both say flag the later once a call's surfaces are written
   (`repeated`), which no surface agent is told; one still flagged gives the builder one more round, once a turn, and what is still flagged
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
+  What a surface's queries did not count that their questions may have meant ("Not counted") is the author's to judge, on
+  its row; the app's users never see it.
 - A new app (no intent, no surfaces) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s surfaces are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
   refused until the conversation has read the map's data; each planned surface's basis names fields the conversation
@@ -267,7 +271,8 @@ A reply must let the model repair a mistake and never let it believe something f
 - A query or filter that matches names other readings of the string values it compared: the field's other values
   holding one as a whole word ("Y X" beside "X", never "X" beside "X+", another category), each counted in the answer's
   own scope (its filter and place, less the comparison) by one grouped query asked alongside it, or named with no count
-  where that cannot be asked. The Host draws them as "Not counted". A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
+  where that cannot be asked, only for a model's question: asked again with no model (a refresh, Run, a choice, a saved surface
+  opened), none are. The Host draws them as "Not counted" under a chat answer, and on a builder's surface's build card row. A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
   `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.

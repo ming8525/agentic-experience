@@ -272,17 +272,14 @@ export function countedLine(result: MapResult, layer: LayerInfo): string {
 
 /**
  * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more; under each, what it
- * did not count that a question might have meant (`Counted.notCounted`). `narrowing` leaves out a result that counted
- * every feature, grouped by nothing, inside no filter, for a panel, where it says nothing of a saved surface's queries,
- * the author's; under a chat answer, the one that placed a panel too, it is how a user sees a question's condition unasked.
+ * did not count that a question might have meant (`Counted.notCounted`). Under a chat answer: a result that counted every
+ * feature is how a user sees a question's condition unasked.
  */
-export function countedLines(results: readonly MapResult[], layers: readonly LayerInfo[], { narrowing = false } = {}): string[] {
+export function countedLines(results: readonly MapResult[], layers: readonly LayerInfo[]): string[] {
   const seen = new Set<string>();
   const groups = results.flatMap((result) => {
     const layer = layers.find((each) => each.id === result.layerId);
     if (!layer || !result.counted) return [];
-    const { where, by, place, filter, notCounted } = result.counted;
-    if (narrowing && !where && !by && !place && !filter && !notCounted?.length) return [];
     const lines = [countedLine(result, layer), ...(result.counted.notCounted ?? []).map((words) => `Not counted: ${words}`)];
     const key = lines.join("\n");
     if (seen.has(key)) return [];
@@ -290,40 +287,6 @@ export function countedLines(results: readonly MapResult[], layers: readonly Lay
     return [lines];
   });
   return groups.length <= COUNTED_LINES ? groups.flat() : [...groups.slice(0, COUNTED_LINES - 1).flat(), `and ${groups.length - COUNTED_LINES + 1} more`];
-}
-
-/** A panel's block folded: the one line it shows, what stays shown under it, and how many lines it folds away. */
-export interface FoldedCounted {
-  readonly line: string;
-  readonly shown: readonly string[];
-  readonly more: number;
-}
-
-/** Values a folded line lists one by one; past it, how many. */
-const FOLDED_VALUES = 3;
-
-const NOT_COUNTED = "Not counted: ";
-const MORE = /^and (\d+) more$/;
-/** A result's line that only says what it grouped by, of every feature: what a panel's title most often says already. */
-const GROUPED_ONLY = /^“[^”]*”: every feature, counted per /;
-
-/**
- * `lines` (`countedLines`, then what was kept) folded to one: the first that names a condition, a place, a filter or what
- * was kept, else the first, its long value lists said as how many. What it did not count stays shown, as it is what a
- * question may have meant. Undefined when folding would hide nothing.
- */
-export function foldedCounted(lines: readonly string[]): FoldedCounted | undefined {
-  const shown = lines.filter((line) => line.startsWith(NOT_COUNTED));
-  const said = lines.filter((line) => !line.startsWith(NOT_COUNTED) && !MORE.test(line));
-  const first = said.find((line) => !GROUPED_ONLY.test(line)) ?? said[0];
-  if (first === undefined) return undefined;
-  const line = first.replace(/\b(is (?:one|none) of) (“[^”]*”(?:, “[^”]*”)+)/g, (whole, how: string, values: string) => {
-    const count = values.split(/”, “/).length;
-    return count > FOLDED_VALUES ? `${how} ${count} values` : whole;
-  });
-  const beyond = lines.map((each) => Number(MORE.exec(each)?.[1] ?? 0)).reduce((sum, count) => sum + count, 0);
-  const more = said.length - 1 + beyond;
-  return more === 0 && line === first ? undefined : { line, shown, more };
 }
 
 /**
