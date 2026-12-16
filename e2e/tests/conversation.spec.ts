@@ -457,10 +457,11 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   expect(left.width / (left.width + beside.width)).toBeCloseTo(0.3, 1);
   // Its one chart fills the panel: as wide as the panel's content, and as tall as the panel has room for.
   const chart = panel.locator(".a2ui-vega-chart svg").first();
-  // Under it, what it counted, which the Host draws.
+  // Nothing under it: a panel's title says what it counted.
+  await expect(panel.locator(".answer-conditions")).toHaveCount(0);
   const fills = async () => {
-    const [box, room, counted] = [(await chart.boundingBox())!, (await panel.boundingBox())!, (await panel.locator(".answer-conditions").boundingBox())!];
-    return { width: box.width / (room.width - 32), bottom: room.y + room.height - (box.y + box.height) - counted.height };
+    const [box, room] = [(await chart.boundingBox())!, (await panel.boundingBox())!];
+    return { width: box.width / (room.width - 32), bottom: room.y + room.height - (box.y + box.height) };
   };
   await expect.poll(async () => (await fills()).width).toBeGreaterThan(0.95);
   await expect.poll(async () => (await fills()).bottom).toBeLessThan(40);
@@ -531,7 +532,7 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
 
-test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which, and what it counted is drawn under it and under the chat's answer; the chat's answer keeps what it showed", async ({ page }) => {
+test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which; what it counted is drawn under the chat's answer alone, the filter once over the map, where a click clears it with no model, clear of a launcher and in the narrow page; the chat's answer keeps what it showed", async ({ page }, testInfo) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
@@ -549,6 +550,7 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
       },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015" } },
       { say: "The chart shows 2015 now." },
+      { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r1/rows, row))", say: "The types, in a launcher.", place: { key: "types", title: "Types", at: { controller: "top-right" } } } },
     ],
     statistics: (params) => params.get("where")?.includes("2015")
       ? [{ Primary_Ty: "ROBBERY", count: 2 }]
@@ -564,20 +566,50 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await page.setViewportSize({ width: 1100, height: 900 });
   await expect.poll(async () => (await drawn()).width).toBeLessThan(wide - 10);
   expect(Math.round((await drawn()).height)).toBe(180);
-  // No filter, nothing to say; and a bound filter is empty rather than the Host's words. Under the chart, and under the
-  // chat's answer, what it counted, in the Host's words.
+  // No filter, nothing to say; and a bound filter is empty rather than the Host's words. Under the chat's answer, what it
+  // counted, in the Host's words; none under the chart.
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
-  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  await expect(panel.locator(".answer-conditions")).toHaveCount(0);
   await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  const filters = page.getByRole("group", { name: "Map filters" });
+  await expect(filters, "no filter, none said").toHaveCount(0);
 
   await ask(page, "Only 2015.");
   await expect(page.getByText("The chart shows 2015 now.")).toBeVisible();
   await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(1);
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
-  await expect(panel.locator(".answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: inside the map's filter: Year is 2015, counted per Primary_Ty\s*$/);
+  await expect(panel.locator(".answer-conditions")).toHaveCount(0);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
-  expect(stubs.modelRequests).toHaveLength(4);
+  // The filter, once over the map in the Host's words, whatever follows it.
+  await expect(filters).toHaveText(/^\s*Filtered\s*“ChicagoCr”: Year is 2015\s*$/);
+
+  // Beside a launcher on a top corner, open, and in the narrow page, it is drawn clear of the launcher, inside the map.
+  await ask(page, "Keep the types in a launcher.");
+  const launcher = page.getByRole("toolbar", { name: "Launcher, top right" });
+  await expect(launcher).toBeVisible();
+  const clear = async () => {
+    const [chip, icons, map] = [(await filters.boundingBox())!, (await launcher.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
+    const apart = chip.x + chip.width <= icons.x || icons.x + icons.width <= chip.x || chip.y + chip.height <= icons.y || icons.y + icons.height <= chip.y;
+    // Nothing drawn over it: the launcher's open panel starts below it too.
+    const seen = await filters.evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      return row.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    return apart && seen && chip.x >= map.x && chip.x + chip.width <= map.x + map.width;
+  };
+  await page.screenshot({ path: testInfo.outputPath("filters-1100x900.png") });
+  expect(await clear()).toBe(true);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.getByRole("button", { name: "Close the app's chat" }).click();
+  await expect.poll(clear).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("filters-700x900.png") });
+
+  // Its clear runs the map's own action, with no model: the panel following the filter is asked again without it.
+  await filters.getByRole("button", { name: "Clear the filter on “ChicagoCr”" }).click();
+  await expect(filters).toHaveCount(0);
+  await expect(panel.locator(".a2ui-vega-chart svg .mark-rect path")).toHaveCount(2);
+  expect(stubs.modelRequests).toHaveLength(5);
 });
 
 test("a table placed in the workspace goes below the map, scrolls under its header within the height left, and a click on a row locates it without the model", async ({ page }) => {
@@ -624,7 +656,7 @@ test("a table placed in the workspace goes below the map, scrolls under its head
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a table of what is in view watches the view: a pan asks again once, without the model, with its other readings counted alongside; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+test("a table of what is in view watches the view: a pan asks again once, without the model, its other readings said under the chat's answer alone; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen.
@@ -674,10 +706,12 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await expect(marked).toHaveText(/HY288269/);
 
-  await expect(page.locator('.workspace-panel[data-panel="in-view"] .answer-conditions')).toContainText("Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (1)");
+  // Its other readings are said under the chat's answer that placed it, not under the panel.
+  await expect(page.locator(".chat-log .answer-conditions")).toContainText("Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (1)");
+  await expect(page.locator('.workspace-panel[data-panel="in-view"] .answer-conditions')).toHaveCount(0);
 
-  // A pan comes to rest once: the panel's query is asked once more, inside the new view, and its other readings counted
-  // there alongside it; their values are not read again. Two requests a refresh, where it was one before they were named.
+  // A pan comes to rest once: the panel's query is asked once more, inside the new view, alone: asked again with no model,
+  // its other readings, which no panel draws, are not counted.
   const before = inView();
   const sent = stubs.queries.length;
   const sentSince = () => stubs.queries.slice(sent).filter((params) => params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
@@ -689,7 +723,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(inView().at(-1)!.get("geometry")).not.toBe(before.at(-1)!.get("geometry"));
   await page.waitForTimeout(1500);
   expect(inView().length, "one query per pan").toBe(before.length + 1);
-  expect(sentSince().map((params) => (params.get("outStatistics") ? params.get("where") : "rows")), "two requests per pan").toEqual(["rows", "(Primary_Ty IN ('MOTOR VEHICLE THEFT'))"]);
+  expect(sentSince().map((params) => (params.get("outStatistics") ? params.get("where") : "rows")), "one request per pan").toEqual(["rows"]);
   await expect(table.getByRole("row")).toHaveCount(7);
   expect(stubs.modelRequests).toHaveLength(3);
 });
@@ -872,9 +906,9 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await expect(choice).toHaveValue("");
   await expect(choice.locator("option")).toHaveText(["All types", "ROBBERY (3)", "BATTERY (2)"]);
   await expect(panel.locator(".workspace-note"), "nothing chosen, nothing said").toHaveCount(0);
-  // Under it, what it counted, less the query that narrowed nothing, which the chat's answer says.
+  // What it counted is said under the chat's answer, never under the panel.
   const counted = panel.locator(".answer-conditions");
-  await expect(counted).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  await expect(counted).toHaveCount(0);
   await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*“ChicagoCr”: every feature\s*$/);
   // Asked without the choice: every case, inside the layer's own scope.
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe").get("where")).toBe("1=1");
@@ -886,11 +920,7 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect.poll(() => stubs.queries.slice(before).map((params) => params.get("where"))).toContain("Primary_Ty = 'BATTERY'");
   await expect(panel.locator(".workspace-note")).toHaveText("Chosen: BATTERY");
-  // Folded to one line, the one naming a condition, which its user opens.
-  await expect(counted).toHaveText(/^\s*Counted: “ChicagoCr”: Primary_Ty is “BATTERY”\s*1 more\s*$/);
-  await counted.getByRole("button", { name: "1 more" }).click();
-  await expect(counted).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*“ChicagoCr”: Primary_Ty is “BATTERY”\s*Show less\s*$/);
-  await counted.getByRole("button", { name: "Show less" }).click();
+  await expect(counted).toHaveCount(0);
   await choice.selectOption({ label: "All types" });
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
@@ -1426,8 +1456,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over).toHaveAccessibleName("Types on the map");
   await expect(over.locator('.workspace-panel[data-panel="legend-types"]')).toContainText("BATTERY");
   const box = (await over.boundingBox())!;
-  const counted = (await over.locator(".answer-conditions").boundingBox())!.height;
-  expect(box.height - counted, "as tall as what it holds: a title and two rows, the long one wrapped, and what it counted").toBeLessThan(220);
+  expect(box.height, "as tall as what it holds: a title and two rows, the long one wrapped").toBeLessThan(220);
   expect(box.x >= before.x && box.x + box.width <= before.x + before.width + 1 && box.y + box.height <= before.y + before.height + 1, "it opens over the map").toBe(true);
   expect(await map.boundingBox(), "the map keeps its size").toEqual(before);
   await page.screenshot({ path: testInfo.outputPath("controller-1440x900.png") });

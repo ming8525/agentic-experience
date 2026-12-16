@@ -161,6 +161,7 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 
 - Docks and launchers arranged by hand in Design.
 - A phone layout: map and panels stacked rather than squeezed side by side.
+- In a map about 400 px wide, a top-right launcher's 360 px panel runs past the map's left edge over its zoom (12-16).
 - Apps as Portal items (deferred again 12-14): the author gives the constraints, or approves some proposed; a design
   first, and no code before the eval's baseline.
 - Streaming. Requests are sent with `stream: false`, so the idle timeout bounds the whole answer, its reasoning

@@ -474,6 +474,16 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-controller-panel { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; max-height: 440px; width: 360px; max-width: 100%; background: var(--paper); border-radius: 8px; box-shadow: 0 8px 24px rgb(15 30 45 / 18%); overflow: hidden; pointer-events: auto; }
 .map-controller-panel > .workspace-panel { flex: 0 1 auto; min-height: 0; height: auto; overflow: auto; container-type: inline-size; }
 .map-app-view { position: absolute; inset: 0; }
+/* The conversation's filters, top center over the map, clear of its zoom: the corners and the bottom center are the
+   launchers', and a top launcher, its icons and the panel it opens, starts below them while there are any. */
+.map-filters { position: absolute; top: 15px; left: 64px; right: 64px; width: fit-content; max-width: 560px; margin-inline: auto; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 6px; padding: 4px 6px 4px 12px; background: var(--paper); border-radius: 16px; box-shadow: 0 2px 8px rgb(15 30 45 / 22%); font-size: 12px; color: var(--ink); }
+.workspace-map:has(.map-filters) .map-controllers { top: 63px; }
+.map-filters-label { color: var(--muted); font-weight: 600; }
+.map-filter { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.map-filter-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-filter-clear { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; background: none; border: 0; border-radius: 999px; color: var(--muted); cursor: pointer; }
+.map-filter-clear:hover { background: #e8eef3; color: var(--ink); }
+.map-filter-clear svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
 .map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--chat-bg); }
 .map-app-empty { max-width: 640px; margin: 80px auto; }
@@ -505,10 +515,6 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* Host-drawn under an answer or a panel's surface: what its queries counted, and what it kept (`ui/conditions.ts`). */
 .answer-conditions { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 /* A panel's, folded to one line, with what was not counted under it, and the button that opens it beside. */
-.answer-conditions[data-folded] { display: flex; align-items: baseline; gap: 8px; }
-.answer-conditions[data-folded] > .a2ui-light { flex: 1; min-width: 0; }
-.answer-conditions-more { flex: none; padding: 0; background: none; border: 0; color: var(--muted); font-size: 11px; text-decoration: underline; cursor: pointer; }
-.answer-conditions-more:hover { color: var(--accent); }
 /* A conversation before the app changed: read, not used (`inert`). */
 .chat-earlier { color: var(--muted); font-size: 11px; }
 .chat-earlier > details > summary { cursor: pointer; list-style-position: inside; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

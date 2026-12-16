@@ -344,6 +344,18 @@ Nothing was asked again. It is the reference for dropping the rule to read a fie
   in the app 50,729 in (45,630 cached) and 274 out, 9.7 s and 2.0 s. Longest turn 48 s (the arrest rate in the app, 5
   requests). No check refused anything. Builds 101 s, 74 s and 22 s.
 
+Text in panels (12-16, `develop` at `19b579a`, #180 and #181), on the three apps of the 12-15 run:
+
+- The Host's, read by `zz-live-text.mjs`: the "Counted" block, folded to one line, drew 16 words under Ratings by level (51 before), 10 under Find
+  schools (21), 7 under Community area explorer (18) and none under Largest cities (4). Every panel was read this time,
+  launchers and folded docks too; the schools app did not open within the script's first 8 s wait, so it waits up to 60 s.
+- The model's: the held run `tasks-2026-12-16T05-44-18-308Z-19b579a` rebuilt the apps. Words bound to no data, counted
+  roughly as sentences over 3 words: crime 67 before, 15 after; schools 142, 29; cities 56, 19. The safety caveat said in
+  each crime panel is gone. The person's verdict, over all three: much better text, mostly useful information. Schools
+  built 2 surfaces this time, with none on an area's surroundings.
+- Since #182, a panel draws no "Counted" block at all, so the folded line measured here is gone; the
+  chat's answers keep theirs, and the map's filters are said once over the map.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

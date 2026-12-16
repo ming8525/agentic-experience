@@ -51,8 +51,8 @@ interface Slots {
   readonly map: ReactNode;
   readonly workspace: Workspace<unknown>;
   readonly renderPanel: (view: unknown) => ReactNode;
-  /** Draws what a panel's results counted, under its surface (`Panel.counted`). */
-  readonly renderCounted?: (lines: readonly string[], key: string) => ReactNode;
+  /** Draws what a panel's queries keep by handle, under its surface (`Panel.kept`). */
+  readonly renderKept?: (block: NonNullable<Panel<unknown>["kept"]>, key: string) => ReactNode;
   readonly folds: Folds;
   /** The user's hand closes an open panel, wherever it sits. */
   readonly close: (key: string) => void;
@@ -164,15 +164,15 @@ function IconButton({ label, children, ...rest }: { readonly label: string; read
 }
 
 /**
- * What a panel draws: the Host's note on it, its surface, and what its results counted. A panel with room of its own lets its one chart or table
+ * What a panel draws: the Host's note on it, its surface, and what its queries keep by handle. A panel with room of its own lets its one chart or table
  * fill it; one over the map (`fill` false) is as tall as what it holds.
  */
 function PanelBody({ panel, fill = true }: { readonly panel: Panel<unknown>; readonly fill?: boolean }) {
-  const { renderPanel, renderCounted } = useContext(SlotsContext)!;
+  const { renderPanel, renderKept } = useContext(SlotsContext)!;
   return <div className="workspace-panel" data-panel={panel.key} {...(fill ? { "data-fill-height": "" } : {})}>
     {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
     {renderPanel(panel.view)}
-    {panel.counted && renderCounted?.(panel.counted, panel.surfaceId)}
+    {panel.kept && renderKept?.(panel.kept, panel.surfaceId)}
   </div>;
 }
 
@@ -453,12 +453,12 @@ export interface Arranged {
   readonly onChange: (layout: LayoutNode | undefined) => void;
 }
 
-export function WorkspaceView<S>({ workspace, map, renderPanel, renderCounted, arranged }: {
+export function WorkspaceView<S>({ workspace, map, renderPanel, renderKept, arranged }: {
   readonly workspace: Workspace<S>;
   /** The map's own element, drawn in the map's place. */
   readonly map: ReactNode;
   readonly renderPanel: (view: S) => ReactNode;
-  readonly renderCounted?: Slots["renderCounted"];
+  readonly renderKept?: Slots["renderKept"];
   readonly arranged?: Arranged;
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
@@ -552,7 +552,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, renderCounted, a
   };
 
   return (
-    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, ...(renderCounted ? { renderCounted } : {}), folds, close }}>
+    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, ...(renderKept ? { renderKept } : {}), folds, close }}>
       <div className="workspace-frame"><div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}

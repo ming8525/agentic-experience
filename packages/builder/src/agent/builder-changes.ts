@@ -47,7 +47,11 @@ export type BuildRowState =
   | { readonly state: "flagged" | "fixed"; readonly key: string; readonly opens: boolean; readonly fixed: readonly SurfaceFlag[]; readonly flags: readonly SurfaceFlag[] }
   | { readonly state: "notMade"; readonly problem: string };
 
-export type BuildRow = BuildRowState & { readonly name: string };
+/**
+ * `notCounted`: what a made surface's queries did not count that their questions may have meant, in the Host's words, the
+ * author's to judge as the app's users never see it.
+ */
+export type BuildRow = BuildRowState & { readonly name: string; readonly notCounted?: readonly string[] };
 
 const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
   empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty", wordy: "many words", repeated: "words another surface says",
@@ -70,10 +74,11 @@ function shownRow(row: BuildRow, place?: (key: string) => string) {
       "Made", where,
       ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagNames(row.fixed)}`] : []),
       ...(row.state !== "made" && row.flags.length > 0 ? [flagWords(row.flags)] : []),
+      ...(row.notCounted ?? []).map((words) => `not counted: ${words}`),
     ];
   // As the turn reads it: what became of it and where, then what was fixed or may show little.
   const detail = parts[0] === "Made" ? [`Made${place ? " · " : "; "}${where}`, ...parts.slice(2)].join("; ") : parts.join("; ");
-  // On the card, a line each: what became of it, where it sits, what was fixed or may show little.
+  // On the card, a line each: what became of it, where it sits, what was fixed or may show little, what it did not count.
   const lines = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("\n");
   // Only one that opens with the app is in the Design view to show.
   return { label: row.name, detail, lines, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };

@@ -194,10 +194,11 @@ definition when the slot drew a saved surface (`Panel.saved`), else from the sur
 whose data are asked again in order by the kernel (`openSurface`), the results a row of them names included. With no model, the chat's note of an
 answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen`), at once, like Run, while a turn runs or not; a turn that then
 places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
-a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every answer and panel the Host
-draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`): a panel's as it was asked this time,
-with what its queries keep of a result by handle, a row by what it stands for now (`keptByHandle`), less what narrowed nothing, folded to
-one line its user opens (`foldedCounted`).
+a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every chat answer the Host
+draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`), the answer that placed a panel
+too. A panel draws none, its title and labels saying what it shows: only what its queries keep of a result by handle, a row by what it stands
+for now, under a heading saying whose (`keptByHandle`). Asked again with no model (`requery`, `choose`, `replay`), a query counts no other
+readings, which nothing would draw; a builder's surface shows its own on its build card row.
 A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
 the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
 where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The
@@ -243,7 +244,7 @@ not ask for. A query's `limit` is a cap, not a count: words stating it ("up to 1
 saved surface, unless another of its arguments asks the same number, and the refusal names the result's `shown` and `total` to bind.
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
-While the map has a filter, the Host writes on the panel which filter its data is under, in words: as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (a row in its values, `RowCondition.label`), else its where clause (`MapResult.layerFilterWords`; nothing when there is none); `/results/<id>/filter` can be bound too, and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
+While the map has a filter, the Host says it once, over the map at its top center, not on each panel: a layer each, in its own words (`MapSession.filters`: the where clause by field labels and values, and its place), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model (`MapFilters`, `AppPage.tsx`); a top launcher starts below it. A panel may bind `/results/<id>/filter`, which names the filter as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (`RowCondition.label`), else its where clause (`MapResult.layerFilterWords`), and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
 (no base, no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.

@@ -51,8 +51,11 @@ export interface Panel<S> {
   readonly shows: readonly string[];
   /** Said by the Host on the panel: what was chosen, drawn or typed for it, and what Run would take. */
   readonly note?: string;
-  /** What its results counted, in the Host's words, as they were asked this time (`countedLines`); drawn under its surface. */
-  readonly counted?: readonly string[];
+  /**
+   * What its queries keep of an earlier result by handle, in the Host's words, as they were asked this time
+   * (`keptByHandle`); drawn under its surface. A panel draws nothing else of what it counted: its title and labels say it.
+   */
+  readonly kept?: { readonly heading: string; readonly lines: readonly string[] };
   /** What it shows as where it is drawn as an icon (a pane's rail, a controller): its saved surface's, or the Host's pick. */
   readonly icon?: SurfaceIcon;
   /** The key of the app's saved surface it draws, while it draws one: not once another surface took its key. */
@@ -128,7 +131,7 @@ export interface Workspace<S> {
   /** Brings an open panel forward, as placing it again would: in a dock, shown there and expanded. */
   show(key: string): void;
   /** An open panel's results asked again: what it shows now and what the Host says of it. */
-  refreshed(key: string, changes: Pick<Panel<S>, "shows" | "note" | "counted">): void;
+  refreshed(key: string, changes: Pick<Panel<S>, "shows" | "note" | "kept">): void;
   /** The user's hand closed an open panel: its slot keeps what it showed, to be opened again. */
   close(key: string): void;
   /** Takes panels away that the conversation no longer has, as the app's surfaces changed: not closed by the user. */
@@ -262,7 +265,12 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     },
     refreshed(key, changes) {
       if (!state.panels.some((each) => each.key === key)) return;
-      update({ ...state, panels: state.panels.map((each) => (each.key === key ? { ...each, ...changes } : each)) });
+      update({ ...state, panels: state.panels.map((each) => {
+        if (each.key !== key) return each;
+        // What it keeps is said as it was asked this time: keeping none now, it says none.
+        const { kept: _kept, ...rest } = each;
+        return { ...rest, ...changes };
+      }) });
     },
     close(key) {
       const panel = state.panels.find((each) => each.key === key);

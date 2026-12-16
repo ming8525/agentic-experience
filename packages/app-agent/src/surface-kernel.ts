@@ -356,15 +356,23 @@ export function capturePanel(
 
 /**
  * The earlier results the queries behind `shows` keep a condition of by handle, as a base or a spatial source, in the
- * Host's words: whose, the app's or an earlier answer's, and what it stands for now, a row by its group as it is now.
+ * Host's words, under a heading saying whose, the app's or an earlier answer's: what each stands for now, a row by its
+ * group as it is now. Undefined when they keep none.
  */
-export function keptByHandle(shows: readonly string[], session: MapSession): string[] {
-  const kept = shows.flatMap((id) => handlesOf(session.askedOf(id) ?? {})).flatMap((handle) => {
+export function keptByHandle(shows: readonly string[], session: MapSession): { readonly heading: string; readonly lines: readonly string[] } | undefined {
+  const kept = new Map<string, { readonly from: string; readonly words: string }>();
+  for (const handle of shows.flatMap((id) => handlesOf(session.askedOf(id) ?? {}))) {
     const result = session.results.get(resultOf(handle));
     const words = handleWords(handle, session.results, session.port.layers);
-    return result && words ? [`Kept from ${result.opened ? "what the app showed" : "an earlier answer"}: ${words}`] : [];
-  });
-  return [...new Set(kept)];
+    const from = result?.opened ? "what the app showed" : "an earlier answer";
+    if (result && words) kept.set(`${from}\n${words}`, { from, words });
+  }
+  const all = [...kept.values()];
+  if (all.length === 0) return undefined;
+  const froms = new Set(all.map((each) => each.from));
+  return froms.size === 1
+    ? { heading: `Kept from ${all[0]!.from}`, lines: all.map((each) => each.words) }
+    : { heading: "Kept", lines: all.map(({ from, words }) => `From ${from}: ${words}`) };
 }
 
 /** A held surface's data and Express as the session calls its results: the handles a turn sees. */

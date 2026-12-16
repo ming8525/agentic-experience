@@ -350,7 +350,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   async function makeSurface(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
     instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[],
-  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string } | { readonly problem: string }> {
+  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly notCounted?: readonly string[] } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the surface is made.
@@ -367,7 +367,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         surfaceId: "builder-surface", have, ...(revise ? { revise } : {}),
       });
       if (!outcome.saved) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
-      return { saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}), ...(outcome.kept ? { kept: outcome.kept } : {}) };
+      return { saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}), ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}) };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
       return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
@@ -517,9 +517,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const opens = layoutKeys(written.layout).includes(surface.key);
       const flags = outcome.measure?.flags ?? [];
       const fixed = (outcome.advised ?? []).filter((flag) => !flags.includes(flag));
+      const notCounted = outcome.notCounted ? { notCounted: outcome.notCounted } : {};
       setRow(index, flags.length > 0 || fixed.length > 0
-        ? { state: flags.length > 0 ? "flagged" : "fixed", name: surface.title, key: surface.key, opens, fixed, flags }
-        : { state: "made", name: surface.title, key: surface.key, opens });
+        ? { state: flags.length > 0 ? "flagged" : "fixed", name: surface.title, key: surface.key, opens, fixed, flags, ...notCounted }
+        : { state: "made", name: surface.title, key: surface.key, opens, ...notCounted });
       return {
         ...outcome, key: surface.key, title: surface.title, flags,
         line: [
@@ -543,7 +544,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (repeated.length === 0) return outcome;
       const measure = withProse(outcome.measure, { ...outcome.measure.prose, repeated });
       const fixed = (outcome.advised ?? []).filter((flag) => !measure.flags.includes(flag));
-      setRow(index, { state: "flagged", name: outcome.title, key: outcome.key, opens: layoutKeys(draft.get().layout).includes(outcome.key), fixed, flags: measure.flags });
+      setRow(index, {
+        state: "flagged", name: outcome.title, key: outcome.key, opens: layoutKeys(draft.get().layout).includes(outcome.key), fixed, flags: measure.flags,
+        ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}),
+      });
       return { ...outcome, measure, flags: measure.flags, ...(outcome.flags.length === 0 ? { unadvised: true } : {}) };
     });
     // Ones still flagged once made, after the app's assistant's advice, give the builder one more round, once a turn.

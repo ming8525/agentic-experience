@@ -810,6 +810,12 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型，附说明" }, { instructions: "各类型排行，附说明" }] } },
     noted("noted"), noted("ranked"),
     { says: "两处说明不同，都保留。" },
+    // A query whose compared value other values hold: on its still session, a model's question all the same.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "盗窃案按逮捕" }] } },
+    { calls: "send_ui", args: {
+      data: [{ query: { layer: "crimes", description: "盗窃案按逮捕", where: "Primary_Ty = 'THEFT'", groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }] } }],
+      ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key: "thefts", title: "盗窃", purpose: "逮捕多少",
+    } },
   ], { intent: INTENT, port, onShowSurface: (key) => shown.push(key) });
   // Drawn as the surface starts, before the app's assistant is asked.
   const generate = model._generate.bind(model);
@@ -867,6 +873,12 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.match(model.seen.at(-1)!, /\n"ranked" \(ranked\):\n- It says "数字是报告的…" as "noted" does: say it in one surface, or none\.\nMade side by side with the others, the app's assistant was not advised\.\n[^]*or for fewer words, naming those to leave out/);
   assert.equal(buildCardOf(runner, "builder-change-6")?.surface?.dialogueText,
     "noted: Made · Right of the map, below “各Primary_Ty”, a tab with “ranked”\nranked: Made · Right of the map, below “各Primary_Ty”, a tab with “noted”; says much: words another surface says");
+
+  // What its query did not count that its question may have meant is the author's, on its row; the app's users never see it.
+  port.values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }] };
+  port.rows = [[{ Arrest: "Y", count: 3 }, { Arrest: "N", count: 4 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
+  await runner.ask("再加一个盗窃的");
+  assert.match(buildCardOf(runner, "builder-change-7")?.surface?.dialogueText ?? "", /^盗窃: Made · [^\n]*; not counted: Primary_Ty is “MOTOR VEHICLE THEFT” \(9\)$/);
 });
 
 test("the author's questions are the Host's card: several are answered one choice each and sent together in the Host's words, Other… is the page's, and a card takes answers only until the next turn", async () => {
