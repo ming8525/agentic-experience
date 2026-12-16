@@ -232,8 +232,10 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
 - Each turn's writes are one change with a model-free Undo; Save is the one confirmation. A turn that makes surfaces
   draws its build card as they start, one row each, set by the Host from what each making returned, never a model's
   word; when the turn ends it is the change's card.
-- A surface's measure is advice, never a refusal: the surface agent is told its flags once and may send again or keep it
-  (`tests/map-turns.test.ts`); one still flagged gives the builder one more round, once a turn, and what is still flagged
+- A surface's measure is advice, never a refusal: what its results hold, and its words bound to no data past about one
+  sentence (`wordy`, `PROSE_WORDS`). The surface agent is told its flags once and may send again or keep it
+  (`tests/map-turns.test.ts`); words two of the app's surfaces both say flag the later once a call's surfaces are written
+  (`repeated`), which no surface agent is told; one still flagged gives the builder one more round, once a turn, and what is still flagged
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
 - A new app (no intent, no surfaces) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s surfaces are the plan's by name, and a refusal names the difference. A plan writes nothing, and is

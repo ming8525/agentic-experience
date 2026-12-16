@@ -25,7 +25,7 @@ import {
 } from "@agentic-workspace/definition/app-definition.js";
 import { bindsLayers, dataId } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
-import { captureSavedSurface, measureDrawn, MOSTLY_NULL_SHARE, openSurface } from "./surface-kernel.js";
+import { captureSavedSurface, measureDrawn, measureProse, MOSTLY_NULL_SHARE, openSurface, PROSE_WORDS, withProse } from "./surface-kernel.js";
 import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";
 import { buildSurfaceSystemPrompt, buildSurfaceTurnMessage, type SurfaceRequest } from "./surface-prompt.js";
 
@@ -118,29 +118,36 @@ export interface SurfaceOutcome {
   readonly kept?: string;
 }
 
-const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
+const FLAG_WORDS: Readonly<Record<"empty" | "single" | "mostlyNull", string>> = {
   empty: "matched nothing",
   single: "holds a single value",
   mostlyNull: "is empty in most rows",
 };
 
 /**
- * Advice on a surface accepted with flags: what each result showed, by handle and column, never a value. None when
- * it has none.
+ * Advice on a surface accepted with flags: what each result showed, by handle and column, never a value, and what it says
+ * in words bound to no data. None when it has none.
  */
 export function measureAdvice(measure: SurfaceMeasure): string | undefined {
   if (measure.flags.length === 0) return undefined;
+  const results = measureLines({ ...measure, prose: undefined });
+  const words = measureLines({ results: [], flags: [], ...(measure.prose ? { prose: measure.prose } : {}) });
   return [
-    "The surface would hold, but it may show its users little:",
-    ...measureLines(measure).map((line) => `- ${line}`),
-    "Send it again, changed, if a different query shows more (another field, a wider condition, a column left out); this is the only advice you get."
+    ...(results.length > 0 ? ["The surface would hold, but it may show its users little:", ...results.map((line) => `- ${line}`)] : []),
+    ...(words.length > 0 ? ["The surface would hold, but it says more in words than a panel needs:", ...words.map((line) => `- ${line}`)] : []),
+    "Send it again, changed, if"
+      + (results.length > 0 ? " a different query shows more (another field, a wider condition, a column left out)" : "")
+      + (results.length > 0 && words.length > 0 ? ", or" : "")
+      + (words.length > 0 ? " fewer words say what is needed: its header shows its title, the app draws under it what its"
+        + " queries counted, and a label says what an input is for, so keep one short line or none" : "")
+      + "; this is the only advice you get."
       + " If it is right as it is — a thin result may be true only today — answer in one sentence and it is kept as you sent it.",
   ].join("\n");
 }
 
-/** Each flag of a surface's results, a line each, naming the result, its columns and how much they hold. */
-export function measureLines({ results }: SurfaceMeasure): string[] {
-  return results.flatMap((result) => result.flags.map((flag) => {
+/** Each flag of a surface's results, a line each, naming the result, its columns and how much they hold; then its words'. */
+export function measureLines({ results, prose }: SurfaceMeasure): string[] {
+  return [...results.flatMap((result) => result.flags.map((flag) => {
     if (flag === "empty") return `${result.id} ${FLAG_WORDS.empty}.`;
     if (flag === "single") {
       const one = result.columns.filter((column) => column.distinct === 1 && column.nullShare === 0).map((column) => `"${column.name}"`);
@@ -148,7 +155,9 @@ export function measureLines({ results }: SurfaceMeasure): string[] {
     }
     const empty = result.columns.filter((column) => column.nullShare > MOSTLY_NULL_SHARE).map((column) => `"${column.name}" (${Math.round(column.nullShare * 100)}%)`);
     return `${result.id}'s ${empty.join(", ")} ${FLAG_WORDS.mostlyNull}.`;
-  }));
+  })),
+  ...(prose && prose.words > PROSE_WORDS ? [`Its words bound to no data come to ${prose.words}, more than ${PROSE_WORDS}: ${prose.said.map((text) => JSON.stringify(text)).join(", ")}.`] : []),
+  ...(prose?.repeated ?? []).map(({ words, in: other }) => `It says "${words}…" as "${other}" does: say it in one surface, or none.`)];
 }
 
 export interface SurfaceAgent {
@@ -200,7 +209,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
             const icon = meta.icon ?? request.revise?.icon;
             const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session);
             if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
-            const measure = measureDrawn(drawn, session);
+            const measure = withProse(measureDrawn(drawn, session), measureProse(taken.saved.ui));
             return {
               messages: drawn.messages, ui: drawn.ui, saved: taken.saved,
               measure: { ...measure, results: measure.results.map((result) => ({ ...result, id: ours(result.id) })) },

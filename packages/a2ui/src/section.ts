@@ -36,7 +36,7 @@ export function section(
         rows: CommonSchemas.DynamicValue.describe(`The rows it lists, ${rowsTaken}, features or groups; the Host shows beside the title how many it shows of how many matched. A result of one row needs no Section.`).optional(),
         item: CommonSchemas.Child.describe("Each row's component, such as a ListItem, as a List template takes it.").optional(),
         child: CommonSchemas.Child.describe("What it holds rather than a list of rows: a Table of those rows, a Row of Stats, a chart.").optional(),
-        note: CommonSchemas.DynamicString.describe("A caption under the title, such as how the rows were chosen; never their count.").optional(),
+        note: CommonSchemas.DynamicString.describe("A caption under the title, only where the rows need one, such as what a code in them means; never their count, nor the conditions they were counted under, which the app draws.").optional(),
       }).strict().describe("One part of an answer that shows several: a heading with the count of its rows, then a list of them (rows and item) or a child."),
     },
     expand(props, id) {

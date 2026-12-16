@@ -20,9 +20,10 @@
  * read the map first, and apart, the queries the service rejected, with what
  * each was sent, and the tool replies over the long-reply bound (`.longReplies`),
  * and each surface left in the app measured on the results it was made with
- * (`.measures`: rows, distinct values, nulls, and the flags `empty`, `single`
- * and `mostlyNull`, advice the surface agent is given once; `fixed` counts those
- * it sent again without the flag). Quality is the person's
+ * (`.measures`: rows, distinct values, nulls, words bound to no data, and the flags
+ * `empty`, `single`, `mostlyNull` and `wordy`, advice the surface agent is given
+ * once, so `clear` counts surfaces with none of them; `fixed` counts those it sent
+ * again without the flag). Quality is the person's
  * rating, from the screenshot, written into the record afterwards.
  *
  * Records and screenshots go to `e2e/eval-results/`, which git ignores: a page
@@ -211,7 +212,7 @@ async function runCase(page: Page, each: EvalCase, repeat: number, progress: { s
       open, onDemand: onDemand.length, containers: { ...containers, plain },
       mainViews: mainKeys.length, mainAllInControllers, mapShare, expandedShare, collapsedShare, mapHeightShare, failed: failed.length, notMade: notMade.length,
       panels, onDemandTitles: onDemand, failures: failed, notMadeReasons: notMade,
-      weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured"),
+      weak: { empty: flagged("empty"), single: flagged("single"), mostlyNull: flagged("mostlyNull"), wordy: flagged("wordy"), clear: measured.filter((each) => each.flags.length === 0).length, unmeasured: flagged("unmeasured"),
         fixed: measured.filter((each) => each.advised?.some((flag) => !each.flags.includes(flag))).length },
       measures: measured,
     },
@@ -273,6 +274,7 @@ function summarise(runs: readonly unknown[]) {
     empty: mean(list, (run) => run.surfaces.weak.empty),
     single: mean(list, (run) => run.surfaces.weak.single),
     mostlyNull: mean(list, (run) => run.surfaces.weak.mostlyNull),
+    wordy: mean(list, (run) => run.surfaces.weak.wordy ?? 0),
     clear: mean(list, (run) => run.surfaces.weak.clear),
     fixed: mean(list, (run) => run.surfaces.weak.fixed ?? 0),
     questionCards: mean(list, (run) => run.asked.cards),
