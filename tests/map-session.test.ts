@@ -15,7 +15,7 @@ import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } fro
 import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
-import { countedLines, whereWords } from "@agentic-workspace/map/conditions.js";
+import { countedLines, foldedCounted, whereWords } from "@agentic-workspace/map/conditions.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
 import { CRIMES, DRAWN_RECTANGLE, JUNE_6_2015, STATION, VIEW_EXTENT, createFakeMap, type FakeMap } from "./support/fake-map.js";
 
@@ -327,6 +327,18 @@ test("a clause that matches nothing is told which compared values the layer does
   assert.deepEqual(countedLines([theftProduced.at(-1)!], [CRIMES]), [
     "“ChicagoCr”: Primary_Ty is “THEFT”; inside the map's filter: Year is 2015", "Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (9)",
   ]);
+  // A panel's leaves out a result that narrowed nothing, which a chat answer says; and is folded to one line, the first
+  // naming a condition, its long value lists said as how many, what it did not count still shown.
+  const every = { ...theftProduced.at(-1)!, id: "r9", counted: {} };
+  assert.deepEqual(countedLines([every], [CRIMES]), ["“ChicagoCr”: every feature"]);
+  assert.deepEqual(countedLines([every, theftProduced.at(-1)!], [CRIMES], { narrowing: true }), [
+    "“ChicagoCr”: Primary_Ty is “THEFT”; inside the map's filter: Year is 2015", "Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (9)",
+  ]);
+  assert.deepEqual(foldedCounted([
+    "“ChicagoCr”: every feature, counted per Primary_Ty", "“ChicagoCr”: Primary_Ty is one of “THEFT”, “BATTERY”, “ROBBERY”, “ASSAULT”, counted per Year",
+    "Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (9)", "and 2 more",
+  ]), { line: "“ChicagoCr”: Primary_Ty is one of 4 values, counted per Year", shown: ["Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (9)"], more: 3 });
+  assert.equal(foldedCounted(countedLines([theftProduced.at(-1)!], [CRIMES])), undefined, "one line hides nothing");
   // Under an OR the comparison is no part of its own, and its values are named with no count; so too where the count fails.
   theftMap.filters.delete("crimes");
   theftMap.rows = [[{ count: 3 }]];

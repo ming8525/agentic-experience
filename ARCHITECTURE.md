@@ -195,7 +195,8 @@ answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen
 places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
 a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every answer and panel the Host
 draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`): a panel's as it was asked this time,
-with what its queries keep of a result by handle, a row by what it stands for now (`keptByHandle`).
+with what its queries keep of a result by handle, a row by what it stands for now (`keptByHandle`), less what narrowed nothing, folded to
+one line its user opens (`foldedCounted`).
 A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
 the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
 where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The
