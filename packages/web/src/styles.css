@@ -423,6 +423,10 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* A surface fits its panel: a row's items wrap rather than squeeze, and a table scrolls under its header within the panel's height
    (the one table there, within the height left: `a2ui/fill.ts`). */
 .workspace-panel a2ui-basic-row { flex-wrap: wrap; }
+/* In a row, an input takes what the rest leave, wrapping only below a usable width, and a Run sits level with the inputs'
+   boxes, under their labels: one beside an input stays on its line. */
+.workspace-panel a2ui-basic-row > * > :is(.a2ui-choice, .a2ui-text-box, .a2ui-draw) { flex: 1 1 10em; width: auto; min-width: 0; }
+.workspace-panel a2ui-basic-row > * > .a2ui-run { align-self: flex-end; }
 .workspace-panel .a2ui-table-scroll { max-height: 100cqh; overflow: auto; }
 .workspace-map { position: relative; height: 100%; }
 .workspace-icon { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
@@ -863,9 +867,13 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-reference-notice { margin-top: 4px; color: var(--danger); font-size: 12px; }
 .a2ui-table-scroll { max-width: 100%; overflow-x: auto; }
 .a2ui-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
-.a2ui-table th { position: sticky; top: 0; padding: 6px 10px; text-align: start; font-weight: 500; font-size: 11px; color: var(--a2ui-text-caption-color); background: var(--paper, #fff); border-bottom: 1px solid var(--a2ui-color-border); white-space: nowrap; }
+.a2ui-table th { position: sticky; top: 0; padding: 6px 10px; text-align: start; vertical-align: bottom; font-weight: 500; font-size: 11px; color: var(--a2ui-text-caption-color); background: var(--paper, #fff); border-bottom: 1px solid var(--a2ui-color-border); }
 .a2ui-table td { padding: 6px 10px; border-bottom: 1px solid color-mix(in srgb, var(--a2ui-color-border, #ddd) 60%, transparent); white-space: nowrap; }
-.a2ui-table .a2ui-cell { display: block; max-width: min(24em, 55cqi); overflow: hidden; text-overflow: ellipsis; }
+.a2ui-table .a2ui-cell { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* The table fits its width: numbers keep theirs, the other columns share what is left, down to a few letters each,
+   their long cells cut. */
+.a2ui-table th[data-number] { width: 7em; }
+.a2ui-table td:not([data-number]) { max-width: 0; min-width: 4em; }
 .a2ui-table [data-align="end"] { text-align: end; }
 .a2ui-table[data-clickable] tbody tr { cursor: pointer; }
 .a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }
@@ -879,7 +887,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-filter-detail { font-variant-numeric: tabular-nums; opacity: .72; }
 .a2ui-choice { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .a2ui-choice > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
-.a2ui-choice > select { box-sizing: border-box; width: 100%; padding: 6px 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-choice > select { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
 .a2ui-choice > select:focus-visible, .a2ui-run:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-draw { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .a2ui-draw-label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
@@ -893,9 +901,12 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-draw-distance > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-text-box { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .a2ui-text-box > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
-.a2ui-text-box > input { box-sizing: border-box; width: 100%; padding: 6px 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-text-box > input { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
 .a2ui-text-box > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-run { align-self: flex-start; padding: var(--a2ui-button-padding, 6px 14px); font: inherit; font-weight: 500; color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); border: 0; border-radius: var(--a2ui-button-border-radius, var(--a2ui-border-radius)); cursor: pointer; }
+/* Drawn as the icon the model named, the label its tooltip: as tall as an input beside it, as a Draw's tools are. */
+.a2ui-run[data-icon] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; padding: 0; border-radius: var(--a2ui-border-radius); }
+.a2ui-run[data-icon] svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
 
 /* The builder's own cards (the builder's model writes no surface): an item a card lists sits on a quiet tile. */
 .builder-conversation .a2ui-light {

@@ -15,7 +15,7 @@ import { arcadeFunction, type ArcadeEngine } from "@agentic-workspace/a2ui/arcad
 import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
 import { CHECK } from "@agentic-workspace/a2ui/check.js";
-import { INPUTS } from "@agentic-workspace/a2ui/inputs.js";
+import { inputs } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
@@ -30,7 +30,7 @@ import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition
 import { parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
 
 import { MAP_APP_SHAPES } from "./answer-shapes.js";
-import { GLYPH_INSTRUCTIONS, GLYPHS, MAP_ICON_INSTRUCTIONS, MAP_ICONS } from "./map-icons.js";
+import { GLYPH_INSTRUCTIONS, GLYPHS, MAP_ICON_INSTRUCTIONS, MAP_ICONS, RUN_ICONS } from "./map-icons.js";
 
 export const MAP_APP_CATALOG_ID = "map-app";
 
@@ -70,7 +70,7 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     FILTER,
     CHECK,
     SWATCH,
-    INPUTS,
+    inputs(RUN_ICONS),
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },
