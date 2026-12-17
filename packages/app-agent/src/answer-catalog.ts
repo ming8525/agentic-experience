@@ -25,7 +25,7 @@ import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
 import { FILTER } from "@agentic-workspace/a2ui/filter.js";
 import { TABLE, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
-import { componentsOf, functionsCalled } from "@agentic-workspace/a2ui/tree.js";
+import { componentsOf, functionsCalled, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
 import { parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
 
@@ -106,13 +106,21 @@ export function drawsTable(ui: string): boolean {
   return namesDrawn(ui).has(tableApi.name);
 }
 
-/** The components and functions a surface's Express names, compiled against every catalog; none when it does not compile. */
-function namesDrawn(ui: string): Set<string> {
+/**
+ * A surface's Express compiled against every catalog, with what says which properties hold another component; no
+ * components when it does not compile.
+ */
+export function componentsDrawn(ui: string): { readonly components: SurfaceComponent[]; readonly refs: ComposedCatalog<ComponentApi>["catalog"]["componentRefMap"] } {
   const every = answerCatalog(APP_CATALOGS);
   try {
-    const components = componentsOf(createSendUi(every.catalog, { macros: every.macros }).parse({ ui }, "catalogs"));
-    return new Set([...components.map((component) => component.component), ...functionsCalled(components)]);
+    return { components: componentsOf(createSendUi(every.catalog, { macros: every.macros }).parse({ ui }, "catalogs")), refs: every.catalog.componentRefMap };
   } catch {
-    return new Set();
+    return { components: [], refs: every.catalog.componentRefMap };
   }
+}
+
+/** The components and functions a surface's Express names, compiled against every catalog; none when it does not compile. */
+function namesDrawn(ui: string): Set<string> {
+  const { components } = componentsDrawn(ui);
+  return new Set([...components.map((component) => component.component), ...functionsCalled(components)]);
 }

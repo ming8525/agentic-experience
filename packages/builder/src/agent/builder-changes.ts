@@ -18,6 +18,9 @@
  * the Design view, with no model. A surface still flagged when the turn ended is listed with Try again, a turn in the
  * Host's words, and Remove, a change of its own with no model, while the app holds it as it was made (`buildFixes`).
  *
+ * A card whose change touched the surfaces says what the app's surfaces now let its users do and what not, as the Host
+ * reads them (`coverageLines`), with why where the builder did without one: the author may ask for it all the same.
+ *
  * Undo holds only while the app is still as that change left it: undoing over
  * a later change or an edit in the header would lose it. So whether
  * a card's Undo stands is read from the draft each time (`states`), not kept
@@ -29,6 +32,7 @@ import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2
 import type { AppCatalogName, LayoutNode, SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys, placeOf, resizedKeys, type SurfacesAndLayout } from "@agentic-workspace/definition/layout.js";
 import type { SurfaceFlag } from "@agentic-workspace/core/model/surface-measures.js";
+import { INTERACTION_KINDS, missingKinds, type Coverage, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -82,6 +86,22 @@ function shownRow(row: BuildRow, place?: (key: string) => string) {
   const lines = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("\n");
   // Only one that opens with the app is in the Design view to show.
   return { label: row.name, detail, lines, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
+}
+
+/**
+ * What the app's surfaces let its users do, in the Host's words, a line each: the kinds offered, those not, and each the
+ * builder did without with its sentence. None for an app without surfaces.
+ */
+export function coverageLines(coverage: Coverage, declined: ReadonlyMap<InteractionKind, string>, surfaces: number): { readonly text: string }[] {
+  if (surfaces === 0) return [];
+  const offered = INTERACTION_KINDS.filter((kind) => coverage[kind].length > 0);
+  const missing = missingKinds(coverage);
+  const open = missing.filter((kind) => !declined.has(kind));
+  return [
+    offered.length > 0 ? `Lets its users ${offered.join(", ")}` : `Lets its users none of ${INTERACTION_KINDS.join(", ")}`,
+    ...(open.length > 0 && offered.length > 0 ? [`Not ${open.join(", ")}`] : []),
+    ...missing.filter((kind) => declined.has(kind)).map((kind) => `Not ${kind}: the builder says ${declined.get(kind)}`),
+  ].map((text) => ({ text }));
 }
 
 /** The parts of the draft a change moves, and the map the intent was written for. */
@@ -202,9 +222,11 @@ fixLabel = Text($label, "caption")
 tryAgain = Button(Text("Try again"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${TRY_AGAIN_ACTION}", {key: $key}))
 remove = Button(Text("Remove"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${REMOVE_FLAGGED_ACTION}", {key: $key}))
 fixes = Column(_template($/fixes, fix))
+coverageLine = Text($text, "caption")
+coverage = Column(_template($/coverage, coverageLine))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-body = Column([label, build, fixes, surfaces, parts])
+body = Column([label, build, coverage, fixes, surfaces, parts])
 root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
@@ -231,10 +253,13 @@ function changedParts(before: DraftParts, after: DraftParts) {
     .map((part) => ({ label: PART_LABELS[part], value: now[part], was: empty[part] ? "" : `Was: ${was[part]}` }));
 }
 
-/** The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was. Undo stays in sight when the parts fold. */
-export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string): AgentToRendererMessage[] {
+/**
+ * The card for change `id`, drawn on `surfaceId`: each part it changed, and what it was, and the `coverage` lines once it
+ * touched the surfaces. Undo stays in sight when the parts fold.
+ */
+export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string, coverage: readonly { readonly text: string }[] = []): AgentToRendererMessage[] {
   const parts = changedParts(before, after);
-  const dataModel = { change: { id, label }, build: [], fixes: [], surfaces: surfaceChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
+  const dataModel = { change: { id, label }, build: [], coverage, fixes: [], surfaces: surfaceChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -243,7 +268,7 @@ const BUILDING = "Making the surfaces";
 
 /** The card for a turn's surfaces as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
 export function buildCard(catalog: ComposedCatalog<ComponentApi>, rows: readonly BuildRow[], surfaceId: string): AgentToRendererMessage[] {
-  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), fixes: [], surfaces: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
+  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), coverage: [], fixes: [], surfaces: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -255,13 +280,14 @@ export function buildRows(surfaceId: string, rows: readonly BuildRow[], place?: 
 }
 
 /**
- * A build card once its turn ended: change `id`, its rows saying where each surface sits, the other surfaces it moved,
- * and each part it changed and what it was.
+ * A build card once its turn ended: change `id`, its rows saying where each surface sits, what the app's surfaces let
+ * its users do (`coverage`), the other surfaces it moved, and each part it changed and what it was.
  */
-export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard, rows: readonly BuildRow[]): AgentToRendererMessage[] {
+export function builtChange(surfaceId: string, id: string, { label, before, after }: ChangeCard, rows: readonly BuildRow[], coverage: readonly { readonly text: string }[] = []): AgentToRendererMessage[] {
   const own = new Set(rows.flatMap((row) => ("key" in row ? [row.key] : [])));
   return [
     ...buildRows(surfaceId, rows, (key) => placeIn(after, key)),
+    { version: "1.0", updateDataModel: { surfaceId, path: "/coverage", value: coverage } },
     { version: "1.0", updateDataModel: { surfaceId, path: "/change", value: { id, label } } },
     { version: "1.0", updateDataModel: { surfaceId, path: "/surfaces", value: surfaceChanges(before, after, own) } },
     { version: "1.0", updateDataModel: { surfaceId, path: "/parts", value: changedParts(before, after) } },

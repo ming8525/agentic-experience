@@ -26,6 +26,10 @@
  * its card with no model: each edit a new plan, the card's, checked as one
  * proposed.
  *
+ * What the app's surfaces let its users do is the Host's reading (`coverageOf`), told to the builder once a kind a
+ * conversation and kept here, not in its history: the kinds advised, and those it did without, with why, which every card
+ * of a change to the surfaces shows (`coverageLines`), or a note when it said so without one.
+ *
  * Surfaces hold the layers of the map they were made on, by id: when the app
  * moves to another map, kept or rewritten, its surfaces go, and its card says so.
  *
@@ -36,6 +40,7 @@
  * kept to read (`earlier`) and not carried.
  */
 
+import { coverageOf, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 import { askedText, createTranscript, turnHooks, type AnswerExample, type ChatEntry, type ChatSource, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
@@ -45,7 +50,7 @@ import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/cata
 import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import {
-  buildCard, buildFixes, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, createChanges, REMOVE_FLAGGED_ACTION, sameParts, SHOW_SURFACE_ACTION,
+  buildCard, buildFixes, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, coverageLines, createChanges, REMOVE_FLAGGED_ACTION, sameParts, SHOW_SURFACE_ACTION,
   placeIn, TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedSurface,
 } from "./builder-changes.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
@@ -128,6 +133,11 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const now = draft.get().surfaces.find((surface) => surface.key === key);
     return now !== undefined && JSON.stringify(now) === JSON.stringify(made);
   });
+  // The kinds of use the builder was advised the app lacks, each once a conversation, and those it did without, with why.
+  let advised = new Set<InteractionKind>();
+  let declined = new Map<InteractionKind, string>();
+  /** What the app's surfaces let its users do now, as a card says it. */
+  const coverageNow = () => coverageLines(coverageOf(draft.get().surfaces), declined, draft.get().surfaces.length);
   const mapChanges = createMapChanges();
   /** The map the app was written for, as it was when last open. */
   let known: BuilderMapContext | undefined;
@@ -242,6 +252,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     asking = [];
     fixing = [];
     reads = new Map();
+    advised = new Set();
+    declined = new Map();
     transcript.clear();
   }
 
@@ -258,7 +270,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const surfaceId = `builder-change-${changeCards}`;
     const id = changes.add(change.before, change.after, surfaceId);
     const view = options.createSurface();
-    view.ingest(changeCard(catalog, id, change, surfaceId));
+    const touched = JSON.stringify(change.before.surfaces) !== JSON.stringify(change.after.surfaces);
+    view.ingest(changeCard(catalog, id, change, surfaceId, touched ? coverageNow() : []));
     surfaces.set(surfaceId, view);
     return { id: surfaceId, view };
   }
@@ -328,9 +341,14 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const latest = latestPlan();
       const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
       const outcome = await agent.agent.generate({
-        userText: text, history, surfaceId, onBuild: build.onBuild, ...context, ...(plan ? { plan } : {}), ...(sourceMap && reads.has(sourceMap) ? { reads: reads.get(sourceMap) } : {}),
+        userText: text, history, surfaceId, onBuild: build.onBuild, interactions: { advised, declined }, ...context, ...(plan ? { plan } : {}), ...(sourceMap && reads.has(sourceMap) ? { reads: reads.get(sourceMap) } : {}),
       });
       if (outcome.reads && sourceMap) reads.set(sourceMap, [...(reads.get(sourceMap) ?? []), ...outcome.reads]);
+      advised = new Set([...advised, ...(outcome.advised ?? [])]);
+      declined = new Map([...declined, ...(outcome.declined ?? [])]);
+      // One the app now offers was not done without after all.
+      const offered = coverageOf(draft.get().surfaces);
+      for (const kind of declined.keys()) if (offered[kind].length > 0) declined.delete(kind);
       let surface: Extract<ChatEntry<S>, { kind: "assistant" }>["surface"];
       if (outcome.surface.length > 0) {
         const view = options.createSurface();
@@ -356,7 +374,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       if (card) {
         const after = draft.get();
         if (sameParts(before, after)) card.view.ingest(builtNothing(card.surfaceId));
-        else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }, card.rows));
+        else card.view.ingest(builtChange(card.surfaceId, changes.add(before, after, card.surfaceId), { label: "Changed", before, after }, card.rows, coverageNow()));
         // Where each sits as the turn left it; one later moved is the next change's to say.
         const settled = { surfaces: after.surfaces, layout: after.layout };
         build.settle((key) => placeIn(settled, key));
@@ -372,6 +390,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         return;
       }
       const changed = changeSurface({ label: "Changed", before, after: draft.get() });
+      // Done without a kind of use with no change to show it on: the Host says so in a note.
+      if (outcome.declined && !changed) append({ kind: "note", text: coverageNow().map(({ text }) => text).join("\n") });
       if (changed && !surface) {
         append({ kind: "assistant", text: outcome.text, surface: changed });
       } else {

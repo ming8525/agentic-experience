@@ -40,6 +40,8 @@ export const WRITE_APP_TOOL = "writeApp";
 export const DRAFT_SURFACE_TOOL = "draftSurface";
 export const REMOVE_SURFACE_TOOL = "removeSurface";
 export const ARRANGE_SURFACES_TOOL = "arrangeSurfaces";
+/** Why the app does without a kind of use the Host advised it lacks, which the author's card shows. */
+export const DECLINE_INTERACTIONS_TOOL = "declineInteractions";
 /** The map package's own read of a field's values, so a starter names values the map holds. */
 export const VALUES_TOOL = "getFieldValues";
 
@@ -62,6 +64,7 @@ export function buildBuilderSystemPrompt(): string {
     "- setIntent, setGuidance, setTitle, setCatalogs and setStarters each change one part of an app that has an intent, at once.",
     `- ${DRAFT_SURFACE_TOOL} asks the app's assistant to make surfaces from your instructions, or to change ones (key), all at once, and writes them; surfaces written end your turn, with the app's assistant's sentences and the change's card shown to the author, unless one may show its users little or say too much: then the reply says so, and you have one round for it. ${REMOVE_SURFACE_TOOL} takes one away. A new surface's at says where it opens; without it, it goes where a new panel goes. ${ARRANGE_SURFACES_TOOL} moves, resizes, takes out of the opening layout or puts back the app's surfaces, at once, and replies with the layout. ${CONTAINER_USES} All three refuse until the app has an intent for the open map.`,
     `- ${VALUES_TOOL} reads the distinct values of one field, with how many features have each.`,
+    `- ${DECLINE_INTERACTIONS_TOOL} says, a sentence each, why the app does without a kind of use the Host advised it lacks once its surfaces were written; the author's card shows it. It writes nothing and ends your turn.`,
     `- ${ASK_AUTHOR_TOOL} asks the author, on a card, the decisions only they can make: one to ${MAX_QUESTIONS} questions, each with the choice you recommend and the others, each saying what it means for the app. It writes nothing and ends your turn.`,
     "",
     "How a conversation goes:",
@@ -70,7 +73,7 @@ export function buildBuilderSystemPrompt(): string {
       + " still let its users set what it is asked with — a group chosen from a dropdown, an area drawn on the map, part of a name typed — and a"
       + " button asks it again.",
     `- When a direction for a new app is clear enough, propose its plan with ${PROPOSE_PLAN_TOOL} rather than asking, and say in its sentence what you chose or assumed that the author may want to change. Plan from the map's data, after looking at it: what its layers hold and how its values spread. Name as many surfaces as the task needs. When revising a plan, keep what the author did not ask to change. When a planned surface could not be made, do not write another in its place on your own: propose the substitute — what it would show instead — and ask the author before writing it. Once built, the preview opens the app with its surfaces and answers real questions: that, not an imagined visit, shows whether the app fits.`,
-    "- An app opens with as many surfaces as its intent needs: each answers something different that its users come for (a breakdown, a ranking, a trend, what is in view, a search), and none repeats a starter's question. A focused intent may need two; a broad one, more. Where they sit is yours to choose for the app, from the places above.",
+    "- An app opens with as many surfaces as its intent needs: each answers something different that its users come for (a breakdown, a ranking, a trend, what is in view, a search), and none repeats a starter's question. A focused intent may need two; a broad one, more. Between them, an app usually lets its users find a particular feature, narrow what is counted, inspect what they pick on the map, and relate its panels to the map: plan surfaces for those the intent calls for. Where they sit is yours to choose for the app, from the places above.",
     "- You have not queried the map: never state a value, pattern or finding in its data, and do not send the author to the app chat before the app is written.",
     `- A lasting preference about how to answer, or what a word means in this app, belongs in guidance. Write a meaning in the author's words, naming the values it covers as ${VALUES_TOOL} returned them. setGuidance changes guidance without changing the app's purpose; preview-only requests do not change the app.`,
     "- Once the app has an intent, change only what the author asked about, with the tool for that part; keep the rest as it is.",

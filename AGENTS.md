@@ -241,6 +241,11 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
   What a surface's queries did not count that their questions may have meant ("Not counted") is the author's to judge, on
   its row; the app's users never see it.
+- What the app's surfaces let its users do (find, narrow, inspect, orient) is read by the Host from them compiled, their
+  queries and `watch` (`coverageOf`), never a model's word. A kind none offers is advice, never a refusal: told the builder
+  in the same once-a-turn round, each kind once a builder conversation, kept in the runner's state, not the builder's
+  history; it may add a surface, ask the author, or say why not (`declineInteractions`). Every card of a change to the
+  surfaces carries the Host's line of what they let their users do and not, with the builder's why.
 - A new app (no intent, no surfaces) is written only from the latest plan the author built with its card's Build this, a
   Host event; `writeApp`'s surfaces are the plan's by name, and a refusal names the difference. A plan writes nothing, and is
   refused until the conversation has read the map's data; each planned surface's basis names fields the conversation

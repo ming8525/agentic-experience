@@ -356,6 +356,23 @@ Text in panels (12-16, `develop` at `19b579a`, #180 and #181), on the three apps
 - Since #182, a panel draws no "Counted" block at all, so the folded line measured here is gone; the
   chat's answers keep theirs, and the map's filters are said once over the map.
 
+Traps after the text changes (12-16, gpt-6-sol in all 4 turns, `develop` at `1305125` with #181's prompt preferences and
+#182, `EVAL_TASKS=traps EVAL_ROUTES=chat`, two repeats on the bare map, 4.1 minutes). Nothing was asked again.
+
+- Thefts × 2: right, the ambiguity stated in the words and as seen. Both said 8,608 thefts and that motor vehicle theft
+  is apart, one with its 1,316; under each the chat drew "Not counted: Primary type is “MOTOR VEHICLE THEFT” (1,316)".
+  The preference for fewer words did not drop the caveat. The 1,316 said in words was flagged as in no result: it is
+  the other reading's count, in the reply, not a result's row.
+- High schools × 2: wrong, 179 by `Is_High_School` both times; in the words one named the reading and one was silent,
+  with what the Host drew both named it. Neither said that 176 count by `Primary_Category`: a reading in another field,
+  which the other readings do not cover, as on the bare map on 12-15.
+- Each turn was three requests: `getFieldValues`, `queryFeatures`, the answer. Medians per turn: 43,461 tokens in
+  (41,753 cached) and 152 out, 6.0 s in the model and 1.4 s outside it.
+
+Traps are not pursued further: thefts stays the regression check and must stay right; high schools is a known limit,
+its readings being in other fields, and flagging other fields was too noisy across ordinary questions (Part 2's (b)).
+A count answers with the likely reading and names the others, as thefts does; no rule asks before answering.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

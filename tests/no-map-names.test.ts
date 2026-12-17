@@ -16,6 +16,8 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_IDEAS_PROMPT } from "@agentic-workspace/builder/agent/builder-ideas.js";
 import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.js";
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
+import { coverageAdvice } from "@agentic-workspace/builder/agent/builder-agent.js";
+import { coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, SIGNAL_WORDS } from "@agentic-workspace/app-agent/surface-interactions.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildAppSystemPrompt, buildAppTurnMessage, type TurnSurface } from "@agentic-workspace/app-agent/app-prompt.js";
@@ -71,6 +73,9 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),
+    // The builder's advice on what an app's surfaces let its users do, every kind lacking, and the words for what offers one.
+    coverageAdvice(coverageOf([]), INTERACTION_KINDS, true),
+    JSON.stringify(INTERACTION_WORDS), JSON.stringify(SIGNAL_WORDS),
     buildAppSystemPrompt({ intent: "", sendTool: sendUi.name, uiContract: sendUi.prompt, shapes: every.examples }),
     buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", workspace: "", saved: [surface], surfaces }),
     buildAppTurnMessage({ userText: "", history: [], schema: "", mapState: "", surfaceId: "t", saved: [surface], surfaces: surfaces.filter(({ slot }) => !slot) }),
