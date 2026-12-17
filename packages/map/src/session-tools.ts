@@ -230,8 +230,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     ),
     contract(
       "getFieldValues",
-      "The distinct values of one field across the whole layer, with how many features have each. Use it before"
-      + " writing a where clause on a string field whose exact values you have not seen.",
+      "The distinct values of one field across the whole layer, with how many features have each.",
       { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
     ),
     contract(
