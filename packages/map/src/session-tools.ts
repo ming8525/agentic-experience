@@ -128,7 +128,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
         properties: {
           layer: LAYER,
           description: { type: "string", description: 'What the result is, as a short noun phrase in the user\'s language, keeping every condition and the field it was on, so it can be reused later without the query.' },
-          where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are case-sensitive: check them with getFieldValues first." },
+          where: { type: "string", description: "SQL-92 where clause over the layer's fields. Omit for every feature. String values are exact and case-sensitive; one the field does not hold is refused, naming those it does." },
           outFields: {
             type: "array",
             items: { type: "string" },
