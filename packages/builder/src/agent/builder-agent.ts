@@ -38,7 +38,13 @@
  * change's card shows what was written, so the builder has nothing to add. One
  * still flagged once made, after the app's assistant's advice, gives the builder
  * one more round, once a turn, told its measure and what was tried (`stillFlagged`);
- * what is still flagged when the turn ends is the author's, on the build card.
+ * what is still flagged when the turn ends is the author's, on the build card. So does
+ * a kind of use the app's surfaces do not offer, as the Host reads them (`coverageOf`):
+ * finding, narrowing, inspecting, orienting, each told once a conversation, kept by the
+ * runner and not in the builder's history (`coverageAdvice`). It may ask the author,
+ * recommending a surface, or say why the app does without one (`declineInteractions`),
+ * which the author's card shows; a surface the author did not ask for is refused until
+ * they answer (`unaskedSurfaces`). Advice, never a refusal of what was written.
  *
  * A turn ends in words, in a card the Host draws (the author's questions,
  * `askAuthor`, or a plan), or in the app written whole with every surface made,
@@ -58,6 +64,7 @@ import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createSurfaceAgent, measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
+import { coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, missingKinds, type Coverage, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 import { proseOf, sharedWords, withProse } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { SurfaceBrief } from "@agentic-workspace/app-agent/surface-prompt.js";
 import {
@@ -76,7 +83,7 @@ import { ASK_AUTHOR_SCHEMA, ASK_AUTHOR_TOOL, checkQuestions, questionsCard, type
 import { ideaChoices, offerAppIdeas, OFFER_IDEAS, type AppIdea } from "./builder-ideas.js";
 import { BUILD_PLAN_LABEL, checkAgainstPlan, checkPlan, MAX_PLAN_INTENT, MAX_PLAN_SHOWS, MAX_SURFACE_BASIS, MAX_SURFACE_NAME, planCard, PROPOSE_PLAN_TOOL, type Plan } from "./builder-plan.js";
 import {
-  ARRANGE_SURFACES_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DRAFT_SURFACE_TOOL, mapSchema, REMOVE_SURFACE_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
+  ARRANGE_SURFACES_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DECLINE_INTERACTIONS_TOOL, DRAFT_SURFACE_TOOL, mapSchema, REMOVE_SURFACE_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
 } from "./builder-prompt.js";
 import type { BuildRow, ChangeTarget, DraftParts } from "./builder-changes.js";
@@ -185,6 +192,45 @@ function stillFlagged(surfaces: readonly {
   ].join("\n\n");
 }
 
+/** The most a reason for doing without a kind may run to: a sentence. */
+const MAX_DECLINE_WHY = 200;
+
+/**
+ * The builder's advice on what the app's surfaces let its users do, the Host's reading of them (`coverageOf`): what
+ * they offer, by surface title, and the kinds `missing`, each told once a conversation. A preference, not a rule.
+ */
+export function coverageAdvice(coverage: Coverage, missing: readonly InteractionKind[], alone: boolean): string {
+  const offered = INTERACTION_KINDS.filter((kind) => coverage[kind].length > 0);
+  return [
+    offered.length > 0
+      ? `The app lets its users ${offered.map((kind) => `${INTERACTION_WORDS[kind].does} (${coverage[kind].map(({ title, by }) => `“${title}”: ${by.join(", ")}`).join("; ")})`).join(", and ")}.`
+      : "No surface of the app lets its users act on the map or with it.",
+    `It does not let them ${missing.map((kind) => `${INTERACTION_WORDS[kind].does} (${kind}: ${INTERACTION_WORDS[kind].by})`).join(", nor ")}.`,
+    `The author has not asked for ${missing.length === 1 ? "it" : "them"}: where the intent calls for ${missing.length === 1 ? "it" : "one"}, ask the author with ${ASK_AUTHOR_TOOL},`
+      + ` recommending the surface you would add or the change you would make; where it does not, say so with ${DECLINE_INTERACTIONS_TOOL}, a sentence for each.`
+      + ` Until the author answers, ${DRAFT_SURFACE_TOOL} is refused${alone ? "" : " but for the surfaces still flagged"}. You are told this once; the author's card shows what`
+      + " the app lets its users do, and why not where you said.",
+  ].join("\n");
+}
+
+/**
+ * Refuses, once the builder was advised this turn of what the app lets its users do, a surface written but for one still
+ * flagged then: the author has not asked for another, nor for one to be changed, so a kind of use is theirs to decide.
+ */
+function unaskedSurfaces(asked: readonly SurfaceEntry[], submission: { readonly onlyFlagged?: ReadonlySet<string> }): string | undefined {
+  const only = submission.onlyFlagged;
+  if (!only || asked.every(({ key }) => key !== undefined && only.has(key))) return undefined;
+  return `${DRAFT_SURFACE_TOOL} was refused: the author has not asked for a surface to be added or changed for a kind of use the app lacks.`
+    + (only.size > 0 ? ` This turn it may change only the surfaces still flagged: ${[...only].map((key) => JSON.stringify(key)).join(", ")}.` : "")
+    + ` Ask the author with ${ASK_AUTHOR_TOOL}, recommending the surface you would add or the change you would make, or say why the app does without it with ${DECLINE_INTERACTIONS_TOOL}.`;
+}
+
+/** What the Host keeps of a builder conversation's advice on what the app lets its users do: the kinds told, and those the builder did without, with why. */
+export interface InteractionAdvice {
+  readonly advised: ReadonlySet<InteractionKind>;
+  readonly declined: ReadonlyMap<InteractionKind, string>;
+}
+
 /** A surface not yet made, named by its instructions' first words. */
 function shortName(instructions: string): string {
   const words = instructions.split(/\s+/);
@@ -237,6 +283,9 @@ export interface BuilderTurnOutcome {
   readonly questions?: AuthorQuestions;
   /** The fields' values the turn read on the open map, in order. */
   readonly reads?: readonly ValuesRead[];
+  /** The kinds of use the turn advised the builder of, and those it did without, with why: the conversation's to keep. */
+  readonly advised?: readonly InteractionKind[];
+  readonly declined?: ReadonlyMap<InteractionKind, string>;
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
@@ -245,6 +294,8 @@ export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | 
   readonly exploreIdeas?: boolean;
   /** Every surface the turn makes, as its making stands, each time one starts or ends: the Host's build card. */
   onBuild?(rows: readonly BuildRow[]): void;
+  /** The conversation's advice so far on what the app lets its users do; none when absent. */
+  readonly interactions?: InteractionAdvice;
 };
 
 export interface BuilderAgent {
@@ -264,6 +315,8 @@ interface Submission {
   said?: string;
   /** What the app's assistant said of each surface written this turn. */
   readonly drafted: string[];
+  /** The app written whole's sentence, when its surfaces were all written and a round given only on what they let its users do. */
+  wroteSaid?: string;
   /** The turn's writes are done and every surface asked was made: nothing is left for the builder to say. */
   ended: boolean;
   readonly attempts: Attempts;
@@ -279,8 +332,15 @@ interface Submission {
   /** Every surface asked this turn, as its making stands. */
   readonly rows: BuildRow[];
   onBuild?(rows: readonly BuildRow[]): void;
-  /** The builder was given its one round for the surfaces still flagged once made: the next surfaces written end the turn. */
+  /** The builder was given its one round, for the surfaces still flagged once made or what the app does not let its users do: the next surfaces written end the turn. */
   reviewed: boolean;
+  /** The conversation's advice before this turn. */
+  readonly interactions: InteractionAdvice;
+  /** The kinds advised this turn, and those the builder did without, with why. */
+  readonly advised: InteractionKind[];
+  readonly declined: Map<InteractionKind, string>;
+  /** Advised this turn of what the app lets its users do, the keys still flagged then: the only surfaces the rest of the turn may write. */
+  onlyFlagged?: ReadonlySet<string>;
   /** The plan the author built, which a new app's surfaces were written from. */
   readonly built?: Plan;
   /** What the author typed this turn, which each surface's brief quotes. */
@@ -550,15 +610,29 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       });
       return { ...outcome, measure, flags: measure.flags, ...(outcome.flags.length === 0 ? { unadvised: true } : {}) };
     });
-    // Ones still flagged once made, after the app's assistant's advice, give the builder one more round, once a turn.
+    // Ones still flagged once made, after the app's assistant's advice, and what the app's surfaces do not let its users
+    // do, each kind once a conversation, give the builder one more round, once a turn.
     const flagged = submission.reviewed ? [] : measured.flatMap((outcome, index) => ("flags" in outcome && outcome.flags.length > 0 ? [{ outcome, index }] : []));
+    const coverage = coverageOf(draft.get().surfaces);
+    const { advised, declined } = submission.interactions;
+    const unadvised = submission.reviewed || !measured.some((outcome) => "saved" in outcome) ? []
+      : missingKinds(coverage).filter((kind) => !advised.has(kind) && !declined.has(kind) && !submission.advised.includes(kind));
     const lines = measured.map((outcome) => outcome.line);
-    if (flagged.length > 0) {
+    if (flagged.length > 0 || unadvised.length > 0) {
       submission.reviewed = true;
-      lines.push(stillFlagged(flagged.map(({ outcome, index }) => ({
+      if (flagged.length > 0) lines.push(stillFlagged(flagged.map(({ outcome, index }) => ({
         key: outcome.key, title: outcome.title, measure: outcome.measure!, advised: outcome.advised, kept: outcome.kept, unadvised: "unadvised" in outcome,
         shows: submission.built?.surfaces.find((planned) => planned.name === asked[index]!.name)?.shows,
       }))));
+      if (unadvised.length > 0) {
+        submission.advised.push(...unadvised);
+        submission.onlyFlagged = new Set(flagged.map(({ outcome }) => outcome.key));
+        lines.push(coverageAdvice(coverage, unadvised, flagged.length === 0));
+      }
+      // All written and none flagged, what the app's assistant said stays the turn's, should the builder do without.
+      if (flagged.length === 0 && measured.every((outcome) => "saved" in outcome)) {
+        submission.drafted.push(...measured.map((outcome) => ("said" in outcome ? [outcome.said, outcome.kept].filter(Boolean).join(" ") : "")));
+      }
     } else if (measured.every((outcome) => "saved" in outcome)) {
       // All written, the turn ends on what the app's assistant said; one that was not is for the builder to explain.
       // One kept after the advice, with why.
@@ -639,6 +713,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     }
     if (asked.length === 0) submission.ended = true;
     if (submission.ended) submission.said = sentenceOf(args) ?? "";
+    // All written, given a round only on what the app lets its users do: its sentence stays the turn's, should the builder do without.
+    else if (submission.drafted.length > 0) submission.wroteSaid = sentenceOf(args) ?? "";
     return lines.join("\n\n");
   }
 
@@ -803,8 +879,62 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         return text;
       },
     });
+    const declineInteractions = new ContractTool({
+      name: DECLINE_INTERACTIONS_TOOL,
+      description: "Says why the app does without a kind of use the Host advised it lacks (find, narrow, inspect, orient): a sentence each, which the author's card shows"
+        + " beside it, so they may ask for it all the same. Writes nothing; ends your turn.",
+      schema: {
+        type: "object",
+        properties: {
+          declined: {
+            type: "array", minItems: 1, maxItems: INTERACTION_KINDS.length,
+            items: {
+              type: "object",
+              properties: {
+                kind: { type: "string", enum: [...INTERACTION_KINDS] },
+                why: { type: "string", maxLength: MAX_DECLINE_WHY, description: "Why the intent does not call for it, in a sentence, in the author's language." },
+              },
+              required: ["kind", "why"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["declined"],
+        additionalProperties: false,
+      } as unknown as typeof ANY_ARGUMENTS,
+      func: async (args: unknown) => {
+        called.push(DECLINE_INTERACTIONS_TOOL);
+        let text = notYet(DECLINE_INTERACTIONS_TOOL);
+        if (text === undefined) {
+          try {
+            const given = (args as { declined?: unknown } | null)?.declined;
+            if (!Array.isArray(given) || given.length === 0) throw new Error("give declined: [{kind, why}, …].");
+            const coverage = coverageOf(draft.get().surfaces);
+            const told = INTERACTION_KINDS.filter((kind) => (submission.interactions.advised.has(kind) || submission.advised.includes(kind)) && coverage[kind].length === 0);
+            const entries = given.map((entry, index) => {
+              const { kind, why } = (entry ?? {}) as Record<string, unknown>;
+              if (!INTERACTION_KINDS.includes(kind as InteractionKind)) throw new Error(`declined[${index}].kind must be one of ${INTERACTION_KINDS.join(", ")}.`);
+              const known = kind as InteractionKind;
+              if (coverage[known].length > 0) throw new Error(`the app lets its users ${known} already (${coverage[known].map(({ title }) => `“${title}”`).join(", ")}).`);
+              if (!told.includes(known)) throw new Error(`the Host has not advised that the app lacks ${known}; only a kind it advised is declined${told.length > 0 ? ` (${told.join(", ")})` : ""}.`);
+              const said = typeof why === "string" ? why.trim().replace(/\s+/g, " ") : "";
+              if (!said) throw new Error(`declined[${index}].why is empty: say in a sentence why the intent does not call for it.`);
+              return [known, said.slice(0, MAX_DECLINE_WHY)] as const;
+            });
+            for (const [kind, why] of entries) submission.declined.set(kind, why);
+            submission.ended = true;
+            text = `The author's card shows the app does without ${entries.map(([kind]) => kind).join(", ")}, with why. Nothing is written; your turn is over.`;
+          } catch (error) {
+            text = submission.attempts.refuse(DECLINE_INTERACTIONS_TOOL, error);
+          }
+        }
+        report(DECLINE_INTERACTIONS_TOOL, text);
+        return text;
+      },
+    });
     const tools = [
       askAuthor,
+      declineInteractions,
       proposePlan,
       writeApp,
       arrangeSurfaces,
@@ -865,6 +995,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           called.push(DRAFT_SURFACE_TOOL);
           const asked = surfaceEntries(args);
           const text = notYet(DRAFT_SURFACE_TOOL)
+            ?? unaskedSurfaces(asked, submission)
             ?? (asked.length === 0 || asked.some(({ instructions }) => !instructions)
               ? `${DRAFT_SURFACE_TOOL} was refused: give surfaces, each with instructions that say what it shows.`
               : await draftSurfaces(asked, submission));
@@ -953,7 +1084,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }
       const submission: Submission = {
         surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [], reads: [],
-        reviewed: false, ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
+        reviewed: false, interactions: turn.interactions ?? { advised: new Set(), declined: new Map() }, advised: [], declined: new Map(),
+        ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
         ...(turn.typed && turn.userText.trim() ? { authorSaid: turn.userText.trim() } : {}),
         ...(turn.example && turn.start ? { referenced: { question: turn.example.question, start: turn.start } } : {}),
       };
@@ -969,8 +1101,11 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         reads?.dispose();
       }
       // A surface, or the app written whole, came with its sentence; surfaces drafted alone, with the app's assistant's.
+      // Done without a kind of use, the card says why; a round answered in words is the builder's.
       const said = submission.said !== undefined ? submission.said
-        : submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ") : lastText(result.messages as BaseMessage[]).trim();
+        : submission.ended && submission.wroteSaid !== undefined ? submission.wroteSaid
+        : submission.ended && submission.drafted.length > 0 ? submission.drafted.filter(Boolean).join(" ")
+        : submission.declined.size > 0 ? "" : lastText(result.messages as BaseMessage[]).trim();
       // A plan's surface not made is told to the author by the Host, whatever the builder says of it.
       const text = [
         said, ...submission.dropped.map(({ name, problem }) => `“${name}” was not made: ${problem}`),
@@ -981,6 +1116,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       return {
         text, surface: submission.surface ?? [], called: submission.called,
         ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.questions ? { questions: submission.questions } : {}), ...(submission.reads.length > 0 ? { reads: submission.reads } : {}),
+        ...(submission.advised.length > 0 ? { advised: submission.advised } : {}), ...(submission.declined.size > 0 ? { declined: submission.declined } : {}),
       };
     },
   };

@@ -752,7 +752,8 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       mkdirSync(OUT, { recursive: true });
       writeFileSync(appFile, `${JSON.stringify((saved.definition as { definition: unknown }).definition, null, 2)}\n`);
       record.apps.push({
-        map: map.id, ask: map.build, ...(retry ? { retry } : {}), address: saved.address, file: basename(appFile), written: built.written, ms: built.ms, definition: saved.definition,
+        map: map.id, ask: map.build, ...(retry ? { retry } : {}), address: saved.address, file: basename(appFile), written: built.written, ms: built.ms, asked: built.asked, turns: built.turns,
+        definition: saved.definition,
       });
       write();
       return saved.address;

@@ -1154,6 +1154,8 @@ test("a surface the author asks the builder for is made by the app's assistant f
       { call: "draftSurface", args: { surfaces: [{ instructions: "How many cases there are of each type." }] } },
       // The surface agent: the surface's data with its ui and names, in one call.
       { call: "send_ui", args: { data: [{ query: byType }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, most first.", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } },
+      // Its one round on what the app's surfaces let its users do: the builder does without each, saying why.
+      { call: "declineInteractions", args: { declined: ["find", "narrow", "inspect", "orient"].map((kind) => ({ kind, why: "residents only read the counts." })) } },
       { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
       { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
     ],
@@ -1171,8 +1173,12 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await expect(page.getByRole("button", { name: /^Map: / })).toHaveAccessibleName(/^Map: (?!Loading|Could not load|Choose a map)/);
   const ask = builder.getByRole("textbox", { name: "Ask the builder" });
   await ask.fill("Show the cases per type beside the map."); await ask.press("Enter");
-  // The turn ends on the surface written: the app's assistant's sentence and the change's card, with no reply of the builder's.
+  // The turn ends on the surface written: the app's assistant's sentence and the change's card, with no reply of the
+  // builder's; the card says what the app lets its users do, and why not where the builder did without.
   await expect(builder.getByText("Cases per type, most first.")).toBeVisible();
+  await expect(builder.getByText("Lets its users none of find, narrow, inspect, orient")).toBeVisible();
+  await expect(builder.getByText("Not inspect: the builder says residents only read the counts.")).toBeVisible();
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("It does not let them find a particular feature");
   // The app card is one line, so the conversation keeps its room; opened, each surface says how it opens.
   await expect(cardLine(page)).toContainText("1 surface · 1 starter");
   await expect(appCard(page).getByText("Cases per type", { exact: true })).toBeHidden();
@@ -1203,7 +1209,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
   await expect(panel).toHaveAttribute("data-kept", "yes");
   expect(statistics() - before, "the app's assistant's query and the new surface's, not the open one's again").toBe(2);
   // Its brief quotes this turn's words, never an earlier turn's.
-  const second = JSON.stringify(stubs.modelRequests[3]!.body.input);
+  const second = JSON.stringify(stubs.modelRequests[4]!.body.input);
   expect(second).toContain("And the same, fewest first.");
   expect(second).not.toContain("Show the cases per type beside the map.");
 
@@ -1216,7 +1222,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
   expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] });
   await page.getByRole("link", { name: "Open saved app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
-  expect(stubs.modelRequests, "only the builder's two turns asked the model").toHaveLength(4);
+  expect(stubs.modelRequests, "only the builder's two turns asked the model, the first with its one round, not again on the second").toHaveLength(5);
 });
 
 test("what the author arranges in Design is the app's layout and is saved; a surface on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand surface by key, and nothing done there reaches the draft or Design", async ({ page }) => {
@@ -1831,7 +1837,8 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
     { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } },
     planned(two, "Two views, one below the other."),
     planned(three, "Arrests added, in a corner of the map."),
-    write, ...surfaces, write, ...surfaces,
+    // Built, its one round on what the app's surfaces let its users do is done without; built again, it is not advised again.
+    write, ...surfaces, { call: "declineInteractions", args: { declined: ["find", "narrow", "inspect", "orient"].map((kind) => ({ kind, why: "officers read the counts." })) } }, write, ...surfaces,
   ] });
   await seedCredential(page);
   await page.goto("/build");
@@ -1920,18 +1927,20 @@ test("a draft is planned, then written whole when the author builds the plan, an
   // The surface agent, making the surface the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });
+  const doneWithout: Step = { call: "declineInteractions", args: { declined: ["find", "narrow", "inspect", "orient"].map((kind) => ({ kind, why: "officers read the counts." })) } };
   const plan: Step = { call: "proposePlan", args: { intent: "Officers find cases by type and place.", starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", shows: "Cases per type", basis: [{ layer: LAYER_ID, field: "Primary_Ty" }] }], say: "Here is a plan." } };
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
       { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } }, plan,
-      write(longPurpose, "Here is a draft."), typesMade(),
+      // Each conversation's one round on what the app's surfaces let its users do, done without.
+      write(longPurpose, "Here is a draft."), typesMade(), doneWithout,
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { say: "Only arrests are drawn now." },
       { call: "setGuidance", args: { guidance: "Give short answers." } }, { say: "Updated the answer preference." },
       { say: "Nothing is filtered." },
       write("Help officers find cases by type and place.", "Written again."), typesMade(),
-      write("Help officers find cases by type and place.", "For this map."), typesMade("ChicagoCr_other"),
+      write("Help officers find cases by type and place.", "For this map."), typesMade("ChicagoCr_other"), doneWithout,
     ],
   });
   await seedCredential(page);
@@ -1972,7 +1981,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain(`The author says: ${request}`);
   await planned.getByRole("button", { name: "Build this" }).click();
   await expect(page.getByText("Here is a draft.")).toBeVisible();
-  expect(stubs.modelRequests, "the read's, the plan's, the builder's, and the app's assistant's making its surface").toHaveLength(4);
+  expect(stubs.modelRequests, "the read's, the plan's, the builder's, the app's assistant's making its surface, and the builder's round").toHaveLength(5);
   expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("The author says: Build this");
 
   // Written, with nothing to apply: Design shows it with the surface, on the map already opened for browsing; Save is the confirmation.
@@ -1995,7 +2004,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await built.click();
   await expect(types).toHaveClass(/workspace-panel-shown/);
   await expect(types).not.toHaveClass(/workspace-panel-shown/);
-  expect(stubs.modelRequests).toHaveLength(4);
+  expect(stubs.modelRequests).toHaveLength(5);
 
   // It is long: on a narrow screen it folds, its Undo still in sight.
   const viewport = page.viewportSize()!;
@@ -2037,7 +2046,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await tryApp.fill("Anything filtered?");
   await preview.getByRole("button", { name: "Send" }).click();
   await expect(preview.getByText("Nothing is filtered.")).toBeVisible();
-  const told = JSON.stringify(stubs.modelRequests[8]!.body.input);
+  const told = JSON.stringify(stubs.modelRequests[9]!.body.input);
   expect(told, "the filter the earlier conversation set is gone").toContain("no filter, every feature drawn.");
   expect(told, "the earlier conversation is not carried").not.toContain("Only arrests");
 
@@ -2050,7 +2059,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(preview).toHaveCount(0);
   await expect(browsing.locator(".esri-view-surface")).toBeVisible();
   await expect(save).toBeDisabled();
-  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(9);
+  expect(stubs.modelRequests, "Undo asks no model").toHaveLength(10);
   await edit.fill("Write it again."); await edit.press("Enter");
   await expect(page.getByText("Written again.")).toBeVisible();
   await expect(design.locator('.workspace-panel[data-panel="types"]')).toContainText("BATTERY");
@@ -2076,7 +2085,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   await expect(building.getByText("For this map.", { exact: true })).toBeVisible();
   await expect(building.getByRole("separator")).toHaveText("The map changed. A new conversation starts here.");
   await expect(building.locator(".chat-earlier > details > summary")).toContainText("Before the map changed · 4 questions");
-  const rewrite = JSON.stringify(stubs.modelRequests[11]!.body.input);
+  const rewrite = JSON.stringify(stubs.modelRequests[12]!.body.input);
   expect(rewrite).toContain("The author says: Write this app again for this map.");
   expect(rewrite, "the conversation before is not carried").not.toContain(request);
   await expect(save).toBeEnabled();

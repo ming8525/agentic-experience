@@ -34,6 +34,7 @@ const CENSUS: LayerInfo = { id: "census", title: "Census areas", geometryType: "
 const LAYERS: Readonly<Record<string, readonly LayerInfo[]>> = { crimes: [CRIMES], hydrants: [HYDRANTS], crimes2024: [CRIMES_AGAIN], census: [CENSUS] };
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
+import { coverageOf, missingKinds } from "@agentic-workspace/app-agent/surface-interactions.js";
 
 function draft(withMap = true, intent = "", port?: MapPort) {
   const state: { -readonly [part in keyof DraftParts]: DraftParts[part] } = {
@@ -99,6 +100,10 @@ const surfaceMade = (layer: string, field: string, key: string, say?: string): S
   ui: `row = Text($${field})\nroot = List(_template($/results/d1/rows, row))`,
   key, title: `各${field}`, purpose: "哪种最多", ...(say ? { say } : {}),
 } });
+/** The builder, in its one round on what the app's surfaces do not let its users do, doing without `kinds`. */
+const doneWithout = (...kinds: readonly string[]): ScriptStep => ({ calls: "declineInteractions", args: { declined: kinds.map((kind) => ({ kind, why: "这个应用用不到。" })) } });
+const ALL_KINDS = ["find", "narrow", "inspect", "orient"] as const;
+
 /** The surface agent, sending a breakdown of crimes by type under a sentence of its own, the same each time. */
 const noted = (key: string): ScriptStep => ({ calls: "send_ui", args: {
   data: [{ query: { layer: "crimes", description: "各Primary_Ty数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
@@ -132,12 +137,14 @@ test("an app is first written whole: the builder asks with choices, then writes 
     { calls: "proposePlan", args: { intent: "给社区民警看辖区消防栓的状态", starters: STARTERS, surfaces: [{ name: "状态", shows: "各状态消防栓数", basis: [{ layer: "hydrants", field: "Status" }] }], say: "先这样，可以吗？" } },
     { calls: "writeApp", args: { title: "芝加哥案件", intent: `  ${INTENT}\n`, catalogs: ["chart"], starters: STARTERS, surfaces: [{ name: "状态", instructions: "各状态消防栓数" }], say: "已写好，可在预览里试。" } },
     surfaceMade("hydrants", "Status", "status"),
+    doneWithout(...ALL_KINDS),
     { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
     { says: "已改开场问题。" },
     { calls: "setTitle", args: { title: "案件" } },
     { says: "要为这张地图重新写。" },
     { calls: "writeApp", args: { title: "2024 案件", intent: INTENT, catalogs: ["chart"], starters: STARTERS, surfaces: [{ instructions: "各类型案件数" }] } },
     surfaceMade("crimes-2024", "PRIMARY_TY", "types"),
+    doneWithout(...ALL_KINDS),
   ], { port: everyMap() });
 
   await runner.ask("做一个案件地图 app");
@@ -165,7 +172,9 @@ test("an app is first written whole: the builder asks with choices, then writes 
   await click("build");
   assert.match(model.seen[6]!, /The author says: Build this/);
   assert.match(model.seen[7]!, new RegExp(`What this app is for: ${INTENT}`), "its surface is made for the app as written");
-  assert.equal(model.calls, 8, "every surface made ends the turn: the builder is not asked again");
+  assert.match(model.seen[8]!, /No surface of the app lets its users act on the map or with it\.\nIt does not let them find a particular feature \(find: [^)]*\), nor narrow/,
+    "once written, the builder's one round on what the app lets its users do");
+  assert.equal(model.calls, 9, "every surface made ends the turn, after that one round");
   assert.deepEqual(onePartWrites(state), { title: "芝加哥案件", intent: INTENT, guidance: "", catalogs: ["chart"], starters: STARTERS }, "written as checked: trimmed");
   assert.equal(state.writtenFor, "hydrants");
   assert.deepEqual([state.surfaces.map((surface) => surface.key), state.layout], [["status"], { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["status"], share: 40 }] }]);
@@ -179,7 +188,7 @@ test("an app is first written whole: the builder asks with choices, then writes 
   assert.equal(node("undo")?.["isValid"], true);
 
   await runner.ask("只留一个开场问题");
-  assert.match(model.seen[8]!, /intent: 帮助社区民警[^]*surfaces: "status" "各Status" — 哪种最多 \(opens with the app\)/);
+  assert.match(model.seen[9]!, /intent: 帮助社区民警[^]*surfaces: "status" "各Status" — 哪种最多 \(opens with the app\)/);
   assert.deepEqual(state.starters, ["哪种案件最多？"]);
   const last = runner.getState().entries.at(-1);
   assert.equal(last?.kind === "assistant" && last.text, "已改开场问题。");
@@ -188,7 +197,7 @@ test("an app is first written whole: the builder asks with choices, then writes 
   assert.equal(node("undo", 2)?.["isValid"], false, "a change is undone only while the app is as it left it");
 
   await click("undo");
-  assert.equal(model.calls, 10, "Undo asks no model");
+  assert.equal(model.calls, 11, "Undo asks no model");
   assert.deepEqual(state.starters, STARTERS);
   assert.equal(node("undo")?.["isValid"], false, "a change is undone once");
   assert.equal(node("undo", 2)?.["isValid"], true, "and the one before it can be undone");
@@ -199,13 +208,13 @@ test("an app is first written whole: the builder asks with choices, then writes 
   assert.equal(node("keep")?.["isValid"], true);
   assert.equal(state.writtenFor, "hydrants", "nothing is kept until the author says");
   await runner.ask("标题改短一点");
-  assert.match(model.seen[10]!, /written for another web map; until the author keeps it for this one, write it again with writeApp/);
-  assert.match(model.seen[11]!, /setTitle was refused: The app was written for another web map\. The author may keep it for this one.*otherwise it is written whole again: call writeApp/);
+  assert.match(model.seen[11]!, /written for another web map; until the author keeps it for this one, write it again with writeApp/);
+  assert.match(model.seen[12]!, /setTitle was refused: The app was written for another web map\. The author may keep it for this one.*otherwise it is written whole again: call writeApp/);
   assert.equal(state.title, "芝加哥案件");
 
   const mapCard = surfaces.findIndex((surface) => surface.nodes().some((each) => each["text"] === "The map changed"));
   await click("keep", undefined, mapCard);
-  assert.equal(model.calls, 12, "Keep asks no model");
+  assert.equal(model.calls, 13, "Keep asks no model");
   assert.deepEqual([state.writtenFor, state.surfaces], ["crimes", []], "kept without the surface made on the map before");
   assert.equal(node("keep", mapCard)?.["isValid"], false, "kept once");
   assert.ok(texts(mapCard).includes("Kept"));
@@ -226,18 +235,18 @@ test("an app is first written whole: the builder asks with choices, then writes 
   const before = runner.getState().entries;
   await click("rewrite", undefined, keptCard);
   assert.deepEqual(runner.earlier(), [before], "a rewrite starts a new conversation; the one before is kept to read");
-  assert.equal(model.calls, 14);
-  assert.match(model.seen[12]!, new RegExp(`The author says: ${REWRITE_REQUEST}`));
-  assert.doesNotMatch(model.seen[12]!, /Earlier in this conversation/, "and is not carried: its words are about other maps");
-  assert.match(model.seen[12]!, /written for another web map/, "it is the other map's until it is written again");
-  assert.deepEqual(runner.getState().entries.map((entry) => entry.kind === "step" ? entry.name : entry.kind), ["user", "assistant", "queryFeatures", "writeApp"],
+  assert.equal(model.calls, 16, "a new conversation: what the app lets its users do is advised again");
+  assert.match(model.seen[13]!, new RegExp(`The author says: ${REWRITE_REQUEST}`));
+  assert.doesNotMatch(model.seen[13]!, /Earlier in this conversation/, "and is not carried: its words are about other maps");
+  assert.match(model.seen[13]!, /written for another web map/, "it is the other map's until it is written again");
+  assert.deepEqual(runner.getState().entries.map((entry) => entry.kind === "step" ? entry.name : entry.kind), ["user", "assistant", "queryFeatures", "writeApp", "declineInteractions"],
     "the build card, drawn as its surface starts; the surface's query, asked by the app's assistant, is a step the author sees");
   assert.deepEqual([state.title, state.writtenFor, state.surfaces.map((surface) => surface.key)], ["2024 案件", "crimes2024", ["types"]]);
 
   // Written whole, undone whole: the app is the other map's again.
   await click("undo");
   assert.deepEqual([state.title, state.writtenFor, state.surfaces], ["芝加哥案件", "crimes", []]);
-  assert.equal(model.calls, 14);
+  assert.equal(model.calls, 16);
 });
 
 test("a new app is written only from the plan the author built: its surfaces the plan's by name, in its order and where it put them; a revised plan replaces the built one, and edits to a written app need none", async () => {
@@ -256,7 +265,7 @@ test("a new app is written only from the plan the author built: its surfaces the
     { says: "请点 Build this。" },
     { calls: "writeApp", args: { ...PARTS, surfaces: [{ name: "类型", instructions: "各类型案件数" }, { name: "地区", instructions: "各地区案件数" }] } },
     { calls: "writeApp", args: { ...PARTS, surfaces: [{ name: "逮捕", instructions: "是否逮捕" }, { name: "类型", instructions: "各类型案件数" }], say: "建好了。" } },
-    surfaceMade("crimes", "Primary_Ty", "types"), surfaceMade("crimes", "Arrest", "arrests"),
+    surfaceMade("crimes", "Primary_Ty", "types"), surfaceMade("crimes", "Arrest", "arrests"), doneWithout(...ALL_KINDS),
     { calls: "proposePlan", args: { intent: "再来一个", starters: STARTERS, surfaces: PLANNED, say: "?" } },
     { calls: "setStarters", args: { starters: ["哪种案件最多？"] } },
     { says: "已改。" },
@@ -588,6 +597,7 @@ test("a surface is made by the surface agent, from the builder's instructions, t
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     // The surface agent: the surface's data with its ui and names, in one call.
     { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say: "按类型列出案件数。" } },
+    doneWithout(...ALL_KINDS),
     { calls: "removeSurface", args: { key: "types" } },
     { says: "已移除。" },
   ], { intent: INTENT, port });
@@ -610,8 +620,9 @@ test("a surface is made by the surface agent, from the builder's instructions, t
   port.click({ layerId: "crimes", objectId: 4 });
   assert.equal(port.calls.some((call) => call.method === "goTo" || call.method === "select"), false);
   assert.ok(surfaces.at(-1)!.nodes().some((each) => each["description"] === "Made\nRight of the map"), "its row says where it went");
-  // Written, the surface ends the builder's turn: the app's assistant's sentence and the change's card, with no reply of the builder's.
-  assert.equal(model.seen.length, 2);
+  // Written, the surface ends the builder's turn after its one round on what the app lets its users do, done without:
+  // the app's assistant's sentence and the change's card.
+  assert.equal(model.seen.length, 3);
   const said = runner.getState().entries.at(-1);
   assert.equal(said?.kind === "assistant" ? said.text : undefined, "按类型列出案件数。");
 
@@ -632,6 +643,7 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
   const { runner, model, state, click, surfaces } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     surfaceMade("crimes", "Primary_Ty", "types", "一。"),
+    doneWithout(...ALL_KINDS),
     { calls: "draftSurface", args: { surfaces: [{ instructions: "是否逮捕", at: { side: "left", of: "nope" } }] } },
     { calls: "draftSurface", args: { surfaces: [{ instructions: "是否逮捕", at: { side: "left", of: "map", share: 25 } }] } },
     surfaceMade("crimes", "Arrest", "arrests", "二。"),
@@ -669,14 +681,14 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
   assert.equal(describeLayout(state.layout), 'row(map 60%, "types" 40%)');
   // Where it asks, checked against what opens with the app before anything is made.
   await runner.ask("在地图左边加一个是否逮捕的组件");
-  assert.match(model.seen[3]!, /draftSurface was refused: surfaces\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; an edge of the app: left, right; or a launcher: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
+  assert.match(model.seen[4]!, /draftSurface was refused: surfaces\[0\]\.at\.of "nope" is not open: give the map, an open panel: "types"; an edge of the app: left, right; or a launcher: top-left, top-right, bottom-center, bottom-left, bottom-right\./);
   assert.equal(describeLayout(state.layout), 'row("arrests" 15%, map 45%, "types" 40%)');
 
   // Told the layout; a move naming no surface moves nothing; the rest are made together, as one change with an Undo.
   await runner.ask("把类型放到地图下面，逮捕的先不要打开");
-  assert.match(model.seen[5]!, /\nlayout: row\("arrests" 15%, map 45%, "types" 40%\) \(a row sets its parts side by side/);
-  assert.match(model.seen[6]!, /arrangeSurfaces was refused, and nothing was moved: moves\[1\]\.surface "nope" is not one of the app's surfaces: "types" \(各Primary_Ty\), "arrests" \(各Arrest\)\./);
-  assert.match(model.seen[7]!, /Arranged: column\(map 65%, "types" 35%\)\. On demand: "arrests"\./);
+  assert.match(model.seen[6]!, /\nlayout: row\("arrests" 15%, map 45%, "types" 40%\) \(a row sets its parts side by side/);
+  assert.match(model.seen[7]!, /arrangeSurfaces was refused, and nothing was moved: moves\[1\]\.surface "nope" is not one of the app's surfaces: "types" \(各Primary_Ty\), "arrests" \(各Arrest\)\./);
+  assert.match(model.seen[8]!, /Arranged: column\(map 65%, "types" 35%\)\. On demand: "arrests"\./);
   assert.deepEqual(state.layout, { split: "column", parts: [{ map: true, share: 65 }, { tabs: ["types"], share: 35 }] });
   const moved = surfaces.at(-1)!.nodes().map((each) => each["text"]);
   assert.ok(moved.includes("Moved · Below the map") && moved.includes("Now on demand"), "each surface moved, in words");
@@ -743,6 +755,7 @@ test("surfaces asked for together are made side by side, each by its own run of 
     // The other run is refused once — it reads a column its query does not give — and repairs.
     { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多" } },
     made("二。"),
+    doneWithout(...ALL_KINDS),
     { calls: "draftSurface", args: { surfaces: [{ instructions: "不存在的图层" }] } },
     { says: "地图上没有这个图层。" },
     { says: "地图上没有这个图层，请换一个说法。" },
@@ -762,10 +775,11 @@ test("surfaces asked for together are made side by side, each by its own run of 
   await runner.ask("加两个组件");
   // The first is written while the other is still being made, so the Design view opens it at once.
   assert.deepEqual(writes, [{ calls: 3, keys: ["types"] }, { calls: 4, keys: ["types", "types-2"] }]);
-  // Both written, the second under a key of its own, as one change; the builder is not asked again.
+  // Both written, the second under a key of its own, as one change; the builder is asked again only on what the app lets
+  // its users do, and does without.
   assert.deepEqual(state.surfaces.map((surface) => surface.key), ["types", "types-2"]);
   assert.deepEqual(state.layout, { split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["types-2"], share: 50 }] }] });
-  assert.equal(model.seen.length, 4);
+  assert.equal(model.seen.length, 5);
   // Told by the surface's own ids, as the run wrote them, never the session's results they were asked as.
   const refused = model.seen.flatMap((each) => each.split("\n")).find((line) => line.includes('reads "Arrest"'));
   assert.match(refused ?? "", /reads "Arrest" from each row of \/results\/d1\/rows, which its rows do not have/);
@@ -781,7 +795,7 @@ test("surfaces asked for together are made side by side, each by its own run of 
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "地图上没有这个图层，请换一个说法。");
 });
 
-test("the build card is the Host's: a row per surface, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo; a row of a surface that opens shows it in Design, with no model; one still flagged gives the builder one round, then is the author's, with Try again and Remove", async () => {
+test("the build card is the Host's: a row per surface, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo, and what the app's surfaces let its users do; a row of a surface that opens shows it in Design, with no model; one still flagged, or a kind of use the app lacks, gives the builder one round, a kind once a conversation, which it may answer with a surface, a question to the author or why it does without, shown on the card; then a surface still flagged is the author's, with Try again and Remove", async () => {
   const port = createFakeMap();
   const ONE = [{ Primary_Ty: "ROBBERY", count: 2 }];
   // The first surface's query holds one group, and again sent, two; every one after holds one.
@@ -791,7 +805,11 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     surfaceMade("crimes", "Primary_Ty", "types"),
     surfaceMade("crimes", "Primary_Ty", "types", "按类型分组了。"),
-    { calls: "draftSurface", args: { surfaces: [{ instructions: "抢劫案按类型" }, { instructions: "不存在的图层" }] } },
+    // Its round on what the app lets its users do: a surface the author did not ask for is refused, so the author is asked.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "案件列表，点行定位" }] } },
+    { calls: "askAuthor", args: { questions: [{ question: "民警要在地图上找到单个案件吗？", recommended: { title: "要", means: "加一个能定位案件的视图" }, others: [{ title: "不要", means: "只看统计" }] }], say: "还缺查找单个案件，要加吗？" } },
+    // Answered, the surface it asked about is the author's: made, with one the map cannot hold.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "案件列表，点行定位" }, { instructions: "不存在的图层" }] } },
     surfaceMade("crimes", "Primary_Ty", "robbery"),
     { says: "地图上没有这个图层。" },
     { says: "这两年只有抢劫一种，照原样保留。" },
@@ -814,9 +832,16 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "draftSurface", args: { surfaces: [{ instructions: "盗窃案按逮捕" }] } },
     { calls: "send_ui", args: {
       data: [{ query: { layer: "crimes", description: "盗窃案按逮捕", where: "Primary_Ty = 'THEFT'", groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }] } }],
-      ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key: "thefts", title: "盗窃", purpose: "逮捕多少",
+      ui: 'root = Table($/results/d1/rows, [{key: "Arrest", label: "逮捕"}], action=Event("zoomTo", {ref: $ref}))', key: "thefts", title: "盗窃", purpose: "逮捕多少",
     } },
+    // Doing without what it was advised of: not what the app offers, and then with why.
+    { calls: "declineInteractions", args: { declined: [{ kind: "orient", why: "不需要。" }] } },
+    { calls: "declineInteractions", args: { declined: [{ kind: "narrow", why: "民警只看全辖区。" }, { kind: "inspect", why: "不看选中的案件。" }] } },
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "各逮捕状态案件数" }] } },
+    surfaceMade("crimes", "Arrest", "arrests"),
   ], { intent: INTENT, port, onShowSurface: (key) => shown.push(key) });
+  /** What a card says the app's surfaces let its users do, a line each. */
+  const coverageOn = (view: number) => surfaces[view]!.nodes().filter((each) => each.componentId === "coverageLine").map((each) => each["text"]);
   // Drawn as the surface starts, before the app's assistant is asked.
   const generate = model._generate.bind(model);
   const making: string[] = [];
@@ -829,10 +854,24 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.match(model.seen[2]!, /The surface would hold, but it may show its users little:\n- d1 is a breakdown of one group\./, "the advice, once, to the app's assistant, by the surface's own id");
   const card = buildCardOf(runner);
   assert.equal(card?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map; fixed: a single value");
-  assert.equal(model.seen.length, 3, "fixed, the turn ends with no round of the builder's");
-  assert.equal(node("undo", surfaces.indexOf(card!.surface!.view as HeadlessSurface))?.["isValid"], true, "the change's Undo, on the build card");
+  // Fixed, the builder's one round is on what the app's surfaces let its users do, read by the Host from how they are
+  // made: by kind, with what would offer each, and the three ways to answer.
+  assert.equal(model.seen.length, 5);
+  assert.match(model.seen[3]!, /No surface of the app lets its users act on the map or with it\.\nIt does not let them find a particular feature \(find: a box to type part of a name in, or a list of features whose rows zoom to or select their feature\), nor narrow what is counted \(narrow: [^)]+\), nor inspect what they pick on the map \(inspect: [^)]+\), nor relate the panels to the map \(orient: [^)]+\)\.\nThe author has not asked for them: where the intent calls for one, ask the author with askAuthor, recommending the surface you would add or the change you would make; where it does not, say so with declineInteractions, a sentence for each\. Until the author answers, draftSurface is refused\./);
+  // Not asked for, a surface is the author's to decide: refused, naming the two answers, and nothing is made.
+  assert.match(model.seen[4]!, /draftSurface was refused: the author has not asked for a surface to be added or changed for a kind of use the app lacks\. Ask the author with askAuthor, recommending the surface you would add or the change you would make, or say why the app does without it with declineInteractions\./);
+  assert.equal(state.surfaces.length, 1);
+  const asked = runner.getState().entries.at(-1);
+  assert.equal(asked?.kind === "assistant" ? asked.text : undefined, "还缺查找单个案件，要加吗？", "the round asked the author, on the Host's question card");
+  assert.ok(asked?.kind === "assistant" && asked.surface?.dialogueText?.includes("民警要在地图上找到单个案件吗？"));
+  const firstCard = surfaces.indexOf(card!.surface!.view as HeadlessSurface);
+  assert.equal(node("undo", firstCard)?.["isValid"], true, "the change's Undo, on the build card");
+  assert.deepEqual(coverageOn(firstCard), ["Lets its users none of find, narrow, inspect, orient"], "the author's line, whether or not the builder was advised");
 
-  await runner.ask("再加两个");
+  // The author answers on the card: the next turn writes what they asked for, with no round on what the app lacks.
+  await click("choice", "/questions/0/choices/0", surfaces.indexOf((asked?.kind === "assistant" ? asked.surface?.view : undefined) as HeadlessSurface));
+  assert.match(model.seen[5]!, /Asked the author[^]*民警要在地图上找到单个案件吗？[^]*The author says: 要$/);
+  assert.doesNotMatch(model.seen.slice(5).join("\n"), /It does not let them|was refused/, "a kind is advised once a conversation, and what the author answered is not refused");
   const second = buildCardOf(runner, "builder-change-2");
   assert.match(second?.surface?.dialogueText ?? "", /^各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value\n不存在的图层: Not made: /,
     "kept as sent after the advice, it stays flagged; one not made says why");
@@ -847,7 +886,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   const fixes = () => surfaces[view]!.nodes().filter((each) => each.componentId === "fixLabel").map((each) => each["text"]);
   assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
   await click("remove", "/fixes/0", view);
-  assert.equal(model.calls, 8, "Remove asks no model");
+  assert.equal(model.calls, 10, "Remove asks no model");
   assert.ok(!state.surfaces.some((surface) => surface.key === "robbery"));
   assert.deepEqual(fixes(), []);
   await click("undo");
@@ -855,13 +894,13 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
   port.rows = [[...ONE, { Primary_Ty: "THEFT", count: 5 }]];
   await click("tryAgain", "/fixes/0", view);
-  assert.match(model.seen[8]!, /Try “各Primary_Ty” \(robbery\) again: it may show little: a single value\./, "a turn, in the Host's words");
+  assert.match(model.seen[10]!, /Try “各Primary_Ty” \(robbery\) again: it may show little: a single value\./, "a turn, in the Host's words");
   assert.deepEqual(fixes(), [], "changed, it is no longer the card's to fix");
 
   // Changed in its round and still flagged: the turn ends, its row kept, with no third round of the builder's.
   port.rows = [ONE];
   await runner.ask("再加一个各状态的");
-  assert.equal(model.calls, 16);
+  assert.equal(model.calls, 18);
   assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value");
   const told = runner.getState().entries.at(-1);
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "还是只有一种。");
@@ -878,7 +917,59 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   port.values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }] };
   port.rows = [[{ Arrest: "Y", count: 3 }, { Arrest: "N", count: 4 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
   await runner.ask("再加一个盗窃的");
-  assert.match(buildCardOf(runner, "builder-change-7")?.surface?.dialogueText ?? "", /^盗窃: Made · [^\n]*; not counted: Primary_Ty is “MOTOR VEHICLE THEFT” \(9\)$/);
+  const thefts = buildCardOf(runner, "builder-change-7");
+  assert.match(thefts?.surface?.dialogueText ?? "", /^盗窃: Made · [^\n]*; not counted: Primary_Ty is “MOTOR VEHICLE THEFT” \(9\)$/);
+  // Its rows zoom to what each counted: the app now lets its users relate its panels to the map.
+  const theftsCard = surfaces.indexOf(thefts!.surface!.view as HeadlessSurface);
+  assert.deepEqual(coverageOn(theftsCard), ["Lets its users orient", "Not find, narrow, inspect"]);
+
+  // Done without, by the builder's word, only what it was advised of and the app lacks; the Host says it, with why.
+  const calls = model.calls;
+  await runner.ask("筛选和选中的都不用");
+  assert.match(model.seen.at(-1)!, /declineInteractions was not accepted[^]*the app lets its users orient already \(“盗窃”\)\./);
+  assert.equal(model.calls, calls + 2);
+  const note = runner.getState().entries.at(-1);
+  assert.deepEqual(note?.kind === "note" ? note.text.split("\n") : undefined,
+    ["Lets its users orient", "Not find", "Not narrow: the builder says 民警只看全辖区。", "Not inspect: the builder says 不看选中的案件。"]);
+
+  // A later surface turn is not advised again on any kind, whether asked of the author or done without; its card keeps why.
+  port.rows = [[{ Arrest: "Y", count: 3 }, { Arrest: "N", count: 4 }]];
+  await runner.ask("再加一个各逮捕状态的");
+  assert.equal(model.calls, calls + 4, "the builder's call and the app's assistant's: no round");
+  const last = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-8");
+  assert.deepEqual(coverageOn(surfaces.indexOf((last?.kind === "assistant" ? last.surface?.view : undefined) as HeadlessSurface)),
+    ["Lets its users orient", "Not find", "Not narrow: the builder says 民警只看全辖区。", "Not inspect: the builder says 不看选中的案件。"]);
+
+  // What the Host reads, each signal one kind's: a crime app's three surfaces, as a live build made them, offer narrowing
+  // (a choice) and orienting (rows zooming to what a group counted), not finding nor inspecting.
+  const saved = (key: string, ui: string, data: readonly Record<string, unknown>[] = [{}], watch?: SavedSurface["watch"]): SavedSurface => ({
+    key, title: key, purpose: "", mode: "live", ui, data: data.map((query, i) => ({ id: `d${i + 1}`, query })), ...(watch ? { watch } : {}),
+  });
+  const crime = coverageOf([
+    saved("types", "item = ListItem(title=$Primary_Ty, value=$count)\nroot = List(_template($/results/d1/rows, item))", [{}], ["layerFilter"]),
+    saved("arrests", 'root = Table($/results/d1/rows, [{key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {ref: $ref}))', [{}], ["layerFilter"]),
+    saved("profile", 'chooser = Choice("Area", $/results/d1/rows, "community", none="All")\nrun = Run("Show")\nlocate = IconButton("locate", "Zoom", Event("zoomTo", {ref: $ref}))'
+      + "\nitem = ListItem(title=$Primary_Ty, trailing=locate)\nroot = Column([chooser, run, List(_template($/results/d2/rows, item))])", [{}, { spatial: { ref: "d1/chosen", relation: "inside" } }]),
+  ]);
+  assert.deepEqual(crime, {
+    find: [], narrow: [{ title: "profile", by: ["a choice"] }], inspect: [],
+    orient: [{ title: "arrests", by: ["rows that zoom to what they counted"] }, { title: "profile", by: ["rows that zoom to what they counted"] }],
+  });
+  assert.deepEqual(missingKinds(crime), ["find", "inspect"]);
+  const others = coverageOf([
+    saved("search", 'name = TextBox("Name", "Any")\nrun = Run("Find")\nitem = ListItem(title=$Primary_Ty, trailing=IconButton("locate", "Zoom", Event("zoomTo", {layer: "crimes", objectId: $objectId})))'
+      + "\nroot = Column([name, run, List(_template($/results/d1/rows, item))])", [{ typed: { field: "Primary_Ty" } }]),
+    saved("picked", "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/d1/rows, item))", [{ selection: true }], ["selection"]),
+    saved("near", 'draw = Draw("Area")\nrun = Run("Count")\nroot = Column([draw, run, Text($/results/d1/rows/0/count)])', [{ spatial: { drawn: true } }]),
+    saved("legend", "item = ListItem(leading=Check(), title=$title)\nroot = List(_template($/layers/rows, item))", []),
+    saved("in view", "root = Text($/results/d1/total)", [{ spatial: { view: true } }], ["view"]),
+  ]);
+  assert.deepEqual(others, {
+    find: [{ title: "search", by: ["a box to type in", "rows that zoom to their feature"] }, { title: "picked", by: ["rows that select their feature"] }],
+    narrow: [{ title: "near", by: ["an area drawn"] }],
+    inspect: [{ title: "picked", by: ["asked on the selection", "keeps up with the selection"] }],
+    orient: [{ title: "legend", by: ["the map's layers"] }, { title: "in view", by: ["asked in the view", "keeps up with the view"] }],
+  });
 });
 
 test("the author's questions are the Host's card: several are answered one choice each and sent together in the Host's words, Other… is the page's, and a card takes answers only until the next turn", async () => {
