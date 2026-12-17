@@ -394,6 +394,47 @@ the 12-16 held run's:
   narrow panel, scrolls sideways with its counts out of sight; and Community profile's Run, written in a row beside its
   choice, falls under it, as the choice takes the row's whole width.
 
+Values a field does not hold refused (12-17, gpt-6-sol, #185 at `bd6e3ef`): a model's where clause comparing a string
+field with a value no feature holds is refused before it is asked, and the rule to read a field's values first left both
+prompts. The whole set (`tasks-2026-12-17T07-30-23-894Z-bd6e3ef`, both scripted routes, two repeats, 50 minutes):
+
+| | Bare map | Built app |
+|---|---|---|
+| Core, 15 tasks × 2 | 30 right | 30 right |
+| Core-2, 9 tasks × 2 | 18 right | 18 right |
+| Thefts × 2 | 2 ambiguity stated | 2 ambiguity stated |
+| High schools × 2 | 1 reading named, 1 silent; as seen, 2 reading named | the same |
+
+- `getFieldValues` still came first in 23 of core-2's 36 turns (26 at its baseline) and in 77 of all 104: its own
+  description still said to use it before a where clause on a string field. Core-2's medians a turn: 3 requests; on the
+  bare map 42,327 tokens in and 200 out, 1.4 s outside the model and 7.5 s in it (baseline 42,545, 199, 1.8 s, 9.7 s); in
+  the app 50,628, 245, 1.5 s and 8.8 s (50,729, 274, 2.0 s, 9.7 s). No check refused anything; a map tool's refusal is not
+  in the record, so how often the new one fired is not known.
+
+With `getFieldValues` saying only what it gives (`tasks-2026-12-17T11-42-59-529Z-bd6e3ef`, that change uncommitted,
+`EVAL_TASKS=core-2`, 45 minutes). The schools app was not built, so its six turns were not asked; the same 30 turns of
+each run:
+
+| | Rule in the description | Gone |
+|---|---|---|
+| Right | 30 | 29, 1 unclear |
+| `getFieldValues` first | 19 turns | 12 |
+| `getFieldValues` calls | 27 | 18 |
+| Requests a turn, median (all) | 3 (87) | 2 (84) |
+| Tokens in a turn, median | 45.6k | 34.4k |
+| Model time a turn, median | 8.5 s | 26.7 s |
+| Outside the model, median | 1.5 s | 3.7 s |
+
+- The unclear one is right as read: the arrest rate by district on the bare map, its panel putting District 31 first and
+  saying it rests on one battery, its sentence naming none.
+- `getFieldValues` came first where the model chose to look: the Loop (two fields), the state capitals, one rented share.
+  One arrest rate took 8 requests, five queries in a row, which holds the total up; whether any was refused is not known.
+- The network was slower that afternoon, model time about three times the morning's, so time outside the model is not
+  judged from this run; part of its rise is the values read moving from the model's call to the query's check
+  (inferred).
+- Schools' build turn was still querying at the eval's 300 s limit, its three surfaces written; nothing points at the
+  refusal (inferred).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for
