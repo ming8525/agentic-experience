@@ -181,8 +181,9 @@ a surface open and unchanged stays as it is and only those added or changed are 
 is shown in Design, the Live run thrown away. The same round, shared, tells the builder what the app's surfaces do not let its users do, read by the Host
 from how each is made (`app-agent/surface-interactions.ts`): find a particular feature (a TextBox, rows zooming to or selecting their feature), narrow what is
 counted (a Choice, a Draw, a Filter), inspect what they pick (a query on the selection, or watching it), orient (watching the view, the map's layers, rows
-zooming to what a group counted). Each kind is told once a builder conversation, kept by the runner and never in the builder's history; the builder adds
-or changes a surface, asks the author, or says why the app does without one (`declineInteractions`). Every card of a change to the surfaces says what they
+zooming to what a group counted). Each kind is told once a builder conversation, kept by the runner and never in the builder's history; the builder asks
+the author, recommending a surface, or says why the app does without one (`declineInteractions`); a surface the author did not ask for, new or changed, is
+refused for the rest of that turn but on keys still flagged (`unaskedSurfaces`), and written in the turn after they answer. Every card of a change to the surfaces says what they
 let their users do and what not, with that why (`coverageLines`), or a note when there was no change to show it on. All written, the builder's turn ends there, its words
 the app's assistant's (`endWhen`); two new ones that choose one key are kept apart by a suffix. When the app opens, the runner opens the layout's saved surfaces
 (`saved-surfaces.ts`): it reruns their queries in order (no selection, no zoom), compiles the Express again through send_ui's checks, and sets them out

@@ -238,7 +238,8 @@ export const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.map-cont
 /**
  * One build, from a fresh builder to its surfaces set out: the map opened, the request sent (or the first idea taken), a
  * question card answered with its recommended choices, the plan changed once if asked, then built, and a turn that writes
- * no app given one fixed follow-up, so every build ends written or says it did not. `progress.step` says where it is.
+ * no app given one fixed follow-up, so every build ends written or says it did not; a question asked once the app is
+ * written is answered too, within the same rounds. `progress.step` says where it is; `turns`, how long each took.
  */
 export async function buildApp(page: Page, request: BuildRequest, progress: { step: string }) {
   progress.step = "open the builder";
@@ -259,11 +260,16 @@ export async function buildApp(page: Page, request: BuildRequest, progress: { st
   const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
 
   const started = Date.now();
+  /** Each turn, by the step that started it, with how long it took and its model requests (agent, ms), in order. */
+  const turns: { step: string; ms: number; requests: { agent: string; ms: number }[] }[] = [];
   /** Waits for the turn a click or a send started: busy, then idle. */
   const turn = async (start: () => Promise<void>) => {
+    const from = Date.now();
+    const before = (await usage(page)).length;
     await start();
     await expect(mapButton).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
     await expect(mapButton).toBeEnabled({ timeout: TURN_MS });
+    turns.push({ step: progress.step, ms: Date.now() - from, requests: (await usage(page)).slice(before).map(({ agent, ms }) => ({ agent, ms })) });
   };
   const send = (text: string) => turn(async () => {
     const box = builder.getByRole("textbox", { name: "Ask the builder" });
@@ -281,23 +287,26 @@ export async function buildApp(page: Page, request: BuildRequest, progress: { st
     if (await first.count() > 0) await turn(() => first.click());
   }
   const written = () => appCardOf(page).count().then((count) => count > 0);
-  // The latest question card, by its Other… row: answered with every recommended choice.
+  // The latest question card, by its Other… row: answered with every recommended choice, even once the app is written (a
+  // question on what its surfaces let its users do).
   const questionCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Other…" }) });
+  const unanswered = async () => await questionCards.count() > 0
+    && await questionCards.last().getByRole("button", { name: /\(recommended\)$/ }).first().isEnabled();
   const asked = { cards: 0, questions: 0, texts: [] as string[] };
   // The latest plan card, by its Build this button: the first is built, or changed once, then built.
   const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
   let changed: string | undefined;
   let plannedSurfaces: number | undefined;
-  for (let round = 0; round < 6 && !(await written()); round += 1) {
+  for (let round = 0; round < 6 && (!(await written()) || await unanswered()); round += 1) {
     const questions = questionCards.last();
     const recommended = questions.getByRole("button", { name: /\(recommended\)$/ });
-    if (await questionCards.count() > 0 && await recommended.first().isEnabled()) {
+    if (await unanswered()) {
       const count = await recommended.count();
       asked.cards += 1;
       asked.questions += count;
       asked.texts.push((await questions.innerText()).replace(/\s*\n\s*/g, " | "));
-      progress.step = "the builder's turn on the recommended answers";
+      progress.step = await written() ? "the builder's turn on the recommended answers, the app written" : "the builder's turn on the recommended answers";
       if (count === 1) await turn(() => recommended.first().click());
       else {
         for (let index = 0; index < count; index += 1) await recommended.nth(index).click();
@@ -344,5 +353,5 @@ export async function buildApp(page: Page, request: BuildRequest, progress: { st
     expect(await placed() + failed).toBeGreaterThanOrEqual(card.surfaces.length);
   }).toPass({ timeout: TURN_MS, intervals: [1_000] });
   progress.step = "read the result";
-  return { mapTitle, followedUp, changed, plannedSurfaces, asked, written: await written(), ms: { turn: turnMs, settled: Date.now() - started } };
+  return { mapTitle, followedUp, changed, plannedSurfaces, asked, turns, written: await written(), ms: { turn: turnMs, settled: Date.now() - started } };
 }

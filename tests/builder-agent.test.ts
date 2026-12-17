@@ -805,9 +805,11 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     surfaceMade("crimes", "Primary_Ty", "types"),
     surfaceMade("crimes", "Primary_Ty", "types", "按类型分组了。"),
-    // Its round on what the app lets its users do: the intent does not settle one, so the author is asked.
+    // Its round on what the app lets its users do: a surface the author did not ask for is refused, so the author is asked.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "案件列表，点行定位" }] } },
     { calls: "askAuthor", args: { questions: [{ question: "民警要在地图上找到单个案件吗？", recommended: { title: "要", means: "加一个能定位案件的视图" }, others: [{ title: "不要", means: "只看统计" }] }], say: "还缺查找单个案件，要加吗？" } },
-    { calls: "draftSurface", args: { surfaces: [{ instructions: "抢劫案按类型" }, { instructions: "不存在的图层" }] } },
+    // Answered, the surface it asked about is the author's: made, with one the map cannot hold.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "案件列表，点行定位" }, { instructions: "不存在的图层" }] } },
     surfaceMade("crimes", "Primary_Ty", "robbery"),
     { says: "地图上没有这个图层。" },
     { says: "这两年只有抢劫一种，照原样保留。" },
@@ -854,8 +856,11 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.equal(card?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map; fixed: a single value");
   // Fixed, the builder's one round is on what the app's surfaces let its users do, read by the Host from how they are
   // made: by kind, with what would offer each, and the three ways to answer.
-  assert.equal(model.seen.length, 4);
-  assert.match(model.seen[3]!, /No surface of the app lets its users act on the map or with it\.\nIt does not let them find a particular feature \(find: a box to type part of a name in, or a list of features whose rows zoom to or select their feature\), nor narrow what is counted \(narrow: [^)]+\), nor inspect what they pick on the map \(inspect: [^)]+\), nor relate the panels to the map \(orient: [^)]+\)\.\nWhere the intent calls for one, add or change a surface with draftSurface; where it does not, say so with declineInteractions, a sentence for each; where the intent does not settle whether its users need one, ask the author with askAuthor\./);
+  assert.equal(model.seen.length, 5);
+  assert.match(model.seen[3]!, /No surface of the app lets its users act on the map or with it\.\nIt does not let them find a particular feature \(find: a box to type part of a name in, or a list of features whose rows zoom to or select their feature\), nor narrow what is counted \(narrow: [^)]+\), nor inspect what they pick on the map \(inspect: [^)]+\), nor relate the panels to the map \(orient: [^)]+\)\.\nThe author has not asked for them: where the intent calls for one, ask the author with askAuthor, recommending the surface you would add or the change you would make; where it does not, say so with declineInteractions, a sentence for each\. Until the author answers, draftSurface is refused\./);
+  // Not asked for, a surface is the author's to decide: refused, naming the two answers, and nothing is made.
+  assert.match(model.seen[4]!, /draftSurface was refused: the author has not asked for a surface to be added or changed for a kind of use the app lacks\. Ask the author with askAuthor, recommending the surface you would add or the change you would make, or say why the app does without it with declineInteractions\./);
+  assert.equal(state.surfaces.length, 1);
   const asked = runner.getState().entries.at(-1);
   assert.equal(asked?.kind === "assistant" ? asked.text : undefined, "还缺查找单个案件，要加吗？", "the round asked the author, on the Host's question card");
   assert.ok(asked?.kind === "assistant" && asked.surface?.dialogueText?.includes("民警要在地图上找到单个案件吗？"));
@@ -863,8 +868,10 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.equal(node("undo", firstCard)?.["isValid"], true, "the change's Undo, on the build card");
   assert.deepEqual(coverageOn(firstCard), ["Lets its users none of find, narrow, inspect, orient"], "the author's line, whether or not the builder was advised");
 
-  await runner.ask("再加两个");
-  assert.doesNotMatch(model.seen.slice(4).join("\n"), /It does not let them/, "a kind is advised once a conversation");
+  // The author answers on the card: the next turn writes what they asked for, with no round on what the app lacks.
+  await click("choice", "/questions/0/choices/0", surfaces.indexOf((asked?.kind === "assistant" ? asked.surface?.view : undefined) as HeadlessSurface));
+  assert.match(model.seen[5]!, /Asked the author[^]*民警要在地图上找到单个案件吗？[^]*The author says: 要$/);
+  assert.doesNotMatch(model.seen.slice(5).join("\n"), /It does not let them|was refused/, "a kind is advised once a conversation, and what the author answered is not refused");
   const second = buildCardOf(runner, "builder-change-2");
   assert.match(second?.surface?.dialogueText ?? "", /^各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value\n不存在的图层: Not made: /,
     "kept as sent after the advice, it stays flagged; one not made says why");
@@ -879,7 +886,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   const fixes = () => surfaces[view]!.nodes().filter((each) => each.componentId === "fixLabel").map((each) => each["text"]);
   assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
   await click("remove", "/fixes/0", view);
-  assert.equal(model.calls, 9, "Remove asks no model");
+  assert.equal(model.calls, 10, "Remove asks no model");
   assert.ok(!state.surfaces.some((surface) => surface.key === "robbery"));
   assert.deepEqual(fixes(), []);
   await click("undo");
@@ -887,13 +894,13 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.deepEqual(fixes(), ["“各Primary_Ty” may show little: a single value."]);
   port.rows = [[...ONE, { Primary_Ty: "THEFT", count: 5 }]];
   await click("tryAgain", "/fixes/0", view);
-  assert.match(model.seen[9]!, /Try “各Primary_Ty” \(robbery\) again: it may show little: a single value\./, "a turn, in the Host's words");
+  assert.match(model.seen[10]!, /Try “各Primary_Ty” \(robbery\) again: it may show little: a single value\./, "a turn, in the Host's words");
   assert.deepEqual(fixes(), [], "changed, it is no longer the card's to fix");
 
   // Changed in its round and still flagged: the turn ends, its row kept, with no third round of the builder's.
   port.rows = [ONE];
   await runner.ask("再加一个各状态的");
-  assert.equal(model.calls, 17);
+  assert.equal(model.calls, 18);
   assert.equal(buildCardOf(runner, "builder-change-5")?.surface?.dialogueText, "各Primary_Ty: Made · Right of the map, below “各Primary_Ty”; may show little: a single value");
   const told = runner.getState().entries.at(-1);
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "还是只有一种。");

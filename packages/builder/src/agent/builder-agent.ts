@@ -41,9 +41,10 @@
  * what is still flagged when the turn ends is the author's, on the build card. So does
  * a kind of use the app's surfaces do not offer, as the Host reads them (`coverageOf`):
  * finding, narrowing, inspecting, orienting, each told once a conversation, kept by the
- * runner and not in the builder's history (`coverageAdvice`). It may add or change a
- * surface, ask the author, or say why the app does without one (`declineInteractions`),
- * which the author's card shows. Advice, never a refusal.
+ * runner and not in the builder's history (`coverageAdvice`). It may ask the author,
+ * recommending a surface, or say why the app does without one (`declineInteractions`),
+ * which the author's card shows; a surface the author did not ask for is refused until
+ * they answer (`unaskedSurfaces`). Advice, never a refusal of what was written.
  *
  * A turn ends in words, in a card the Host draws (the author's questions,
  * `askAuthor`, or a plan), or in the app written whole with every surface made,
@@ -205,11 +206,23 @@ export function coverageAdvice(coverage: Coverage, missing: readonly Interaction
       ? `The app lets its users ${offered.map((kind) => `${INTERACTION_WORDS[kind].does} (${coverage[kind].map(({ title, by }) => `“${title}”: ${by.join(", ")}`).join("; ")})`).join(", and ")}.`
       : "No surface of the app lets its users act on the map or with it.",
     `It does not let them ${missing.map((kind) => `${INTERACTION_WORDS[kind].does} (${kind}: ${INTERACTION_WORDS[kind].by})`).join(", nor ")}.`,
-    `Where the intent calls for ${missing.length === 1 ? "it" : "one"}, add or change a surface with ${DRAFT_SURFACE_TOOL}; where it does not, say so with`
-      + ` ${DECLINE_INTERACTIONS_TOOL}, a sentence for each; where the intent does not settle whether its users need ${missing.length === 1 ? "it" : "one"}, ask the author with`
-      + ` ${ASK_AUTHOR_TOOL}. You are told this once; the author's card shows what the app lets its users do, and why not where you said.`
-      + (alone ? " The next surfaces written end your turn." : ""),
+    `The author has not asked for ${missing.length === 1 ? "it" : "them"}: where the intent calls for ${missing.length === 1 ? "it" : "one"}, ask the author with ${ASK_AUTHOR_TOOL},`
+      + ` recommending the surface you would add or the change you would make; where it does not, say so with ${DECLINE_INTERACTIONS_TOOL}, a sentence for each.`
+      + ` Until the author answers, ${DRAFT_SURFACE_TOOL} is refused${alone ? "" : " but for the surfaces still flagged"}. You are told this once; the author's card shows what`
+      + " the app lets its users do, and why not where you said.",
   ].join("\n");
+}
+
+/**
+ * Refuses, once the builder was advised this turn of what the app lets its users do, a surface written but for one still
+ * flagged then: the author has not asked for another, nor for one to be changed, so a kind of use is theirs to decide.
+ */
+function unaskedSurfaces(asked: readonly SurfaceEntry[], submission: { readonly onlyFlagged?: ReadonlySet<string> }): string | undefined {
+  const only = submission.onlyFlagged;
+  if (!only || asked.every(({ key }) => key !== undefined && only.has(key))) return undefined;
+  return `${DRAFT_SURFACE_TOOL} was refused: the author has not asked for a surface to be added or changed for a kind of use the app lacks.`
+    + (only.size > 0 ? ` This turn it may change only the surfaces still flagged: ${[...only].map((key) => JSON.stringify(key)).join(", ")}.` : "")
+    + ` Ask the author with ${ASK_AUTHOR_TOOL}, recommending the surface you would add or the change you would make, or say why the app does without it with ${DECLINE_INTERACTIONS_TOOL}.`;
 }
 
 /** What the Host keeps of a builder conversation's advice on what the app lets its users do: the kinds told, and those the builder did without, with why. */
@@ -326,6 +339,8 @@ interface Submission {
   /** The kinds advised this turn, and those the builder did without, with why. */
   readonly advised: InteractionKind[];
   readonly declined: Map<InteractionKind, string>;
+  /** Advised this turn of what the app lets its users do, the keys still flagged then: the only surfaces the rest of the turn may write. */
+  onlyFlagged?: ReadonlySet<string>;
   /** The plan the author built, which a new app's surfaces were written from. */
   readonly built?: Plan;
   /** What the author typed this turn, which each surface's brief quotes. */
@@ -611,6 +626,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }))));
       if (unadvised.length > 0) {
         submission.advised.push(...unadvised);
+        submission.onlyFlagged = new Set(flagged.map(({ outcome }) => outcome.key));
         lines.push(coverageAdvice(coverage, unadvised, flagged.length === 0));
       }
       // All written and none flagged, what the app's assistant said stays the turn's, should the builder do without.
@@ -979,6 +995,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
           called.push(DRAFT_SURFACE_TOOL);
           const asked = surfaceEntries(args);
           const text = notYet(DRAFT_SURFACE_TOOL)
+            ?? unaskedSurfaces(asked, submission)
             ?? (asked.length === 0 || asked.some(({ instructions }) => !instructions)
               ? `${DRAFT_SURFACE_TOOL} was refused: give surfaces, each with instructions that say what it shows.`
               : await draftSurfaces(asked, submission));
