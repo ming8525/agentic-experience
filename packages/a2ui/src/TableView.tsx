@@ -1,8 +1,10 @@
 /**
  * The browser half of `table.ts`: a table whose rows may be clicked, by pointer
- * or keyboard, and whose selected rows are marked and scrolled into view. A
- * cell never breaks inside a word: a long one is cut with "…", whole on hover,
- * and a table wider than its region scrolls sideways.
+ * or keyboard, and whose selected rows are marked and scrolled into view. It
+ * fits its region's width: a header wraps between words, a column of numbers
+ * keeps them whole, and the other columns share what is left, a cell never
+ * broken inside a word but cut with "…", whole on hover; only what fits no
+ * other way scrolls sideways.
  * It scrolls under its header; in a region it fills (`fill.ts`), within the
  * height that region has left.
  */
@@ -20,6 +22,12 @@ function titleIfCut(event: { readonly currentTarget: HTMLElement }) {
   else cell.removeAttribute("title");
 }
 
+/** The columns holding numbers alone, which keep their width: the others give way. */
+function numberColumns(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[]): Set<string> {
+  return new Set(columns.filter((column) => rows.some((row) => typeof row[column.key] === "number")
+    && rows.every((row) => row[column.key] === null || row[column.key] === undefined || typeof row[column.key] === "number")).map((column) => column.key));
+}
+
 /** The least height a table filling a region scrolls within: its header and a few rows. */
 const MIN_FILL_HEIGHT = 120;
 
@@ -27,6 +35,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
   const rows = Array.isArray(props.rows) ? props.rows as Record<string, unknown>[] : [];
   const columns = props.columns as readonly TableColumn[];
   const clickable = props.action !== undefined;
+  const numbers = numberColumns(columns, rows);
   const locale = typeof navigator === "undefined" ? undefined : navigator.language;
   const selected = selectedRows(props.selected);
   const first = Math.min(...selected);
@@ -48,7 +57,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
     <div className="a2ui-table-scroll" ref={scroll}>
       <table className="a2ui-table" data-clickable={clickable || undefined}>
         <thead>
-          <tr>{columns.map((column) => <th key={column.key} scope="col" data-align={column.align}>{column.label}</th>)}</tr>
+          <tr>{columns.map((column) => <th key={column.key} scope="col" data-align={column.align} data-number={numbers.has(column.key) || undefined}>{column.label}</th>)}</tr>
         </thead>
         <tbody ref={body}>
           {rows.map((row, index) => (
@@ -65,7 +74,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
                 },
               } : {})}
             >
-              {columns.map((column) => <td key={column.key} data-align={column.align}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(row[column.key], column, locale)}</span></td>)}
+              {columns.map((column) => <td key={column.key} data-align={column.align} data-number={numbers.has(column.key) || undefined}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(row[column.key], column, locale)}</span></td>)}
             </tr>
           ))}
         </tbody>

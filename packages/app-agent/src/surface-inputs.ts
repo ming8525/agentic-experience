@@ -23,7 +23,7 @@
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { choiceApi, drawApi, runApi, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
+import { choiceApi, drawApi, RUN, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, SUGGESTED, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
@@ -38,7 +38,7 @@ export const DRAW_ACTION = "draw";
 /** The event a TextBox sends as typing pauses, with what is typed (`typed`), for the values to suggest for it. */
 export const SUGGEST_ACTION = "suggest";
 
-const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name, runApi.name];
+const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name, RUN];
 
 /** Whether a surface draws an input, which only a panel follows. */
 export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolean {
@@ -62,7 +62,7 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
     const choices = components.filter((component) => component.component === choiceApi.name);
     const draws = components.filter((component) => component.component === drawApi.name);
     const boxes = components.filter((component) => component.component === textBoxApi.name);
-    const runs = components.filter((component) => component.component === runApi.name);
+    const runs = components.filter((component) => component.component === RUN);
     // The inputs the queries it shows are asked within, each with the first result that names it.
     const named = new Map<string, string>();
     const bound = boundResults(messages);
@@ -175,7 +175,7 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
     return [of];
   });
   for (const component of components) {
-    if (component.component !== runApi.name && component.component !== textBoxApi.name) continue;
+    if (component.component !== RUN && component.component !== textBoxApi.name) continue;
     component["run"] = { event: { name: RUN_ACTION, context: Object.fromEntries(inputs.map((of) => [of, { "@path": inputPath(of) }])) } };
   }
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];

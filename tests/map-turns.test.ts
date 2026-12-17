@@ -1045,12 +1045,13 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
     return run;
   };
   // Refused, each with what to do: no Run, options of features and a query within a group no Choice offers, a Choice
-  // nothing is asked within, a value the model wrote, and one in the chat.
+  // nothing is asked within, a Run drawn as an icon not the app's, a value the model wrote, and one in the chat.
   const refusals = [
     await answered([
       { calls: "send_ui", args: { ui: ui(CHOICE, "r3", 'Text("")'), place } },
       { calls: "send_ui", args: { ui: ui(CHOICE.replace("r2/rows", "r1/rows").replace(', detail="count"', "")), place } },
       { calls: "send_ui", args: { ui: ui(CHOICE, "r1"), place } },
+      { calls: "send_ui", args: { ui: ui(CHOICE, "r3", 'Run(label="查询", icon="rocket")'), place } },
     ]),
     await answered([
       { calls: "send_ui", args: { ui: ui(CHOICE.replace(")", ', value="r2/1")')), place } },
@@ -1062,6 +1063,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.match(refusals, /choice "pick" offers options that are not the rows of a breakdown/);
   assert.match(refusals, /r3 is asked within r2\/chosen, the group a user chooses of r2, but no Choice offers r2's rows/);
   assert.match(refusals, /the choice of r2 chooses nothing: no result the surface shows is asked within r2\/chosen/);
+  assert.match(refusals, /rocket[^\n]*search[^\n]*filter/);
   assert.match(refusals, /the surface sets Choice's value, which the app sets/);
   assert.match(refusals, /Choice, Draw, TextBox and Run ask the surface again with what the user chooses, draws or types, which only a workspace panel does: give place/);
 

@@ -5,12 +5,13 @@
  * the app keeps one, a number for how far from it, writing it there; a
  * TextBox as a search box writing what is typed where the app keeps it, Enter
  * pressing Run, the values the app suggests offered under it as typing pauses,
- * one picked pressing Run too; Run as a button. Each draws nothing where the app has not given it what it does.
+ * one picked pressing Run too; Run as a button, its label or the icon named, the label then its tooltip. Each draws nothing where the app has not given it what it does.
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createComponentImplementation } from "@a2ui/react";
+import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
+import type { IconSet } from "./icon-button.js";
 import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi, textBoxApi } from "./inputs.js";
 import { cellText } from "./table.js";
 
@@ -120,6 +121,17 @@ export const textBox = createComponentImplementation(textBoxApi, ({ props, conte
   );
 });
 
-export const run = createComponentImplementation(runApi, ({ props, context }) => (
-  props.run ? <button type="button" className="a2ui-run" onClick={() => void pressInput(context, "run")}>{props.label}</button> : null
-));
+export function run(icons: IconSet): ReactCatalogComponent {
+  return createComponentImplementation(runApi(icons), ({ props, context }) => {
+    if (!props.run) return null;
+    const icon = props.icon === undefined ? undefined : icons[props.icon];
+    const press = () => void pressInput(context, "run");
+    return icon
+      ? (
+        <button type="button" className="a2ui-run" data-icon={props.icon} title={props.label} aria-label={props.label} onClick={press}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={icon.path} /></svg>
+        </button>
+      )
+      : <button type="button" className="a2ui-run" onClick={press}>{props.label}</button>;
+  }) as ReactCatalogComponent;
+}

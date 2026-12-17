@@ -1,15 +1,15 @@
 /**
  * The icons a map app's answers draw: on its buttons, what each does on the
- * map; as glyphs, what a value is. Paths are Calcite UI icons (24 px), the
+ * map; on a panel's Run, what a press asks; as glyphs, what a value is. Paths are Calcite UI icons (24 px), the
  * set the map's own ArcGIS interface draws with, so an answer and the map
  * beside it look like one app.
  */
 
 import {
-  arrowDown24, arrowUp24, calendar24, checkCircle24, chevronUp24, clock24, dashboard24, envelope24, exclamationMarkTriangle24, file24, filter24,
-  flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, listNumber24, map24,
-  measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, search24, select24, speechBubble24, star24, table24, tag24,
-  user24, users24, viewVisible24, x24, xCircle24,
+  arrowDown24, arrowRight24, arrowUp24, calendar24, checkCircle24, chevronUp24, clock24, dashboard24, envelope24, exclamationMarkTriangle24,
+  file24, filter24, flag24, gauge24, gpsOn24, graphBar24, graphTimeSeries24, home24, information24, layer24, lightbulb24, list24, listNumber24,
+  map24, measure24, number24, organization24, phone24, pieChart24, pin24, polygon24, refresh24, search24, select24, speechBubble24, star24,
+  table24, tag24, user24, users24, viewVisible24, x24, xCircle24,
 } from "@esri/calcite-ui-icons";
 
 import type { SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
@@ -25,6 +25,15 @@ export const MAP_ICONS = {
   clearFilter: { meaning: "clear a filter", path: x24 },
   showLayer: { meaning: "show or hide a layer", path: viewVisible24 },
   ask: { meaning: "a follow-up question", path: speechBubble24 },
+} as const satisfies IconSet;
+
+/** What a panel's Run may be drawn as, by what a press asks; the model picks one, or none and keeps its words. */
+export const RUN_ICONS = {
+  search: { meaning: "look for what was typed", path: search24 },
+  filter: { meaning: "narrow to what was chosen", path: filter24 },
+  area: { meaning: "ask within what was drawn", path: polygon24 },
+  refresh: { meaning: "ask again as the map is now", path: refresh24 },
+  go: { meaning: "show what was picked", path: arrowRight24 },
 } as const satisfies IconSet;
 
 /** The icon a button for each action shows. */

@@ -16,7 +16,7 @@
  * `suggest`), a Draw what drawing sends (`draw`), where the app words the shape
  * drawn (`drawn`) and, where its queries name a distance from it, where the
  * user's distance is kept and its units (`distance`, `units`), and Run what a
- * press sends (`run`). Where the app gives none, as in an answer drawn once in
+ * press sends (`run`); the icons Run may be drawn as are the app's too (`runApi`). Where the app gives none, as in an answer drawn once in
  * the chat, each draws nothing. Schema here, React half in `InputViews.tsx`.
  */
 
@@ -24,6 +24,7 @@ import { type ComponentContext } from "@a2ui/web_core/v1_0";
 
 import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
+import type { IconSet } from "./icon-button.js";
 import { boundPath } from "./table.js";
 import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
@@ -71,17 +72,30 @@ export const textBoxApi = {
     + " the app suggests the field's values as they type."),
 };
 
-export const runApi = {
-  name: "Run" as const,
-  schema: z.object({
-    label: CommonSchemas.DynamicString.describe("What a press does, in the user's language, such as the search it runs."),
-    run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
-  }).strict().describe("Asks the surface's queries again with what the user chose, drew or typed, and with the map's view and selection as they are then."),
-};
+/** Run's name, by which a check finds it. */
+export const RUN = "Run" as const;
+
+/**
+ * Run, with the icons it may be drawn as: the app's, each with what a press does, the compiler refusing any other. With
+ * one it is an icon, its label the tooltip and accessible name; without, its label.
+ */
+export function runApi(icons: IconSet) {
+  const names = Object.keys(icons);
+  if (names.length === 0) throw new Error("Run needs at least one icon to offer");
+  return {
+    name: RUN,
+    schema: z.object({
+      label: CommonSchemas.DynamicString.describe("What a press does, in the user's language, such as the search it runs."),
+      icon: z.enum(names as [string, ...string[]]).describe("Drawn as this icon instead of its label, which is then its tooltip: "
+        + names.map((name) => `${name}: ${icons[name]!.meaning}`).join(". ") + ".").optional(),
+      run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
+    }).strict().describe("Asks the surface's queries again with what the user chose, drew or typed, and with the map's view and selection as they are then."),
+  };
+}
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
 const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
-  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run", "suggestions", "suggest"], [runApi.name]: ["run"],
+  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run", "suggestions", "suggest"], [RUN]: ["run"],
 };
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */
@@ -99,7 +113,7 @@ const appState: SurfaceCheck = (messages) => {
       reason: reasons.join("; "),
       advice: "Write Choice(options=$<rows of a breakdown>, key=\"<column>\", none=\"<words for none>\"), optionally label and detail,"
         + " Draw(none=\"<words while nothing is drawn>\"), optionally label and tools, TextBox(none=\"<words while it is empty>\"), optionally"
-        + " label, and Run(label=\"<what it does>\"); nothing else.",
+        + " label, and Run(label=\"<what it does>\"), optionally icon; nothing else.",
     }
     : undefined;
 };
@@ -125,14 +139,14 @@ export async function pressInput(context: ComponentContext, property: "run" | "d
   if (resolved !== undefined) await context.dispatchAction(resolved as never);
 }
 
-/** A surface's inputs, as a part any app's catalog may add (`composeCatalog`). */
-export const INPUTS: CatalogPart = {
-  components: [choiceApi, drawApi, textBoxApi, runApi],
+/** A surface's inputs, as a part any app's catalog may add (`composeCatalog`), Run with the app's icons. */
+export const inputs = (runIcons: IconSet): CatalogPart => ({
+  components: [choiceApi, drawApi, textBoxApi, runApi(runIcons)],
   checks: [appState],
   reads: choiceReads,
   instructions: "Choice(options=$<rows of a breakdown>, key=\"<group column>\", none=\"<words for none>\") lets the user choose one"
     + " group, Draw(none=\"<words while nothing is drawn>\") lets the user draw a shape on the map, TextBox(none=\"<words while it is"
-    + " empty>\") lets the user type a text to look for, and Run(label=\"<what it does>\") asks the surface's queries again with them,"
+    + " empty>\") lets the user type a text to look for, and Run(label=\"<what it does>\", optionally icon) asks the surface's queries again with them,"
     + " and those within the view or on the selection as they are then, alone too; nothing is asked until Run is pressed. None has an action to write, and"
     + " each stands only in a workspace panel.",
-};
+});

@@ -42,7 +42,7 @@ import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
-import { DRAW_TOOLS, runApi } from "@agentic-workspace/a2ui/inputs.js";
+import { DRAW_TOOLS, RUN } from "@agentic-workspace/a2ui/inputs.js";
 import { withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
 
@@ -324,7 +324,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
 
   /** Whether the answer `from` has a Run, which asks again what took the view or the selection as they are at the press. */
   function runsIn(from: string): boolean {
-    return componentsOf(answers.get(from)?.messages ?? []).some((component) => component.component === runApi.name);
+    return componentsOf(answers.get(from)?.messages ?? []).some((component) => component.component === RUN);
   }
 
   /**

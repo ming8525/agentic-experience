@@ -879,13 +879,15 @@ test("a panel's Choice and Run ask its query again within the group the user cho
     "row = Text($Case_Numbe)",
     "root = Column([pick, go, List(_template($/results/r2/rows, row))])",
   ].join("\n");
+  const BESIDE_UI = CHOOSING_UI.replace('Run(label="Show cases")', 'Run(label="Show cases", icon="filter")')
+    .replace("Column([pick, go,", 'Column([Row([pick, go], align="end"),');
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the chosen type", base: "r1/chosen", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
-      // The same, in a launcher.
-      { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type here.", place: { key: "pick", title: "Pick a type", at: { controller: "top-right" } } } },
+      // The same, in a launcher, its Run beside the choice as an icon.
+      { call: "send_ui", args: { ui: BESIDE_UI, say: "Pick a type here.", place: { key: "pick", title: "Pick a type", at: { controller: "top-right" } } } },
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true, distance: 1, units: "kilometers" }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       {
         call: "send_ui",
@@ -930,6 +932,17 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   await ask(page, "Let me pick one here.");
   const launched = page.getByRole("region", { name: "Pick a type" });
   await expect(launched.getByRole("combobox", { name: "Type" })).toBeVisible();
+  // Beside the choice in its row, however narrow the launcher: the choice takes what the icon leaves, the label its name.
+  const beside = launched.getByRole("button", { name: "Show cases" });
+  await expect(beside).toHaveAttribute("title", "Show cases");
+  await expect(beside.locator("svg")).toHaveCount(1);
+  const [picked, pressed] = [(await launched.getByRole("combobox", { name: "Type" }).boundingBox())!, (await beside.boundingBox())!];
+  expect(pressed.y < picked.y + picked.height && picked.y < pressed.y + pressed.height, "on the choice's line").toBe(true);
+  expect(pressed.x, "after it").toBeGreaterThanOrEqual(picked.x + picked.width);
+  expect(picked.width, "the choice takes the row").toBeGreaterThan(pressed.width * 4);
+  expect(Math.abs(pressed.y + pressed.height - picked.y - picked.height), "level with its box").toBeLessThanOrEqual(1);
+  expect(Math.abs(pressed.height - picked.height), "as tall").toBeLessThanOrEqual(2);
+  await expect(panel.getByRole("button", { name: "Show cases" }), "with no icon, its words").toHaveText("Show cases");
   await page.getByRole("button", { name: "Fold Pick a type" }).click();
   await expect(launched).toHaveCount(0);
   await page.locator(".chat-assistant", { hasText: "Pick a type here." }).locator(".chat-placed").click();
@@ -1376,10 +1389,14 @@ test("a pane shares its area among its panels, always showing one, switched by i
     surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/d1/description), Text(formatString("${/results/d1/total} types"))])', "stat"),
     // Two surfaces of one controller with the same icon.
     surface("legend-types", "Types on the map", list, "category"),
-    surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"}])', "category"),
+    {
+      ...surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"},'
+        + ' {key: "arrests", label: "Cases with an arrest", align: "end"}, {key: "share", label: "Share with an arrest (%)", align: "end", decimals: 1}])', "category"),
+      data: [{ id: "d1", query: { layer: LAYER_ID, description: "Top types", statistics: [{ type: "count", as: "count" }, { type: "sum", field: "Year", as: "arrests" }, { type: "avg", field: "Year", as: "share" }], groupBy: ["Primary_Ty"] } }],
+    },
   ];
   const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
-  await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2010 }, { Primary_Ty: "BATTERY", count: 12345 }], model: [] });
+  await stub(page, { statistics: () => [{ Primary_Ty: long, count: 2010, arrests: 412, share: 20.49 }, { Primary_Ty: "BATTERY", count: 12345, arrests: 2604, share: 21.09 }], model: [] });
   await seedCredential(page);
   await page.addInitScript(({ key, map, surfaces }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -1474,6 +1491,12 @@ test("a pane shares its area among its panels, always showing one, switched by i
   expect(cut).toEqual({ cut: true, lines: 1 });
   await cell.hover();
   await expect(cell).toHaveAttribute("title", long);
+  // Four columns fit the launcher's width, a long header wrapping, so none is out of sight to the side.
+  const scroller = over.locator(".a2ui-table-scroll");
+  expect(await scroller.evaluate((each) => each.scrollWidth - each.clientWidth), "no scrolling to the side").toBeLessThanOrEqual(0);
+  const [inside, last] = [(await scroller.boundingBox())!, (await over.getByRole("columnheader", { name: "Share with an arrest (%)" }).boundingBox())!];
+  expect(last.x + last.width, "the last column in sight").toBeLessThanOrEqual(inside.x + inside.width + 1);
+  await expect(over.locator("td .a2ui-cell")).toContainText(["20.5"]);
   await page.screenshot({ path: testInfo.outputPath("controller-table-1440x900.png") });
   await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
   // Numbers are grouped from five digits: a year-like 2010 whole, 12,345 grouped.
