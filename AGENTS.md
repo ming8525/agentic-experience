@@ -274,8 +274,11 @@ A reply must let the model repair a mistake and never let it believe something f
 `tests/map-session.test.ts`).
 
 - A refusal names what exists (layers, fields, columns).
-- A query or filter matching nothing names the compared string values the layer lacks, and those it
-  holds.
+- A model's query or filter whose own where clause compares a string field (`=`, `IN`, `<>`, `!=`, `NOT IN`, never `''`)
+  with a value no feature of the layer holds, as the web map scopes it, is refused before it is asked, naming those it
+  holds, the same but for case first, and that excluding one excludes nothing (`refuseUnheld`). Asked with no model
+  (`still`: a saved surface opened, Run, a refresh), or where reading the values fails or the layer holds no feature, it
+  runs; matching nothing, it names the compared string values the layer lacks, and those it holds.
 - A query or filter that matches names other readings of the string values it compared: the field's other values
   holding one as a whole word ("Y X" beside "X", never "X" beside "X+", another category), each counted in the answer's
   own scope (its filter and place, less the comparison) by one grouped query asked alongside it, or named with no count

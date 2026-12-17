@@ -89,7 +89,7 @@ export function buildAppSystemPrompt({ intent, guidance, sendTool, uiContract, s
       + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
       + " and call it again.",
     rules: [
-      RULES.fromData, RULES.language, RULES.fieldValues, TURN_RULES.select, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
+      RULES.fromData, RULES.language, TURN_RULES.select, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
       TURN_RULES.base, TURN_RULES.keepNone, RULES.summary,
     ],
     surfaces: [

@@ -1303,7 +1303,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.equal(taken.model.calls, takenCalls, "a press is not a turn");
 });
 
-test("a surface is made by the surface agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query matching nothing on a value the layer lacks is refused with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
+test("a surface is made by the surface agent in one call, its queries asked with its surface, from how it is made, never what it showed, and nothing true only that day; a query comparing a value the layer lacks is refused before it is asked, with the values it has; the app opens its layout's surfaces made again, with no model, leaving out one that no longer holds and telling the turn", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const surface = (key: string, title: string, ui: string, ...queries: object[]): ScriptStep => ({
     calls: "send_ui", args: { data: queries.map((query) => ({ query })), ui, key, title, purpose: `${title}，按类型` },
@@ -1370,7 +1370,8 @@ test("a surface is made by the surface agent in one call, its queries asked with
   map.rows = [[], [{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: 1 }]];
   const guessed = await surfaceAgent.generate({ instructions: "抢劫案", schema: "", mapState: "", surfaceId: "w2", have: [outcome.saved] });
   assert.equal(guessed.saved, undefined);
-  assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: it matched nothing\. No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\./);
+  assert.match(model.seen.at(-1)!, /"抢劫案" could not be asked: queryFeatures was refused: No feature of "ChicagoCr" has Primary_Ty "robbery"; .* The layer has "ROBBERY"\.[^]*Nothing was asked/,
+    "a model's query, refused before it is asked");
   // On the selection: no ids kept, only that it asks for what is selected; empty while drafting, as nothing is, which is no flag.
   map.rows = [[]];
   const picked = await surfaceAgent.generate({ instructions: "用户选中的案件", schema: "", mapState: "", surfaceId: "w3", have: [outcome.saved] });

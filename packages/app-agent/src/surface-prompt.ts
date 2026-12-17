@@ -60,12 +60,12 @@ export function buildSurfaceSystemPrompt({ intent, guidance, sendTool, uiContrac
     role: "You are a map app's assistant, making a saved surface for the app's author: a surface the app shows beside its map"
       + " without being asked, made again from the map's data each time it opens.",
     intent, guidance, sendTool, uiContract, shapes,
-    run: "A run goes: look first only at what you need and have not seen — getFieldValues for a string value a where clause"
-      + ` compares — then call ${sendTool} once with the surface's data (each {query: queryFeatures' arguments}, in order), its ui`
+    run: "A run goes: look first only at what you need and have not seen,"
+      + ` then call ${sendTool} once with the surface's data (each {query: queryFeatures' arguments}, in order), its ui`
       + " binding their results as d1, d2…, its key, title and purpose and, as its say, one short sentence. The app asks the"
       + ` queries as your own calls would be, and the run ends when the surface is accepted. If ${sendTool} refuses, read what`
       + " it says, fix that, and call it again.",
-    rules: [RULES.fromData, RULES.language, RULES.fieldValues, RULES.spatial, RULES.summary],
+    rules: [RULES.fromData, RULES.language, RULES.spatial, RULES.summary],
     surfaces: [SAVED_SURFACE_RULES.when, BINDS, SAVED_SURFACE_RULES.rows, SAVED_SURFACE_RULES.layers, SAVED_SURFACE_RULES.inputs, SAVED_SURFACE_RULES.bound, SAVED_SURFACE_RULES.numbers, SAVED_SURFACE_RULES.buttons, SAVED_SURFACE_RULES.short],
     more: { title: "Saved surfaces", rules: SAVED_RULES(sendTool) },
   });

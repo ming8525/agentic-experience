@@ -280,26 +280,68 @@ test("getFieldValues lists exact values, most common first, across the whole lay
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
 });
 
-test("a clause that matches nothing is told which compared values the layer does not hold, and which it does; one that matches is told the field's other values holding one compared as a whole word, counted in its own scope, never those it holds; a field search finding several fields tied says so", async () => {
-  const { map, call } = setup();
+test("a model's clause comparing a string field with a value no feature of the layer holds is refused before it is asked, naming those it does, as is its filter, and a negated one says it would exclude nothing; a held value matching nothing in its scope is a result of none; asked again with no model, a clause that matches nothing is told which compared values the layer does not hold; one that matches is told the field's other values holding one compared as a whole word, counted in its own scope, never those it holds; a field search finding several fields tied says so", async () => {
+  const { map, call, session, produced } = setup();
   const types = [{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "BATTERY", count: 53 }];
   const arrests = [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }];
-  // The query; each field's values are read apart.
-  map.rows = [[]];
-  map.values = { Primary_Ty: types, Arrest: arrests };
+  // Each field's values are read apart, across the layer: nothing else is asked, no result made, no id used.
+  map.values = { Primary_Ty: types, Arrest: arrests, Location_D: [{ Location_D: "SIDEWALK", count: 7 }] };
   const text = await call("queryFeatures", {
     layer: "crimes", description: "x", where: "primary_ty = 'Robbery' AND Arrest IN ('TRUE', 'Y''es')",
   });
-  assert.match(text, /No feature of "ChicagoCr" has Primary_Ty "Robbery"; values are exact and case-sensitive\. The layer has "ROBBERY"\. Its most common values: "ROBBERY" \(59\), "BATTERY" \(53\)\./);
+  assert.match(text, /^queryFeatures was refused: No feature of "ChicagoCr" has Primary_Ty "Robbery"; values are exact and case-sensitive\. The layer has "ROBBERY"\. Its most common values: "ROBBERY" \(59\), "BATTERY" \(53\)\./);
   assert.match(text, /No feature of "ChicagoCr" has Arrest "Y'es";/);
   assert.doesNotMatch(text, /has Arrest "TRUE"/);
+  assert.match(text, /Nothing was asked: compare with values the field holds\.$/);
+  assert.equal(map.queries().length, 0);
+  assert.equal(produced.length, 0);
+  // Excluding a value none holds would exclude nothing: refused, saying so. A blank is never refused, either way.
+  const excluding = await call("queryFeatures", {
+    layer: "crimes", description: "x", where: "Primary_Ty != 'Robbery' AND Arrest NOT IN ('TRUE', 'maybe') AND Location_D <> '' AND Location_D = ''",
+  });
+  assert.match(excluding, /has Primary_Ty "Robbery"; values are exact and case-sensitive\. So excluding "Robbery" \(<>, != or NOT IN\) excludes nothing\. The layer has "ROBBERY"\./);
+  assert.match(excluding, /has Arrest "maybe"; values are exact and case-sensitive\. So excluding "maybe" /);
+  assert.doesNotMatch(excluding, /Location_D/);
+  const unequal = await call("queryFeatures", { layer: "crimes", description: "x", where: "Arrest <> 'Y'" });
+  assert.match(unequal, /^queryFeatures was refused: No feature of "ChicagoCr" has Arrest "Y"; [^]*So excluding "Y"/);
+  assert.equal(produced.length, 0);
 
+  // Past a field's most common values, one grouped count across the layer asks for the rest.
+  const { map: wide, call: wideCall } = setup();
+  wide.values = { Primary_Ty: Array.from({ length: 100 }, (_, index) => ({ Primary_Ty: `TYPE ${index}`, count: 100 - index })) };
+  wide.filters.set("crimes", { where: "Year = 2015" });
+  wide.rows = [[{ Primary_Ty: "RARE", count: 1 }]];
+  const rare = await wideCall("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty IN ('RARE', 'NONE', 'TYPE 3')" });
+  assert.deepEqual(wide.queries().map(({ where, groupBy, spatial }) => ({ where, groupBy, spatial })), [{ where: "Primary_Ty IN ('RARE', 'NONE')", groupBy: ["Primary_Ty"], spatial: undefined }]);
+  assert.match(rare, /^queryFeatures was refused: No feature of "ChicagoCr" has Primary_Ty "NONE";/);
+
+  // Held means in the layer, not in the map's filter nor the place: a held value matching nothing there is a result of none.
+  map.filters.set("crimes", { where: "Year = 2015" });
+  map.rows = [[]];
+  const none = await call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'ROBBERY' AND Location_D = ''" });
+  assert.equal(produced.at(-1)?.id, "r1", "the first result made");
+  assert.equal(produced.at(-1)?.total, 0);
+  assert.doesNotMatch(none, /No feature of|refused/);
+
+  // Asked with no model, as a saved surface opens or a panel is asked again, a value none holds is not refused: one that
+  // matches nothing is told which compared values the layer does not hold, and which it does. A value may leave the data.
   map.calls.length = 0;
-  map.values = { Primary_Ty: types, Location_D: [{ Location_D: "SIDEWALK", count: 7 }] };
+  const opened = await session.replay({ layer: "crimes", description: "x", where: "primary_ty = 'Robbery' AND Arrest IN ('TRUE', 'Y''es')" });
+  assert.equal(opened.total, 0);
+  assert.match(opened.unheld?.join(" ") ?? "", /^No feature of "ChicagoCr" has Primary_Ty "Robbery"; values are exact and case-sensitive\. The layer has "ROBBERY"\./);
+  assert.match(opened.unheld?.join(" ") ?? "", /has Arrest "Y'es";/);
+  const reopened = await session.requery(opened.id);
+  assert.equal(reopened.total, 0);
+  assert.equal(reopened.unheld?.length, 2);
+
+  // The model's filter is refused the same way, and sets nothing.
+  map.filters.delete("crimes");
+  map.calls.length = 0;
   const filtered = await call("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'ROBBERY' AND Location_D = 'STREET'" });
-  assert.match(filtered, /0 of 0 features drawn\./);
+  assert.match(filtered, /^setLayerFilter was refused: No feature of "ChicagoCr" has Location_D "STREET"; values are exact and case-sensitive\. Its most common values: "SIDEWALK" \(7\)\. No filter was set: compare with values the field holds\.$/);
   assert.doesNotMatch(filtered, /Primary_Ty "ROBBERY"/, "a held value is not reported");
-  assert.match(filtered, /has Location_D "STREET"/);
+  assert.equal(map.filterOf("crimes"), null);
+  assert.deepEqual(methods(map), [], "the values read once a page; nothing counted, nothing set");
 
   map.calls.length = 0;
   map.counts["Year = 2015"] = 3;

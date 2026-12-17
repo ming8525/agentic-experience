@@ -20,8 +20,6 @@ export const RESULT = `$${resultPath("<id>")}`;
 export const RULES = {
   fromData: "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
   language: "Reply in the language the user wrote in, in plain text: no Markdown, which is shown as typed.",
-  fieldValues: "Before a where clause compares a string field with a value you have not seen in a result, call getFieldValues: values"
-    + " are case-sensitive and often codes: a stored 'Y' or 'FALSE' is not yes or false.",
   spatial: "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
     + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
   summary: "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"

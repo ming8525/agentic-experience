@@ -401,6 +401,8 @@ function quoteList(names: readonly string[]): string {
 const STRING_LITERAL = "'(?:[^']|'')*'";
 const EQUALS = new RegExp(`([A-Za-z_][\\w.]*)\\s*=\\s*(${STRING_LITERAL})`, "g");
 const IN_LIST = new RegExp(`([A-Za-z_][\\w.]*)\\s+IN\\s*\\(((?:\\s*${STRING_LITERAL}\\s*,?)+)\\)`, "gi");
+const NOT_EQUALS = new RegExp(`([A-Za-z_][\\w.]*)\\s*(?:<>|!=)\\s*(${STRING_LITERAL})`, "g");
+const NOT_IN_LIST = new RegExp(`([A-Za-z_][\\w.]*)\\s+NOT\\s+IN\\s*\\(((?:\\s*${STRING_LITERAL}\\s*,?)+)\\)`, "gi");
 
 /** The string values a where clause compares a field with, by `=` or `IN`: what a model types from memory. */
 function stringComparisons(where: string): Map<string, string[]> {
@@ -414,6 +416,33 @@ function stringComparisons(where: string): Map<string, string[]> {
     for (const [literal] of list!.matchAll(new RegExp(STRING_LITERAL, "g"))) add(field!, literal);
   }
   return found;
+}
+
+/**
+ * The string values a where clause compares a field with, each saying whether it is excluded (`<>`, `!=`, `NOT IN`) or
+ * matched (`=`, `IN`), in the order the fields come. The empty string is a blank, which any field may lack: never one.
+ */
+function comparedValues(where: string): Map<string, { readonly value: string; readonly negated: boolean }[]> {
+  const found = new Map<string, { value: string; negated: boolean }[]>();
+  const add = (negated: boolean) => (field: string, value: string) => {
+    if (value === "" || (!negated && field.toUpperCase() === "NOT")) return;
+    found.set(field, [...(found.get(field) ?? []), { value, negated }]);
+  };
+  for (const [field, values] of stringComparisons(where)) values.forEach((value) => add(false)(field, value));
+  const unquote = (literal: string) => literal.slice(1, -1).replaceAll("''", "'");
+  for (const [, field, literal] of where.matchAll(NOT_EQUALS)) add(true)(field!, unquote(literal!));
+  for (const [, field, list] of where.matchAll(NOT_IN_LIST)) {
+    for (const [literal] of list!.matchAll(new RegExp(STRING_LITERAL, "g"))) add(true)(field!, unquote(literal));
+  }
+  return found;
+}
+
+/** A field's compared values no feature of its layer holds, those it excluded among them, and the field's most common values. */
+interface Unheld {
+  readonly field: FieldInfo;
+  readonly rows: readonly Row[];
+  readonly missing: readonly string[];
+  readonly excluded: readonly string[];
 }
 
 /** Values a reply names at most for each compared field, as other readings of what it compared. */
@@ -1407,6 +1436,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
     const filter = base ? null : port.filterOf(layer.id);
     const onSelection = optionalBoolean(args, "selection") ?? false;
+    // A model's own clause, never what a panel's user chose or typed, nor one the app asks again with no model.
+    if (!still) await refuseUnheld(layer, own, "query");
     const askedPlace = await spatialOf(args["spatial"], true, inputs.drawn?.shape);
     if (onSelection && askedPlace?.selection) throw new Refusal('give "selection" or spatial "selection", not both');
     const scope = base
@@ -1746,39 +1777,82 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
    * When a where clause matched nothing: each string value it compares that no
    * feature of the layer holds, and the values the field does hold. A model
    * that guessed a value learns it here, in the same reply, rather than taking
-   * the zero for an answer.
+   * the zero for an answer; a model's own clause is refused before it is asked
+   * (`refuseUnheld`), so this is for one asked again with no model.
    */
   async function unseenValues(layer: LayerInfo, where: string | undefined): Promise<string[]> {
     if (!where) return [];
     try {
-      return await unseenValuesOf(layer, where);
+      return (await unheldOf(layer, where)).map((each) => unheldText(layer, each));
     } catch {
       return []; // Advice, not the answer: a failed lookup leaves the reply as it was.
     }
   }
 
-  async function unseenValuesOf(layer: LayerInfo, where: string): Promise<string[]> {
-    const notes: string[] = [];
-    for (const [name, compared] of [...stringComparisons(where)].slice(0, MAX_CHECKED_FIELDS)) {
+  /**
+   * Refuses a model's where clause that compares a string field with a value no feature of the layer holds
+   * (`unheldOf`), naming those it does, before anything is asked: no result is made, no filter set. A failed read lets it
+   * through, as `unseenValues` does: the read is advice and never decides the answer, and a clause matching nothing is
+   * told the same as it is asked.
+   */
+  async function refuseUnheld(layer: LayerInfo, where: string | undefined, what: "query" | "filter"): Promise<void> {
+    if (!where) return;
+    let unheld: Unheld[];
+    try {
+      unheld = await unheldOf(layer, where);
+    } catch {
+      return;
+    }
+    if (unheld.length === 0) return;
+    throw new Refusal(`${unheld.map((each) => unheldText(layer, each)).join(" ")}`
+      + ` ${what === "query" ? "Nothing was asked" : "No filter was set"}: compare with values the field holds.`);
+  }
+
+  /**
+   * The string values a where clause compares (`comparedValues`) that no feature of the layer holds, for its first
+   * `MAX_CHECKED_FIELDS` string fields. Held means in the layer as the web map scopes it, never within the conversation's
+   * filter, a place or the rest of the clause: a held value counting nothing there is a result of none. The field's most
+   * common values are read once a page; past them, one grouped count asks for the rest.
+   */
+  async function unheldOf(layer: LayerInfo, where: string): Promise<Unheld[]> {
+    const found: Unheld[] = [];
+    for (const [name, compared] of [...comparedValues(where)].slice(0, MAX_CHECKED_FIELDS)) {
       const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
       if (!field || field.type !== "string") continue;
       const rows = await valuesOf(layer, field);
-      const held = rows.map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
-      const complete = rows.length < MAX_DISTINCT_VALUES;
-      const missing: string[] = [];
-      for (const value of new Set(compared)) {
-        if (held.includes(value)) continue;
-        // Past the most common values, a value may still be there: ask the service.
-        if (!complete && await port.count(layer.id, `${field.name} = '${value.replaceAll("'", "''")}'`) > 0) continue;
-        missing.push(value);
+      // A layer holding no features holds no value to name: a query of it answers none, which says so.
+      if (rows.length === 0) continue;
+      const held = new Set(rows.map((row) => row[field.name]));
+      let unseen = [...new Set(compared.map(({ value }) => value))].filter((value) => !held.has(value));
+      // Past the most common values, a value may still be there: ask the service.
+      if (unseen.length > 0 && rows.length >= MAX_DISTINCT_VALUES) {
+        const there = await port.query(layer.id, {
+          where: `${field.name} IN (${unseen.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`,
+          outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+        });
+        const counted = new Set(there.filter((row) => Number(row["count"]) > 0).map((row) => row[field.name]));
+        unseen = unseen.filter((value) => !counted.has(value));
       }
-      if (missing.length === 0) continue;
-      const near = missing.flatMap((value) => held.filter((each) => each.toLowerCase() === value.toLowerCase()));
-      notes.push(`No feature of "${layer.title}" has ${field.name} ${quoteList(missing.map((value) => JSON.stringify(value)))}; values are exact and case-sensitive.`
-        + (near.length ? ` The layer has ${quoteList(near.map((value) => JSON.stringify(value)))}.` : "")
-        + ` Its most common values: ${commonValues(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`);
+      if (unseen.length === 0) continue;
+      found.push({
+        field, rows, missing: unseen,
+        excluded: unseen.filter((value) => compared.some((each) => each.value === value && each.negated)),
+      });
     }
-    return notes;
+    return found;
+  }
+
+  /**
+   * What a reply says of a field's values no feature holds: which, that excluding one excludes nothing, then those that
+   * differ only in case and the most common.
+   */
+  function unheldText(layer: LayerInfo, { field, rows, missing, excluded }: Unheld): string {
+    const held = rows.map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
+    const near = missing.flatMap((value) => held.filter((each) => each.toLowerCase() === value.toLowerCase()));
+    return `No feature of "${layer.title}" has ${field.name} ${quoteList(missing.map((value) => JSON.stringify(value)))}; values are exact and case-sensitive.`
+      + (excluded.length > 0 ? ` So excluding ${quoteList(excluded.map((value) => JSON.stringify(value)))} (<>, != or NOT IN) excludes nothing.` : "")
+      + (near.length ? ` The layer has ${quoteList(near.map((value) => JSON.stringify(value)))}.` : "")
+      + ` Its most common values: ${commonValues(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`;
   }
 
   /** A field's most common values, as many as fit a third of `VALUES_CHARACTERS`, saying how many more there are. */
@@ -1940,6 +2014,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
     const aimed = referentOf(target, true);
+    // A model's written condition; a click's is the user's own.
+    if (earlier && !target.id) await refuseUnheld(layer, optionalWhere(args), "filter");
     // A written condition's other readings, counted as the same filter would keep them, asked alongside what it keeps; a
     // result's or row's is its own.
     const neighbouring = target.id ? Promise.resolve([]) : neighboursOf(layer, condition.where, condition.where, condition.spatial).catch(() => []);
