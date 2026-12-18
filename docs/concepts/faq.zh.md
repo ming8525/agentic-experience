@@ -80,7 +80,7 @@ Express 有，data model 没有。每个打开的面板在它那一条里给出 
 
 ### 【技术】有了 dock、sidebar、launcher，还会空间不足吗？
 
-会，少了而已。普通面板仍然允许，容器也有最小宽度（只有 launcher 不占空间），app 在大屏上写、在小屏上打开。所以 `drawn` 保留。
+会，少了而已（sidebar 2026-12-05 起就是 app 边缘的 dock）。普通面板仍然允许，容器也有最小宽度（只有 launcher 不占空间），app 在大屏上写、在小屏上打开。所以 `drawn` 保留。
 
 ### 【技术】`WorkspaceState` 能不能更简单？`closed` 能不能是一个标记？
 

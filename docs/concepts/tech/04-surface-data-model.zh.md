@@ -46,7 +46,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 
 大多数回答用第一种，模型不需要选行。第三种在会刷新的面板里很脆弱：刷新后 `rows/0` 可能是另一行。
 
-之前轮次的结果，地图状态只给 `id, description, total, where`，不给列；绑定它们的列要靠猜，猜错由 `knownPaths` 拒绝并列出正确的列。
+之前轮次的结果，地图状态给 `id, description, total, where` 和列（见下文「模型看到多少数据」的最后一段）；列写错仍由 `knownPaths` 拒绝并列出正确的列。
 
 ## 模型看到多少数据
 
@@ -93,6 +93,9 @@ builder 有自己的 still session（`builder-agent.ts`），和 app 的不共�
 | 图表数据 | `chart.ts` | 图表内联数值，而不是绑定某个结果的 rows |
 | 按钮 | `actions.ts`（`knownActions`） | 没有东西响应的事件名 |
 | Filter / Table | `filter.ts`、`table.ts` | 模型写的 Filter 点击、选项、`unfiltered` 或 `Table.selected` |
+| 输入 | `inputs.ts`、`surface-inputs.ts` | Choice、Draw、TextBox、Run 或对应的查询缺了另一半；聊天里的任何输入；Run 的图标不在 `RUN_ICONS` 里（组件 schema 里是这个集合的枚举，每个带含义） |
+
+告诉模型的 Express 契约只讲 `createSurface` 和 `updateComponents`（#167）；写 data model 和删除 surface 的写法不再讲，但照样解析，写 data model 照样由 `noDataWrites` 拒绝。
 
 ## 例子：2015 年每月犯罪数
 
