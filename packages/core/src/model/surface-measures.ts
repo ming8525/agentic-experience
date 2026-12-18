@@ -80,3 +80,41 @@ export function reportSurfaceMeasure(measured: SurfaceMeasured): void {
     try { listener(measured); } catch { /* A listener never fails a turn. */ }
   }
 }
+
+/**
+ * One input of a surface the Host tried once it was made (`app-agent/surface-trial.ts`): which, the sample it took in
+ * words that name no value, the data it asked again, and what came of it. `problem`: it failed, or matched nothing where
+ * the sample was one it should match, which alone the author's card shows; `flags` are the measure's, for the record.
+ */
+export interface InputTried {
+  readonly input: "open" | "choice" | "typed" | "suggested" | "drawn" | "selection";
+  readonly sample: string;
+  readonly data?: string;
+  readonly outcome: "matched" | "nothing" | "failed" | "notTried";
+  /** Everything it matched: features, or groups. */
+  readonly total?: number;
+  readonly flags?: readonly SurfaceFlag[];
+  readonly reason?: string;
+  readonly problem: boolean;
+}
+
+/** A surface made, by its key and title, and each of its inputs the Host tried. */
+export interface SurfaceTried {
+  readonly key: string;
+  readonly title: string;
+  readonly tried: readonly InputTried[];
+}
+
+const trialListeners = new Set<(tried: SurfaceTried) => void>();
+
+/** Calls `listener` with each surface whose inputs were tried, until the returned function is called. */
+export function watchSurfaceTrials(listener: (tried: SurfaceTried) => void): () => void {
+  trialListeners.add(listener);
+  return () => { trialListeners.delete(listener); };
+}
+
+export function reportSurfaceTrial(tried: SurfaceTried): void {
+  for (const listener of trialListeners) {
+    try { listener(tried); } catch { /* A listener never fails a turn. */ }
+  }
+}

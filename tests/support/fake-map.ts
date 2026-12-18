@@ -198,6 +198,10 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "undraw", args: [key] });
       fake.drawnShapes.delete(key);
     },
+    async shapeAround(layerId, objectId) {
+      calls.push({ method: "shapeAround", args: [layerId, objectId] });
+      return DRAWN_RECTANGLE;
+    },
     async reset() {
       calls.push({ method: "reset", args: [] });
       fake.filters.clear();

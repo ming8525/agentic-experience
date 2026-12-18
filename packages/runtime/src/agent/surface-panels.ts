@@ -43,7 +43,7 @@ import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { DRAW_TOOLS, RUN } from "@agentic-workspace/a2ui/inputs.js";
-import { withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
+import { asksWith, withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
 
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
@@ -236,11 +236,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     pressed.delete(key);
     const watching = panel !== undefined && watchingOf(panel, layerOf) !== undefined;
     if (!workspace || !panel || (!watching && !choice) || !answers.has(panel.from)) return;
-    const chosen = (id: string) => {
-      const result = session.results.get(id);
-      return choice !== undefined && ((result?.chosen ?? []).some((input) => choice.chosen.has(input.of))
-        || (result?.drawn !== undefined && choice.drawn !== undefined) || (result?.typed !== undefined && choice.typed !== undefined));
-    };
+    const chosen = (id: string) => choice !== undefined && asksWith(session.results.get(id), choice);
     // Watching, or at a press of Run, a result that took the view or the selection is asked again if either has changed.
     const stale = panel.shows.flatMap((id, index) => {
       const result = session.results.get(id);

@@ -242,6 +242,12 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
   What a surface's queries did not count that their questions may have meant ("Not counted") is the author's to judge, on
   its row; the app's users never see it.
+- Once the surface agent's call ends, the Host tries the saved surface's inputs once (`trySurface`), on a still session of
+  its own with samples it picks from the map (a group its Choice offers, a value for its TextBox, a rectangle for its
+  Draw, a feature for a query on the selection), never in the brief, the draft or what is saved; a still session's
+  starting selection never reaches `port.select` (`tests/map-session.test.ts`). It refuses nothing and adds no round,
+  and no model is told what it found: what failed, or matched nothing where its sample should, is a line on the surface's
+  row of the card alone, never in what the turns read of it; the rest is development's record.
 - What the app's surfaces let its users do (find, narrow, inspect, orient) is read by the Host from them compiled, their
   queries and `watch` (`coverageOf`), never a model's word. A kind none offers is advice, never a refusal: told the builder
   in the same once-a-turn round, each kind once a builder conversation, kept in the runner's state, not the builder's

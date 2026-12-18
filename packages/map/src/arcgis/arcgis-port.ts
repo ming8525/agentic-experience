@@ -23,6 +23,7 @@ import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
 import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
+import Polygon from "@arcgis/core/geometry/Polygon.js";
 import SpatialReference from "@arcgis/core/geometry/SpatialReference.js";
 import * as geometryJson from "@arcgis/core/geometry/support/jsonUtils.js";
 import Graphic from "@arcgis/core/Graphic.js";
@@ -81,6 +82,10 @@ function acrossKm(extent: Extent): number | undefined {
 
 /** How long after a drawing ends a click on the map is still the drawing's, not a click selecting a feature. */
 const DRAWING_CLICK_MS = 400;
+
+/** How far a shape around a feature reaches past it (`shapeAround`): a share of its size, and at least this around a point. */
+const AROUND_SHARE = 0.1;
+const AROUND_LEAST = { degrees: 0.0005, units: 50 };
 
 /** Margin around features zoomed to, so the outermost are not on the view's edge. */
 const FIT_MARGIN = 1.3;
@@ -578,6 +583,16 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     undraw(key) {
       if (drawing?.key === key) dropDrawing();
       drawnLayer.removeMany(drawnUnder(key));
+    },
+    async shapeAround(layerId, objectId) {
+      const geometry = await shapeOf({ layerId, objectIds: [objectId] }).catch(() => undefined);
+      const point = geometry?.type === "point" ? geometry as Point : undefined;
+      const box = point ? new Extent({ xmin: point.x, ymin: point.y, xmax: point.x, ymax: point.y, spatialReference: point.spatialReference }) : geometry?.extent;
+      if (!box) return undefined;
+      const pad = Math.max(box.spatialReference.isGeographic ? AROUND_LEAST.degrees : AROUND_LEAST.units, AROUND_SHARE * Math.max(box.width, box.height));
+      const around = new Extent({ xmin: box.xmin - pad, ymin: box.ymin - pad, xmax: box.xmax + pad, ymax: box.ymax + pad, spatialReference: box.spatialReference });
+      const across = acrossKm(around);
+      return { tool: "rectangle", geometry: Polygon.fromExtent(around).toJSON() as DrawnShape["geometry"], ...(across !== undefined ? { acrossKm: across } : {}) };
     },
     async reset() {
       dropDrawing();

@@ -40,7 +40,7 @@ import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, TURN_MS, usage, watchOutages,
+  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, trials, TURN_MS, usage, watchOutages,
 } from "../support/live-builds.js";
 import {
   gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeTrap, gradeValues, namedIn, unsourcedNumbers, type Graded, type Named,
@@ -746,14 +746,19 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const mark = outages.mark();
     try {
       const built = await buildApp(page, { map: map.item, ask: map.build }, progress);
+      // Read before saving, which may leave the builder's page: the build began with the records empty.
+      const madeTried = await trials(page);
       const saved = await save(page);
+      // Each surface the app holds, with its inputs as last tried when it was made.
+      const keys = ((saved.definition as { definition?: { surfaces?: { key: string }[] } }).definition?.surfaces ?? []).map(({ key }) => key);
+      const tried = new Map(madeTried.filter(({ key }) => keys.includes(key)).map((each) => [each.key, each]));
       // Its file beside the record, as the Apps page exports it: imported, it outlives this browser.
       const appFile = file.replace(/\.json$/, `-${map.id}${retry ? "-retry" : ""}.app.json`);
       mkdirSync(OUT, { recursive: true });
       writeFileSync(appFile, `${JSON.stringify((saved.definition as { definition: unknown }).definition, null, 2)}\n`);
       record.apps.push({
         map: map.id, ask: map.build, ...(retry ? { retry } : {}), address: saved.address, file: basename(appFile), written: built.written, ms: built.ms, asked: built.asked, turns: built.turns,
-        definition: saved.definition,
+        trials: [...tried.values()], definition: saved.definition,
       });
       write();
       return saved.address;
