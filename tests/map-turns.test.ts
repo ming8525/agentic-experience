@@ -17,6 +17,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
+import { asksWith } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { movedFrom } from "@agentic-workspace/runtime/agent/surface-panels.js";
 import { createAppAgent } from "@agentic-workspace/app-agent/app-agent.js";
@@ -1067,7 +1068,7 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   assert.match(refusals, /the surface sets Choice's value, which the app sets/);
   assert.match(refusals, /Choice, Draw, TextBox and Run ask the surface again with what the user chooses, draws or types, which only a workspace panel does: give place/);
 
-  const { runner, map, model, surfaces } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
+  const { runner, map, model, surfaces, session } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
   const [chat, panel] = surfaces;
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const run = (surface: HeadlessSurface) => surface.nodes().find((node) => node["type"] === "Run")!["run"];
@@ -1099,6 +1100,10 @@ test("a panel may let its user choose before it is asked: a Choice offers a brea
   await press();
   assert.deepEqual([map.queries().at(-1)!.where, note()], ["1=1", ""]);
   assert.equal(model.calls, calls, "a press is not a turn");
+  // What Run asks again, as the Host's trial of a surface does: the results naming an input it sets, and only those.
+  const given = { chosen: new Map([["r2", "r2/1"]]) };
+  assert.deepEqual(["r2", "r3"].map((id) => asksWith(session.results.get(id), given)), [false, true]);
+  assert.equal(asksWith(session.results.get("r3"), { typed: "THEFT" }), false, "a text typed asks again only what matches one");
 
   // Saved, it keeps the input as the query named it, renumbered; one naming a later query is refused.
   const saved = checkSavedSurface({

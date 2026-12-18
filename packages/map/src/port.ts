@@ -240,6 +240,11 @@ export interface MapPort {
   /** Takes away the shape drawn under `key`, or the drawing under way for it. */
   undraw(key: string): void;
   /**
+   * A rectangle a user could have drawn around one feature: its extent, padded, as `draw` gives it, drawn nowhere. The
+   * Host's trial of a surface's Draw (`app-agent/surface-trial.ts`); undefined when the feature has no shape.
+   */
+  shapeAround(layerId: string, objectId: number): Promise<DrawnShape | undefined>;
+  /**
    * The map as it opened, for a new conversation: no filter, selection,
    * place mark or drawn shape, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
    */

@@ -37,6 +37,14 @@ export interface Measured {
   readonly words?: number;
 }
 
+/** Each surface's inputs the Host tried as it was made (`.trials`), in order: one made again is tried again. */
+export async function trials(page: Page): Promise<{ readonly key: string; readonly title: string; readonly tried: readonly Record<string, unknown>[] }[]> {
+  return page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { trials?: { key: string; title: string; tried: Record<string, unknown>[] }[] } }).modelUsage;
+    return (log?.trials ?? []).map(({ key, title, tried }) => ({ key, title, tried }));
+  });
+}
+
 /** Empties the development records, so what is read after belongs to what follows. */
 export async function clearRecords(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as { modelUsage?: { clear(): void } }).modelUsage?.clear());

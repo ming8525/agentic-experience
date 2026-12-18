@@ -26,7 +26,8 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { choiceApi, drawApi, RUN, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, SUGGESTED, TYPED, type ResultStore } from "@agentic-workspace/map/results.js";
+import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, SUGGESTED, TYPED, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import type { UserInputs } from "@agentic-workspace/map/session.js";
 import { boundResults } from "./result-bindings.js";
 
 /** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
@@ -45,8 +46,17 @@ export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolea
   return componentsOf(messages).some((component) => INPUT_COMPONENTS.includes(component.component));
 }
 
+/**
+ * Whether a result is asked again with what a panel's user set: it names an input `given` sets, a breakdown it chooses
+ * of, the shape drawn or the text typed. What Run asks again, and the Host's trial of a surface (`surface-trial.ts`).
+ */
+export function asksWith(result: MapResult | undefined, given: UserInputs): boolean {
+  return (result?.chosen ?? []).some((input) => given.chosen?.has(input.of) ?? false)
+    || (result?.drawn !== undefined && given.drawn !== undefined) || (result?.typed !== undefined && given.typed !== undefined);
+}
+
 /** The breakdown a choice offers the rows of, when its options bind a whole result's rows. */
-function offered(component: Record<string, unknown>): string | undefined {
+export function offered(component: Record<string, unknown>): string | undefined {
   const path = boundPath(component, "options");
   const named = path === undefined ? undefined : parseResultPath(path);
   return named?.part === "rows" && named.row === undefined ? named.id : undefined;

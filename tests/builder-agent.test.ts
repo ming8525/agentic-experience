@@ -795,7 +795,7 @@ test("surfaces asked for together are made side by side, each by its own run of 
   assert.equal(told?.kind === "assistant" ? told.text : undefined, "地图上没有这个图层，请换一个说法。");
 });
 
-test("the build card is the Host's: a row per surface, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo, and what the app's surfaces let its users do; a row of a surface that opens shows it in Design, with no model; one still flagged, or a kind of use the app lacks, gives the builder one round, a kind once a conversation, which it may answer with a surface, a question to the author or why it does without, shown on the card; then a surface still flagged is the author's, with Try again and Remove", async () => {
+test("the build card is the Host's: a row per surface, Making… until its making ends, then what it returned — made, fixed after the one advice, still flagged, or not made — and once the turn ends, the turn's change with its Undo, and what the app's surfaces let its users do; a row of a surface that opens shows it in Design, with no model; one still flagged, or a kind of use the app lacks, gives the builder one round, a kind once a conversation, which it may answer with a surface, a question to the author or why it does without, shown on the card; then a surface still flagged is the author's, with Try again and Remove; a surface's inputs the Host tries once it is made, what fails or matches nothing where it should being on its row alone", async () => {
   const port = createFakeMap();
   const ONE = [{ Primary_Ty: "ROBBERY", count: 2 }];
   // The first surface's query holds one group, and again sent, two; every one after holds one.
@@ -839,6 +839,17 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "declineInteractions", args: { declined: [{ kind: "narrow", why: "民警只看全辖区。" }, { kind: "inspect", why: "不看选中的案件。" }] } },
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各逮捕状态案件数" }] } },
     surfaceMade("crimes", "Arrest", "arrests"),
+    // A surface with a choice, whose queries within the group chosen the Host's trial finds matching nothing.
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "选一类看案件" }] } },
+    { calls: "send_ui", args: {
+      data: [
+        { query: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+        { query: { layer: "crimes", description: "所选类型的案件", base: "d1/chosen", outFields: ["Primary_Ty"] } },
+      ],
+      ui: 'pick = Choice(label="类型", options=$/results/d1/rows, key="Primary_Ty", none="全部类型")\ngo = Run(label="查询")\nrow = Text($Primary_Ty)'
+        + "\nroot = Column([pick, go, List(_template($/results/d2/rows, row))])",
+      key: "picked", title: "按类型", purpose: "选一类来看",
+    } },
   ], { intent: INTENT, port, onShowSurface: (key) => shown.push(key) });
   /** What a card says the app's surfaces let its users do, a line each. */
   const coverageOn = (view: number) => surfaces[view]!.nodes().filter((each) => each.componentId === "coverageLine").map((each) => each["text"]);
@@ -939,6 +950,23 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   const last = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-8");
   assert.deepEqual(coverageOn(surfaces.indexOf((last?.kind === "assistant" ? last.surface?.view : undefined) as HeadlessSurface)),
     ["Lets its users orient", "Not find", "Not narrow: the builder says 民警只看全辖区。", "Not inspect: the builder says 不看选中的案件。"]);
+
+  // Its inputs tried once it is made, by the Host alone: a group of the breakdown's own matching nothing within it is the
+  // author's, on its row, and no model is told it.
+  const GROUPS = [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }];
+  const FEATURES = [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }];
+  port.rows = [GROUPS, FEATURES, GROUPS, FEATURES, []];
+  port.counts["1=1"] = FEATURES.length;
+  await runner.ask("再加一个能选类型的");
+  assert.equal(model.calls, calls + 6, "the trial asks no model");
+  const tried = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-9");
+  const triedCard = surfaces.indexOf((tried?.kind === "assistant" ? tried.surface?.view : undefined) as HeadlessSurface);
+  const rowLines = surfaces[triedCard]!.nodes().filter((each) => each.type === "ChoiceRow").map((each) => String(each["description"]));
+  assert.deepEqual(rowLines.map((lines) => lines.split("\n").filter((line) => line.startsWith("Tried"))), [[
+    "Tried choosing \"ROBBERY\": 所选类型的案件 matched nothing", "Tried choosing \"THEFT\": 所选类型的案件 matched nothing",
+  ]]);
+  assert.doesNotMatch(tried?.kind === "assistant" ? tried.surface?.dialogueText ?? "" : "", /Tried/, "the turns read the row without it");
+  assert.ok(!model.seen.some((seen) => seen.includes("Tried choosing")), "no model is told what the trial found");
 
   // What the Host reads, each signal one kind's: a crime app's three surfaces, as a live build made them, offer narrowing
   // (a choice) and orienting (rows zooming to what a group counted), not finding nor inspecting.

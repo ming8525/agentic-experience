@@ -824,7 +824,7 @@ test("the schema omits the object id field and shows what a field means; past it
   assert.throws(() => createSchemaIndex([CRIMES, CODED], 500), /this map's 2 layers, even outlined, take \d+ characters, over the 500 a turn carries/);
 });
 
-test("a still session moves nothing: it offers only the tools that leave the map as it is and find no place, refuses a click, and follows none of the user's on the map", async () => {
+test("a still session moves nothing: it offers only the tools that leave the map as it is and find no place, refuses a click, and follows none of the user's on the map; a selection it starts with is its own, which its queries on the selection see and the map never draws", async () => {
   const map = createFakeMap([CRIMES], [STATION]);
   const session = createMapSession(map, { still: true, describeFirst: ["crimes"] });
   assert.deepEqual(session.tools().map((tool) => tool.name).sort(), ["describeLayer", "getFieldValues", "queryFeatures"]);
@@ -834,6 +834,16 @@ test("a still session moves nothing: it offers only the tools that leave the map
   map.click({ layerId: "crimes", objectId: 4 });
   assert.deepEqual(session.selection(), []);
   assert.deepEqual(map.calls, [], "nothing reached the map");
+
+  // The Host's trial of a surface asked on the selection: its sample is the session's own from the start.
+  const trial = createMapSession(map, { still: true, selected: [{ layerId: "crimes", objectIds: [4] }] });
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  const query = trial.tools().find((tool) => tool.name === "queryFeatures")!;
+  assert.match(String(await query.invoke({ layer: "crimes", description: "选中的", selection: true })), /^Result r1/);
+  assert.match(map.queries().at(-1)!.where, /FID IN \(4\)/);
+  assert.deepEqual(trial.selection(), [{ layerId: "crimes", objectIds: [4] }]);
+  assert.ok(!(map.calls as { method: string }[]).some((call) => call.method === "select"), "the map's selection is never given it");
+  assert.throws(() => createMapSession(map, { selected: [{ layerId: "crimes", objectIds: [4] }] }), /Only a still session starts with a selection of its own/);
 });
 
 test("a session let go follows no more clicks, and what a tool still running would do to the map is dropped; idle settles once what it started has", async () => {

@@ -60,10 +60,11 @@ import { sentenceOf, type AgentToRendererMessage } from "@agentic-workspace/a2ui
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { ANY_ARGUMENTS, ContractTool, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
-import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
+import { reportSurfaceTrial, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { Attempts, createTurnAgent, modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import { answerCatalog, catalogsDrawn, drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { createSurfaceAgent, measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
+import { trySurface } from "@agentic-workspace/app-agent/surface-trial.js";
 import { coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, missingKinds, type Coverage, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 import { proseOf, sharedWords, withProse } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { SurfaceBrief } from "@agentic-workspace/app-agent/surface-prompt.js";
@@ -410,13 +411,14 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   async function makeSurface(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
     instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[],
-  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly notCounted?: readonly string[] } | { readonly problem: string }> {
+  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly notCounted?: readonly string[]; readonly tried?: readonly string[] } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
+    const catalog = answerCatalog(app.catalogs, [], options.arcade);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
     // the surface is made.
     const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
     const agent = createSurfaceAgent({
-      catalog: answerCatalog(app.catalogs, [], options.arcade), session, intent: app.intent,
+      catalog, session, intent: app.intent,
       ...(app.guidance ? { guidance: app.guidance } : {}),
       ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
       onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
@@ -427,7 +429,14 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         surfaceId: "builder-surface", have, ...(revise ? { revise } : {}),
       });
       if (!outcome.saved) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
-      return { saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}), ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}) };
+      session.dispose();
+      // The agent's session let go, its inputs tried once, on the surface as saved, by the Host alone: what fails is the author's, on its row.
+      const trial = await trySurface(outcome.saved, { port: map.port, describeFirst: schema.describeFirst, catalog });
+      reportSurfaceTrial({ key: outcome.saved.key, title: outcome.saved.title, tried: trial.tried });
+      return {
+        saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}),
+        ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(trial.lines.length > 0 ? { tried: trial.lines } : {}),
+      };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
       return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
@@ -577,10 +586,10 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const opens = layoutKeys(written.layout).includes(surface.key);
       const flags = outcome.measure?.flags ?? [];
       const fixed = (outcome.advised ?? []).filter((flag) => !flags.includes(flag));
-      const notCounted = outcome.notCounted ? { notCounted: outcome.notCounted } : {};
+      const forAuthor = { ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(outcome.tried ? { tried: outcome.tried } : {}) };
       setRow(index, flags.length > 0 || fixed.length > 0
-        ? { state: flags.length > 0 ? "flagged" : "fixed", name: surface.title, key: surface.key, opens, fixed, flags, ...notCounted }
-        : { state: "made", name: surface.title, key: surface.key, opens, ...notCounted });
+        ? { state: flags.length > 0 ? "flagged" : "fixed", name: surface.title, key: surface.key, opens, fixed, flags, ...forAuthor }
+        : { state: "made", name: surface.title, key: surface.key, opens, ...forAuthor });
       return {
         ...outcome, key: surface.key, title: surface.title, flags,
         line: [
@@ -606,7 +615,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const fixed = (outcome.advised ?? []).filter((flag) => !measure.flags.includes(flag));
       setRow(index, {
         state: "flagged", name: outcome.title, key: outcome.key, opens: layoutKeys(draft.get().layout).includes(outcome.key), fixed, flags: measure.flags,
-        ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}),
+        ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(outcome.tried ? { tried: outcome.tried } : {}),
       });
       return { ...outcome, measure, flags: measure.flags, ...(outcome.flags.length === 0 ? { unadvised: true } : {}) };
     });

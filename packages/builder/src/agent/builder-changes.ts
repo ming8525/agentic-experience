@@ -53,9 +53,10 @@ export type BuildRowState =
 
 /**
  * `notCounted`: what a made surface's queries did not count that their questions may have meant, in the Host's words, the
- * author's to judge as the app's users never see it.
+ * author's to judge as the app's users never see it. `tried`: a line for each problem the Host's trial of its inputs
+ * found (`app-agent/surface-trial.ts`), the card's alone.
  */
-export type BuildRow = BuildRowState & { readonly name: string; readonly notCounted?: readonly string[] };
+export type BuildRow = BuildRowState & { readonly name: string; readonly notCounted?: readonly string[]; readonly tried?: readonly string[] };
 
 const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
   empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty", wordy: "many words", repeated: "words another surface says",
@@ -82,8 +83,9 @@ function shownRow(row: BuildRow, place?: (key: string) => string) {
     ];
   // As the turn reads it: what became of it and where, then what was fixed or may show little.
   const detail = parts[0] === "Made" ? [`Made${place ? " · " : "; "}${where}`, ...parts.slice(2)].join("; ") : parts.join("; ");
-  // On the card, a line each: what became of it, where it sits, what was fixed or may show little, what it did not count.
-  const lines = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("\n");
+  // On the card, a line each: what became of it, where it sits, what was fixed or may show little, what it did not count,
+  // and what the trial of its inputs found. Those last are the card's alone, never in `detail`: no model is told them.
+  const lines = [...parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)), ...(row.tried ?? [])].join("\n");
   // Only one that opens with the app is in the Design view to show.
   return { label: row.name, detail, lines, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
 }

@@ -719,6 +719,11 @@ export interface MapSessionOptions {
    * are refused, and only the tools `OFFERED_STILL` names are offered.
    */
   readonly still?: boolean;
+  /**
+   * A still session's own selection as it starts, which no click or tool changes and the map never draws: never given
+   * to `port.select`. The Host's trial of a surface asked on the selection (`app-agent/surface-trial.ts`).
+   */
+  readonly selected?: readonly LayerSelection[];
 }
 
 /** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
@@ -785,8 +790,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const port = stoppablePort(given, () => disposed, moving);
   const results = createResultStore();
   const describeFirst = new Set(options.describeFirst ?? []);
-  /** The map's selection now, so a turn can be told and a panel can mark it. */
-  let selection: readonly LayerSelection[] = [];
+  if (options.selected && !options.still) throw new Error("Only a still session starts with a selection of its own: another's is the map's.");
+  /** The map's selection now, so a turn can be told and a panel can mark it; a still session's own, as it started. */
+  let selection: readonly LayerSelection[] = options.selected ?? [];
   const selectionListeners = new Set<() => void>();
   /** How the session said each filter's place when it set it; the port keeps only the condition. */
   const filterPlaces = new Map<string, string>();

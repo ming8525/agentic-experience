@@ -440,6 +440,22 @@ each run:
   median 37.5k (47.9k); outside the model 1.0 s (1.0 s); model time 11.0 s (8.2 s), the low-income share's two turns
   17 s each with the same 2 requests as before (10–11 s).
 
+The Host trying each surface's inputs once it is made (12-18, `feat/input-trial` on `043bb29`, uncommitted,
+`tasks-2026-12-18T02-55-29-498Z-043bb29`, `EVAL_ROUTES=app EVAL_REPEATS=0`, three builds, 5.8 minutes). Of the 10
+surfaces, 6 had inputs; 15 inputs were tried, none failed, none was past the limits, and no card showed a problem:
+
+| | Surfaces tried | Tried | Matched | Matched nothing, record only | Build (12-17 held run) |
+|---|---|---|---|---|---|
+| Crime | 2 of 3 | 3: a selection, two community areas chosen | 3 | 0 | 76 s (99 s) |
+| Schools | 3 of 4 | 10: four selections, four choices, a typed value and its suggestions | 9 | 1 | 104 s (113 s) |
+| Cities | 1 of 3 | 2: the first and last states chosen | 2 | 0 | 41 s (65 s) |
+
+- The one matching nothing is Around a school's third query on the selection, which the sample was not sure to match.
+- Four choices' results hold one value in a column, likely the group chosen, which the choice fixes (inferred): in the record only.
+- No app drew a Draw, so the rectangle around a feature (`shapeAround`) is not yet tried live.
+- Every build was faster than 12-17's, so the trial's own time does not show here; it is not recorded apart (inferred:
+  a few queries a surface, at once).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for
