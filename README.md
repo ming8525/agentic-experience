@@ -434,6 +434,11 @@ each run:
   (inferred).
 - Schools' build turn was still querying at the eval's 300 s limit, its three surfaces written; nothing points at the
   refusal (inferred).
+- Its six turns asked the next morning (`tasks-2026-12-18T01-45-40-078Z-13a2b4d`, `develop` with #186, `EVAL_MAPS=schools
+  EVAL_ROUTES=app EVAL_TASKS=core-2`, 6 minutes), against the same turns of the whole set: all 6 right (6); the build
+  135 s (132 s); `getFieldValues` first in 2 (4), both the Loop; requests 14 (15), median 2 (2.5); tokens in a turn,
+  median 37.5k (47.9k); outside the model 1.0 s (1.0 s); model time 11.0 s (8.2 s), the low-income share's two turns
+  17 s each with the same 2 requests as before (10–11 s).
 
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
