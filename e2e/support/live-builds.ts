@@ -5,7 +5,7 @@
  * ignores: a page may show the signed-in account.
  */
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page } from "@playwright/test";
@@ -13,6 +13,27 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-results");
 export const SIGN_IN_MS = 180_000;
 export const TURN_MS = 300_000;
+
+/**
+ * Signs in through the Portal's own popup: by a person, or, where `E2E_SIGN_IN` names a file of `username=` and `password=`
+ * lines (a git-ignored `.env`), typed from it into the Portal's page alone, never logged, recorded or put in an address.
+ */
+export async function signIn(page: Page): Promise<void> {
+  const file = process.env["E2E_SIGN_IN"];
+  const popup = file ? page.waitForEvent("popup", { timeout: 30_000 }) : undefined;
+  await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
+  if (!file || !popup) return;
+  const lines = readFileSync(file, "utf8").split(/\r?\n/).map((line) => /^\s*(\w+)\s*=\s*(.*?)\s*$/.exec(line)).filter((match) => match !== null);
+  const value = (key: string) => lines.find((match) => match[1]!.toLowerCase() === key)?.[2];
+  const username = value("username"), password = value("password");
+  if (!username || !password) throw new Error(`E2E_SIGN_IN: the file holds no username= and password= lines`);
+  const portal = await popup;
+  const field = portal.getByRole("textbox", { name: "Username" });
+  await field.waitFor({ timeout: SIGN_IN_MS });
+  await field.fill(username);
+  await portal.getByRole("textbox", { name: "Password" }).fill(password);
+  await portal.getByRole("button", { name: "Sign In" }).click();
+}
 
 export interface Usage {
   readonly agent: string;

@@ -130,7 +130,8 @@ each measured on the results it was made with (flags `empty`, `single`, `mostlyN
 builder's tool calls, what the checks refused, time and tokens, with a screenshot to rate by hand, in
 `e2e/eval-results/` (ignored by git: a page may show the account), and prints per-case means. `EVAL_REPEATS` and
 `EVAL_CASES` override either set.
-The task evaluation is `E2E_LIVE=tasks pnpm e2e` (one sign-in): fixed questions on Chicago Crime, Chicago Public Schools
+The task evaluation is `E2E_LIVE=tasks pnpm e2e` (one sign-in; with `E2E_SIGN_IN=<path to a git-ignored .env>`, its
+`username=` and `password=` lines are typed into the Portal's popup, never logged or recorded): fixed questions on Chicago Crime, Chicago Public Schools
 and US Major Cities, each asked in a fresh conversation on the bare map and in an app the builder makes for the map from
 one fixed request, one build per map, saved in the test's browser. As it starts, it asks each question's answer of the
 map's own services (development's `window.restQuery`), and a task whose answer changed since it was stored is flagged,
@@ -461,6 +462,39 @@ surfaces, 6 had inputs; 15 inputs were tried, none failed, none was past the lim
 - No app drew a Draw, so the rectangle around a feature (`shapeAround`) is not yet tried live.
 - Every build was faster than 12-17's, so the trial's own time does not show here; it is not recorded apart (inferred:
   a few queries a surface, at once).
+
+The Host asking which reading before answering, instead of "Not counted" (12-21, #190 merged at `386ebfb`). The whole set
+in two records, the first interrupted after the schools build hung on a Save already pressed, likely by hand (inferred; the eval's click
+then waited with no limit, now one turn): `tasks-2026-12-21T02-54-29-054Z-386ebfb` (crime both routes, schools on the bare
+map, 2 h 30 min) and `tasks-2026-12-21T05-35-15-207Z-130b546` (`EVAL_TASKS=schools@app,cities`, signed in from a file,
+31 minutes); two repeats of both scripted routes:
+
+| | Bare map | Built app |
+|---|---|---|
+| Core, 15 tasks × 2 | 30 right | 28 right, 2 unclear |
+| Core-2, 9 tasks × 2 | 18 right | 17 right, 1 service failed |
+| Thefts × 2 | 2 asked, then right | 2 asked, then right |
+| High schools × 2, parked | 2 right, not asked | 2 right, not asked |
+| Core turns asked (false positives) | 0 of 30 | 0 of 30 |
+| Core-2 turns asked | 2 of 18 | 2 of 18 |
+
+- Thefts: each turn ended in the card ("“THEFT” only", "“MOTOR VEHICLE THEFT”", "All of these"), and the answer after
+  it gave 8,608 for the first and 9,924 for all of these. A question's turn, median: 1 request, 14.0k tokens in (nearly
+  all cached), 3.4 s; one took 2 requests, 6.4 s.
+- The only false positives, in all four of their turns: core-2's schools follow-up, "Level 1" beside "Level 1+", which
+  `holdsWord` counts a reading ("+" is no letter). Its question's turn, median: 1 request, 19.3k tokens in, 3.6 s; each
+  then right.
+- The two unclear are right as read: crime-inspect in the app, its panel saying "Arrest recorded on report: Not
+  recorded" for an arrest flag of FALSE, wording the grader does not read. The service failure, the arrest rate in the
+  app, was not asked again, the run having been interrupted.
+- Core-2's medians a turn against 12-17's (`bd6e3ef`): on the bare map 42,778 tokens in and 283 out, 1.7 s outside the
+  model and 7.7 s in it (42,327, 200, 1.4 s, 7.5 s); in the app 44,216, 197, 1.5 s and 7.3 s (50,628, 245, 1.5 s,
+  8.8 s).
+- No build held a surface, in these runs or the held one: the builder's question to the author is not yet seen live.
+- Held run (`tasks-2026-12-21T06-06-42-840Z-130b546`, `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1`): builds 135 s, 94 s
+  and 62 s. The crime app asked "报告了多少起盗窃案？" drew the card; "“THEFT” only" chosen, the answer was Chinese:
+  "2020年1月至2月，芝加哥共有8,608起主要犯罪类型标为“THEFT”的报告。这个数字不包括“MOTOR VEHICLE THEFT”。" Driven with no
+  typing, the apps were much as on 12-17, and no card was raised.
 
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
