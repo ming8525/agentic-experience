@@ -657,7 +657,7 @@ function restOn(page: Page): Rest {
 
 /** Opens `address` afresh and waits for the map, and for the saved surfaces it opens with to settle. */
 async function open(page: Page, address: string) {
-  await page.goto(address);
+  await page.goto(address, { timeout: TURN_MS });
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled({ timeout: SIGN_IN_MS });
   await expect.poll(() => mapStateOf(page).then((state) => state !== null), { timeout: 120_000 }).toBe(true);
   let last = -1, steady = 0;
@@ -735,7 +735,7 @@ async function turnOf(page: Page, start: () => Promise<void>): Promise<Seen> {
 
 /** The app saved by the build: its address and its definition, for the person who drives it with no typing. */
 async function save(page: Page): Promise<{ readonly address: string; readonly definition: unknown }> {
-  await page.getByRole("button", { name: /^Save \(/ }).click();
+  await page.getByRole("button", { name: /^Save \(/ }).click({ timeout: TURN_MS });
   const link = page.getByRole("link", { name: "Open saved app" });
   await expect(link).toBeVisible({ timeout: 30_000 });
   const address = (await link.getAttribute("href"))!;
