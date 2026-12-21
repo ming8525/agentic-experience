@@ -209,8 +209,11 @@ places on the key replaces it as on any key. One of the conversation's own is he
 a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every chat answer the Host
 draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`), the answer that placed a panel
 too. A panel draws none, its title and labels saying what it shows: only what its queries keep of a result by handle, a row by what it stands
-for now, under a heading saying whose (`keptByHandle`). Asked again with no model (`requery`, `choose`, `replay`), a query counts no other
-readings, which nothing would draw; a builder's surface shows its own on its build card row.
+for now, under a heading saying whose (`keptByHandle`). A model's query or filter comparing a value that has other readings in its scope
+(`neighboursOf`) makes no result: the session hands the question to the turn (`onQuestion`), which ends, and the runner draws the Host's
+card in its place (`ui/reading-card.ts`); a choice is the user's next message in the Host's words, marked so (`chosenWords`). Asked again
+with no model (`requery`, `choose`, `replay`), a query asks no one; on a still session it records the question on its result
+(`unasked`), and the builder holds that surface on its build card row until its author chooses.
 A turn carries the conversation's last sentences (`transcript.dialogue()`, never a tool reply), and with each answer that drew, a line in
 the Host's words, marked `[Host: …]` so it is not read as the model's own: the results its surface bound, by handle and description, and
 where it went, a saved surface or a panel (`drewText`, `chat-runner.ts`); an answer that is a surface alone is carried by that line. The

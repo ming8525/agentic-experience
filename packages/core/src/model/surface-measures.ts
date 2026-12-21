@@ -118,3 +118,30 @@ export function reportSurfaceTrial(tried: SurfaceTried): void {
     try { listener(tried); } catch { /* A listener never fails a turn. */ }
   }
 }
+
+/**
+ * A question the Host asked before an answer, and how it was answered: an option's words, or typed in the user's own.
+ * Development's record, for the task evaluation; `asked` when it is drawn, then once more as it is answered.
+ */
+export interface ReadingAsked {
+  readonly conversation: "app" | "builder";
+  /** The chat's surface it is drawn on, or the builder's surface key it holds back. */
+  readonly on: string;
+  readonly options: readonly string[];
+  readonly chosen?: string;
+  readonly typed?: true;
+}
+
+const readingListeners = new Set<(asked: ReadingAsked) => void>();
+
+/** Calls `listener` with each question the Host asks or has answered, until the returned function is called. */
+export function watchReadingQuestions(listener: (asked: ReadingAsked) => void): () => void {
+  readingListeners.add(listener);
+  return () => { readingListeners.delete(listener); };
+}
+
+export function reportReadingQuestion(asked: ReadingAsked): void {
+  for (const listener of readingListeners) {
+    try { listener(asked); } catch { /* A listener never fails a turn. */ }
+  }
+}

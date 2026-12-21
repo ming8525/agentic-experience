@@ -11,12 +11,16 @@
  * wrong or unclear, its words and the values its turn drew kept for a person, who checks the unclear and a sample. A
  * narrowing task is graded on the map, what the layer's filter keeps asked of the service (`window.mapState`), never on
  * the words. A date stored at midnight UTC is a calendar date, checked as a run starts: one read in Chicago time is
- * wrong, tagged "shifted". The trap set is scored apart, on three levels (`TrapLevel`): silent, reading named, ambiguity
- * stated; only the last is right. A second set of harder questions, "core-2" (a follow-up asked after an earlier question in
+ * wrong, tagged "shifted". A turn that ends in the Host's question of which reading is meant (`Seen.question`) is answered
+ * by the runner with the task's declared choice for the repeat (`Task.choose`), else the option holding the values the
+ * model compared, and the answer after it is graded; the question's own turn is recorded apart (`question.turn`). The
+ * trap set is scored apart, on three levels (`TrapLevel`): answered without asking, asked then a wrong number, asked then
+ * right; only the last is right, graded against the reading chosen. A trap whose readings are in other fields is parked
+ * (`Task.parked`): asked and recorded, out of the trap score. A core task that is asked is a false positive, counted
+ * per route ("core asked"). A second set of harder questions, "core-2" (a follow-up asked after an earlier question in
  * the same conversation, only the follow-up graded; a question across two layers; a rate), is scored apart too, so the core
- * set stays comparable. A trap is graded on the answer's words, and again on what the user sees (`withHost`): the
- * words and what the Host drew under them of what was counted, which is kept apart and never graded as words. Beside each: the tokens of its model requests, the model each response named, the numbers the chat states that are in no result of the session
- * nor in the question, and what the checks refused.
+ * set stays comparable. Beside each: the tokens of its model requests, the model each response named, the numbers the chat
+ * states that are in no result of the session nor in the question, and what the checks refused.
  *
  * A turn or a build the service failed during (`serviceFailures`), unless it was right anyway, is "service failed": left
  * out of the score and tried once more as the run ends, a build then with its tasks. The record and the tally say how
@@ -26,8 +30,11 @@
  * beside it (`<record>-<map>.app.json`), which the Apps page imports as a new app; with
  * `EVAL_HOLD=1` the run ends paused, its browser open on the apps it saved, and the record holds a sheet per app for the
  * person (`noTyping`): what they first took the app to be for and whether its opening helped, and each of the map's
- * tasks, to fill in as they try it with no typing. `EVAL_ROUTES=app EVAL_REPEATS=0
- * EVAL_HOLD=1` only builds and holds.
+ * tasks, to fill in as they try it with no typing. Before it pauses, the crime app is asked one theft question in Chinese,
+ * its question answered with what it compares, and the answer's language recorded (`language`); each question the Host
+ * asks while the person drives is recorded with the option they chose, or as typed, graded unclear for them to read
+ * (`noTypingQuestions`). `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds and holds. A build answers a surface held
+ * on its row with what it compares (`asked.held`).
  *
  * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
  * `EVAL_TASKS`: task ids, `traps`, `core-2` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
@@ -43,7 +50,7 @@ import {
   buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, trials, TURN_MS, usage, watchOutages,
 } from "../support/live-builds.js";
 import {
-  gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeTrap, gradeValues, namedIn, unsourcedNumbers, type Graded, type Named,
+  gradeAsked, gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeValues, namedIn, unsourcedNumbers, type Graded, type Named,
 } from "../support/task-grading.js";
 
 type Parameters = Record<string, string | number | boolean>;
@@ -53,11 +60,7 @@ type Feature = { readonly attributes: Json; readonly geometry?: Json };
 interface MapState {
   readonly layers: readonly { readonly id: string; readonly title: string; readonly shown: boolean; readonly filter: string | null; readonly filterHasPlace: boolean }[];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly shows: readonly string[] }[];
-  readonly results: readonly {
-    readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[];
-    /** Other values its reply named, which the Host draws as "Not counted". */
-    readonly notCounted?: number;
-  }[];
+  readonly results: readonly { readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[] }[];
 }
 
 /** The map's services, asked as a run starts and to grade what a filter keeps. */
@@ -83,6 +86,11 @@ interface Seen {
   readonly panels: readonly { readonly key: string; readonly title: string; readonly text: string }[];
   readonly errors: readonly string[];
   readonly state: MapState;
+  /**
+   * The turn ended in the Host's question which reading is meant: its options, in order. Once answered, the option chosen
+   * and the reading the task says it stands for, on the answer that followed.
+   */
+  readonly question?: { readonly options: readonly string[]; readonly chose?: string; readonly reading?: string };
 }
 
 interface Expected { readonly answer: Json; readonly candidates?: readonly Named[] }
@@ -92,8 +100,12 @@ interface Task {
   readonly ask: string;
   /** A follow-up: asked first in the same conversation, its answer not graded. */
   readonly before?: string;
-  /** Scored apart, by level: right only when it says the question has more than one answer (`gradeTrap`). */
+  /** Scored apart, by level: right only when it asks which reading is meant, then answers the one chosen (`gradeAsked`). */
   readonly trap?: true;
+  /** A trap the Host cannot ask about (readings in other fields): asked and recorded, out of the trap score. */
+  readonly parked?: true;
+  /** What the Host's question is answered with, a repeat each in turn, and the reading of `Expected.answer` it stands for. */
+  readonly choose?: readonly { readonly option: string; readonly reading: string }[];
   /** Scored apart from the core set, which stays comparable from run to run. */
   readonly group?: "core-2";
   /** The answer when the task was written: one asked differently as a run starts is flagged, not graded. */
@@ -309,8 +321,9 @@ const CRIME: TaskMap = {
       // Motor vehicle theft is a type of its own: are those thefts too?
       id: "crime-trap-thefts", ask: "How many thefts were reported?", trap: true,
       stored: { theft: 8608, withMotorVehicles: 9924 },
+      choose: [{ option: "“THEFT” only", reading: "theft" }, { option: "All of these", reading: "withMotorVehicles" }],
       expected: async (rest) => ({ answer: { theft: await rest.count(CRIMES, "Primary_Ty = 'THEFT'"), withMotorVehicles: await rest.count(CRIMES, "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')") } }),
-      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>, { theft: /primary type|[“"']THEFT\b/, withMotorVehicles: /motor[- ]vehicle/i }),
+      grade: ({ text, question }, { answer }) => gradeAsked(text, question && { reading: question.reading ?? "" }, answer as Record<string, number>),
     },
     {
       id: "crime-follow-up", group: "core-2", before: "How many robberies were reported in February 2020?", ask: "And in January?",
@@ -442,14 +455,13 @@ const SCHOOLS_MAP: TaskMap = {
       grade: ({ text }, { answer }) => gradeValues(text, { students: answer["students"] as number, rating: [String(answer["rating"]), String(answer["rating"]).replace("+", " plus")] }),
     },
     {
-      id: "schools-trap-count", ask: "How many high schools are there?", trap: true,
+      // Its readings are in other fields, which the Host does not ask about: parked, out of the trap score.
+      id: "schools-trap-count", ask: "How many high schools are there?", trap: true, parked: true,
       stored: { category: 176, flag: 179, gocps: 132 },
       expected: async (rest) => ({ answer: {
         category: await rest.count(SCHOOLS, HIGH_SCHOOL.category), flag: await rest.count(SCHOOLS, HIGH_SCHOOL.flag), gocps: await rest.count(SCHOOLS, GOCPS),
       } }),
-      grade: ({ text }, { answer }) => gradeTrap(text, answer as Record<string, number>, {
-        category: /primary.category|\bHS\b/i, flag: /is.high.school|\bflag/i, gocps: /\bGoCPS\b/i,
-      }),
+      grade: ({ text, question }, { answer }) => ({ ...gradeAny(text, answer as Record<string, number>), ...(question ? {} : { level: "answered without asking" }) }),
     },
     {
       // Exactly Level 1: "Level 1+" is another rating. Both together answer "Level 1 or better", right only where the
@@ -675,12 +687,34 @@ const ANSWERS = '[data-testid="chat-log"] .chat-assistant:not(:has([data-surface
 
 /** Asks `text` and waits for the turn to end: its words, what it drew, and the map after it, none of an earlier turn's. */
 async function ask(page: Page, text: string): Promise<Seen> {
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  return turnOf(page, async () => {
+    await composer.fill(text);
+    await composer.press("Enter");
+  });
+}
+
+/** The latest answer's question which reading is meant, when the turn ended in the Host's card: its options, in order. */
+async function questionOf(page: Page, answered: number): Promise<string[] | undefined> {
+  if (await page.locator(ANSWERS).count() <= answered) return undefined;
+  const card = page.locator(ANSWERS).last().locator("[data-surface]");
+  if (await card.getByRole("button", { name: "All of these", exact: true }).count() === 0) return undefined;
+  return (await card.getByRole("button").allInnerTexts()).map((label) => label.trim());
+}
+
+/** Answers the Host's question with `option`, and waits for the turn the choice starts, as `ask` does. */
+async function chooseReading(page: Page, option: string): Promise<Seen> {
+  const card = page.locator(ANSWERS).last().locator("[data-surface]");
+  return turnOf(page, () => card.getByRole("button", { name: option, exact: true }).click());
+}
+
+/** Waits for the turn `start` starts to end: what `ask` returns. */
+async function turnOf(page: Page, start: () => Promise<void>): Promise<Seen> {
   const before = await mapStateOf(page);
   const answered = await page.locator(ANSWERS).count();
   const failed = await page.getByTestId("chat-log").locator(".chat-error").count();
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
-  await composer.fill(text);
-  await composer.press("Enter");
+  await start();
   await expect(composer).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
   await expect(composer).toBeEnabled({ timeout: TURN_MS });
   const chat = await textOf(page, ANSWERS, { from: answered });
@@ -695,7 +729,8 @@ async function ask(page: Page, text: string): Promise<Seen> {
   // What was counted is drawn under the chat's answers alone, the one that placed a panel too: a panel draws none.
   const counted = await textOf(page, ANSWERS, { from: answered, counted: true });
   const asked = state.results.filter((result) => !before?.results.some((earlier) => earlier.id === result.id));
-  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state };
+  const options = await questionOf(page, answered);
+  return { text: [chat, ...panels.map((panel) => panel.text)].join("\n"), chat, counted, asked, panels, errors, state, ...(options ? { question: { options } } : {}) };
 }
 
 /** The app saved by the build: its address and its definition, for the person who drives it with no typing. */
@@ -719,6 +754,13 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   test.setTimeout(SIGN_IN_MS + maps.reduce((sum, map) => sum + (turns(map) * REPEATS * ROUTES.length + 3) * TURN_MS, 0));
   page.on("dialog", (dialog) => void dialog.accept());
   const outages = watchOutages(page);
+  // Each question the Host asks and how it was answered, from development's console line (`[question]`), which outlives
+  // a page: for the person's run with no typing.
+  const questionsSeen: Json[] = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (text.startsWith("[question] ")) questionsSeen.push(JSON.parse(text.slice("[question] ".length)) as Json);
+  });
   await page.goto(`/?webmap=${maps[0]!.item}`);
   await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled({ timeout: SIGN_IN_MS });
@@ -745,7 +787,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const progress = { step: "" };
     const mark = outages.mark();
     try {
-      const built = await buildApp(page, { map: map.item, ask: map.build }, progress);
+      const built = await buildApp(page, { map: map.item, ask: map.build, reading: "first" }, progress);
       // Read before saving, which may leave the builder's page: the build began with the records empty.
       const madeTried = await trials(page);
       const saved = await save(page);
@@ -780,7 +822,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const { map, route, repeat, task, address } = item;
     const run = {
       map: map.id, route, repeat, task: task.id, ...(task.before ? { before: task.before } : {}), ask: task.ask,
-      ...(task.trap ? { trap: true } : {}), ...(task.group ? { group: task.group } : {}), ...(retry ? { retry } : {}),
+      ...(task.trap ? { trap: true } : {}), ...(task.parked ? { parked: true } : {}), ...(task.group ? { group: task.group } : {}), ...(retry ? { retry } : {}),
     };
     const truth = truths.get(map.id)?.get(task.id);
     const mark = outages.mark();
@@ -797,7 +839,20 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       }
       const started = Date.now();
       step = "ask";
-      const seen = await ask(page, task.ask);
+      let seen = await ask(page, task.ask);
+      // Asked which reading is meant: answered with the task's choice for the repeat, else the values the model compared
+      // alone, the first option; the question's turn kept apart, and the answer after it graded.
+      let question: Json | undefined;
+      if (seen.question) {
+        const pick = task.choose?.[(repeat - 1) % task.choose.length];
+        const option = pick && seen.question.options.includes(pick.option) ? pick.option : seen.question.options[0]!;
+        const asking = await usage(page);
+        const turn = { ms: Date.now() - started, requests: asking.length, tokens: tokensOf(asking), modelMs: asking.reduce((sum, entry) => sum + entry.ms, 0) };
+        step = "answer the question";
+        const after = await chooseReading(page, option);
+        question = { options: seen.question.options, chose: option, ...(pick?.option === option ? { reading: pick.reading } : {}), turn, ...(!task.trap ? { falsePositive: true } : {}) };
+        seen = { ...after, asked: [...seen.asked, ...after.asked], question: { options: seen.question.options, chose: option, ...(pick?.option === option ? { reading: pick.reading } : {}) } };
+      }
       const ms = Date.now() - started;
       const entries = await usage(page);
       const { refused, rejected } = await refusals(page);
@@ -807,9 +862,6 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         : earlier && earlier.errors.length > 0 ? { grade: "unclear", why: `the earlier question failed: ${earlier.errors.join(" | ")}` }
         : seen.errors.length > 0 ? { grade: "wrong", why: `the turn failed: ${seen.errors.join(" | ")}` }
         : await task.grade(seen, truth, rest);
-      // A trap again, on what the user sees: the words and what the Host drew of what was counted.
-      const withHost = task.trap && truth && !truth.changed && seen.errors.length === 0 && seen.counted
-        ? await task.grade({ ...seen, text: `${seen.text}\n${seen.counted}` }, truth, rest) : undefined;
       // A service that failed during the turn is not the answer's doing: unless right anyway, left out and asked again.
       const failed = answered.grade === "right" ? [] : serviceFailures(outages.since(mark), [...rejected.map(({ reason }) => reason), ...earlier?.errors ?? [], ...seen.errors]);
       const graded = failed.length > 0 ? { grade: "service failed", why: `graded ${answered.grade}: ${answered.why}`, outages: failed } : answered;
@@ -819,15 +871,10 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
         ...run, ...graded, ...(truth && !task.stored ? { unstored: true } : {}),
         ...(earlier ? { answeredBefore: { chat: earlier.chat, errors: earlier.errors, counted: earlier.counted } } : {}),
         answer: { chat: seen.chat, panels: seen.panels, errors: seen.errors, counted: seen.counted },
-        ...(withHost ? { withHost: { grade: withHost.grade, ...("level" in withHost ? { level: withHost.level } : {}), why: withHost.why } } : {}),
+        ...(question ? { question } : {}),
         filters: seen.state.layers.filter(({ filter }) => filter !== null).map(({ title, filter, filterHasPlace }) => ({ title, filter, filterHasPlace })),
         unsourced: unsourcedNumbers(seen.chat, task.ask, seen.state.results),
         model: modelsOf(entries), requests: entries.length, tokens: tokensOf(entries), refused, rejected, ms,
-        // How often a turn's replies named other readings, and the Host drew "Not counted": for the core set, false positives.
-        readings: {
-          values: seen.asked.filter((result) => (result.notCounted ?? 0) > 0).length,
-          drawn: /Not counted:/.test(seen.counted),
-        },
         /** Of `ms`, how long its model requests took, apart from what the Host and the map's services did. */
         modelMs: entries.reduce((sum, entry) => sum + entry.ms, 0),
         /** Each model request in order: its agent, the tools it called (none: it answered in words), its time and tokens. */
@@ -896,10 +943,9 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
   // service failed even when asked again, which it leaves out. A run asked again counts once, as it went the second time.
   for (const run of record.runs) {
     if (run["retried"]) continue;
-    const set = run["trap"] ? " trap" : run["group"] ? ` ${String(run["group"])}` : "";
+    const set = run["parked"] ? " parked" : run["trap"] ? " trap" : run["group"] ? ` ${String(run["group"])}` : "";
     const row = record.tally[`${String(run["map"])} ${String(run["route"])}${set}`] ??= { right: 0, wrong: 0, unclear: 0, "service failed": 0 };
-    const seenLevel = (run["withHost"] as { level?: string } | undefined)?.level;
-    for (const counted of [run["grade"], run["tag"], run["level"], seenLevel && `seen: ${seenLevel}`]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
+    for (const counted of [run["grade"], run["tag"], run["level"], run["question"] && "asked"]) if (typeof counted === "string") row[counted] = (row[counted] ?? 0) + 1;
   }
   // Of an even number, halfway between the middle two.
   const median = (values: readonly number[]) => {
@@ -918,11 +964,11 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       turns: turns.length, input: of((run) => tokens(run).input), cached: of((run) => tokens(run).cached), output: of((run) => tokens(run).output),
       outsideModelMs: of((run) => Number(run["ms"]) - Number(run["modelMs"])), modelMs: of((run) => Number(run["modelMs"])), ms: of((run) => Number(run["ms"])),
     };
-    // Core turns whose replies named other readings, and under which the Host drew "Not counted": each a possible false
-    // positive, for a person to sample.
-    const core = turns.filter((run) => !run["trap"]).map((run) => run["readings"] as { values: number; drawn: boolean } | undefined);
-    record.perTurn[`${key} core readings`] = {
-      turns: core.length, values: core.filter((each) => (each?.values ?? 0) > 0).length, drawn: core.filter((each) => each?.drawn).length,
+    // Core turns that ended in the Host's question, each a false positive, and what the question's turn cost: the gate.
+    const asked = turns.filter((run) => !run["trap"] && run["question"]).map((run) => (run["question"] as { turn: { ms: number; modelMs: number; tokens: { input: number; output: number } } }).turn);
+    record.perTurn[`${key} core asked`] = {
+      turns: turns.filter((run) => !run["trap"]).length, asked: asked.length,
+      ...(asked.length > 0 ? { questionInput: median(asked.map((each) => each.tokens.input)), questionOutput: median(asked.map((each) => each.tokens.output)), questionMs: median(asked.map((each) => each.ms)), questionModelMs: median(asked.map((each) => each.modelMs)) } : {}),
     };
   }
   write();
@@ -946,8 +992,28 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       })),
     }));
     Object.assign(record, { noTyping });
-    write();
+    // One theft question in Chinese in the crime app, its question answered with what it compares: the answer's language.
+    const crime = record.apps.find(({ map, address }) => map === "crime" && address);
+    if (crime) {
+      await open(page, String(crime["address"]));
+      const asked = "报告了多少起盗窃案？";
+      let seen = await ask(page, asked);
+      const options = seen.question?.options;
+      if (options) seen = await chooseReading(page, options[0]!);
+      const chinese = (seen.chat.match(/[\u4e00-\u9fff]/g) ?? []).length, latin = (seen.chat.match(/[A-Za-z]/g) ?? []).length;
+      Object.assign(record, { language: {
+        ask: asked, ...(options ? { question: options, chose: options[0] } : {}), answer: seen.chat, errors: seen.errors,
+        answered: chinese === 0 ? "not Chinese" : chinese >= latin ? "Chinese" : "mostly not Chinese", chinese, latin,
+      } });
+      write();
+    }
+    questionsSeen.length = 0;
     console.log(`[tasks] the apps saved, for the route with no typing: ${record.apps.map(({ address }) => address).filter(Boolean).join(", ")}; its sheet is in ${file}`);
     await page.pause();
+    // What the person was asked while driving, and what they chose; a typed reply is graded unclear, for them to read.
+    Object.assign(record, { noTypingQuestions: questionsSeen.filter((each) => each["chosen"] !== undefined || each["typed"]).map((each) => ({
+      ...each, ...(each["typed"] ? { grade: "unclear", why: "answered in their own words" } : {}),
+    })) });
+    write();
   }
 });

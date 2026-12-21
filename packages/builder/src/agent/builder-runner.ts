@@ -12,6 +12,11 @@
  * between a write and the draft, and Save is the author's one confirmation. A
  * surface still flagged when its turn ended is the author's on that build card:
  * Try again asks the builder in the Host's words; Remove is a change of its own.
+ * A surface held until its author says which reading its comparisons mean is
+ * theirs on its build card too (`buildHeld`): what it compares writes it with no
+ * model, another choice makes it again in the Host's words, and Remove leaves it
+ * out. While one is held, Save waits (`held`). Each question is asked once a
+ * conversation: no surface made after asks it again.
  *
  * The author's questions (`askAuthor`) are drawn as a card the runner keeps
  * (`builder-ask.ts`): one question asks at a click; with several, each choice
@@ -47,11 +52,14 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import type { ActionPayload } from "@agentic-workspace/a2ui/surface.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
-import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
+import { heldWritten, type BuilderAgent, type BuilderDraft, type BuilderTurn } from "./builder-agent.js";
+import { readingOptions } from "@agentic-workspace/map/conditions.js";
+import type { AnsweredReading } from "@agentic-workspace/map/results.js";
+import { reportReadingQuestion } from "@agentic-workspace/core/model/surface-measures.js";
 import { ideaShows, type AppIdea } from "./builder-ideas.js";
 import {
-  buildCard, buildFixes, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, coverageLines, createChanges, REMOVE_FLAGGED_ACTION, sameParts, SHOW_SURFACE_ACTION,
-  placeIn, TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedSurface,
+  buildCard, buildFixes, buildHeld, buildRows, buildText, builtChange, builtNothing, changeCard, changeState, CHOOSE_HELD_ACTION, coverageLines, createChanges, heldAgainText, REMOVE_FLAGGED_ACTION,
+  REMOVE_HELD_ACTION, sameParts, SHOW_SURFACE_ACTION, placeIn, TRY_AGAIN_ACTION, tryAgainText, UNDO_CHANGE_ACTION, type BuildRow, type ChangeCard, type FlaggedSurface, type HeldSurface,
 } from "./builder-changes.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { surfacesKept } from "@agentic-workspace/definition/layout.js";
@@ -101,6 +109,8 @@ export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extend
   draftChanged(): void;
   /** Conversations before this one, oldest first, each ended by a rewrite; the same array until one ends. */
   earlier(): readonly (readonly ChatEntry<S>[])[];
+  /** The titles of the surfaces held until their author chooses a reading: while there are any, Save waits. The same array until one changes. */
+  held(): readonly string[];
 }
 
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
@@ -133,6 +143,16 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const now = draft.get().surfaces.find((surface) => surface.key === key);
     return now !== undefined && JSON.stringify(now) === JSON.stringify(made);
   });
+  // Each build card's surfaces held until their author chooses a reading, with the choices so far; and every card that held one.
+  let holding: { readonly surfaceId: string; readonly held: HeldSurface; readonly chosen: (number | undefined)[] }[] = [];
+  const heldCards = new Set<string>();
+  let heldTitles: readonly string[] = [];
+  const noteHeld = () => {
+    const titles = holding.map(({ held }) => held.made.title);
+    if (JSON.stringify(titles) !== JSON.stringify(heldTitles)) heldTitles = titles;
+  };
+  // The questions the author answered, with what they chose: asked once a conversation, none is asked again.
+  let readings: AnsweredReading[] = [];
   // The kinds of use the builder was advised the app lacks, each once a conversation, and those it did without, with why.
   let advised = new Set<InteractionKind>();
   let declined = new Map<InteractionKind, string>();
@@ -235,6 +255,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       surfaces.get(state.surfaceId)?.ingest(changeState(state, idle));
     }
     for (const { surfaceId, flagged } of fixing) surfaces.get(surfaceId)?.ingest(buildFixes(surfaceId, standing(flagged), idle));
+    for (const surfaceId of heldCards) {
+      const held = holding.filter((each) => each.surfaceId === surfaceId).map(({ held: one, chosen }) => ({ ...one, chosen }));
+      surfaces.get(surfaceId)?.ingest(buildHeld(surfaceId, held, idle));
+    }
     for (const state of mapChanges.states(draft.map()?.itemId, draft.get().writtenFor)) {
       surfaces.get(state.surfaceId)?.ingest(mapChangeState(state, idle));
     }
@@ -251,6 +275,9 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     built = undefined;
     asking = [];
     fixing = [];
+    holding = [];
+    heldCards.clear();
+    readings = [];
     reads = new Map();
     advised = new Set();
     declined = new Map();
@@ -310,7 +337,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     };
   }
 
-  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "start" | "exploreIdeas" | "typed"> = {}): Promise<void> {
+  async function runTurn(text: string, context: Pick<BuilderTurn, "example" | "start" | "exploreIdeas" | "typed" | "again"> = {}): Promise<void> {
     if (transcript.getState().busy) return;
     const connection = options.readConnection();
     const history = transcript.dialogue();
@@ -341,7 +368,7 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
       const latest = latestPlan();
       const plan = latest ? { plan: latest.plan, built: built === latest.plan.id } : undefined;
       const outcome = await agent.agent.generate({
-        userText: text, history, surfaceId, onBuild: build.onBuild, interactions: { advised, declined }, ...context, ...(plan ? { plan } : {}), ...(sourceMap && reads.has(sourceMap) ? { reads: reads.get(sourceMap) } : {}),
+        userText: text, history, surfaceId, onBuild: build.onBuild, interactions: { advised, declined }, ...(readings.length > 0 ? { readings } : {}), ...context, ...(plan ? { plan } : {}), ...(sourceMap && reads.has(sourceMap) ? { reads: reads.get(sourceMap) } : {}),
       });
       if (outcome.reads && sourceMap) reads.set(sourceMap, [...(reads.get(sourceMap) ?? []), ...outcome.reads]);
       advised = new Set([...advised, ...(outcome.advised ?? [])]);
@@ -386,6 +413,13 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         const remade = new Set(card.rows.flatMap((row) => ("key" in row ? [row.key] : [])));
         fixing = fixing.map((each) => ({ ...each, flagged: each.flagged.filter(({ key }) => !remade.has(key)) }));
         if (flagged.length > 0) fixing = [...fixing, { surfaceId: card.surfaceId, flagged }];
+        // Held until the author chooses: an earlier card's held one made again this turn is this card's, or written.
+        holding = holding.filter(({ held }) => !remade.has(held.made.key));
+        if (outcome.held) {
+          holding = [...holding, ...outcome.held.map((held) => ({ surfaceId: card.surfaceId, held, chosen: held.questions.map(() => undefined) }))];
+          heldCards.add(card.surfaceId);
+          for (const held of outcome.held) reportReadingQuestion({ conversation: "builder", on: held.made.key, options: held.questions.flatMap((question) => readingOptions(question).map(({ text }) => text)) });
+        }
         if (outcome.text || surface) append({ kind: "assistant", text: outcome.text, ...(surface ? { surface } : {}) });
         return;
       }
@@ -412,6 +446,10 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     updateOpening: (messages) => opening?.ingest(messages),
     draftChanged: refreshCards,
     earlier: () => earlier,
+    held: () => {
+      noteHeld();
+      return heldTitles;
+    },
     async click({ name, context, surfaceId }) {
       if (!transcript.getState().entries.some(entry => entry.kind === "assistant" && entry.surface?.id === surfaceId)) return;
       if (name === EXPLORE_IDEAS_ACTION) {
@@ -476,9 +514,50 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
         refreshCards();
         return;
       }
+      if (name === CHOOSE_HELD_ACTION || name === REMOVE_HELD_ACTION) {
+        // Only a surface this card holds, and only between turns.
+        const entry = holding.find((each) => each.surfaceId === surfaceId && each.held.made.key === context["key"]);
+        if (!entry || transcript.getState().busy) return;
+        const { held } = entry;
+        if (name === REMOVE_HELD_ACTION) {
+          holding = holding.filter((each) => each !== entry);
+          append({ kind: "note", text: `“${held.made.title}” was not written: the app does not have it.` });
+          refreshCards();
+          return;
+        }
+        const q = context["q"], c = context["c"];
+        if (typeof q !== "number" || typeof c !== "number" || !held.questions[q] || !readingOptions(held.questions[q])[c]) return;
+        entry.chosen[q] = c;
+        if (entry.chosen.some((each) => each === undefined)) {
+          refreshCards();
+          return;
+        }
+        const answers = held.questions.map((question, index) => ({ question, reply: readingOptions(question)[entry.chosen[index]!]!.text }));
+        readings = [...readings, ...answers];
+        holding = holding.filter((each) => each !== entry);
+        reportReadingQuestion({ conversation: "builder", on: held.made.key, options: held.questions.flatMap((question) => readingOptions(question).map(({ text }) => text)), chosen: answers.map(({ reply }) => reply).join("; ") });
+        // What it compares, each question's first option: written as it was made, a change of its own with no model.
+        if (entry.chosen.every((each) => each === 0)) {
+          const before = draft.get();
+          if (!held.replaces && before.surfaces.some((surface) => surface.key === held.made.key)) {
+            append({ kind: "error", text: `“${held.made.title}” was not written: the app has another surface on its key "${held.made.key}" now. Ask the builder to make it again.` });
+          } else {
+            draft.update(heldWritten(before, held));
+            const changed = changeSurface({ label: `Wrote “${held.made.title}”`, before, after: draft.get() });
+            if (changed) append({ kind: "assistant", text: "", surface: changed });
+          }
+          refreshCards();
+          return;
+        }
+        refreshCards();
+        await runTurn(heldAgainText(held, answers.map(({ reply }) => reply).join("; ")), { again: { key: held.made.key, title: held.made.title, readings: answers } });
+        return;
+      }
       if (name === UNDO_CHANGE_ACTION) {
         if (transcript.getState().busy) return;
         const outcome = changes.undo(context, draft);
+        // Its surfaces held go with it.
+        if (outcome.ok) holding = holding.filter((each) => each.surfaceId !== surfaceId);
         append({ kind: outcome.ok ? "note" : "error", text: outcome.text });
         refreshCards();
         return;

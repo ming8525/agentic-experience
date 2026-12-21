@@ -23,7 +23,7 @@ import { SEND_UI_TOOL, SurfaceRefusal, type SendUi } from "@agentic-workspace/a2
 import {
   MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
-import { bindsLayers, dataId } from "@agentic-workspace/map/results.js";
+import { bindsLayers, dataId, type ReadingQuestion } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { captureSavedSurface, measureDrawn, measureProse, MOSTLY_NULL_SHARE, openSurface, PROSE_WORDS, withProse } from "./surface-kernel.js";
 import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";
@@ -117,10 +117,10 @@ export interface SurfaceOutcome {
   /** Advised and kept as it was sent: what the model answered the advice. */
   readonly kept?: string;
   /**
-   * What its queries did not count that their questions may have meant, in the Host's words (`Counted.notCounted`): its
-   * author's to see as it is made, as its users never do.
+   * What its queries' comparisons would have its users asked (`MapResult.unasked`), which a still session asks no one: its
+   * author is asked instead, and the surface is held until they answer. No model is told it.
    */
-  readonly notCounted?: readonly string[];
+  readonly unasked?: readonly ReadingQuestion[];
 }
 
 const FLAG_WORDS: Readonly<Record<"empty" | "single" | "mostlyNull", string>> = {
@@ -186,7 +186,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
     async generate(request, signal) {
       // What the surface advice was given on held, before it was sent again.
       let firstFlags: readonly SurfaceFlag[] = [];
-      const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure; readonly notCounted: readonly string[] }>({
+      const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure; readonly unasked: readonly ReadingQuestion[] }>({
         message: buildSurfaceTurnMessage(request),
         parameters,
         /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
@@ -218,7 +218,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
             return {
               messages: drawn.messages, ui: drawn.ui, saved: taken.saved,
               measure: { ...measure, results: measure.results.map((result) => ({ ...result, id: ours(result.id) })) },
-              notCounted: [...new Set(drawn.shows.flatMap((id) => session.results.get(id)?.counted?.notCounted ?? []))],
+              unasked: [...new Map(drawn.shows.flatMap((id) => session.results.get(id)?.unasked ?? []).map((question) => [JSON.stringify(question), question])).values()],
             };
           } catch (error) {
             const said = ours(error instanceof Error ? error.message : String(error));
@@ -233,11 +233,11 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         },
       }, systemPrompt, signal);
       if (!played.made) return { text: played.text };
-      const { saved, measure, notCounted } = played.made;
+      const { saved, measure, unasked } = played.made;
       const advised = played.advised?.sentAgain ? firstFlags : undefined;
       if (surfaceMeasuresWatched()) reportSurfaceMeasure({ key: saved.key, title: saved.title, ...measure, ...(advised ? { advised } : {}) });
       const kept = played.advised?.reply;
-      return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}), ...(notCounted.length > 0 ? { notCounted } : {}) };
+      return { text: played.text, saved, measure, ...(advised ? { advised } : {}), ...(kept ? { kept } : {}), ...(unasked.length > 0 ? { unasked } : {}) };
 
     },
   };

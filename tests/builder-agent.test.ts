@@ -924,15 +924,31 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.equal(buildCardOf(runner, "builder-change-6")?.surface?.dialogueText,
     "noted: Made · Right of the map, below “各Primary_Ty”, a tab with “ranked”\nranked: Made · Right of the map, below “各Primary_Ty”, a tab with “noted”; says much: words another surface says");
 
-  // What its query did not count that its question may have meant is the author's, on its row; the app's users never see it.
+  // A query whose compared value other values hold, in its scope: held out of the app, its author asked on its row which
+  // they mean, with the Host's options, the same as a user's in the chat; no model is told the question, and Save waits.
   port.values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }] };
-  port.rows = [[{ Arrest: "Y", count: 3 }, { Arrest: "N", count: 4 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
+  // One answer serves the query and the count of its other readings, whichever is asked first.
+  port.rows = [[{ Arrest: "Y", Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }, { Arrest: "N", Primary_Ty: "THEFT", count: 4 }]];
   await runner.ask("再加一个盗窃的");
   const thefts = buildCardOf(runner, "builder-change-7");
-  assert.match(thefts?.surface?.dialogueText ?? "", /^盗窃: Made · [^\n]*; not counted: Primary_Ty is “MOTOR VEHICLE THEFT” \(9\)$/);
-  // Its rows zoom to what each counted: the app now lets its users relate its panels to the map.
+  assert.equal(thefts?.surface?.dialogueText, "盗窃: Held until you choose; Which Primary_Ty do you mean by “THEFT”?");
+  assert.ok(!state.surfaces.some((surface) => surface.key === "thefts"), "not in the app");
+  assert.deepEqual(runner.held(), ["盗窃"]);
+  const heldSaid = runner.getState().entries.at(-1);
+  assert.match(heldSaid?.kind === "assistant" ? heldSaid.text : "", /Save waits until you choose, on the build card, what “盗窃” compares\.$/);
+  assert.doesNotMatch(model.seen.at(-1)!, /MOTOR VEHICLE THEFT/, "the app's assistant is not told");
   const theftsCard = surfaces.indexOf(thefts!.surface!.view as HeadlessSurface);
-  assert.deepEqual(coverageOn(theftsCard), ["Lets its users orient", "Not find, narrow, inspect"]);
+  assert.deepEqual(surfaces[theftsCard]!.nodes().filter((each) => each.componentId === "heldWords").map((each) => each["text"]), ["Which Primary_Ty do you mean by “THEFT”?"]);
+  // What it compares, chosen: written as it was made, a change of its own with no model; Save no longer waits.
+  const calls0 = model.calls;
+  const options = surfaces[theftsCard]!.nodes().filter((each) => each.componentId === "heldOption");
+  assert.equal(options.length, 3);
+  await click("heldOption", options[0]!["dataPath"] as string, theftsCard);
+  assert.equal(model.calls, calls0);
+  assert.ok(state.surfaces.some((surface) => surface.key === "thefts"));
+  assert.deepEqual(runner.held(), []);
+  // Its rows zoom to what each counted: the app now lets its users relate its panels to the map.
+  assert.deepEqual(coverageOn(surfaces.length - 1), ["Lets its users orient", "Not find, narrow, inspect"]);
 
   // Done without, by the builder's word, only what it was advised of and the app lacks; the Host says it, with why.
   const calls = model.calls;
@@ -947,7 +963,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   port.rows = [[{ Arrest: "Y", count: 3 }, { Arrest: "N", count: 4 }]];
   await runner.ask("再加一个各逮捕状态的");
   assert.equal(model.calls, calls + 4, "the builder's call and the app's assistant's: no round");
-  const last = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-8");
+  const last = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-9");
   assert.deepEqual(coverageOn(surfaces.indexOf((last?.kind === "assistant" ? last.surface?.view : undefined) as HeadlessSurface)),
     ["Lets its users orient", "Not find", "Not narrow: the builder says 民警只看全辖区。", "Not inspect: the builder says 不看选中的案件。"]);
 
@@ -959,7 +975,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   port.counts["1=1"] = FEATURES.length;
   await runner.ask("再加一个能选类型的");
   assert.equal(model.calls, calls + 6, "the trial asks no model");
-  const tried = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-9");
+  const tried = runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "builder-change-10");
   const triedCard = surfaces.indexOf((tried?.kind === "assistant" ? tried.surface?.view : undefined) as HeadlessSurface);
   const rowLines = surfaces[triedCard]!.nodes().filter((each) => each.type === "ChoiceRow").map((each) => String(each["description"]));
   assert.deepEqual(rowLines.map((lines) => lines.split("\n").filter((line) => line.startsWith("Tried"))), [[
@@ -1074,4 +1090,68 @@ test("the app card is the Host's: fixed Express, the draft and Design's status i
   // Folded, one line: what opens, what is on demand, the starters, and the surface that did not open, by name.
   assert.equal(appSummary(state), "3 surfaces · 1 on demand · 1 starter · did not open: “乙”");
   assert.ok(surface.nodes().some((each) => each.componentId === "putBack"), "an on-demand surface can be put back");
+});
+
+test("a surface whose comparisons have other readings is held out of the app until its author chooses on its row: Remove leaves it out, asked again when made again; another reading makes it again, a turn in the Host's words with the choice in its brief, not asked again; Undo takes what its turn held; an answer referenced from Live keeps its user's choice", async () => {
+  const port = createFakeMap();
+  port.values = { Primary_Ty: [
+    { Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }, { Primary_Ty: "BATTERY", count: 9 }, { Primary_Ty: "DOMESTIC BATTERY", count: 4 },
+  ] };
+  // Two groups, and a count for every reading, whichever query is asked first.
+  port.rows = [[{ Arrest: "Y", Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }, { Arrest: "N", Primary_Ty: "DOMESTIC BATTERY", count: 4 }]];
+  const byArrest = (where: string, key: string, title: string): ScriptStep => ({ calls: "send_ui", args: {
+    data: [{ query: { layer: "crimes", description: `${title}按逮捕`, where, groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }] } }],
+    ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key, title, purpose: "逮捕多少",
+  } });
+  const { runner, model, state, surfaces, click } = builderRunning([
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "盗窃案按逮捕" }] } }, byArrest("Primary_Ty = 'THEFT'", "thefts", "盗窃"),
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "盗窃案按逮捕" }] } }, byArrest("Primary_Ty = 'THEFT'", "thefts", "盗窃"),
+    { calls: "draftSurface", args: { surfaces: [{ name: "盗窃", instructions: "盗窃案按逮捕，两类都算" }] } }, byArrest("Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')", "thefts", "盗窃"),
+    // The app written lets its users do none of the kinds: the builder's one round, once a conversation.
+    doneWithout(...ALL_KINDS),
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "各逮捕状态" }, { instructions: "殴打案按逮捕" }] } },
+    surfaceMade("crimes", "Arrest", "arrests"), byArrest("Primary_Ty = 'BATTERY'", "battery", "殴打"),
+    { calls: "draftSurface", args: { surfaces: [{ instructions: "照这个回答做" }] } }, byArrest("Primary_Ty = 'BATTERY'", "battery", "殴打"),
+  ], { intent: INTENT, port });
+  const heldOn = (view: number) => surfaces[view]!.nodes().filter((each) => each.componentId === "heldOption");
+  const cardIndex = () => surfaces.length - 1;
+
+  await runner.ask("加一个盗窃的");
+  assert.deepEqual(runner.held(), ["盗窃"]);
+  assert.equal(state.surfaces.length, 0);
+  const first = cardIndex();
+  assert.deepEqual(heldOn(first).map((each) => surfaces[first]!.nodes().find((node) => node.dataPath === each.dataPath && node.type === "Text")?.["text"]),
+    ["“THEFT” only", "“MOTOR VEHICLE THEFT”", "All of these"]);
+  // Removed, with no model: not in the app, and Save no longer waits for it.
+  const calls = model.calls;
+  await click("heldRemove", undefined, first);
+  assert.equal(model.calls, calls);
+  assert.deepEqual(runner.held(), []);
+  assert.deepEqual(runner.getState().entries.at(-1), { kind: "note", text: "“盗窃” was not written: the app does not have it." });
+
+  // Made again, its question not answered, it is held again; another reading makes it again in the Host's words.
+  await runner.ask("还是加上盗窃的");
+  assert.deepEqual(runner.held(), ["盗窃"]);
+  const second = cardIndex();
+  await click("heldOption", heldOn(second)[2]!["dataPath"] as string, second);
+  assert.match(model.seen[4]!, /The author says: Make “盗窃” \(thefts\) again: the author chose, on the Host's question, Primary_Ty “THEFT” and “MOTOR VEHICLE THEFT”: all of these\./);
+  assert.match(model.seen[5]!, /Asked which values were meant, and answered \(compare the values the answer names\):\n- Primary_Ty on layer "crimes", by "THEFT" \(it also holds "MOTOR VEHICLE THEFT"\): "Primary_Ty “THEFT” and “MOTOR VEHICLE THEFT”: all of these"/);
+  assert.deepEqual(state.surfaces.map((surface) => surface.key), ["thefts"]);
+  assert.deepEqual(runner.held(), []);
+
+  // One written and one held in a turn: its Undo takes back what it wrote and what it held.
+  await runner.ask("再加两个");
+  assert.deepEqual(state.surfaces.map((surface) => surface.key), ["thefts", "arrests"]);
+  assert.deepEqual(runner.held(), ["殴打"]);
+  await click("undo", undefined, cardIndex());
+  assert.deepEqual(state.surfaces.map((surface) => surface.key), ["thefts"]);
+  assert.deepEqual(runner.held(), []);
+
+  // An answer referenced from Live keeps what its user chose: in its brief, and not asked again.
+  const battery = { layer: { id: "crimes", title: "ChicagoCr" }, field: { name: "Primary_Ty", label: "Primary_Ty" }, compared: ["BATTERY"], readings: ["DOMESTIC BATTERY"] };
+  const example = { question: "有多少起殴打？", answer: "", operations: [], components: [], actions: [] };
+  await runner.ask("照这个回答做", example, { asked: ["殴打按逮捕"], problems: ["x"], readings: [{ question: battery, reply: "Primary_Ty “BATTERY” only" }] });
+  assert.match(model.seen.at(-1)!, /- Primary_Ty on layer "crimes", by "BATTERY" \(it also holds "DOMESTIC BATTERY"\): "Primary_Ty “BATTERY” only"/);
+  assert.deepEqual(state.surfaces.map((surface) => surface.key), ["thefts", "battery"]);
+  assert.deepEqual(runner.held(), []);
 });

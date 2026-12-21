@@ -110,15 +110,17 @@ Checked by `tests/map-turns.test.ts` unless named.
   answer never changes, and one the chat draws anyway (a saved surface opened with no workspace, as headless) has no
   box. It is not A2UI's CheckBox, which would write the data model (`app-agent/src/row-check.ts`; also
   `e2e/tests/conversation.spec.ts`).
-- Host-drawn surfaces (opening, what an answer counted, idea choices, question, plan, map, build or change, and app cards) are fixed Express with data
-  put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
-  `tests/builder-agent.test.ts`; others no check yet).
+- Host-drawn surfaces (opening, what an answer counted, which reading, idea choices, question, plan, map, build or change, and app cards) are fixed
+  Express with data put in, never spliced; the builder's model writes no surface (idea choices, question, build and app cards:
+  `tests/builder-agent.test.ts`; which reading: `tests/map-turns.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
   `app-agent/src/actions.ts`). An `ask` click is the user's next message, a reply to the answer it was clicked in, so
   "these" are that answer's: a panel by its title with what it shows now, an answer in the chat by its quote or, having
-  none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, `/results/<id>`, `/inputs/<id>` and
+  none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`). A choice on the Host's question which reading
+  is the Host's event (`READING_ACTION`), never `ask`: the Host's words for it are the user's next message, a reply to what
+  the asking turn replied to, or to nothing, so no scope narrows it (`tests/map-turns.test.ts`).
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>`, `/inputs/<id>` and
   handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
   result's rows, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
@@ -147,13 +149,19 @@ Checked by `tests/map-turns.test.ts` unless named.
   by handle says so under it, under a heading saying whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
 - Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
-  inside, what it keeps of an earlier question, and what it did not count that the question may have meant ("Not counted",
-  below) (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
+  inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
   binds; under a text answer, "Asked this turn", its turn's every query; a result that counted every feature is the sign a
   condition was not asked. A panel draws none, whether the builder made it or the chat placed it: its title and labels say
   what it shows, and the chat's answer that placed one keeps its block. Fixed Express (`runtime/src/ui/conditions.ts`),
   outside what an answer copies or quotes, and no model is told it (`tests/map-turns.test.ts`, `tests/map-session.test.ts`,
   `e2e/tests/conversation.spec.ts`).
+- A model's query or filter comparing a string value that has other readings in its scope (below) is not answered on one: no
+  result is made, nothing selected, moved or filtered, its reply carries no count, and the turn ends (`endWhen`) with the
+  Host's card alone, asking which the user means: a button per reading, the values compared alone first and all of them
+  last, no count; several comparisons, one card. The turn draws nothing else and none of its words; what its earlier rounds
+  moved on the map stays, the filter row saying any filter. The next turns' history says in the Host's words what was asked,
+  and a choice reaches the model marked as the Host's words for it, so the answer keeps the user's language
+  (`readingCard`, `askedWords`, `chosenWords`; `tests/map-turns.test.ts`, `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - A result never changes; asking again under a new filter or view makes a new one
   (`tests/map-session.test.ts`).
 
@@ -240,8 +248,12 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   (`tests/map-turns.test.ts`); words two of the app's surfaces both say flag the later once a call's surfaces are written
   (`repeated`), which no surface agent is told; one still flagged gives the builder one more round, once a turn, and what is still flagged
   when the turn ends is the author's, with Try again (a turn in the Host's words) and Remove (a change with no model).
-  What a surface's queries did not count that their questions may have meant ("Not counted") is the author's to judge, on
-  its row; the app's users never see it.
+- A surface whose comparisons have other readings, as the chat would ask (`MapResult.unasked`), is held out of the draft:
+  the surface agent's still session asks no one and no model is told; its row asks the author with the Host's options, the
+  chat's, and Remove, and Save waits while one is held. Its comparison as made writes it with no model, a change of its own;
+  another choice makes it again, a turn in the Host's words with the choice in its brief; Undo takes what its turn held. A
+  question answered is asked no more in the conversation, nor one an answer referenced from Live rests on, with its user's
+  reply (`SurfaceStart.readings`). A turn that holds one gives no round on what the app lets its users do.
 - Once the surface agent's call ends, the Host tries the saved surface's inputs once (`trySurface`), on a still session of
   its own with samples it picks from the map (a group its Choice offers, a value for its TextBox, a rectangle for its
   Draw, a feature for a query on the selection), never in the brief, the draft or what is saved; a still session's
@@ -285,12 +297,15 @@ A reply must let the model repair a mistake and never let it believe something f
   holds, the same but for case first, and that excluding one excludes nothing (`refuseUnheld`). Asked with no model
   (`still`: a saved surface opened, Run, a refresh), or where reading the values fails or the layer holds no feature, it
   runs; matching nothing, it names the compared string values the layer lacks, and those it holds.
-- A query or filter that matches names other readings of the string values it compared: the field's other values
-  holding one as a whole word ("Y X" beside "X", never "X" beside "X+", another category), each counted in the answer's
-  own scope (its filter and place, less the comparison) by one grouped query asked alongside it, or named with no count
-  where that cannot be asked, only for a model's question: asked again with no model (a refresh, Run, a choice, a saved surface
-  opened), none are. The Host draws them as "Not counted" under a chat answer, and on a builder's surface's build card row. A field search (`describeLayer`) finding several fields tied says so, naming each (`neighboursOf`,
-  `bestFields`; `tests/map-session.test.ts`).
+- A model's query or filter whose comparison of a string field (`=`, `IN`) has other readings asks the user first (above):
+  the field's other values holding a compared one as a whole word ("Y X" beside "X", never "X" beside "X+", another
+  category), counted in the answer's own scope (its filter and place, less the comparison) by one grouped query asked
+  alongside it. Readings it counts none of there ask no one, nor does a field it groups by, a where that names the other
+  reading itself (`= X AND <> Y`, `IN (X, Y)`), or a comparison under an OR or whose count fails. Asked once a
+  conversation: a comparison whose readings an earlier question found asks no one, whatever was chosen
+  (`MapResult.answered`). Asked again with no model (a refresh, Run, a choice, a saved surface opened), none is; a still
+  session asks no one and records it (`unasked`). A field search (`describeLayer`) finding several fields tied says so,
+  naming each (`neighboursOf`, `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.

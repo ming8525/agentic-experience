@@ -17,6 +17,9 @@
  * parts come in when the turn ends (`builtChange`): the same card, now the change. A row of a surface made shows it in
  * the Design view, with no model. A surface still flagged when the turn ended is listed with Try again, a turn in the
  * Host's words, and Remove, a change of its own with no model, while the app holds it as it was made (`buildFixes`).
+ * A surface whose comparisons have other readings is held out of the app until its author says which they mean
+ * (`buildHeld`): the Host's options, the same as a user's in the chat, and Remove. Choosing what it compares writes it as
+ * made, a change with no model; another choice makes it again, a turn in the Host's words with the choice. Save waits.
  *
  * A card whose change touched the surfaces says what the app's surfaces now let its users do and what not, as the Host
  * reads them (`coverageLines`), with why where the builder did without one: the author may ask for it all the same.
@@ -33,6 +36,9 @@ import type { AppCatalogName, LayoutNode, SavedSurface } from "@agentic-workspac
 import { layoutKeys, placeOf, resizedKeys, type SurfacesAndLayout } from "@agentic-workspace/definition/layout.js";
 import type { SurfaceFlag } from "@agentic-workspace/core/model/surface-measures.js";
 import { INTERACTION_KINDS, missingKinds, type Coverage, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
+import type { PanelAt } from "@agentic-workspace/definition/layout.js";
+import { questionWords, readingOptions } from "@agentic-workspace/map/conditions.js";
+import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
 
 /** The card's button; the builder answers it, not the model. */
 export const UNDO_CHANGE_ACTION = "undoChange";
@@ -42,6 +48,10 @@ export const SHOW_SURFACE_ACTION = "showSurface";
 export const TRY_AGAIN_ACTION = "trySurfaceAgain";
 /** A surface still flagged when its turn ended: the runner takes it away, with no model, as a change of its own. */
 export const REMOVE_FLAGGED_ACTION = "removeFlaggedSurface";
+/** A held surface's author answers the Host's question: `{key, q, c}`, the question and its option by position. */
+export const CHOOSE_HELD_ACTION = "chooseHeldReading";
+/** A held surface is not written, with no model. */
+export const REMOVE_HELD_ACTION = "removeHeldSurface";
 
 /** How one surface's making stands, on the build card. */
 export type BuildRowState =
@@ -49,14 +59,23 @@ export type BuildRowState =
   | { readonly state: "made"; readonly key: string; readonly opens: boolean }
   /** Advised on its flags and sent again: those it no longer has, and those it still has. */
   | { readonly state: "flagged" | "fixed"; readonly key: string; readonly opens: boolean; readonly fixed: readonly SurfaceFlag[]; readonly flags: readonly SurfaceFlag[] }
-  | { readonly state: "notMade"; readonly problem: string };
+  | { readonly state: "notMade"; readonly problem: string }
+  /** Made, and held out of the app until its author says which reading its comparisons mean (`HeldSurface`). */
+  | { readonly state: "held"; readonly key: string; readonly questions: readonly ReadingQuestion[] };
+
+/** `tried`: a line for each problem the Host's trial of its inputs found (`app-agent/surface-trial.ts`), the card's alone. */
+export type BuildRow = BuildRowState & { readonly name: string; readonly tried?: readonly string[] };
 
 /**
- * `notCounted`: what a made surface's queries did not count that their questions may have meant, in the Host's words, the
- * author's to judge as the app's users never see it. `tried`: a line for each problem the Host's trial of its inputs
- * found (`app-agent/surface-trial.ts`), the card's alone.
+ * A surface made whose comparisons have other readings (`MapResult.unasked`), held out of the app until its author says
+ * which they mean: what it was made as, where it would go, and whether it replaces the one on its key.
  */
-export type BuildRow = BuildRowState & { readonly name: string; readonly notCounted?: readonly string[]; readonly tried?: readonly string[] };
+export interface HeldSurface {
+  readonly made: SavedSurface;
+  readonly questions: readonly ReadingQuestion[];
+  readonly at?: PanelAt;
+  readonly replaces: boolean;
+}
 
 const FLAG_WORDS: Readonly<Record<SurfaceFlag, string>> = {
   empty: "nothing matched", single: "a single value", mostlyNull: "mostly empty", wordy: "many words", repeated: "words another surface says",
@@ -75,16 +94,16 @@ function shownRow(row: BuildRow, place?: (key: string) => string) {
   const where = !("opens" in row) ? "" : place ? place(row.key) : row.opens ? "opens with the app" : "on demand";
   const parts = row.state === "making" ? ["Making…"]
     : row.state === "notMade" ? [`Not made: ${row.problem}`]
+    : row.state === "held" ? ["Held until you choose", ...row.questions.map(questionWords)]
     : [
       "Made", where,
       ...(row.state !== "made" && row.fixed.length > 0 ? [`fixed: ${flagNames(row.fixed)}`] : []),
       ...(row.state !== "made" && row.flags.length > 0 ? [flagWords(row.flags)] : []),
-      ...(row.notCounted ?? []).map((words) => `not counted: ${words}`),
     ];
   // As the turn reads it: what became of it and where, then what was fixed or may show little.
   const detail = parts[0] === "Made" ? [`Made${place ? " · " : "; "}${where}`, ...parts.slice(2)].join("; ") : parts.join("; ");
-  // On the card, a line each: what became of it, where it sits, what was fixed or may show little, what it did not count,
-  // and what the trial of its inputs found. Those last are the card's alone, never in `detail`: no model is told them.
+  // On the card, a line each: what became of it, where it sits, what was fixed or may show little, and what the trial of
+  // its inputs found, the card's alone, never in `detail`: no model is told it.
   const lines = [...parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)), ...(row.tried ?? [])].join("\n");
   // Only one that opens with the app is in the Design view to show.
   return { label: row.name, detail, lines, key: "key" in row ? row.key : "", shows: "opens" in row && row.opens };
@@ -224,11 +243,21 @@ fixLabel = Text($label, "caption")
 tryAgain = Button(Text("Try again"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${TRY_AGAIN_ACTION}", {key: $key}))
 remove = Button(Text("Remove"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${REMOVE_FLAGGED_ACTION}", {key: $key}))
 fixes = Column(_template($/fixes, fix))
+heldSurface = Column([heldLabel, heldQuestions, heldRemove])
+heldLabel = Text($label, "caption")
+heldQuestions = Column(_template($questions, heldQuestion))
+heldQuestion = Column([heldWords, heldOptions, heldChosen])
+heldWords = Text($question)
+heldOptions = Column(_template($options, heldOption))
+heldOption = Button(Text($label), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${CHOOSE_HELD_ACTION}", {key: $key, q: $q, c: $c}))
+heldChosen = Text($chosen, "caption")
+heldRemove = Button(Text("Remove"), checks=[{condition: $idle, message: "Wait for the builder to finish."}], action=Event("${REMOVE_HELD_ACTION}", {key: $key}))
+held = Column(_template($/held, heldSurface))
 coverageLine = Text($text, "caption")
 coverage = Column(_template($/coverage, coverageLine))
 undo = Button(Text($/undo/label), checks=[{condition: $/undo/fresh, message: "This change is undone."}, {condition: $/undo/standing, message: "The app has changed since."}, {condition: $/undo/idle, message: "Wait for the builder to finish."}], action=Event("${UNDO_CHANGE_ACTION}", {id: $/change/id}))
 actions = Row([undo], justify="end")
-body = Column([label, build, coverage, fixes, surfaces, parts])
+body = Column([label, build, coverage, held, fixes, surfaces, parts])
 root = ActionCard(body, actions)`;
 
 const undoState = ({ undone, standing, idle }: { undone: boolean; standing: boolean; idle: boolean }) => ({
@@ -261,7 +290,7 @@ function changedParts(before: DraftParts, after: DraftParts) {
  */
 export function changeCard(catalog: ComposedCatalog<ComponentApi>, id: string, { label, before, after }: ChangeCard, surfaceId: string, coverage: readonly { readonly text: string }[] = []): AgentToRendererMessage[] {
   const parts = changedParts(before, after);
-  const dataModel = { change: { id, label }, build: [], coverage, fixes: [], surfaces: surfaceChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
+  const dataModel = { change: { id, label }, build: [], coverage, held: [], fixes: [], surfaces: surfaceChanges(before, after), parts, undo: undoState({ undone: false, standing: true, idle: true }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -270,7 +299,7 @@ const BUILDING = "Making the surfaces";
 
 /** The card for a turn's surfaces as they are made, drawn on `surfaceId`: its rows, and an Undo that waits for the turn. */
 export function buildCard(catalog: ComposedCatalog<ComponentApi>, rows: readonly BuildRow[], surfaceId: string): AgentToRendererMessage[] {
-  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), coverage: [], fixes: [], surfaces: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
+  const dataModel = { change: { id: "", label: BUILDING }, build: rows.map((row) => shownRow(row)), coverage: [], held: [], fixes: [], surfaces: [], parts: [], undo: undoState({ undone: false, standing: true, idle: false }) };
   return createSendUi(catalog.catalog, { macros: catalog.macros }).parse(CARD, surfaceId)
     .map((message) => ("createSurface" in message ? { ...message, createSurface: { ...message.createSurface, dataModel } } : message));
 }
@@ -316,6 +345,28 @@ export function buildFixes(surfaceId: string, flagged: readonly FlaggedSurface[]
   return [{ version: "1.0", updateDataModel: {
     surfaceId, path: "/fixes", value: flagged.map(({ key, title, flags }) => ({ key, idle, label: `“${title}” ${flagWords(flags)}.` })),
   } }];
+}
+
+/** A build card's held surfaces, each question with the Host's options and what was chosen of it, and Remove. */
+export function buildHeld(surfaceId: string, held: readonly (HeldSurface & { readonly chosen: readonly (number | undefined)[] })[], idle: boolean): AgentToRendererMessage[] {
+  return [{ version: "1.0", updateDataModel: {
+    surfaceId, path: "/held", value: held.map(({ made, questions, chosen }) => ({
+      key: made.key, idle, label: `“${made.title}” is held out of the app until you choose:`,
+      questions: questions.map((question, q) => {
+        const options = readingOptions(question);
+        const c = chosen[q];
+        return {
+          question: questionWords(question), chosen: c === undefined ? "" : `Chosen: ${options[c]!.label}`,
+          options: options.map(({ label }, index) => ({ label, key: made.key, q, c: index, idle })),
+        };
+      }),
+    })),
+  } }];
+}
+
+/** What the builder is asked to do when a held surface's author chose another reading than it compares, in the Host's words. */
+export function heldAgainText({ made }: HeldSurface, chosen: string): string {
+  return `Make “${made.title}” (${made.key}) again: the author chose, on the Host's question, ${chosen}.`;
 }
 
 /** What the author asks with a flagged surface's Try again, in the Host's words. */

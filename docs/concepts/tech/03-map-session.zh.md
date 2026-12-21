@@ -21,7 +21,7 @@
 ## 字符串值：拒绝没有的，说出别的读法
 
 - **拒绝没有的值**（`refuseUnheld`，#185）：模型的查询或过滤器，自己的 where 用 `=`、`IN`、`<>`、`!=`、`NOT IN` 拿字符串字段和一个图层（按 web map 的范围）里没有任何要素持有的值比较（`''` 除外），在发出前就被拒绝，什么都不问、不设过滤器；拒绝列出字段持有的值，只差大小写的排在前面，并说明排除一个没有的值等于什么都没排除。读取值失败、图层没有要素、或没有模型的重新查询（`still`：打开 saved surface、Run、刷新）照常运行；查到零个时回复列出没有的值和有的值。所以提示词里「写 where 前先 `getFieldValues`」那条规则去掉了（#185、#186）。
-- **别的读法**（`neighboursOf`，#176）：查到东西的查询或过滤器，对它比较的每个字符串值，找字段里把它作为整词包含的其他值（`X` 旁的 `Y X`；不算 `X+` 这种另一个类别），在回答自己的范围（它的过滤器和地点，去掉这个比较）里用一个分组查询一起数，和主查询同时发；数不了就只说名字。只对模型的问题做：没有模型的重新查询不做。它们存进结果的 `counted.notCounted`，Host 画成「Not counted」。
+- **别的读法**（`neighboursOf`）：模型的查询或过滤器，对它比较的每个字符串值（`=`、`IN`），找字段里把它作为整词包含的其他值（`X` 旁的 `Y X`；不算 `X+` 这种另一个类别），在回答自己的范围（它的过滤器和地点，去掉这个比较）里用一个分组查询一起数，和主查询同时发。数得到的就先问用户：不出结果、不设过滤器，回复不带数目，`onQuestion` 把问题（`ReadingQuestion`）交给这一轮，这一轮结束。数不到、按这个字段分组、where 自己写明了别的读法（`= X AND <> Y`、`IN (X, Y)`）、在 OR 里或数失败的，都不问。一次对话里同一个比较只问一次，之后的结果记下它依据的问题（`answered`）。没有模型的重新查询不做；still session 不问，把问题记在结果上（`unasked`），由 builder 问作者。
 
 ## 结果与句柄
 
@@ -79,9 +79,8 @@
 | `by` | 分组查询按什么分组：字段的标签，日期加它的周期 |
 | `filter` | 运行时所在的图层过滤器 |
 | `place` | 地点：在什么附近或里面，或按哪个选择 |
-| `notCounted` | 别的读法，各带数目（见上） |
 
-字段用标签（别名，再是 pop-up 标签，都没有才用字段名），编码值用它的含义，日期按写下的写，不换时区；写不全的子句原样给出，不写一半。聊天回答下 Host 每个结果一行（`countedLines`，最多 4 个，其余给数目），例：`“Crimes”: Primary Type is “THEFT”, within 1 miles of …; inside the map's filter: …`、`“Schools”: every feature, counted per …`；下面跟「Not counted: …」，再跟 kept 的「Kept from an earlier question: …」（`keptLine`；saved surface 打开时的查询是「Kept from what the app showed」）。模型从不被告知这一块。
+字段用标签（别名，再是 pop-up 标签，都没有才用字段名），编码值用它的含义，日期按写下的写，不换时区；写不全的子句原样给出，不写一半。聊天回答下 Host 每个结果一行（`countedLines`，最多 4 个，其余给数目），例：`“Crimes”: Primary Type is “THEFT”, within 1 miles of …; inside the map's filter: …`、`“Schools”: every feature, counted per …`；下面跟 kept 的「Kept from an earlier question: …」（`keptLine`；saved surface 打开时的查询是「Kept from what the app showed」）。模型从不被告知这一块。
 
 ## 六条地图规则
 

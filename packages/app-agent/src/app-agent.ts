@@ -23,7 +23,7 @@
  */
 
 import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
-import { replyScope, type KeptCondition, type MapResult } from "@agentic-workspace/map/results.js";
+import { replyScope, type KeptCondition, type MapResult, type ReadingQuestion } from "@agentic-workspace/map/results.js";
 import {
   EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, WATCH, checkPanelKey, checkPanelTitle, checkWatch, type Watch, type SavedSurface, type SurfaceData,
 } from "@agentic-workspace/definition/app-definition.js";
@@ -63,6 +63,11 @@ export interface AppTurnOutcome {
   readonly opened?: string;
   /** The panel whose surface this one is a change of, by key, and whether the change kept its Express; `place` is that panel's. */
   readonly changed?: { readonly key: string; readonly keptUi: boolean };
+  /**
+   * Not answered yet: what the user is asked first, which values they mean by what a query or filter compared. The turn
+   * drew nothing else and wrote no words; what it moved on the map before stays.
+   */
+  readonly question?: readonly ReadingQuestion[];
 }
 
 /** A workspace panel, as the model names it. */
@@ -464,6 +469,7 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         ...(turn.layout ? { tools: [arrangeTool(turn.layout)] } : {}),
       }, systemPrompt, signal);
 
+      if (played.question) return { text: "", surface: [], results: [], targets: [], called: played.called, kept: [], question: played.question };
       const { made } = played;
       const bound = made ? boundResults(made.messages) : [];
       const displayed = made ? surfaceTargets(made.messages, session.results) : [];

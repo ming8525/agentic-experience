@@ -48,7 +48,9 @@ export interface Conditions {
 
 /** `S` is whatever the runner draws an answer with; the transcript only keeps it. */
 export type ChatEntry<S = unknown> =
-  | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote }
+  | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote;
+    /** What the next turns are told instead of `text`: words the Host sent for the user, marked as the Host's. */
+    readonly dialogueText?: string }
   | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample;
     /**
      * What the answer's queries counted, which the Host draws under it in its own words and the model cannot leave out:
@@ -138,7 +140,7 @@ export function createTranscript<S = unknown>(): Transcript<S> {
     },
     dialogue: () => state.entries
       .flatMap((entry): DialogueMessage[] =>
-        entry.kind === "user" ? [{ role: entry.kind, text: entry.text, ...(entry.replyTo ? { replyingTo: entry.replyTo.question } : {}) }]
+        entry.kind === "user" ? [{ role: entry.kind, text: entry.dialogueText ?? entry.text, ...(entry.replyTo ? { replyingTo: entry.replyTo.question } : {}) }]
         : entry.kind === "assistant" && (entry.text || entry.surface?.dialogueText)
           ? [{ role: entry.kind, text: [entry.surface?.dialogueText, entry.text].filter(Boolean).join("\n"), ...(entry.surface ? { surfaceId: entry.surface.id } : {}) }] : [])
       .slice(-HISTORY_LIMIT),

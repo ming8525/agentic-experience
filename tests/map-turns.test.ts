@@ -27,6 +27,7 @@ import { APP_CATALOGS, checkSavedSurface, type LayoutNode, type SavedSurface } f
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
+import { READING_ACTION, readingCard } from "@agentic-workspace/runtime/ui/reading-card.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
 import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
@@ -96,6 +97,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       return createAppAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
     },
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
+    questionCard: (surfaceId, questions) => readingCard(createSendUi(appCatalog.catalog), surfaceId, questions),
     ...(room?.workspace ? { workspace: room.workspace } : {}),
     ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session) } } : {}),
   });
@@ -1718,4 +1720,63 @@ test("a tone is set for each row by an Arcade expression, run on the rows it is 
     { session, sendUi, surfaceId: "saved" });
   const taken = captureSavedSurface(drawn, { key: "robberies", title: "抢劫案", purpose: "抢劫案" }, session);
   assert.ok("saved" in taken, "problems" in taken ? taken.problems.join("; ") : "");
+});
+
+test("a question whose compared value has other readings is not answered on one: the turn ends with the Host's card alone, no count, no words and nothing else drawn, what earlier rounds moved on the map staying; a choice is the user's next message in the Host's words, marked so, a reply to what the asking turn replied to or to nothing", async () => {
+  const THEFTS: ScriptStep = { calls: "queryFeatures", args: { layer: "crimes", description: "盗窃", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] } };
+  const { runner, map, model, surfaces } = setup([
+    { calls: "setLayerFilter", args: { layer: "crimes", where: "Year = 2015", description: "2015 年" } }, THEFTS,
+    // Asked again after the choice: the question was asked once, so it asks no one, whatever was chosen.
+    THEFTS, { says: "共 9 起。" },
+  ]);
+  map.values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }] };
+  map.counts["Year = 2015"] = 53;
+  // One answer serves the query and the count of its other readings, whichever is asked first.
+  map.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
+  await runner.ask("有多少起盗窃？");
+  assert.equal(model.calls, 2, "no round after the question");
+  const [, , , card] = runner.getState().entries;
+  assert.deepEqual(entryKinds(runner), ["user", "step", "step", "assistant"]);
+  assert.ok(card?.kind === "assistant" && card.text === "" && card.conditions === undefined && card.surface?.id === "turn-1");
+  assert.equal(card.surface.dialogueText,
+    "[Host: before answering, the user was asked which values of Primary_Ty they mean by “THEFT”: “THEFT” only, “MOTOR VEHICLE THEFT”, or all of these. Nothing was counted.]");
+  const texts = surfaces.at(-1)!.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
+  assert.deepEqual(texts, ["Which Primary_Ty do you mean by “THEFT”?", "“THEFT” only", "“MOTOR VEHICLE THEFT”", "All of these", ""]);
+  assert.equal(map.filterOf("crimes")?.where, "Year = 2015", "what an earlier round moved stays");
+  assert.equal(map.calls.filter((entry) => entry.method === "select").length, 0, "nothing selected");
+
+  const options = surfaces.at(-1)!.nodes().filter((node) => node.componentId === "option");
+  await surfaces.at(-1)!.click("option", options[1]!["dataPath"] as string);
+  const chose = surfaces.at(-1)!.actions.at(-1)!;
+  assert.equal(chose.name, READING_ACTION);
+  await runner.click(chose.name, chose.context, "turn-1");
+  const asked = runner.getState().entries.find((entry, index) => index > 3 && entry.kind === "user");
+  assert.deepEqual(asked, {
+    kind: "user", text: "Primary_Ty “MOTOR VEHICLE THEFT”",
+    dialogueText: "[Host: the user chose, on the Host's question: Primary_Ty “MOTOR VEHICLE THEFT”. These are the Host's words for that choice, not the user's: answer in the language the user asked in.]",
+  }, "no reply: the asking turn replied to nothing");
+  const told = model.seen.at(-2)!;
+  assert.match(told, /User: 有多少起盗窃？\nYou: \[Host: before answering, the user was asked which values of Primary_Ty/);
+  assert.match(told, /\[Host: the user chose, on the Host's question: Primary_Ty “MOTOR VEHICLE THEFT”\. These are the Host's words/);
+  assert.doesNotMatch(told, /replying to this earlier answer/);
+  assert.equal(runner.getState().entries.at(-1)?.kind === "assistant" && runner.getState().entries.at(-1)!.text, "共 9 起。");
+  assert.equal(surfaces.at(-1)!.nodes().filter((node) => node["type"] === "Text").at(-1)!["text"], "Chosen: “MOTOR VEHICLE THEFT”");
+  // Answered, the card stands as it was: another choice sends nothing.
+  const calls = model.calls;
+  await runner.click(READING_ACTION, { q: 0, c: 0 }, "turn-1");
+  assert.equal(model.calls, calls);
+
+  // Asked in a reply, the choice is a reply to the same answer, narrowed to the same handles.
+  const replied = setup([ROBBERIES, listSurface("r1"), THEFTS, THEFTS, { says: "共 9 起。" }]);
+  replied.map.values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }, { Primary_Ty: "ROBBERY", count: 2 }] };
+  await replied.runner.ask("2015 年的抢劫案在哪？");
+  const answer = replied.runner.getState().entries.at(-1)!;
+  assert.ok(answer.kind === "assistant" && answer.quote);
+  replied.map.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
+  await replied.runner.ask("这附近有多少起盗窃？", answer.quote);
+  await replied.runner.click(READING_ACTION, { q: 0, c: 2 }, "turn-2");
+  const followed = replied.runner.getState().entries.filter((entry) => entry.kind === "user").at(-1);
+  assert.deepEqual(followed?.kind === "user" && followed.replyTo, answer.quote);
+  assert.match(replied.model.seen.at(-2)!, /replying to this earlier answer[^\n]*\n[^\n]*\nSelected map handles: r1\./);
+  assert.match(replied.model.seen.at(-2)!, /Primary_Ty “THEFT” and “MOTOR VEHICLE THEFT”: all of these/);
 });

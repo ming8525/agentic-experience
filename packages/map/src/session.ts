@@ -30,12 +30,12 @@ import {
 } from "./port.js";
 import {
   MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, askedColumns, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, rowsAsAsked, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
-  type MapResult, type Replacing, type ReplyScope, type ResultStore, type RowCondition, TEXT_MATCHES, type TextMatch, type TypedInput,
+  type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultStore, type RowCondition, TEXT_MATCHES, type TextMatch, type TypedInput,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
-import { fieldLabel, notCountedWords, whereWords } from "./conditions.js";
+import { fieldLabel, whereWords } from "./conditions.js";
 import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
@@ -48,16 +48,6 @@ interface Place {
   readonly words?: string;
   /** Its source was the map's selection of a layer: what it held then. */
   readonly selection?: NonNullable<MapResult["selection"]>;
-}
-
-/** Other values of a compared field, near readings of the ones compared (`neighboursOf`). */
-interface Neighbours {
-  readonly field: FieldInfo;
-  readonly compared: readonly string[];
-  /** Each with how many the same question would have counted with it, where that could be asked. */
-  readonly values: readonly { readonly value: string; readonly count?: number }[];
-  /** Whether the counts are in the condition's own scope; false where none could be asked. */
-  readonly scoped: boolean;
 }
 
 /** Features an action is aimed at, named by a result or a row of one rather than by retyped values. */
@@ -178,6 +168,11 @@ export interface MapSessionHooks {
   onKept?(kept: readonly KeptCondition[]): void;
   /** While a change to a surface asks a query of it, the query it replaces. */
   replacing?(): Replacing | undefined;
+  /**
+   * A model's query or filter was not answered: what it compared has other readings in its scope, which the Host asks the
+   * user about first, and the turn ends (`neighboursOf`).
+   */
+  onQuestion?(questions: readonly ReadingQuestion[]): void;
 }
 
 /** One field's distinct values across a layer, most common first, as `getFieldValues` read them. */
@@ -445,8 +440,17 @@ interface Unheld {
   readonly excluded: readonly string[];
 }
 
-/** Values a reply names at most for each compared field, as other readings of what it compared. */
+/** Other readings a question offers at most for each compared field, beside the values compared. */
 const NEIGHBOURS = 5;
+
+/** What a condition's comparisons have the user asked (`neighboursOf`), and the questions asked before that they rest on. */
+interface Readings {
+  readonly ask: readonly ReadingQuestion[];
+  /** Each question's values found holding one compared, those its scope held none of too. */
+  readonly found: ReadonlyMap<ReadingQuestion, ReadonlySet<string>>;
+  readonly answered: readonly ReadingQuestion[];
+}
+const NO_READINGS: Readings = { ask: [], found: new Map(), answered: [] };
 
 /** `part` in a regular expression, as itself. */
 const escaped = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -724,6 +728,11 @@ export interface MapSessionOptions {
    * to `port.select`. The Host's trial of a surface asked on the selection (`app-agent/surface-trial.ts`).
    */
   readonly selected?: readonly LayerSelection[];
+  /**
+   * Questions asked before this session, which its comparisons need not ask again: a still session making a surface whose
+   * author chose a reading, or one an answer referenced from a conversation rests on.
+   */
+  readonly asked?: readonly ReadingQuestion[];
 }
 
 /** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
@@ -805,6 +814,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const places: FoundPlace[] = [];
   /** What each result was asked with, to ask it again. */
   const askedWith = new Map<string, Record<string, unknown>>();
+  /**
+   * The questions the user was asked in this conversation, each once (`neighboursOf`), with every value its comparison
+   * found holding one compared, those its scope held none of too: what a later comparison would find again.
+   */
+  const questions = new Map<ReadingQuestion, ReadonlySet<string>>((options.asked ?? []).map((question) => [question, new Set([...question.compared, ...question.readings])]));
 
   /** The features of a layer the map's selection holds now. */
   function selectedOf(layerId: string): readonly number[] {
@@ -1503,10 +1517,11 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(condition ? { spatial: condition } : {}),
     });
 
-    // Other readings of what it compared, in its own scope, asked alongside it; never on an empty selection, nor when the
-    // app asks it again with no model (a refresh, Run, a choice, a saved surface opened), whose panel draws none of them.
-    // A still session's query is still a model's question: what it did not count is its author's to see.
-    const neighbouring = none || still ? Promise.resolve([]) : neighboursOf(layer, asked, where, spatial?.condition).catch(() => []);
+    // Other readings of what it compared, in its own scope, asked alongside it so a query with none waits for nothing; never
+    // on an empty selection, nor when the app asks it again with no model (a refresh, Run, a choice, a saved surface opened),
+    // which asks no one and keeps the reading it was made with. A still session's query is still a model's question: its
+    // author is asked instead.
+    const neighbouring = none || still ? Promise.resolve(NO_READINGS) : neighboursOf(layer, asked, where, spatial?.condition, groupBy).catch(() => NO_READINGS);
 
     let rows: readonly Row[];
     let total: number;
@@ -1601,7 +1616,13 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
       .map((row, index) => (features ? row : { ref: `${id}/${index + 1}`, ...row }));
     const unheld = presented.length === 0 && total === 0 && !none ? await unseenValues(layer, asked) : [];
-    const neighbours = await neighbouring;
+    const readings = await neighbouring;
+    // Not answered on one reading: the user is asked which they mean before anything is made, selected or moved.
+    if (readings.ask.length > 0 && !options.still) {
+      for (const [question, found] of readings.found) questions.set(question, found);
+      hooks.onQuestion?.(readings.ask);
+      return { text: questionText(readings.ask, "query") };
+    }
     const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
       : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
@@ -1611,7 +1632,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),
       ...(groups ? { by: groups.words.join(", ") } : {}),
-      ...(neighbours.length > 0 ? { notCounted: neighbours.map((each) => notCountedWords(each.field, each.values)) } : {}),
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };
@@ -1634,6 +1654,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(inputs.typed ? { typed: inputs.typed } : {}),
       total,
       ...(unheld.length > 0 ? { unheld } : {}),
+      ...(readings.answered.length > 0 ? { answered: readings.answered } : again?.answered ? { answered: again.answered } : {}),
+      ...(readings.ask.length > 0 ? { unasked: readings.ask } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
       ...(features ? { objectIdField: layer.objectIdField } : {}),
@@ -1666,7 +1688,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
-      ...neighboursText(neighbours, "query"),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
       ...(mapNote ? [mapNote] : []),
       ...(blank.length > 0 ? [`A ${quoteList(blank)} of "${NO_VALUE}" is the group of features with no value there: word it for the user.`] : []),
@@ -1719,64 +1740,68 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   /**
    * Other readings of the string values a condition compares: for each field it compares (`=`, `IN`), the field's other
-   * common values that hold one compared as a whole word ("MOTOR VEHICLE THEFT" beside "THEFT", `holdsWord`). Each is counted by
-   * one grouped query in the condition's own scope, `where` and `spatial` less the comparison, so a count is what the
-   * same question would have counted with that value; one counting none there is left out. Where the comparison is not a
-   * part of its own, under an OR, or the count fails, they are named with no count. The common values only choose which.
+   * common values that hold one compared as a whole word ("MOTOR VEHICLE THEFT" beside "THEFT", `holdsWord`), counted by one
+   * grouped query in the condition's own scope, `where` and `spatial` less the comparison. Those it counts none of there
+   * ask no one, and nor does a field it is grouped by, whose rows show every reading. A value a question this conversation
+   * asked found already is neither counted nor asked again: with no other reading, that question is what the comparison
+   * rests on (`answered`), and the model follows the user's reply, whatever it chose. Where the comparison is no part of its own, under an OR, or the
+   * count fails, it asks no one. The common values only choose which to count.
    */
-  async function neighboursOf(layer: LayerInfo, compared: string | undefined, where: string, spatial: SpatialCondition | undefined): Promise<Neighbours[]> {
-    if (!compared) return [];
-    const found: Neighbours[] = [];
+  async function neighboursOf(layer: LayerInfo, compared: string | undefined, where: string, spatial: SpatialCondition | undefined, grouped: readonly string[] = []): Promise<Readings> {
+    if (!compared) return NO_READINGS;
+    const ask: ReadingQuestion[] = [];
+    const found = new Map<ReadingQuestion, ReadonlySet<string>>();
+    const answered: ReadingQuestion[] = [];
     for (const [name, values] of [...stringComparisons(compared)].slice(0, MAX_CHECKED_FIELDS)) {
       const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
-      if (!field || field.type !== "string") continue;
+      if (!field || field.type !== "string" || grouped.some((each) => each.toLowerCase() === field.name.toLowerCase())) continue;
       let held: string[];
       try {
         held = (await valuesOf(layer, field)).map((row) => row[field.name]).filter((value): value is string => typeof value === "string");
       } catch {
-        continue; // Advice, not the answer.
+        continue; // A question it cannot word is not asked.
       }
       const near = held.filter((value) => !values.includes(value) && values.some((each) => holdsWord(value, each))).slice(0, NEIGHBOURS);
       if (near.length === 0) continue;
+      const earlier = [...questions].filter(([question]) => question.layer.id === layer.id && question.field.name === field.name);
+      const offered = new Set(earlier.flatMap(([, values]) => [...values]));
+      const rests = () => answered.push(...earlier.map(([question]) => question).filter((question) => !answered.includes(question)));
+      const fresh = near.filter((value) => !offered.has(value));
+      if (fresh.length === 0) {
+        rests();
+        continue;
+      }
       const parts = conjuncts(where);
       const rest = parts.filter((part) => !comparesOnly(part, field.name));
-      let counts: Map<string, number> | undefined;
-      if (rest.length < parts.length && !rest.some((part) => stringComparisons(part).has(name))) {
-        try {
-          const inList = `${field.name} IN (${near.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`;
-          const rows = await port.query(layer.id, {
-            where: [...rest, inList].map((part) => `(${part})`).join(" AND "),
-            outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
-            ...(spatial ? { spatial } : {}),
-          });
-          counts = new Map(rows.map((row) => [String(row[field.name]), Number(row["count"])]));
-        } catch {
-          counts = undefined;
-        }
+      if (rest.length === parts.length || rest.some((part) => stringComparisons(part).has(name))) continue;
+      let counts: Map<string, number>;
+      try {
+        const inList = `${field.name} IN (${fresh.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`;
+        const rows = await port.query(layer.id, {
+          where: [...rest, inList].map((part) => `(${part})`).join(" AND "),
+          outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+          ...(spatial ? { spatial } : {}),
+        });
+        counts = new Map(rows.map((row) => [String(row[field.name]), Number(row["count"])]));
+      } catch {
+        continue;
       }
-      const named = counts
-        ? near.flatMap((value) => ((counts.get(value) ?? 0) > 0 ? [{ value, count: counts.get(value)! }] : [])).sort((a, b) => b.count - a.count)
-        : near.map((value) => ({ value }));
-      if (named.length > 0) found.push({ field, compared: [...new Set(values)], values: named, scoped: counts !== undefined });
+      const readings = fresh.filter((value) => (counts.get(value) ?? 0) > 0).sort((a, b) => counts.get(b)! - counts.get(a)!);
+      if (readings.length === 0) rests();
+      else {
+        const question = { layer: { id: layer.id, title: layer.title }, field: { name: field.name, label: fieldLabel(field) }, compared: [...new Set(values)], readings };
+        ask.push(question);
+        found.set(question, new Set([...values, ...near]));
+      }
     }
-    return found;
+    return { ask, found, answered };
   }
 
-  /**
-   * What a reply says of other readings of what it compared (`neighboursOf`), which the user is shown under the answer, or,
-   * on a still session, the author as the surface is made.
-   */
-  function neighboursText(neighbours: readonly Neighbours[], what: "query" | "filter"): string[] {
-    const counted = what === "query" ? "counted" : "kept";
-    return [
-      ...neighbours.map(({ field, compared, values, scoped }) => {
-        const said = values.map(({ value, count }) => `${JSON.stringify(value)}${count !== undefined ? ` (${count})` : ""}`);
-        return `Not ${counted} here: other values of ${field.name} that contain ${quoteList(compared.map((value) => JSON.stringify(value)))}: `
-          + `${quoteList(said.slice(0, Math.max(1, fitting(said, VALUES_CHARACTERS / 3))))}`
-          + `${scoped ? `, each counted within the same ${what === "query" ? "filter and place" : "place"}` : ", not counted"}.`
-          + (options.still ? " The author is shown them as the surface is made; its users are not." : " The user is shown them under the answer.");
-      }),
-    ];
+  /** What a model is told of a query or filter not answered, while the Host asks the user which reading they mean. */
+  function questionText(asked: readonly ReadingQuestion[], what: "query" | "filter"): string {
+    return `Not answered yet: ${asked.map(({ field, compared, readings }) => `${quoteList(compared.map((value) => JSON.stringify(value)))} in ${field.name}`
+      + ` may also mean ${quoteList(readings.map((value) => JSON.stringify(value)))}`).join("; ")}. Before anything is counted the user is asked which`
+      + ` they mean: the Host draws the question, and the user's reply is their next message. Nothing was ${what === "query" ? "counted, selected or moved" : "filtered"}, and this turn is over.`;
   }
 
   /**
@@ -2016,15 +2041,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   }
 
   /** `earlier` is set when the model asked, not a click: a click's condition is the user's own. */
-  async function setFilter(args: Record<string, unknown>, earlier?: Earlier): Promise<Outcome> {
+  async function setFilter(args: Record<string, unknown>, earlier?: Earlier, hooks: MapSessionHooks = {}): Promise<Outcome> {
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
     const aimed = referentOf(target, true);
     // A model's written condition; a click's is the user's own.
     if (earlier && !target.id) await refuseUnheld(layer, optionalWhere(args), "filter");
-    // A written condition's other readings, counted as the same filter would keep them, asked alongside what it keeps; a
-    // result's or row's is its own.
-    const neighbouring = target.id ? Promise.resolve([]) : neighboursOf(layer, condition.where, condition.where, condition.spatial).catch(() => []);
+    // A model's written condition's other readings, counted as the same filter would keep them, asked alongside what it
+    // keeps; a result's or row's is its own, and a click's is the user's.
+    const neighbouring = earlier && !target.id ? neighboursOf(layer, condition.where, condition.where, condition.spatial).catch(() => NO_READINGS) : Promise.resolve(NO_READINGS);
     let matched: number;
     try {
       matched = await port.count(layer.id, condition.where, condition.spatial);
@@ -2032,6 +2057,13 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       throw new Refusal(`the filter's where clause failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     const all = await port.count(layer.id, "1=1");
+    // Not set on one reading: the user is asked which they mean before the map or what is said of it changes.
+    const readings = await neighbouring;
+    if (readings.ask.length > 0) {
+      for (const [question, found] of readings.found) questions.set(question, found);
+      hooks.onQuestion?.(readings.ask);
+      return { text: questionText(readings.ask, "filter") };
+    }
     const previous = port.filterOf(layer.id);
     const previousText = previous && filterText(layer.id, previous);
     // Said before it is set: setting it asks again the panels that follow it, which say it.
@@ -2042,7 +2074,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const words = optionalString(args, "description")?.trim() || target.words;
     if (words) filterWords.set(layer.id, words);
     else filterWords.delete(layer.id);
-    const neighbours = matched === 0 ? [] : await neighbouring;
     await port.setFilter(layer.id, condition);
     if (matched > 0) await port.goTo(layer.id, condition);
     const kept = earlier ? keptFrom(earlier, args, target.id ? undefined : condition.where, target.id) : [];
@@ -2053,7 +2084,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         + (previousText ? ` It replaced the previous filter ${previousText}.` : "")
         + (matched === 0 ? ["", ...await unseenValues(layer, condition.where)].join(" ") : "")
         + keptText(kept, "filter").map((line) => ` ${line}`).join("")
-        + neighboursText(neighbours, "filter").map((line) => ` ${line}`).join("")
         + hiddenNote(layer).map((line) => ` ${line}`).join(""),
     };
   }
@@ -2280,7 +2310,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         describeLayer: (args) => describe(args, described),
         queryFeatures: (args) => query(args, hooks, earlier),
         getFieldValues: async (args) => ({ text: await fieldValues(args, hooks) }),
-        setLayerFilter: (args) => setFilter(args, earlier),
+        setLayerFilter: (args) => setFilter(args, earlier, hooks),
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),
         selectFeatures: action("selectFeatures"),

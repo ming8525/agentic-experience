@@ -38,6 +38,7 @@ import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSu
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
+import { readingCard } from "./ui/reading-card.js";
 import { conditionsSurface, conditionsUpdate, type ConditionsBlock } from "./ui/conditions.js";
 import type { Workspace } from "./ui/workspace.js";
 import { reportStage } from "./stage-watch.js";
@@ -134,6 +135,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     // The model's code loads with the first question, not with the map.
     createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
     opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
+    questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
     workspace,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
   });

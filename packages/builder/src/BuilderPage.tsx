@@ -187,6 +187,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
 
   const { busy } = useSyncExternalStore(conversation.subscribe, conversation.getState);
   const earlier = useSyncExternalStore(conversation.subscribe, conversation.earlier);
+  const held = useSyncExternalStore(conversation.subscribe, conversation.held);
   useEffect(() => setProblem(null), [binding, title, intent, guidance, catalogs, starters, surfaces, layout]);
   // Selecting a map updates only the Host's opening. The first model request belongs to the author.
   const openedMap = current.current.map;
@@ -219,7 +220,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
   const dirty = candidate === null || saved === null || savedForm(candidate) !== saved;
   // An app is saved for the map it was written for: after a map change, once the author keeps or rewrites it.
   const elsewhere = binding !== null && intent.trim().length > 0 && writtenFor !== binding.itemId;
-  const canSave = candidate !== null && openedMap !== null && dirty && hasPreview && !busy;
+  const canSave = candidate !== null && openedMap !== null && dirty && hasPreview && !busy && held.length === 0;
 
   const preview: MapAppDefinition | null = binding && hasPreview
     ? { map: binding, intent: intent.trim(), ...(effectiveTitle ? { title: effectiveTitle } : {}), ...extras }
@@ -266,7 +267,8 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
     : saved === null ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
   const whyNotSave = binding && !openedMap ? "The map must load before the app can be saved."
     : binding && !intent.trim() ? "Ask the builder for a draft before saving the app."
-      : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation." : undefined;
+      : elsewhere ? "The app was written for another map: keep it for this one, or rewrite it, in the conversation."
+        : held.length > 0 ? `Choose, on its build card, what ${held.map((title) => `“${title}”`).join(", ")} ${held.length === 1 ? "compares" : "compare"}, or remove ${held.length === 1 ? "it" : "them"}.` : undefined;
   const live = !!preview && mode.previewing;
   const mapLabel = openedMap?.title ?? (mapFailed ? "Could not load" : binding ? "Loading…" : "Choose a map");
 

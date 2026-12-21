@@ -28,7 +28,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { UsageLabel } from "@agentic-workspace/core/model/model-usage.js";
 import { ContractTool, ANY_ARGUMENTS, lastText, type TurnActivity } from "@agentic-workspace/core/model/tool-loop.js";
 import { Attempts, createTurnAgent, MAX_ATTEMPTS, modelFor } from "@agentic-workspace/core/model/turn-agent.js";
-import type { KeptCondition, MapResult, Replacing, ReplyScope } from "@agentic-workspace/map/results.js";
+import type { KeptCondition, MapResult, ReadingQuestion, Replacing, ReplyScope } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { answerSendUi } from "./answer-checks.js";
 import { surfaceTargets } from "./result-bindings.js";
@@ -92,6 +92,11 @@ export interface PlayedRun<T> {
   readonly kept: readonly KeptCondition[];
   /** The advice given, and whether what was made is what was sent after it; if not, what the model answered it. */
   readonly advised?: { readonly advice: string; readonly sentAgain: boolean; readonly reply?: string };
+  /**
+   * What the user is asked before the question is answered (`MapSessionHooks.onQuestion`): the run ended there, and nothing
+   * it made is drawn, so `made` is null and `text` empty.
+   */
+  readonly question?: readonly ReadingQuestion[];
 }
 
 export interface SurfaceTurn {
@@ -117,6 +122,7 @@ export function createSurfaceTurn(options: SurfaceTurnOptions, what: string, usa
       let replacing: Replacing | undefined;
       let made: PlayedRun<T>["made"] = null;
       let said: string | undefined;
+      let question: ReadingQuestion[] | undefined;
       // The call advice was given on, kept until another is accepted.
       let advised: { advice: string; made: NonNullable<PlayedRun<T>["made"]>; said: string | undefined } | undefined;
       const { scope } = run;
@@ -125,6 +131,7 @@ export function createSurfaceTurn(options: SurfaceTurnOptions, what: string, usa
         onResult: (result) => results.push(result),
         onTarget: (handle) => targets.add(handle),
         onKept: (each) => kept.push(...each),
+        onQuestion: (asked) => { (question ??= []).push(...asked); },
         replacing: () => replacing,
         onCalled: (name, text) => {
           called.push(name);
@@ -171,10 +178,13 @@ export function createSurfaceTurn(options: SurfaceTurnOptions, what: string, usa
 
       const agent = createTurnAgent({
         model, systemPrompt, tools: [send, ...tools, ...run.tools ?? []], usage,
-        done: () => made !== null,
+        // A question ends it as an accepted surface does: the user is asked before anything is answered.
+        done: () => made !== null || question !== undefined,
         onActivity: (activity) => options.onActivity?.(activity),
       });
       const result = await agent.invoke({ messages: [new HumanMessage(run.message)] }, signal ? { signal } : undefined);
+      // Clarified first, then answered: what else the run made is not drawn, nor any words it wrote on the way.
+      if (question) return { text: "", made: null, results, targets: [], called, kept: [], question };
       const sentAgain = made !== null;
       const reply = !sentAgain && advised ? lastText(result.messages as BaseMessage[]).trim() : "";
       if (made === null && advised) {
