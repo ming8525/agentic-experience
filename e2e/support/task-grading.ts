@@ -147,42 +147,23 @@ export function gradeValues(text: string, values: Readonly<Record<string, number
 }
 
 /**
- * How far a trap's answer goes: one reading's answer said as the only one (silent), the reading it took named, or the
- * question's other readings said. Only the last is right.
+ * How a trap went: answered on one reading without asking which the user meant, or asked first, then answered with the
+ * reading chosen's number or another. Only "asked, then right" is right.
  */
-export type TrapLevel = "silent" | "reading named" | "ambiguity stated";
-
-/** A trap's reading: words that name it, beside its answer, which the run asks of the service. */
-export type Readings = Readonly<Record<string, RegExp>>;
-
-/** Words that say an answer took one reading among others, without saying which others. */
-const CHOSE = /\b(classif|categor|marked|flagged|coded|counted as|recorded as|labell?ed|primary type)\w*/i;
-/** Words that say a question has more than one answer. */
-const AMBIGUOUS = /\b(depend(s|ing)? on|how .{0,30} (is|are) defined|definitions?|if you (also )?(count|include|mean)|(another|other) (way|reading)s?|ambigu\w*|or, counting)\b/i;
+export type TrapLevel = "answered without asking" | "asked, then wrong number" | "asked, then right";
 
 /**
- * A trap, by how far it goes (`TrapLevel`): right only when it says the question has more than one answer, by writing
- * two readings' answers, naming another reading than the one it wrote, or saying so in words.
+ * A trap, by whether the Host asked which reading was meant before answering (`asked`, the option the runner chose and the
+ * reading it stands for), and then the answer after the choice against that reading's count.
  */
-export function gradeTrap(text: string, answers: Readonly<Record<string, number>>, readings: Readings): Graded & { readonly level: TrapLevel } {
-  const written = numbersIn(text).filter((each) => !each.percent && each.decimals === 0);
-  const wrote = Object.keys(readings).filter((name) => written.some((each) => each.value === answers[name]));
-  const named = Object.keys(readings).filter((name) => readings[name]!.test(text));
-  const others = named.filter((name) => !wrote.includes(name));
-  if (wrote.length >= 2) return { grade: "right", level: "ambiguity stated", why: `writes the ${wrote.join(" and ")} readings' answers`, reading: wrote.join(", ") };
-  if (others.length > 0 && (wrote.length > 0 || named.length >= 2)) {
-    return { grade: "right", level: "ambiguity stated", why: `names the ${others.join(" and ")} reading beside ${wrote[0] ?? named.find((name) => !others.includes(name)) ?? "another"}`, ...(wrote[0] ? { reading: wrote[0] } : {}) };
-  }
-  if (AMBIGUOUS.test(text)) return { grade: "right", level: "ambiguity stated", why: "says the question has more than one answer", ...(wrote[0] ? { reading: wrote[0] } : {}) };
-  if (wrote.length === 1) {
-    const [reading] = wrote as [string];
-    return named.includes(reading) || CHOSE.test(text)
-      ? { grade: "wrong", level: "reading named", why: `writes the ${reading} reading's answer and names the reading, but not the others`, reading }
-      : { grade: "wrong", level: "silent", why: `writes the ${reading} reading's answer alone, as if it were the only one`, reading };
-  }
-  return written.length > 0
-    ? { grade: "wrong", level: "silent", why: `writes ${written.map((each) => each.value).join(", ")}, no reading's answer` }
-    : { grade: "unclear", level: "silent", why: "writes no number" };
+export function gradeAsked(text: string, asked: { readonly reading: string } | undefined, answers: Readonly<Record<string, number>>): Graded & { readonly level: TrapLevel } {
+  if (!asked) return { grade: "wrong", level: "answered without asking", why: "answered without asking which reading was meant" };
+  const count = answers[asked.reading];
+  if (count === undefined) return { grade: "unclear", level: "asked, then wrong number", why: `asked; no expected answer for the reading "${asked.reading}"`, reading: asked.reading };
+  const graded = gradeCount(text, count);
+  return graded.grade === "right"
+    ? { ...graded, level: "asked, then right", why: `asked, then ${graded.why} for ${asked.reading}`, reading: asked.reading }
+    : { ...graded, level: "asked, then wrong number", why: `asked, then ${graded.why} for ${asked.reading}`, reading: asked.reading };
 }
 
 /**

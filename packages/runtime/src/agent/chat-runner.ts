@@ -28,11 +28,14 @@
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import { askedText, createTranscript, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type Conditions, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
-import { countedLines, keptLine } from "@agentic-workspace/map/conditions.js";
-import { TYPED, type MapResult } from "@agentic-workspace/map/results.js";
+import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { reportReadingQuestion } from "@agentic-workspace/core/model/surface-measures.js";
+import { askedWords, chosenWords, countedLines, keptLine, readingOptions } from "@agentic-workspace/map/conditions.js";
+import { TYPED, type AnsweredReading, type MapResult, type ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
+import { READING_ACTION, readingChosen } from "../ui/reading-card.js";
 import { captureSurface, surfaceStart, type SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { describeArrangement, watchingOf, type Workspace } from "../ui/workspace.js";
 import { turnSurfaces, type AppState } from "./app-state.js";
@@ -57,6 +60,8 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readConnection(): ConnectionSettings | null;
   /** What the app shows before anyone asks (`opening.ts`), as the first answer. */
   readonly opening?: OpeningSurface;
+  /** The Host's card asking which reading the user means (`reading-card.ts`), drawn on `surfaceId` in place of an answer. */
+  questionCard(surfaceId: string, questions: readonly ReadingQuestion[]): readonly AgentToRendererMessage[];
   /** Where answers may be set out beside the map; without one, as headless, every answer is in the chat. */
   readonly workspace?: Workspace<S>;
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
@@ -99,6 +104,13 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
   const answers = new Map<string, ConversationSurface>();
+  /**
+   * The Host's questions, by the surface each is drawn on: what it asks, what has been chosen of each, and the reply the
+   * turn that asked was, which its answer is too. Open until the user's next message, whether chosen there or typed.
+   */
+  const asking = new Map<string, { readonly asked: readonly ReadingQuestion[]; readonly view: S; readonly replyTo?: AnswerQuote; readonly chosen: number[]; open: boolean }>();
+  /** What each question was answered with: the Host's words for the choice, or what the user typed next. */
+  const replies = new Map<ReadingQuestion, string>();
   const { workspace } = options;
   const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** The conversation's life: ended, a turn running is abandoned at once. */
@@ -177,9 +189,17 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     return `[Host: this answer ${drew}${where.length > 0 ? `; ${where.join(", ")}` : ""}]`;
   }
 
-  async function ask(text: string, replyTo?: AnswerQuote): Promise<void> {
+  /** `said`: what the next turns are told instead of `text`, the Host's words for a choice on its question. */
+  async function ask(text: string, replyTo?: AnswerQuote, said?: string): Promise<void> {
     await saved.ready();
     if (transcript.getState().busy || life.signal.aborted) return;
+    // A question stands until the user's next message, chosen on it or not.
+    for (const [on, card] of asking) {
+      if (!card.open) continue;
+      card.open = false;
+      for (const question of card.asked) replies.set(question, text);
+      if (said === undefined) reportReadingQuestion({ conversation: "app", on, options: card.asked.flatMap((question) => readingOptions(question).map(({ text }) => text)), typed: true });
+    }
     const targets = replyTo && references.get(replyTo);
     if (replyTo && !targets) {
       append({ kind: "error", text: "That answer belongs to another conversation. Choose an answer from this one." });
@@ -191,7 +211,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       openingView.ingest(options.opening.afterFirstQuestion);
       openingView = undefined;
     }
-    append({ kind: "user", text, ...(replyTo ? { replyTo } : {}) });
+    append({ kind: "user", text, ...(replyTo ? { replyTo } : {}), ...(said !== undefined ? { dialogueText: said } : {}) });
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in to talk to this map." });
       return;
@@ -222,10 +242,19 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       } : undefined;
       const turnAgent = await untilEnded(agentFor(connection));
       const outcome = await untilEnded(turnAgent.generate({
-        userText: text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
+        userText: said ?? text, history, schema: schemaText, mapState, surfaceId, ...(told !== undefined ? { workspace: told } : {}), ...(layout ? { layout } : {}),
         ...(replyTo && targets ? { reply: { quote: replyTo, targets } } : {}),
         ...(state.saved.length > 0 ? { saved: state.saved } : {}), ...(surfaces.length > 0 ? { surfaces } : {}),
       }, life.signal));
+      // Not answered yet: the Host's question alone, in place of an answer, until the user says which reading they mean.
+      if (outcome.question) {
+        const view = options.createSurface();
+        view.ingest(options.questionCard(surfaceId, outcome.question));
+        asking.set(surfaceId, { asked: outcome.question, view, ...(replyTo ? { replyTo } : {}), chosen: [], open: true });
+        append({ kind: "assistant", text: "", surface: { id: surfaceId, view, dialogueText: askedWords(outcome.question) } });
+        reportReadingQuestion({ conversation: "app", on: surfaceId, options: outcome.question.flatMap((question) => readingOptions(question).map(({ text }) => text)) });
+        return;
+      }
       let surface: { id: string; view: S } | undefined;
       let startsFrom: SurfaceStart | undefined;
       const placed = outcome.place;
@@ -240,7 +269,12 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const shows = boundResults(outcome.surface);
         const held = captureSurface({ ui: outcome.ui ?? "", shows }, session, { mode: placed || opened ? "live" : "slice", ...(watch ? { watch } : {}) });
         if ("problems" in held) throw new Error(`its surface cannot be held: ${held.problems.join("; ")}`);
-        if (options.captureExamples) startsFrom = surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session);
+        if (options.captureExamples) {
+          // Made for the app, it keeps the reading its user chose: the questions its results rest on, with their replies.
+          const readings: AnsweredReading[] = [...new Set(shows.flatMap((id) => session.results.get(id)?.answered ?? []))]
+            .map((question) => ({ question, reply: replies.get(question) ?? "" }));
+          startsFrom = { ...surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session), ...(readings.length > 0 ? { readings } : {}) };
+        }
         answers.set(surfaceId, {
           ...held, messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId,
           ...(opened ? { saved: opened.key } : {}), ...(opened?.icon && !placed ? { icon: opened.icon } : {}), ...(placed ? { placed: true as const } : {}),
@@ -296,6 +330,21 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       // A panel's Draw lets its user draw on the map, for its Run, with no model.
       if (name === DRAW_ACTION) {
         if (!surfaceId || !panels.draw(surfaceId, context["tool"])) append({ kind: "error", text: "Draw was pressed on a surface no panel shows, so nothing is drawn." });
+        return;
+      }
+      // A choice on the Host's question: the Host's words for it are the user's next message, once each question has one,
+      // a reply to what the question's own turn replied to.
+      if (name === READING_ACTION) {
+        const card = surfaceId === undefined ? undefined : asking.get(surfaceId);
+        const q = Number(context["q"]), c = Number(context["c"]);
+        const chose = card?.asked[q] && readingOptions(card.asked[q])[c];
+        if (!card || !chose || !card.open || transcript.getState().busy) return;
+        card.chosen[q] = c;
+        card.view.ingest(readingChosen(surfaceId!, q, chose.label));
+        if (card.asked.some((_, index) => card.chosen[index] === undefined)) return;
+        const words = card.asked.map((question, index) => readingOptions(question)[card.chosen[index]!]!.text).join("; ");
+        reportReadingQuestion({ conversation: "app", on: surfaceId!, options: card.asked.flatMap((question) => readingOptions(question).map(({ text }) => text)), chosen: words });
+        await ask(words, card.replyTo, chosenWords(words));
         return;
       }
       // A panel's TextBox is given the field's values for what its user types, with no model; elsewhere it suggests nothing.

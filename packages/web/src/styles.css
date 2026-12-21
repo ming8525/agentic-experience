@@ -518,7 +518,6 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-note { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 /* Host-drawn under an answer or a panel's surface: what its queries counted, and what it kept (`ui/conditions.ts`). */
 .answer-conditions { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-/* A panel's, folded to one line, with what was not counted under it, and the button that opens it beside. */
 /* A conversation before the app changed: read, not used (`inert`). */
 .chat-earlier { color: var(--muted); font-size: 11px; }
 .chat-earlier > details > summary { cursor: pointer; list-style-position: inside; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

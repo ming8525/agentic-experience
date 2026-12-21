@@ -49,7 +49,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   fields mean; such a layer is described (`describeLayer`) before a query or filter uses it, the
   builder sees the map the same way, and tells its author which layers and how to help. Answers are A2UI with layout and
   the map's buttons, plus the app's catalogs: `chart` (Vega-Lite) and `format` (dates, money,
-  plurals).
+  plurals). A question whose value the field holds in other values too ("THEFT" beside "MOTOR VEHICLE THEFT"), in its
+  scope, is not answered on one: the Host asks which the user means, a button per reading, and answers once they choose.
+  In the builder such a surface waits on its build card row for its author's choice, and Save with it.
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
   or ask a follow-up. A completed answer can be copied, or quoted into the next message so
   "locate them" refers to its features.
@@ -136,7 +138,12 @@ not graded. Each answer is graded in code, right, wrong or unclear, a narrowing 
 (development's `window.mapState`), its words and drawn values kept for a person to check the unclear ones and a sample;
 a trap set of ambiguous questions is scored apart, and so is "core-2", harder questions (a follow-up asked after an
 earlier question in the same conversation, only the follow-up graded; a question across two layers; a rate), so the core
-set stays comparable. A date stored at midnight UTC is a calendar date, checked as a run
+set stays comparable. A turn that ends in the Host's question which reading is meant is answered by the run, with the
+task's choice for that repeat (thefts: "THEFT" alone, then all of its readings) or else what the model compared, and the
+answer after it is graded; a trap is right only when it asked, then wrote the chosen reading's number. A core task that
+asks is a false positive, counted per route with what its question's turn cost ("core asked"). The high-schools trap,
+whose readings are in other fields, is parked: asked and recorded, out of the trap score. A build answers a surface held
+on its row with what it compares. A date stored at midnight UTC is a calendar date, checked as a run
 starts: an answer that reads it in another time zone is wrong, tagged "shifted". A turn or a build the service failed
 during (a 5xx, a request with no answer), unless right anyway, is "service failed": left out of the score and tried once
 more as the run ends, and the record and the tally say how many were. It records the model each response named, each model request's tools (by name) and time, the numbers the chat states
@@ -145,7 +152,10 @@ that are in no result of the session nor in the question, and what the checks re
 maybe on one route, `cities@chat`) narrow it, and `EVAL_HOLD=1` ends paused in the browser holding the saved apps, for
 the route with no typing, which a person drives, with a sheet in the record to fill in (`noTyping`): per
 app, what it first seemed to be for and whether its opening helped; per task, the result, the surface and clicks, the
-value read beside the expected one, whether the chat was needed and what would have been typed, and what confused. `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds the three apps and holds. Each app built is also written beside the
+value read beside the expected one, whether the chat was needed and what would have been typed, and what confused. Before
+it holds, the crime app is asked one theft question in Chinese and the answer's language recorded (`language`); each
+question the Host asks while the person drives is recorded with the option chosen, or graded unclear where they typed
+(`noTypingQuestions`). `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1` only builds the three apps and holds. Each app built is also written beside the
 record as a file (`<record>-<map>.app.json`), which **Import app…** on the Apps page saves as a new app in any browser.
 
 ## Model connection
@@ -368,10 +378,6 @@ Traps after the text changes (12-16, gpt-6-sol in all 4 turns, `develop` at `130
   which the other readings do not cover, as on the bare map on 12-15.
 - Each turn was three requests: `getFieldValues`, `queryFeatures`, the answer. Medians per turn: 43,461 tokens in
   (41,753 cached) and 152 out, 6.0 s in the model and 1.4 s outside it.
-
-Traps are not pursued further: thefts stays the regression check and must stay right; high schools is a known limit,
-its readings being in other fields, and flagging other fields was too noisy across ordinary questions (Part 2's (b)).
-A count answers with the likely reading and names the others, as thefts does; no rule asks before answering.
 
 What the apps let their users do (12-17, #183 at `feb0b53`, held run `tasks-2026-12-17T04-31-20-303Z-feb0b53`,
 `EVAL_ROUTES=app EVAL_REPEATS=0 EVAL_HOLD=1`; the model is not in the record). Each app's file read by `coverageOf`, against

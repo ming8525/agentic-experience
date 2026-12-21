@@ -42,7 +42,7 @@ import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/exp
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
-import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
+import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type AnsweredReading, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
 import { handleWords } from "@agentic-workspace/map/conditions.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
@@ -429,9 +429,13 @@ export function panelProblems(
  * renumbered as a saved surface's; or, where they hold what only its conversation had, why, and what each query asked,
  * in its own words. What is true only today (a fixed date, a number in its words) is left for the persistence gate.
  */
-export type SurfaceStart =
+export type SurfaceStart = (
   | Pick<Surface, "data" | "ui">
-  | { readonly asked: readonly string[]; readonly problems: readonly string[] };
+  | { readonly asked: readonly string[]; readonly problems: readonly string[] }
+) & {
+  /** What its conversation asked its user before it was answered, and the reply: its choice of reading stands. */
+  readonly readings?: readonly AnsweredReading[];
+};
 
 export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession): SurfaceStart {
   const { asked, problems } = askedBehind(drawn.shows, session);

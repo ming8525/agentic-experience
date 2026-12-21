@@ -99,11 +99,26 @@ export interface Counted {
   readonly filter?: string;
   /** Its place: near or inside what, or on what selection. */
   readonly place?: string;
-  /**
-   * Other values of a field it compared that hold one compared as a whole word, each with how many the same question
-   * would have counted with it, where that could be asked: "Primary Type is “MOTOR VEHICLE THEFT” (1,316)".
-   */
-  readonly notCounted?: readonly string[];
+}
+
+/**
+ * What the Host asks a user before a model's query or filter is answered: which values of a field they mean by those it
+ * compared, where the field's other values hold one as a whole word and some of them are in its scope (`neighboursOf`).
+ * The answer goes back to the model as the user's next message.
+ */
+export interface ReadingQuestion {
+  readonly layer: { readonly id: string; readonly title: string };
+  readonly field: { readonly name: string; readonly label: string };
+  /** The values it compared, as written. */
+  readonly compared: readonly string[];
+  /** The field's other values that hold one of them, the most in its scope first; never how many. */
+  readonly readings: readonly string[];
+}
+
+/** A question the Host asked, with the reply it had: the Host's words for the option chosen, or what was typed. */
+export interface AnsweredReading {
+  readonly question: ReadingQuestion;
+  readonly reply: string;
 }
 
 /**
@@ -170,6 +185,16 @@ export interface MapResult {
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
   readonly unheld?: readonly string[];
+  /**
+   * The questions its conversation asked the user that its comparisons rest on: asked once, a comparison asks no one again
+   * (`neighboursOf`).
+   */
+  readonly answered?: readonly ReadingQuestion[];
+  /**
+   * On a still session, which asks no one: what its comparisons would have its user asked. The builder asks its author
+   * before the surface is written.
+   */
+  readonly unasked?: readonly ReadingQuestion[];
   /** Column names, in order. A feature row also has `objectId`. */
   readonly columns: readonly string[];
   readonly rows: readonly Row[];

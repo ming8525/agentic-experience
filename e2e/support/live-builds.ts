@@ -234,6 +234,11 @@ export interface BuildRequest {
   readonly ask: string | { readonly idea: true };
   /** One change asked of the first plan before it is built: a view dropped when it has three or more, else one added. */
   readonly changePlan?: boolean;
+  /**
+   * What a surface held on its build card row is answered with: what it compares (`first`, the default, written as made)
+   * or all of its readings (`all`, made again).
+   */
+  readonly reading?: "first" | "all";
 }
 
 /** Sent once when a turn neither plans nor writes an app: the same for every case, so runs stay comparable. */
@@ -247,7 +252,8 @@ export const GRID = ".workspace-frame .workspace-panel[data-panel]:not(.map-cont
  * One build, from a fresh builder to its surfaces set out: the map opened, the request sent (or the first idea taken), a
  * question card answered with its recommended choices, the plan changed once if asked, then built, and a turn that writes
  * no app given one fixed follow-up, so every build ends written or says it did not; a question asked once the app is
- * written is answered too, within the same rounds. `progress.step` says where it is; `turns`, how long each took.
+ * written is answered too, within the same rounds, and so is each surface held on its row until a reading is chosen
+ * (`BuildRequest.reading`). `progress.step` says where it is; `turns`, how long each took.
  */
 export async function buildApp(page: Page, request: BuildRequest, progress: { step: string }) {
   progress.step = "open the builder";
@@ -300,13 +306,28 @@ export async function buildApp(page: Page, request: BuildRequest, progress: { st
   const questionCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Other…" }) });
   const unanswered = async () => await questionCards.count() > 0
     && await questionCards.last().getByRole("button", { name: /\(recommended\)$/ }).first().isEnabled();
-  const asked = { cards: 0, questions: 0, texts: [] as string[] };
+  const asked = { cards: 0, questions: 0, texts: [] as string[], held: [] as { readonly asked: string; readonly chose: string }[] };
+  // A surface held on its build card until its author chooses a reading: its options, the one the request reads by first.
+  const heldCards = builder.locator(".chat-assistant [data-surface]").filter({ hasText: "is held out of the app until you choose:" });
+  const heldOption = () => heldCards.getByRole("button", { name: request.reading === "all" ? /^All of these$/ : / only$/ }).first();
+  const heldOpen = async () => await heldOption().count() > 0 && await heldOption().isEnabled();
   // The latest plan card, by its Build this button: the first is built, or changed once, then built.
   const planCards = builder.locator(".chat-assistant [data-surface]").filter({ has: page.getByRole("button", { name: "Build this" }) });
   let followedUp = false;
   let changed: string | undefined;
   let plannedSurfaces: number | undefined;
-  for (let round = 0; round < 6 && (!(await written()) || await unanswered()); round += 1) {
+  for (let round = 0; round < 8 && (!(await written()) || await unanswered() || await heldOpen()); round += 1) {
+    if (await heldOpen()) {
+      const option = heldOption();
+      const chose = await option.innerText();
+      const lines = (await heldCards.first().innerText()).split("\n");
+      asked.held.push({ asked: lines.find((line) => line.includes("do you mean by")) ?? "", chose });
+      progress.step = `a held surface answered: ${chose}`;
+      // What it compares writes it with no model; all of its readings make it again, a turn.
+      if (request.reading === "all") await turn(() => option.click());
+      else await option.click();
+      continue;
+    }
     const questions = questionCards.last();
     const recommended = questions.getByRole("button", { name: /\(recommended\)$/ });
     if (await unanswered()) {

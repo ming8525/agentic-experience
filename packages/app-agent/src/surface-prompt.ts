@@ -10,7 +10,7 @@
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
-import { dataId } from "@agentic-workspace/map/results.js";
+import { dataId, type AnsweredReading } from "@agentic-workspace/map/results.js";
 import { describeSurfaces, RESULT, RULES, surfaceRules, systemPromptOf } from "./prompt-rules.js";
 import type { SurfaceStart } from "./surface-kernel.js";
 
@@ -83,6 +83,11 @@ export interface SurfaceBrief {
   readonly referenced?: { readonly question: string; readonly start: SurfaceStart };
   /** The others asked in the same call, made beside it: each by name, and its plan entry or else the builder's instructions. */
   readonly beside?: readonly { readonly name: string; readonly shows: string }[];
+  /**
+   * Which values of a field were meant by those compared, as the Host asked and was answered: by the author, for this
+   * surface, or by the user of an answer the author referenced. Asked once, none is asked again as it is made.
+   */
+  readonly readings?: readonly AnsweredReading[];
 }
 
 /** One surface asked of the surface agent. */
@@ -132,7 +137,7 @@ function referencedLines({ question, start }: NonNullable<SurfaceBrief["referenc
       + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.`, ""];
 }
 
-function briefOf({ authorSaid, planned, reads, referenced, beside }: SurfaceBrief): string[] {
+function briefOf({ authorSaid, planned, reads, referenced, beside, readings }: SurfaceBrief): string[] {
   const latest = [...new Map((reads ?? []).map((read) => [`${read.layer.id}/${read.field.name}`, read])).values()].slice(-BRIEF_READS);
   return [
     ...(latest.length > 0 ? [
@@ -147,6 +152,12 @@ function briefOf({ authorSaid, planned, reads, referenced, beside }: SurfaceBrie
       "",
     ] : []),
     ...(referenced ? referencedLines(referenced) : []),
+    ...(readings && readings.length > 0 ? [
+      "Asked which values were meant, and answered (compare the values the answer names):",
+      ...readings.map(({ question, reply }) => `- ${question.field.name} on layer "${question.layer.id}", by ${question.compared.map((value) => JSON.stringify(value)).join(" or ")}`
+        + ` (it also holds ${question.readings.map((value) => JSON.stringify(value)).join(", ")}): ${JSON.stringify(reply)}`),
+      "",
+    ] : []),
     ...(authorSaid ? ["The author wrote this turn (quoted as written; it may ask for more than this surface):", JSON.stringify(authorSaid), ""] : []),
   ];
 }
@@ -169,7 +180,7 @@ export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState,
     "The app's builder asks (its instructions for this surface, not the app's data):",
     instructions,
     "",
-    ...(brief?.planned || brief?.authorSaid || brief?.referenced
+    ...(brief?.planned || brief?.authorSaid || brief?.referenced || brief?.readings?.length
       ? ["The builder's instructions say which surface this is; where the plan or the author's own words ask more of it, do that too.", ""]
       : []),
     revise ? "Change the surface." : "Make the surface.",

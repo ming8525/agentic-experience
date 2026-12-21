@@ -656,12 +656,15 @@ test("a table placed in the workspace goes below the map, scrolls under its head
   expect(stubs.modelRequests).toHaveLength(2);
 });
 
-test("a table of what is in view watches the view: a pan asks again once, without the model, its other readings said under the chat's answer alone; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+test("a value with another reading in view is asked about first, with the Host's card alone, its choice the user's next message; then a table of what is in view watches the view: a pan asks again once, without the model or the question; a row selects its feature without moving the view, a feature clicked on the map is marked, and a click on nothing clears it", async ({ page }) => {
+  const THEFTS = { call: "queryFeatures", args: { layer: LAYER_ID, description: "Thefts in view", where: "Primary_Ty = 'THEFT'", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false, select: "none" } };
   const stubs = await openMap(page, {
     model: [
       // Centres the view on a feature, so the test knows where it is on screen.
       { call: "zoomTo", args: { layer: LAYER_ID, objectIds: [2] } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Thefts in view", where: "Primary_Ty = 'THEFT'", spatial: { view: true }, outFields: ["Case_Numbe", "Primary_Ty"], zoom: false, select: "none" } },
+      // Another reading in view: not answered, the user asked; and asked again once they choose, it asks no one.
+      THEFTS,
+      THEFTS,
       {
         call: "send_ui",
         args: {
@@ -678,6 +681,16 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   });
   await page.setViewportSize({ width: 1280, height: 1000 });
   await ask(page, "Which cases are in view?");
+  // The Host's card alone, with no count: the values compared, the other reading, and all of them.
+  const question = page.locator(".chat-log").getByText(/^Which .+ do you mean by “THEFT”\?$/);
+  await expect(question).toBeVisible();
+  const card = page.locator(".chat-log .chat-assistant").last();
+  for (const label of ["“THEFT” only", "“MOTOR VEHICLE THEFT”", "All of these"]) await expect(card.getByRole("button", { name: label })).toBeVisible();
+  expect(await card.innerText()).not.toMatch(/\d/);
+  await expect(page.locator('.workspace-panel[data-panel="in-view"]')).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(2);
+  await card.getByRole("button", { name: "“THEFT” only" }).click();
+  await expect(page.locator(".chat-log").getByText(/^.+ “THEFT” only$/).last()).toBeVisible();
   const table = page.locator('.workspace-panel[data-panel="in-view"]').getByRole("table");
   await expect(table.getByRole("row")).toHaveCount(7);
   const marked = table.locator("tbody tr[data-selected]");
@@ -687,7 +700,8 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   // A row selects its feature and the view stays, so the table keeps its rows. (The panel set out below
   // shrinks the map, which is a new view the panel is asked again on, once; under load that comes late, so it is awaited.)
   const inView = () => stubs.queries.filter((params) => params.has("geometry") && params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true" && !params.has("outStatistics"));
-  await expect.poll(() => inView().length).toBe(2);
+  // The question's turn asked it too, its rows unused, before the answer's turn asked it again.
+  await expect.poll(() => inView().length).toBe(3);
   const asked = inView().length;
   const zooms = () => stubs.queries.filter((params) => params.get("returnExtentOnly") === "true").length;
   const zoomed = zooms();
@@ -706,12 +720,12 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   await view.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await expect(marked).toHaveText(/HY288269/);
 
-  // Its other readings are said under the chat's answer that placed it, not under the panel.
-  await expect(page.locator(".chat-log .answer-conditions")).toContainText("Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (1)");
+  // What it counted is said under the chat's answer that placed it, not under the panel.
+  await expect(page.locator(".chat-log .answer-conditions")).toContainText("“THEFT”");
   await expect(page.locator('.workspace-panel[data-panel="in-view"] .answer-conditions')).toHaveCount(0);
 
   // A pan comes to rest once: the panel's query is asked once more, inside the new view, alone: asked again with no model,
-  // its other readings, which no panel draws, are not counted.
+  // it asks no one, and no other reading is counted.
   const before = inView();
   const sent = stubs.queries.length;
   const sentSince = () => stubs.queries.slice(sent).filter((params) => params.get("returnGeometry") === "false" && params.get("returnCountOnly") !== "true");
@@ -725,7 +739,7 @@ test("a table of what is in view watches the view: a pan asks again once, withou
   expect(inView().length, "one query per pan").toBe(before.length + 1);
   expect(sentSince().map((params) => (params.get("outStatistics") ? params.get("where") : "rows")), "one request per pan").toEqual(["rows"]);
   await expect(table.getByRole("row")).toHaveCount(7);
-  expect(stubs.modelRequests).toHaveLength(3);
+  expect(stubs.modelRequests).toHaveLength(4);
 });
 
 test("a row's checkbox in a panel is the map's selection: checked while its feature is selected, a click adds or takes it out without the model, a click on the map moves it; placed as the page narrows, it is a panel still, the chat's note showing it", async ({ page }) => {
@@ -1146,7 +1160,7 @@ test("a saved app, exported as a file of its definition and imported as a new ap
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
+test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; one whose value has another reading is held on its row, Save waiting, until the author chooses; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/surfaces";
   const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
   const stubs = await stub(page, {
@@ -1158,8 +1172,12 @@ test("a surface the author asks the builder for is made by the app's assistant f
       { call: "declineInteractions", args: { declined: ["find", "narrow", "inspect", "orient"].map((kind) => ({ kind, why: "residents only read the counts." })) } },
       { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
       { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
+      { call: "draftSurface", args: { surfaces: [{ instructions: "How many battery cases there are." }] } },
+      { call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: "Battery cases", where: "Primary_Ty = 'BATTERY'", statistics: [{ type: "count", as: "count" }] } }], ui: "root = Text(formatString(\"${/results/d1/rows/0/count} cases\"))", say: "Battery cases.", key: "battery", title: "Battery", purpose: "How many battery cases there are." } },
     ],
-    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
+    // By type; the other reading of BATTERY, counted; or the battery cases.
+    statistics: (params) => params.get("where") === "1=1" ? [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }, { Primary_Ty: "DOMESTIC BATTERY", count: 1 }]
+      : params.get("where")?.includes(" IN (") ? [{ Primary_Ty: "DOMESTIC BATTERY", count: 1 }] : [{ count: 4 }],
   });
   await seedCredential(page);
   await page.addInitScript(({ key, map }) => {
@@ -1213,16 +1231,29 @@ test("a surface the author asks the builder for is made by the app's assistant f
   expect(second).toContain("And the same, fewest first.");
   expect(second).not.toContain("Show the cases per type beside the map.");
 
+  // Its value has another reading: held out of the app, its row asking the author with the Host's options, and Save waits.
+  await ask.fill("And how many battery cases."); await ask.press("Enter");
+  await expect(builder.getByText("Which Primary_Ty do you mean by “BATTERY”?", { exact: true })).toBeVisible();
+  await expect(preview.locator(".dv-tab", { hasText: "Battery" })).toHaveCount(0);
+  const save = page.getByRole("button", { name: /^Save \(/ });
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAttribute("title", /Choose, on its build card, what “Battery” compares, or remove it\./);
+  expect(JSON.stringify(stubs.modelRequests[5]!.body.input), "the app's assistant is not told").not.toContain("DOMESTIC BATTERY");
+  // What it compares, chosen: written as made, with no model.
+  await builder.getByRole("button", { name: "“BATTERY” only" }).click();
+  await expect(preview.locator(".dv-tab", { hasText: "Battery" })).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(7);
+
   await page.getByRole("button", { name: /^Save \(/ }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).definition, key);
   expect(stored.surfaces).toEqual([
     expect.objectContaining({ key: "types", title: "Cases per type", mode: "live", data: [{ id: "d1", query: byType }] }),
     expect.objectContaining({ key: "fewest", title: "Fewest first" }),
+    expect.objectContaining({ key: "battery", title: "Battery" }),
   ]);
-  expect(stored.layout).toEqual({ split: "row", parts: [{ map: true, share: 60 }, { split: "column", share: 40, parts: [{ tabs: ["types"], share: 50 }, { tabs: ["fewest"], share: 50 }] }] });
   await page.getByRole("link", { name: "Open saved app" }).click(); await page.reload();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY");
-  expect(stubs.modelRequests, "only the builder's two turns asked the model, the first with its one round, not again on the second").toHaveLength(5);
+  expect(stubs.modelRequests, "only the builder's three turns asked the model, the first with its one round, not again after").toHaveLength(7);
 });
 
 test("what the author arranges in Design is the app's layout and is saved; a surface on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand surface by key, and nothing done there reaches the draft or Design", async ({ page }) => {

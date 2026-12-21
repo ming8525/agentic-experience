@@ -5,7 +5,7 @@
  */
 
 import type { FieldInfo, LayerInfo } from "./port.js";
-import { parseHandle, resultOf, type KeptCondition, type MapResult } from "./results.js";
+import { parseHandle, resultOf, type KeptCondition, type MapResult, type ReadingQuestion } from "./results.js";
 
 type Token =
   | { readonly kind: "word" | "number" | "op"; readonly text: string }
@@ -250,12 +250,6 @@ export function whereWords(where: string | undefined, layer: LayerInfo): string 
   return words(node, false);
 }
 
-/** Other values of `field`, as the block says what was not counted: `Primary Type is “MOTOR VEHICLE THEFT” (1,316)`. */
-export function notCountedWords(field: FieldInfo, values: readonly { readonly value: string; readonly count?: number }[]): string {
-  const said = values.map(({ value, count }) => `${valueWords(field, { string: value })}${count !== undefined ? ` (${NUMBER.format(count)})` : ""}`);
-  return `${fieldLabel(field)} ${said.length === 1 ? "is" : "is one of"} ${said.join(", ")}`;
-}
-
 /** Results a block names one by one; past it, how many more. */
 export const COUNTED_LINES = 4;
 
@@ -271,22 +265,20 @@ export function countedLine(result: MapResult, layer: LayerInfo): string {
 }
 
 /**
- * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more; under each, what it
- * did not count that a question might have meant (`Counted.notCounted`). Under a chat answer: a result that counted every
- * feature is how a user sees a question's condition unasked.
+ * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more. Under a chat answer: a
+ * result that counted every feature is how a user sees a question's condition unasked.
  */
 export function countedLines(results: readonly MapResult[], layers: readonly LayerInfo[]): string[] {
   const seen = new Set<string>();
   const groups = results.flatMap((result) => {
     const layer = layers.find((each) => each.id === result.layerId);
     if (!layer || !result.counted) return [];
-    const lines = [countedLine(result, layer), ...(result.counted.notCounted ?? []).map((words) => `Not counted: ${words}`)];
-    const key = lines.join("\n");
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [lines];
+    const line = countedLine(result, layer);
+    if (seen.has(line)) return [];
+    seen.add(line);
+    return [line];
   });
-  return groups.length <= COUNTED_LINES ? groups.flat() : [...groups.slice(0, COUNTED_LINES - 1).flat(), `and ${groups.length - COUNTED_LINES + 1} more`];
+  return groups.length <= COUNTED_LINES ? groups : [...groups.slice(0, COUNTED_LINES - 1), `and ${groups.length - COUNTED_LINES + 1} more`];
 }
 
 /**
@@ -312,4 +304,47 @@ export function keptLine(entry: KeptCondition, results: { get(id: string): MapRe
   if (entry.where && layer) return `${from}: “${layer.title}” where ${(whereWords(entry.where, layer) ?? entry.where).replace(/^where /, "")}`;
   // Not a result's: a place found then, by the geocoder's name for it.
   return `${from}: ${handleWords(entry.from, results, layers) ?? entry.description}`;
+}
+
+/** One answer to a question the Host asks (`ReadingQuestion`): its label on the card, and the words it sends as the user's. */
+export interface ReadingOption {
+  readonly label: string;
+  readonly text: string;
+}
+
+const quotedValues = (values: readonly string[], joiner: "or" | "and") =>
+  new Intl.ListFormat("en", { type: joiner === "or" ? "disjunction" : "conjunction" }).format(values.map((value) => `“${value}”`));
+
+/** What the Host asks: `Which Primary Type do you mean by “THEFT”?` */
+export function questionWords({ field, compared }: ReadingQuestion): string {
+  return `Which ${field.label} do you mean by ${quotedValues(compared, "or")}?`;
+}
+
+/** The answers the Host offers, in order: the values compared alone, each other reading, then all of them. Never a count. */
+export function readingOptions({ field, compared, readings }: ReadingQuestion): ReadingOption[] {
+  const only = `${quotedValues(compared, "or")} only`;
+  return [
+    { label: only, text: `${field.label} ${only}` },
+    ...readings.map((value) => ({ label: `“${value}”`, text: `${field.label} “${value}”` })),
+    { label: "All of these", text: `${field.label} ${quotedValues([...compared, ...readings], "and")}: all of these` },
+  ];
+}
+
+/** What the next turns are told was asked, in the Host's words: the turn's answer, which counted nothing. */
+export function askedWords(questions: readonly ReadingQuestion[]): string {
+  const each = questions.map((question) => {
+    const { field, compared } = question;
+    const named = field.label === field.name ? field.name : `${field.label} (${field.name})`;
+    const labels = readingOptions(question).map(({ label }) => label);
+    return `which values of ${named} they mean by ${quotedValues(compared, "or")}: ${labels.slice(0, -1).join(", ")}, or all of these`;
+  });
+  return `[Host: before answering, the user was asked ${each.join("; and ")}. Nothing was counted.]`;
+}
+
+/**
+ * What the next turn is told of a choice on the Host's question: the Host's words, in English whatever the user writes in,
+ * so the answer keeps to the user's language.
+ */
+export function chosenWords(chosen: string): string {
+  return `[Host: the user chose, on the Host's question: ${chosen}. These are the Host's words for that choice, not the user's: answer in the language the user asked in.]`;
 }

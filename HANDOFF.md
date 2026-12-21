@@ -136,17 +136,9 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      with no model time recorded to say why (kept from #174 on), so the gate changed as above; a breakdown's grouping
      added after (#174). Part 2 is judged against a short baseline on `develop` after #174: cities, bare map, one
      repeat, with model time.
-   - Tool replies name neighbouring readings: a compared string value's other values sharing a term, counted in the
-     answer's own scope by one grouped query (no counts if it fails), and other fields tying the best search score
-     for the query's description; the Host draws them as "Not counted". False positives on the core set are counted
-     and sampled; if the field part alone is noisy it is left out and reported. Traps still silent are reported, with
-     no prompt rule added. Run 12-15 (`README.md`): thefts stated in the answer's words 4 of 4, high schools 0 of 4 (a
-     reading named); core 60 of 60; tokens and time outside the model level with the short baseline. Other fields under
-     a query were noise in most of 10 core turns and are taken out (#176); a field search's tie stays. Then (#176) a value is
-     named only when it holds the compared one ("Level 1" beside "Level 1+" was another category), the field's values
-     are read once a page, and the scoped count is sent alongside the main query; a traps-only run (`README.md`) kept
-     thefts stated 4 of 4 and the gates level. The
-     high-schools trap is a known limit (`open-issues.zh.md`, named conditions above).
+   - A compared string value's other values holding it as a whole word, counted in the answer's own scope (#176). Since
+     12-20 the Host asks the user which they mean before answering, and a builder's surface is held until its author
+     chooses (`AGENTS.md`); runs in `README.md`. Other fields for a concept are not asked about (Parked).
 5. From the no-typing results: harder core tasks per map (a follow-up, a question across layers, a rate); the Host
    trying each surface's inputs at build time, as a record (no more builder rounds until it finds failures; a sample
    selection and Draw point only in the Host's trial session, never in the brief, the draft or what is saved); tasks
@@ -162,7 +154,11 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 - Docks and launchers arranged by hand in Design.
 - A phone layout: map and panels stacked rather than squeezed side by side.
 - In a map about 400 px wide, a top-right launcher's 360 px panel runs past the map's left edge over its zoom (12-16).
-- Readings in other fields (the high-schools trap): parked; field flags were noisy on ordinary questions, 12-15.
+- Readings in other fields (the high-schools trap): parked; field flags were noisy on ordinary questions, 12-15. The trap
+  is asked and recorded but left out of the trap score (12-20).
+- Readings the Host does not ask about (12-20): a `LIKE` comparison; a model-written `setLayerFilter {layer, where}`
+  button, a click that asks no one; a comparison under an OR, or whose scoped count fails. A breakdown by the field
+  itself asks no one, as its rows show every reading.
 - Apps as Portal items (deferred again 12-14): the author gives the constraints, or approves some proposed; a design
   first, and no code before the eval's baseline.
 - Streaming. Requests are sent with `stream: false`, so the idle timeout bounds the whole answer, its reasoning

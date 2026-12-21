@@ -75,7 +75,7 @@ import {
 import type { MapPort } from "@agentic-workspace/map/port.js";
 import {
   checkPanelAt, checkPanelSize, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept,
-  NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt,
+  NEW_PANE, sharedPaneAt, withoutPanel, type PanelAt, type SurfacesAndLayout,
 } from "@agentic-workspace/definition/layout.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession, type ValuesRead } from "@agentic-workspace/map/session.js";
@@ -87,7 +87,9 @@ import {
   ARRANGE_SURFACES_TOOL, buildBuilderSystemPrompt, buildBuilderTurnMessage, DECLINE_INTERACTIONS_TOOL, DRAFT_SURFACE_TOOL, mapSchema, REMOVE_SURFACE_TOOL, VALUES_TOOL, WRITE_APP_TOOL,
   type BuilderMapContext, type BuilderTurnContext,
 } from "./builder-prompt.js";
-import type { BuildRow, ChangeTarget, DraftParts } from "./builder-changes.js";
+import type { BuildRow, ChangeTarget, DraftParts, HeldSurface } from "./builder-changes.js";
+import { questionWords } from "@agentic-workspace/map/conditions.js";
+import type { AnsweredReading, ReadingQuestion } from "@agentic-workspace/map/results.js";
 
 
 /** Each part of an app as the tools that write it take it. */
@@ -287,6 +289,8 @@ export interface BuilderTurnOutcome {
   /** The kinds of use the turn advised the builder of, and those it did without, with why: the conversation's to keep. */
   readonly advised?: readonly InteractionKind[];
   readonly declined?: ReadonlyMap<InteractionKind, string>;
+  /** Surfaces made and held out of the app until the author says which reading their comparisons mean. */
+  readonly held?: readonly HeldSurface[];
 }
 
 /** One turn as the builder's runner gives it: what the author said, and the surface a drawn answer goes on. */
@@ -297,6 +301,10 @@ export type BuilderTurn = Omit<BuilderTurnContext, "map" | "title" | "intent" | 
   onBuild?(rows: readonly BuildRow[]): void;
   /** The conversation's advice so far on what the app lets its users do; none when absent. */
   readonly interactions?: InteractionAdvice;
+  /** The questions the author answered in this conversation: asked once, none is asked again of a surface made. */
+  readonly readings?: readonly AnsweredReading[];
+  /** A held surface made again with the author's choice of reading: its key, and what it was asked and answered. */
+  readonly again?: { readonly key: string; readonly title: string; readonly readings: readonly AnsweredReading[] };
 };
 
 export interface BuilderAgent {
@@ -306,6 +314,17 @@ export interface BuilderAgent {
 
 const NO_MAP = "No web map is open, so there is nothing to describe yet. Tell the author to choose a web map with the Map button in the header; do not call this tool again until they have.";
 const NO_DRAFT = `The app has no intent yet, so it is written whole first: call ${WRITE_APP_TOOL} with its parts and the surfaces it opens with.`;
+/** A held surface written as it was made, where it was asked to go, as the author chose what it compares. */
+export function heldWritten(parts: SurfacesAndLayout, { made, at, replaces }: HeldSurface): SurfacesAndLayout {
+  if (replaces && parts.surfaces.some((surface) => surface.key === made.key)) return surfaceReplaced(parts, made);
+  const usable = usableAt(parts.layout, at, made.key);
+  const { surfaces, layout } = surfaceAdded(parts, made, { ...PLACING, ...(usable ? { at: usable } : {}) });
+  return { surfaces, layout };
+}
+
+/** The Host's last line when a turn ends with surfaces held until their author chooses a reading. */
+export const heldWaits = (titles: readonly string[]) => `Save waits until you choose, on the build card, what ${titles.map((title) => `“${title}”`).join(", ")} ${titles.length === 1 ? "compares" : "compare"}.`;
+
 /** The Host's last line when a turn ends with the intent or starters still held back. */
 export const SAVE_WAITS = "Save waits until the app's intent and starters are given again.";
 const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} on the fields the app's surfaces would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
@@ -348,6 +367,12 @@ interface Submission {
   readonly authorSaid?: string;
   /** The answer the author referenced from Live this turn, and what a surface made from it starts from. */
   readonly referenced?: SurfaceBrief["referenced"];
+  /** Questions asked before this turn, which no surface it makes asks again: the author's, and the referenced answer's user's. */
+  readonly answered: readonly ReadingQuestion[];
+  /** The held surface made again this turn, with its author's choice. */
+  readonly again?: BuilderTurn["again"];
+  /** Surfaces made this turn and held until the author chooses a reading. */
+  readonly heldSurfaces: HeldSurface[];
 }
 
 export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
@@ -410,13 +435,13 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
    */
   async function makeSurface(
     map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
-    instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[],
-  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly notCounted?: readonly string[]; readonly tried?: readonly string[] } | { readonly problem: string }> {
+    instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[], asked: readonly ReadingQuestion[],
+  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly unasked?: readonly ReadingQuestion[]; readonly tried?: readonly string[] } | { readonly problem: string }> {
     const schema = createSchemaIndex(map.layers);
     const catalog = answerCatalog(app.catalogs, [], options.arcade);
     // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
-    // the surface is made.
-    const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true });
+    // the surface is made. What was asked and answered before is not asked again.
+    const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true, asked });
     const agent = createSurfaceAgent({
       catalog, session, intent: app.intent,
       ...(app.guidance ? { guidance: app.guidance } : {}),
@@ -435,7 +460,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       reportSurfaceTrial({ key: outcome.saved.key, title: outcome.saved.title, tried: trial.tried });
       return {
         saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}),
-        ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(trial.lines.length > 0 ? { tried: trial.lines } : {}),
+        ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.unasked ? { unasked: outcome.unasked } : {}), ...(trial.lines.length > 0 ? { tried: trial.lines } : {}),
       };
     } catch (error) {
       const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
@@ -545,12 +570,18 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         name: entry.name ?? have.find((surface) => surface.key === entry.key)?.title ?? shortName(entry.instructions),
         shows: plannedFor(entry)?.shows ?? entry.instructions,
       }]);
+      // What was asked and answered of it: a held surface made again with its author's choice (by its key or name, or the one
+      // asked alone), and what the users of an answer the author referenced chose.
+      const entry = asked[index]!;
+      const again = submission.again && (entry.key === submission.again.key || entry.name === submission.again.title || entry.name === submission.again.key || asked.length === 1)
+        ? submission.again.readings : [];
+      const readings = [...again, ...submission.referenced?.start.readings ?? []];
       const brief: SurfaceBrief = {
         ...(submission.authorSaid ? { authorSaid: submission.authorSaid } : {}), ...(submission.referenced ? { referenced: submission.referenced } : {}),
         ...(planned ? { planned: { name: planned.name, shows: planned.shows } } : {}), ...(reads.length > 0 ? { reads } : {}),
-        ...(beside.length > 0 ? { beside } : {}),
+        ...(beside.length > 0 ? { beside } : {}), ...(readings.length > 0 ? { readings } : {}),
       };
-      const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have);
+      const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have, submission.answered);
       if ("problem" in outcome) {
         setRow(index, { state: "notMade", name: submission.rows[slots[index]!]!.name, problem: outcome.problem });
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });
@@ -571,6 +602,21 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const shared = newPane(index);
       const starter = shared ? paneStarted.get(shared) : undefined;
       const at = starter && gridKeysOf(draft.get().layout).includes(starter) ? { tabWith: starter } : resolved;
+      // Its comparisons have other readings: held out of the app, its author asked on its row which they mean; nothing
+      // placed by its name, and it shares no dock it would have started.
+      if (outcome.unasked) {
+        const { saved } = outcome;
+        submission.heldSurfaces.push({ made: saved, questions: outcome.unasked, ...(at ? { at } : {}), replaces: revised !== undefined });
+        setRow(index, { state: "held", name: saved.title, key: saved.key, questions: outcome.unasked, ...(outcome.tried ? { tried: outcome.tried } : {}) });
+        return {
+          ...outcome, key: saved.key, title: saved.title, flags: [] as readonly SurfaceFlag[],
+          line: [
+            `Made surface "${saved.key}": ${JSON.stringify(saved.title)}, and held out of the app: the author is asked on its row ${outcome.unasked.map(questionWords).join(" ")}`
+            + " It is written once they choose, as they choose; until then the app does not have it, and Save waits.",
+            ...(outcome.said ? [`The app's assistant said: ${outcome.said}`] : []),
+          ].join("\n"),
+        };
+      }
       const usable = usableAt(draft.get().layout, at, outcome.saved.key);
       const written = revised
         ? (() => {
@@ -586,7 +632,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const opens = layoutKeys(written.layout).includes(surface.key);
       const flags = outcome.measure?.flags ?? [];
       const fixed = (outcome.advised ?? []).filter((flag) => !flags.includes(flag));
-      const forAuthor = { ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(outcome.tried ? { tried: outcome.tried } : {}) };
+      const forAuthor = outcome.tried ? { tried: outcome.tried } : {};
       setRow(index, flags.length > 0 || fixed.length > 0
         ? { state: flags.length > 0 ? "flagged" : "fixed", name: surface.title, key: surface.key, opens, fixed, flags, ...forAuthor }
         : { state: "made", name: surface.title, key: surface.key, opens, ...forAuthor });
@@ -615,7 +661,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       const fixed = (outcome.advised ?? []).filter((flag) => !measure.flags.includes(flag));
       setRow(index, {
         state: "flagged", name: outcome.title, key: outcome.key, opens: layoutKeys(draft.get().layout).includes(outcome.key), fixed, flags: measure.flags,
-        ...(outcome.notCounted ? { notCounted: outcome.notCounted } : {}), ...(outcome.tried ? { tried: outcome.tried } : {}),
+        ...(outcome.tried ? { tried: outcome.tried } : {}),
       });
       return { ...outcome, measure, flags: measure.flags, ...(outcome.flags.length === 0 ? { unadvised: true } : {}) };
     });
@@ -624,7 +670,8 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
     const flagged = submission.reviewed ? [] : measured.flatMap((outcome, index) => ("flags" in outcome && outcome.flags.length > 0 ? [{ outcome, index }] : []));
     const coverage = coverageOf(draft.get().surfaces);
     const { advised, declined } = submission.interactions;
-    const unadvised = submission.reviewed || !measured.some((outcome) => "saved" in outcome) ? []
+    // Judged once what is held is written: until its author chooses, the app's surfaces are not what they will be.
+    const unadvised = submission.reviewed || !measured.some((outcome) => "saved" in outcome) || submission.heldSurfaces.length > 0 ? []
       : missingKinds(coverage).filter((kind) => !advised.has(kind) && !declined.has(kind) && !submission.advised.includes(kind));
     const lines = measured.map((outcome) => outcome.line);
     if (flagged.length > 0 || unadvised.length > 0) {
@@ -1093,6 +1140,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }
       const submission: Submission = {
         surface: null, attempts: new Attempts({ conversation: "builder", agent: "builder" }), called: [], drafted: [], dropped: [], held: new Set(), ended: false, rows: [], reads: [],
+        answered: [...(turn.readings ?? []), ...turn.start?.readings ?? []].map(({ question }) => question), heldSurfaces: [], ...(turn.again ? { again: turn.again } : {}),
         reviewed: false, interactions: turn.interactions ?? { advised: new Set(), declined: new Map() }, advised: [], declined: new Map(),
         ...(turn.onBuild ? { onBuild: turn.onBuild } : {}), ...(turn.plan?.built ? { built: turn.plan.plan } : {}),
         ...(turn.typed && turn.userText.trim() ? { authorSaid: turn.userText.trim() } : {}),
@@ -1120,12 +1168,14 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         said, ...submission.dropped.map(({ name, problem }) => `“${name}” was not made: ${problem}`),
         // Held this turn, or still without the intent a surface not made took away (only that leaves surfaces without one).
         ...(submission.held.size > 0 || (!draft.get().intent && draft.get().surfaces.length > 0) ? [SAVE_WAITS] : []),
+        ...(submission.heldSurfaces.length > 0 ? [heldWaits(submission.heldSurfaces.map(({ made }) => made.title))] : []),
       ].filter(Boolean).join("\n\n");
       if (!text && !submission.surface && submission.called.length === 0) throw new Error("The turn ended with neither an answer nor a change.");
       return {
         text, surface: submission.surface ?? [], called: submission.called,
         ...(submission.plan ? { plan: submission.plan } : {}), ...(submission.questions ? { questions: submission.questions } : {}), ...(submission.reads.length > 0 ? { reads: submission.reads } : {}),
         ...(submission.advised.length > 0 ? { advised: submission.advised } : {}), ...(submission.declined.size > 0 ? { declined: submission.declined } : {}),
+        ...(submission.heldSurfaces.length > 0 ? { held: submission.heldSurfaces } : {}),
       };
     },
   };

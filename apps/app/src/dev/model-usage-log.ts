@@ -17,12 +17,13 @@
  * agent made, measured on the results it opened with
  * (`core/model/surface-measures.ts`): rows, distinct values, nulls and flags, a
  * console line each when flagged. And on `.trials`, each such surface's inputs the Host tried once it was made
- * (`app-agent/surface-trial.ts`), a console line each for a problem. `.clear()` empties all five.
+ * (`app-agent/surface-trial.ts`), a console line each for a problem. And on `.questions`, each question the Host asked
+ * before an answer and how it was answered: the option chosen, or typed (`ReadingAsked`). `.clear()` empties all six.
  */
 
 import { LONG_REPLY_CHARACTERS, watchLongReplies, watchModelUsage, type LongReply, type ModelUsage } from "@agentic-workspace/core/model/model-usage.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
-import { watchSurfaceMeasures, watchSurfaceTrials, type SurfaceMeasured, type SurfaceTried } from "@agentic-workspace/core/model/surface-measures.js";
+import { watchReadingQuestions, watchSurfaceMeasures, watchSurfaceTrials, type ReadingAsked, type SurfaceMeasured, type SurfaceTried } from "@agentic-workspace/core/model/surface-measures.js";
 
 /** Entries kept: enough for a long session, bounded so it never grows without end. */
 const KEPT = 2_000;
@@ -33,12 +34,14 @@ export function installModelUsageLog(): void {
   const longReplies: (LongReply & { readonly at: string })[] = [];
   const measures: (SurfaceMeasured & { readonly at: string })[] = [];
   const trials: (SurfaceTried & { readonly at: string })[] = [];
+  const questions: (ReadingAsked & { readonly at: string })[] = [];
   const log = {
     entries,
     refusals,
     longReplies,
     measures,
     trials,
+    questions,
     table: () => console.table(entries),
     summary: () => {
       const by = new Map<string, { requests: number; failed: number; input: number; cached: number; output: number }>();
@@ -54,7 +57,7 @@ export function installModelUsageLog(): void {
       }
       console.table(Object.fromEntries([...by].map(([key, row]) => [key, { ...row, cachedShare: row.input ? Math.round((100 * row.cached) / row.input) / 100 : 0 }])));
     },
-    clear: () => { entries.length = 0; refusals.length = 0; longReplies.length = 0; measures.length = 0; trials.length = 0; },
+    clear: () => { entries.length = 0; refusals.length = 0; longReplies.length = 0; measures.length = 0; trials.length = 0; questions.length = 0; },
   };
   (window as unknown as { modelUsage: typeof log }).modelUsage = log;
   watchModelUsage((usage) => {
@@ -80,6 +83,12 @@ export function installModelUsageLog(): void {
     measures.push({ ...measured, at: new Date().toISOString() });
     if (measures.length > KEPT) measures.shift();
     if (measured.flags.length > 0) console.debug(`[measured] surface ${measured.key}: ${measured.flags.join(", ")}`);
+  });
+  watchReadingQuestions((asked) => {
+    questions.push({ ...asked, at: new Date().toISOString() });
+    if (questions.length > KEPT) questions.shift();
+    // A line each, which outlives the page for a run that watches the console across apps.
+    console.debug(`[question] ${JSON.stringify(asked)}`);
   });
   watchSurfaceTrials((tried) => {
     trials.push({ ...tried, at: new Date().toISOString() });

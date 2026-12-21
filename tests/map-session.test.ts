@@ -13,7 +13,7 @@ import test from "node:test";
 import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
-import type { MapResult } from "@agentic-workspace/map/results.js";
+import type { MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { countedLines, whereWords } from "@agentic-workspace/map/conditions.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
@@ -24,13 +24,15 @@ function setup() {
   const session = createMapSession(map);
   const produced: MapResult[] = [];
   const called: string[] = [];
+  const questions: (readonly ReadingQuestion[])[] = [];
   const hooks: MapSessionHooks = {
     onResult: (result) => produced.push(result),
     onCalled: (name) => called.push(name),
+    onQuestion: (asked) => questions.push(asked),
   };
   const tools = Object.fromEntries(session.tools(hooks).map((tool) => [tool.name, tool]));
   const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
-  return { map, session, produced, called, call };
+  return { map, session, produced, called, questions, call };
 }
 
 const methods = (map: FakeMap) => map.calls.map((entry) => entry.method);
@@ -280,7 +282,7 @@ test("getFieldValues lists exact values, most common first, across the whole lay
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
 });
 
-test("a model's clause comparing a string field with a value no feature of the layer holds is refused before it is asked, naming those it does, as is its filter, and a negated one says it would exclude nothing; a held value matching nothing in its scope is a result of none; asked again with no model, a clause that matches nothing is told which compared values the layer does not hold; one that matches is told the field's other values holding one compared as a whole word, counted in its own scope, never those it holds; a field search finding several fields tied says so", async () => {
+test("a model's clause comparing a string field with a value no feature of the layer holds is refused before it is asked, naming those it does, as is its filter, and a negated one says it would exclude nothing; a held value matching nothing in its scope is a result of none; asked again with no model, a clause that matches nothing is told which compared values the layer does not hold; a model's that the field's other values holding one compared as a whole word would also match in its own scope, never those it holds, is not answered: the Host asks the user which they mean, once a conversation; a field search finding several fields tied says so", async () => {
   const { map, call, session, produced } = setup();
   const types = [{ Primary_Ty: "ROBBERY", count: 59 }, { Primary_Ty: "BATTERY", count: 53 }];
   const arrests = [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }];
@@ -350,66 +352,105 @@ test("a model's clause comparing a string field with a value no feature of the l
 
   // A value with other readings: the field's common values that hold it as a whole word ("THEFTS" does not), counted in
   // the answer's own scope (the layer's filter and its place, less the comparison), by one grouped query; one counting none
-  // there is left out. A field's values are read once a page, whichever conversation asks: this is another map.
-  const { map: theftMap, call: theftCall, produced: theftProduced, session: theftSession } = setup();
-  theftMap.values = { Primary_Ty: [
+  // there is left out. Not answered on one reading: no result, no count in the reply, and the Host asks the user. A field's
+  // values are read once a page, whichever conversation asks: this is another map.
+  const { map: theftMap, call: theftCall, produced: theftProduced, session: theftSession, questions: theftQuestions } = setup();
+  const thefts = { Primary_Ty: [
     { Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }, { Primary_Ty: "THEFTS", count: 1 },
     { Primary_Ty: "IDENTITY THEFT", count: 2 }, { Primary_Ty: "ROBBERY", count: 59 },
   ] };
+  theftMap.values = thefts;
   theftMap.filters.set("crimes", { where: "Year = 2015" });
   theftMap.counts["(Year = 2015) AND (Primary_Ty = 'THEFT')"] = 40;
   theftMap.calls.length = 0;
   theftMap.rows = [[{ count: 40 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
-  const theft = await theftCall("queryFeatures", { layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] });
+  const count = { statistics: [{ type: "count", as: "count" }] };
+  const theft = await theftCall("queryFeatures", { layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", ...count });
   assert.deepEqual(theftMap.queries().at(-1)!.where, "(Year = 2015) AND (Primary_Ty IN ('MOTOR VEHICLE THEFT', 'IDENTITY THEFT'))");
   assert.deepEqual(theftMap.queries().at(-1)!.groupBy, ["Primary_Ty"]);
-  assert.match(theft, /Not counted here: other values of Primary_Ty that contain "THEFT": "MOTOR VEHICLE THEFT" \(9\), each counted within the same filter and place\. The user is shown them under the answer\./);
-  assert.deepEqual(theftProduced.at(-1)!.counted?.notCounted, ["Primary_Ty is “MOTOR VEHICLE THEFT” (9)"]);
-  // Drawn by the Host under the answer, under what it counted.
-  assert.deepEqual(countedLines([theftProduced.at(-1)!], [CRIMES]), [
-    "“ChicagoCr”: Primary_Ty is “THEFT”; inside the map's filter: Year is 2015", "Not counted: Primary_Ty is “MOTOR VEHICLE THEFT” (9)",
-  ]);
+  assert.equal(theft, 'Not answered yet: "THEFT" in Primary_Ty may also mean "MOTOR VEHICLE THEFT". Before anything is counted the user is asked which they mean:'
+    + " the Host draws the question, and the user's reply is their next message. Nothing was counted, selected or moved, and this turn is over.");
+  assert.doesNotMatch(theft, /\d/, "no count reaches the model");
+  assert.equal(theftProduced.length, 0, "no result");
+  assert.deepEqual(theftQuestions, [[{ layer: { id: "crimes", title: "ChicagoCr" }, field: { name: "Primary_Ty", label: "Primary_Ty" }, compared: ["THEFT"], readings: ["MOTOR VEHICLE THEFT"] }]]);
+  assert.deepEqual(methods(theftMap).filter((method) => !["query", "values"].includes(method)), [], "nothing selected or moved");
+  // Asked once a conversation: the same comparison, or one that departs from what the user chose, asks no one again, and
+  // its result rests on the question.
+  theftMap.rows = [[{ count: 40 }]];
+  await theftCall("queryFeatures", { layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", ...count });
+  assert.equal(theftQuestions.length, 1);
+  assert.deepEqual(theftProduced.at(-1)!.answered, theftQuestions[0]);
+  assert.deepEqual(countedLines([theftProduced.at(-1)!], [CRIMES]), ["“ChicagoCr”: Primary_Ty is “THEFT”; inside the map's filter: Year is 2015"]);
   // A chat answer says a result that narrowed nothing, as the sign a question's condition was not asked.
   const every = { ...theftProduced.at(-1)!, id: "r9", counted: {} };
   assert.deepEqual(countedLines([every], [CRIMES]), ["“ChicagoCr”: every feature"]);
   // The filter it ran inside is the map's, said once over the map in the same words; never the web map's own expression.
   assert.deepEqual(theftSession.filters(), [{ layerId: "crimes", title: "ChicagoCr", words: "Year is 2015" }]);
-  // Asked again by the app with no model, as a panel is, its other readings are not counted: no panel draws them.
+  // Asked again by the app with no model, as a panel is, it asks no one and reads no other readings.
   theftMap.calls.length = 0;
   theftMap.rows = [[{ count: 38 }]];
   const again = await theftSession.requery(theftProduced.at(-1)!.id);
   assert.deepEqual(theftMap.queries().map((query) => query.groupBy ?? null), [null], "no grouped query");
-  assert.equal(again.counted?.notCounted, undefined);
-  // A still session's query is a model's question all the same: its other readings are counted, its author shown them.
+  assert.equal(again.rows[0]!["count"], 38);
+  // Another conversation asks again. A where that names the other reading itself asks no one, and nor does a breakdown by
+  // the field, whose rows show each reading.
+  const fresh = setup();
+  fresh.map.values = thefts;
+  fresh.map.filters.set("crimes", { where: "Year = 2015" });
+  fresh.map.counts["(Year = 2015) AND (Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT', 'IDENTITY THEFT'))"] = 3;
+  fresh.map.counts["(Year = 2015) AND (Primary_Ty = 'THEFT' AND Primary_Ty <> 'MOTOR VEHICLE THEFT' AND Primary_Ty <> 'IDENTITY THEFT')"] = 3;
+  fresh.map.rows = [[{ count: 3 }]];
+  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT', 'IDENTITY THEFT')", ...count });
+  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT' AND Primary_Ty <> 'MOTOR VEHICLE THEFT' AND Primary_Ty <> 'IDENTITY THEFT'", ...count });
+  fresh.map.rows = [[{ Primary_Ty: "THEFT", count: 3 }]];
+  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", groupBy: ["Primary_Ty"], ...count });
+  assert.equal(fresh.questions.length, 0);
+  assert.equal(fresh.produced.length, 3);
+  // Readings it counts none of in its scope ask no one, as before.
+  fresh.map.rows = [[{ count: 3 }], []];
+  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", ...count });
+  assert.equal(fresh.questions.length, 0);
+  assert.equal(fresh.produced.length, 4);
+  // A still session asks no one: its result is made and carries what its author will be asked, told to no model.
   const still = createMapSession(theftMap, { still: true });
   const stillTools = Object.fromEntries(still.tools().map((tool) => [tool.name, tool]));
-  theftMap.rows = [[{ count: 40 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
-  const drafted = String(await stillTools["queryFeatures"]!.invoke({ layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] }));
-  assert.match(drafted, /\(9\), each counted within the same filter and place\. The author is shown them as the surface is made; its users are not\./);
-  assert.deepEqual(still.results.list().at(-1)!.counted?.notCounted, ["Primary_Ty is “MOTOR VEHICLE THEFT” (9)"]);
-  // Under an OR the comparison is no part of its own, and its values are named with no count; so too where the count fails.
-  theftMap.filters.delete("crimes");
-  theftMap.rows = [[{ count: 3 }]];
-  theftMap.counts["Primary_Ty = 'THEFT' OR Arrest = 'TRUE'"] = 3;
-  const either = await theftCall("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT' OR Arrest = 'TRUE'", statistics: [{ type: "count", as: "count" }] });
-  assert.match(either, /contain "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
-  theftMap.rows = [[{ count: 40 }]];
-  theftMap.counts["Primary_Ty = 'THEFT'"] = 40;
-  const asked = theftMap.queries().length;
-  const answer = theftMap.query.bind(theftMap);
-  theftMap.query = async (layerId, query) => {
+  // Its values already read, the grouped count may be asked first: one answer serves both.
+  theftMap.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
+  const drafted = String(await stillTools["queryFeatures"]!.invoke({ layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", ...count }));
+  assert.doesNotMatch(drafted, /MOTOR VEHICLE|author/);
+  assert.deepEqual(still.results.list().at(-1)!.unasked, theftQuestions[0]);
+  // Seeded with a question its author answered, it is not asked again.
+  const answered = createMapSession(theftMap, { still: true, asked: theftQuestions[0]! });
+  theftMap.rows = [[{ Primary_Ty: "THEFT", count: 40 }]];
+  await Object.fromEntries(answered.tools().map((tool) => [tool.name, tool]))["queryFeatures"]!.invoke({ layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", ...count });
+  assert.equal(answered.results.list().at(-1)!.unasked, undefined);
+  assert.deepEqual(answered.results.list().at(-1)!.answered, theftQuestions[0]);
+  // Under an OR the comparison is no part of its own and asks no one; so too where the count fails.
+  const third = setup();
+  third.map.values = thefts;
+  third.map.rows = [[{ count: 3 }]];
+  third.map.counts["Primary_Ty = 'THEFT' OR Arrest = 'TRUE'"] = 3;
+  await third.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT' OR Arrest = 'TRUE'", ...count });
+  const answer = third.map.query.bind(third.map);
+  third.map.query = async (layerId, query) => {
     const rows = await answer(layerId, query);
     if (query.where.includes(" IN (")) throw new Error("the service failed");
     return rows;
   };
-  assert.match(await theftCall("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] }),
-    /contain "THEFT": "MOTOR VEHICLE THEFT", "IDENTITY THEFT", not counted\./);
-  assert.equal(theftMap.queries().length, asked + 2, "the answer's query, then the count that failed");
-  theftMap.query = answer;
-  // A filter on a value is told the same, counted as the same filter would keep them.
-  theftMap.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }]];
-  assert.match(await theftCall("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'THEFT'" }),
-    /Not kept here: other values of Primary_Ty that contain "THEFT": "MOTOR VEHICLE THEFT" \(13\), each counted within the same place\./);
+  third.map.counts["Primary_Ty = 'THEFT'"] = 40;
+  await third.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", ...count });
+  assert.equal(third.questions.length, 0);
+  assert.equal(third.produced.length, 2);
+  third.map.query = answer;
+  // A model's filter is not set on one reading either; a click's is the user's own, and asks no one.
+  third.map.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }]];
+  const unfiltered = await third.call("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'THEFT'" });
+  assert.match(unfiltered, /^Not answered yet: "THEFT" in Primary_Ty may also mean "MOTOR VEHICLE THEFT"\. .* Nothing was filtered, and this turn is over\.$/);
+  assert.equal(third.map.filterOf("crimes"), null);
+  assert.equal(third.questions.length, 1);
+  third.map.rows = [[{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 13 }]];
+  const clicked = await createMapSession(third.map).act("setLayerFilter", { layer: "crimes", where: "Primary_Ty = 'THEFT'" });
+  assert.match(clicked.text, /^Filter on "ChicagoCr" set to /);
   // Never a value the compared one holds: "THEFT" beside "MOTOR VEHICLE THEFT" is another category, not another reading. A
   // new conversation on the same map reads no values again.
   const read = theftMap.calls.filter((entry) => entry.method === "values").length;
@@ -417,7 +458,7 @@ test("a model's clause comparing a string field with a value no feature of the l
   theftMap.rows = [[{ count: 13 }]];
   theftMap.counts["Primary_Ty = 'MOTOR VEHICLE THEFT'"] = 13;
   const before = theftMap.queries().length;
-  assert.doesNotMatch(String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "x", where: "Primary_Ty = 'MOTOR VEHICLE THEFT'", statistics: [{ type: "count", as: "count" }] })), /Not counted/);
+  assert.match(String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "x", where: "Primary_Ty = 'MOTOR VEHICLE THEFT'", ...count })), /^Result r1/);
   assert.equal(theftMap.queries().length, before + 1, "no count of other readings");
   assert.equal(theftMap.calls.filter((entry) => entry.method === "values").length, read, "values read once a page");
 
