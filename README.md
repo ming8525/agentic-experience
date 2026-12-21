@@ -130,7 +130,8 @@ each measured on the results it was made with (flags `empty`, `single`, `mostlyN
 builder's tool calls, what the checks refused, time and tokens, with a screenshot to rate by hand, in
 `e2e/eval-results/` (ignored by git: a page may show the account), and prints per-case means. `EVAL_REPEATS` and
 `EVAL_CASES` override either set.
-The task evaluation is `E2E_LIVE=tasks pnpm e2e` (one sign-in): fixed questions on Chicago Crime, Chicago Public Schools
+The task evaluation is `E2E_LIVE=tasks pnpm e2e` (one sign-in; with `E2E_SIGN_IN=<path to a git-ignored .env>`, its
+`username=` and `password=` lines are typed into the Portal's popup, never logged or recorded): fixed questions on Chicago Crime, Chicago Public Schools
 and US Major Cities, each asked in a fresh conversation on the bare map and in an app the builder makes for the map from
 one fixed request, one build per map, saved in the test's browser. As it starts, it asks each question's answer of the
 map's own services (development's `window.restQuery`), and a task whose answer changed since it was stored is flagged,

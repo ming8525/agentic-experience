@@ -47,7 +47,7 @@ import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, tokensOf, trials, TURN_MS, usage, watchOutages,
+  buildApp, clearRecords, failure, modelsOf, OUT, refusals, serviceFailures, SIGN_IN_MS, signIn, tokensOf, trials, TURN_MS, usage, watchOutages,
 } from "../support/live-builds.js";
 import {
   gradeAsked, gradeCount, gradeOrder, gradeSet, gradeShare, gradeTop, gradeValues, namedIn, unsourcedNumbers, type Graded, type Named,
@@ -762,7 +762,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     if (text.startsWith("[question] ")) questionsSeen.push(JSON.parse(text.slice("[question] ".length)) as Json);
   });
   await page.goto(`/?webmap=${maps[0]!.item}`);
-  await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
+  await signIn(page);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled({ timeout: SIGN_IN_MS });
 
   const commit = execSync("git rev-parse --short HEAD").toString().trim();

@@ -40,7 +40,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  buildApp, failure, GRID, longReplies, measures, modelsOf, OUT, readAppCard, refusals, SIGN_IN_MS, TURN_MS, usage, usageByAgent,
+  buildApp, failure, GRID, longReplies, measures, modelsOf, OUT, readAppCard, refusals, SIGN_IN_MS, signIn, TURN_MS, usage, usageByAgent,
 } from "../support/live-builds.js";
 
 /** ChicagoCr, the sample map. */
@@ -303,7 +303,7 @@ test("live eval: the builder's fixed requests, each run the same way", async ({ 
   test.setTimeout(SIGN_IN_MS + chosen.length * REPEATS * 4 * TURN_MS);
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/build");
-  await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
+  await signIn(page);
   await expect(page.getByRole("textbox", { name: "Ask the builder" })).toBeEnabled({ timeout: SIGN_IN_MS });
 
   const commit = execSync("git rev-parse --short HEAD").toString().trim();
