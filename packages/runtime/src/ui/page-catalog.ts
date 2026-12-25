@@ -13,6 +13,7 @@ import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { filter } from "@agentic-workspace/a2ui/FilterView.js";
 import { choice, draw, run, textBox } from "@agentic-workspace/a2ui/InputViews.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
+import { ROW_STATE_COMPONENTS } from "@agentic-workspace/a2ui/RowStateView.js";
 import { swatch } from "@agentic-workspace/a2ui/SwatchView.js";
 import { table } from "@agentic-workspace/a2ui/TableView.js";
 import { vegaChart } from "@agentic-workspace/a2ui/VegaChart.js";
@@ -25,6 +26,6 @@ import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 const ARCADE = arcadeEngine(compileArcade);
 
 export function pageCatalog(catalogs: readonly AppCatalogName[] = []) {
-  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, check, swatch, choice, draw, textBox, run(RUN_ICONS), iconButton(MAP_ICONS), vegaChart], ARCADE);
+  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, check, swatch, choice, draw, textBox, run(RUN_ICONS), iconButton(MAP_ICONS), vegaChart, ...ROW_STATE_COMPONENTS], ARCADE);
   return { catalog, drawn: inLocale(catalog.catalog, navigator.language) };
 }

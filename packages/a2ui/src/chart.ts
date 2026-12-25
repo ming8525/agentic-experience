@@ -69,6 +69,13 @@ function boundData(reads: SpecReads): (string | undefined)[] {
   });
 }
 
+/** The paths a chart's data binds, or undefined when any of its data is not bound (or it is no chart). */
+export function chartDataPaths(component: SurfaceComponent): string[] | undefined {
+  if (component.component !== vegaChartApi.name) return undefined;
+  const paths = boundData(specReads(component["spec"]));
+  return paths.length > 0 && paths.every((path) => path !== undefined) ? paths as string[] : undefined;
+}
+
 /** Data written out is values typed by the model; data from anywhere else is not the app's. */
 const boundRows: SurfaceCheck = (messages) => {
   const problems = componentsOf(messages).filter((component) => component.component === vegaChartApi.name).flatMap((chart) => {

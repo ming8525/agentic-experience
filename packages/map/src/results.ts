@@ -175,6 +175,8 @@ export interface MapResult {
    * again, it runs on the selection as it is then (`MapSession.requery`). Never changed by it.
    */
   readonly selection?: { readonly layerId: string; readonly objectIds: readonly number[] };
+  /** Asked on the selection while nothing of its layer was selected: that layer's title, as what it waits on is said. */
+  readonly waitingOn?: string;
   /** The inputs its query names, with the rows chosen for them when it ran: asked again, it keeps them (`MapSession.choose`). */
   readonly chosen?: readonly ChosenRow[];
   /** The shape its query names as its place, as drawn when it ran: asked again, it keeps it (`MapSession.choose`). */
@@ -383,13 +385,26 @@ export function resultsDataModel(results: readonly MapResult[]): Record<string, 
   return { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
 }
 
+/**
+ * Where a result says, in the Host's words, what stands in place of its rows when it has none: what it waits on, or that
+ * nothing matched; empty when it has rows. What draws its rows draws it instead (`withNoRows`); no model is told it.
+ */
+export const NO_ROWS = "none";
+
+/** What a result with no rows shows in their place; empty when it has rows. */
+export function noRowsLine(result: Pick<MapResult, "rows" | "waitingOn">): string {
+  if (result.rows.length > 0) return "";
+  return result.waitingOn !== undefined ? `Select features of “${result.waitingOn}”.` : "No results.";
+}
+
 /** What `layerFilter` says when the layer had none. */
 export const NO_FILTER = "no filter";
 
 /**
  * What a surface binds: the rows, and enough to label them honestly — with the
  * filter they are under, when they ran inside one; empty when the layer had
- * none, so no words of the Host's land in an answer's language.
+ * none, so no words of the Host's land in an answer's language. Beside them,
+ * what the Host draws in their place when there are none (`NO_ROWS`).
  */
 export function resultDataModel(result: MapResult): Record<string, unknown> {
   return {
@@ -397,6 +412,7 @@ export function resultDataModel(result: MapResult): Record<string, unknown> {
     total: result.total,
     shown: result.rows.length,
     rows: result.rows,
+    [NO_ROWS]: noRowsLine(result),
     ...(result.layerFilter !== undefined ? { filter: result.layerFilter === NO_FILTER ? "" : result.layerFilter } : {}),
   };
 }

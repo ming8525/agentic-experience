@@ -14,10 +14,10 @@ import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 export const MAP_APP_SHAPES: readonly CatalogExample[] = [
   {
     when: "Features, one per row: a ListItem with what tells them apart as the title, a caption of a detail or two, a"
-      + " category as a badge, locate at the end. Say above it how they were chosen and, if not all, how many of how many.",
+      + " category as a badge, locate at the end, in a Section.",
     express: `zoom = IconButton("locate", formatString("Zoom to \${name}"), Event("zoomTo", {layer: "<layer>", objectId: $objectId}))
 item = ListItem(title=$name, subtitle=formatString("\${detail} · \${id}"), badge=$category, trailing=zoom)
-root = Column([Heading("<what these are>"), Text(formatString("<how chosen> · 5 of \${/results/r1/total}"), "caption"), List(_template($/results/r1/rows, item))])`,
+root = Section("<what these are>", rows=$/results/r1/rows, item=item)`,
   },
   {
     when: "A ranking or breakdown: one ListItem per group, its figure as the value, a second measure as a badge.",
@@ -26,13 +26,12 @@ item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share
 root = Column([Heading("<what is counted, by what>"), List(_template($/results/r2/rows, item))])`,
   },
   {
-    when: "Many rows compared on several values: a Table, numbers aligned to the end, a row click locating it. Say above it"
-      + " what the rows are and, if not all, how many of how many.",
-    express: `root = Column([Heading("<what these are>"), Text(formatString("<how chosen> · \${/results/r1/shown} of \${/results/r1/total}"), "caption"), Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId}))])`,
+    when: "Many rows compared on several values: a Table, numbers aligned to the end, a row click locating it, in a Section.",
+    express: `root = Section("<what these are>", rows=$/results/r1/rows, child=Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId})))`,
   },
   {
-    when: "Several results in one answer: a Section each, whose count the Host draws beside its title, a Table or Stats as its"
-      + " child where a list does not fit.",
+    when: "Several results in one answer: a Section each, whose count the Host draws beside its title where it shows fewer"
+      + " than matched, a Table or Stats as its child where a list does not fit.",
     express: `feature = ListItem(title=$name, subtitle=$detail, trailing=IconButton("locate", formatString("Zoom to \${name}"), Event("zoomTo", {layer: "<layer>", objectId: $objectId})))
 group = ListItem(title=$group, value=formatNumber($count, 0, true))
 root = Column([Section("<what the first are>", rows=$/results/r1/rows, item=feature, note="<how chosen>"), Section("<what is counted, by what>", rows=$/results/r2/rows, item=group)])`,

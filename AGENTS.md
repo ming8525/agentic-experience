@@ -96,6 +96,11 @@ Checked by `tests/map-turns.test.ts` unless named.
   names from the Host's set (`RUN_ICONS`), refused otherwise, the label then its tooltip. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
   what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
+- Where a result's rows would be while it has none, the Host says why, never a model: each List, Table or chart drawing one
+  result's rows draws instead "Select features of “<layer>”." while it was asked on a selection holding nothing, else "No
+  results.", and a Section's count shows only where it shows fewer than matched. Both read the data model, so a panel asked
+  again says what holds then; neither is told to a model, nor may one bind the line (`app-agent/src/no-rows.ts`,
+  `a2ui/src/row-state.ts`; also `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
   nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).

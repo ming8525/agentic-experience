@@ -864,6 +864,9 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-reference-question { font-weight: 600; }
 .chat-reference-excerpt { margin-top: 2px; color: var(--muted); }
 .chat-reference-notice { margin-top: 4px; color: var(--danger); font-size: 12px; }
+/* The Host's line where a result's rows would be, and a Section's count where it shows fewer than matched. */
+.a2ui-no-rows { margin: 0; font-size: var(--a2ui-font-size-xs); color: var(--a2ui-text-caption-color); }
+.a2ui-count { font-size: var(--a2ui-font-size-xs); color: var(--a2ui-text-caption-color); font-variant-numeric: tabular-nums; }
 .a2ui-table-scroll { max-width: 100%; overflow-x: auto; }
 .a2ui-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
 .a2ui-table th { position: sticky; top: 0; padding: 6px 10px; text-align: start; vertical-align: bottom; font-weight: 500; font-size: 11px; color: var(--a2ui-text-caption-color); background: var(--paper, #fff); border-bottom: 1px solid var(--a2ui-color-border); }

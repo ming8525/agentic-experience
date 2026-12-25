@@ -144,6 +144,22 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    selection and Draw point only in the Host's trial session, never in the brief, the draft or what is saved); tasks
    in the plan; a line for users on the opening; then the fixed prompt measured per agent, and cuts proposed.
 
+6. From EXB's `ai-surface` widget, a port of the surface agent (compared 2026-12-25 at its `219410d`; a reference, never
+   parity), in order (agreed 12-25):
+   - The Host says a panel's state, and words answer what was asked: a List, Table or chart of a result's rows with none
+     draws one line where its rows would be, "Select features of "<layer>"." while a result asked on the selection waits
+     on one, else "No results."; a Section's count only where it shows fewer than matched; the prompts' "say what to do
+     while nothing is selected" and "say how many in all and how many it shows" go; a rule that the answer is the whole
+     question asked, never another in its place, and says what the map cannot make. Checked live on the crime and
+     schools maps against the 12-15 no-typing panels.
+   - Coded values and the layer's number formats drawn by the renderer from the field (a design page first; the data
+     model keeps raw values, and the prompt's "say a code in words" goes). Dates stay as data model #2 left them.
+   - Arcade columns (a value between a statistics row's statistics), only once a task asks what the service's SQL
+     cannot.
+   - Display components (a Table's bar, a feature's pop-up details first), each only once a task needs it.
+   Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
+   actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
+
 Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
 keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or
 promoting a chat answer (revisits #152), refusing chat numbers, address search or a time window, the opening line's

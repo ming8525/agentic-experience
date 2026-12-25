@@ -124,6 +124,8 @@ export interface SendUiOptions {
   readonly name?: string;
   /** Components of the catalog that are macros, expanded once compiled (`macro.ts`). */
   readonly macros?: readonly Macro[];
+  /** Components of the catalog only the Host writes, in `complete`: not told to the model (`CatalogPart.writes`). */
+  readonly writes?: readonly string[];
   /** Rules on the expanded surface, in order; the first that fails refuses it. */
   readonly checks?: readonly SurfaceCheck[];
   /** What the checks need readied first, from the expanded surface (`SendUi.prepare`). */
@@ -135,9 +137,9 @@ export interface SendUiOptions {
   readonly complete?: (messages: readonly AgentToRendererMessage[]) => AgentToRendererMessage[];
 }
 
-/** The catalog as the model is told it: without what only a macro writes. */
-function toldCatalog(catalog: Catalog<ComponentApi>, macros: readonly Macro[]): Catalog<ComponentApi> {
-  const hidden = new Set(macros.flatMap((macro) => macro.writes ?? []));
+/** The catalog as the model is told it: without what only a macro or the Host writes. */
+function toldCatalog(catalog: Catalog<ComponentApi>, macros: readonly Macro[], writes: readonly string[]): Catalog<ComponentApi> {
+  const hidden = new Set([...macros.flatMap((macro) => macro.writes ?? []), ...writes]);
   if (hidden.size === 0) return catalog;
   return catalog.derive({
     catalogId: catalog.id,
@@ -154,7 +156,7 @@ const MODEL_MESSAGES = ["createSurface", "updateComponents"];
 
 export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOptions = {}): SendUi {
   const name = options.name ?? SEND_UI_TOOL;
-  const processor = new A2uiGenerator([new CatalogConfig(toldCatalog(catalog, options.macros ?? []))], undefined,
+  const processor = new A2uiGenerator([new CatalogConfig(toldCatalog(catalog, options.macros ?? [], options.writes ?? []))], undefined,
     new ExpressFormatFactory({ allowedMessages: MODEL_MESSAGES }))
     .createProcessor({ supportedCatalogIds: [catalog.id] });
 

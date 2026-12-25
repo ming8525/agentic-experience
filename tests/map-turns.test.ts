@@ -33,6 +33,7 @@ import { describeLayout } from "@agentic-workspace/definition/layout.js";
 import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtime/agent/design-view.js";
 import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js";
 import { followsSelection } from "@agentic-workspace/a2ui/check.js";
+import { countShown } from "@agentic-workspace/a2ui/row-state.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
@@ -335,16 +336,18 @@ test("a table shows a result's rows, bound, by their columns; rows written out o
     ROBBERIES,
     table('[{Date: "2015-06-06"}]', "Primary_Ty"),
     table("$/results/r1/rows", "Type"),
+    { calls: "send_ui", args: { ui: 'root = Column([Text($/results/r1/none), Table(rows=$/results/r1/rows, columns=[{key: "Date", label: "日期"}])])' } },
     table("$/results/r1/rows", "Primary_Ty"),
   ]);
   await runner.ask("列成表");
   assert.match(model.seen[2]!, /table "root" has rows that are not bound from the data model/);
   assert.match(model.seen[3]!, /component "root" reads "Type" from each row of \/results\/r1\/rows, which its rows do not have/);
+  assert.match(model.seen[4]!, /\/results\/r1\/none names "none", which a result does not have/, "what stands for no rows is the Host's");
   assert.equal(surfaces.length, 1, "only the repaired table is drawn");
   const drawn = surfaces[0]!.nodes().find((node) => node["type"] === "Table")!;
   assert.deepEqual((drawn["rows"] as { Date: string }[]).map((row) => row.Date), ["2015-06-06", "2015-05-02"]);
 
-  await surfaces[0]!.clickRow("root", 1);
+  await surfaces[0]!.clickRow("root_rows", 1);
   const action = surfaces[0]!.actions.at(-1)!;
   assert.deepEqual([action.name, action.context], ["zoomTo", { layer: "crimes", objectId: 9 }], "the second row's id, resolved against that row");
   await runner.click(action.name, action.context);
@@ -377,9 +380,11 @@ test("a macro is expanded to primitives before the checks and the renderer see i
 
   const components = (ingested[0]![0] as unknown as { createSurface: { components: { component: string }[] } }).createSurface.components;
   assert.deepEqual(components.filter((component) => ["ListItem", "Glyph", "Section"].includes(component.component)), [], "no macro reaches the renderer");
-  const text = (id: string) => surfaces[0]!.nodes().find((node) => node.componentId === id)!["text"];
-  assert.deepEqual([text("robberies_title"), text("robberies_count"), text("robberies_note"), text("root_children_2_count")], ["2015 年的抢劫案", "2 / 2", "最新的在前", "1 / 1"],
-    "each Section's count is its own result's, features or groups");
+  const node = (id: string) => surfaces[0]!.nodes().find((each) => each.componentId === id)!;
+  const counted = (id: string) => [node(id)["shown"], node(id)["total"]];
+  assert.deepEqual([node("robberies_title")["text"], counted("robberies_count"), node("robberies_note")["text"], counted("root_children_2_count")],
+    ["2015 年的抢劫案", [2, 2], "最新的在前", [1, 1]], "each Section's count is its own result's, features or groups");
+  assert.deepEqual([countShown(2, 2), countShown(10, 605)], [false, true], "said only where it shows fewer than matched");
   // Under a heading in the chat, the first Section's rule sets it apart; in the panel, whose header shows that heading, it is the first part.
   const rules = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Divider").map((node) => node.componentId);
   assert.deepEqual([rules(surfaces[0]!), rules(surfaces[1]!)], [["robberies_rule", "root_children_2_rule"], ["root_children_2_rule"]]);
@@ -401,12 +406,15 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
   assert.ok(every.examples.length > 0);
   for (const shape of every.examples) assert.doesNotThrow(() => sendUi.parse(shape.express, "shape"), shape.when);
   // The first of several Sections has nothing above it to set apart, so it has no rule; the next has.
-  const several = sendUi.parse(every.examples.find((shape) => shape.express.includes("Section("))!.express, "shape");
+  const several = sendUi.parse(every.examples.find((shape) => shape.express.split("Section(").length > 2)!.express, "shape");
   const rules = (several[0] as unknown as { createSurface: { components: { id: string; component: string }[] } }).createSurface.components
     .filter((component) => component.component === "Divider").map((component) => component.id);
   assert.deepEqual(rules, ["root_children_1_rule"]);
   // Icon is drawn, but only a Glyph writes it: the model neither picks a font's name nor draws a path.
   assert.throws(() => sendUi.parse('root = Icon({svgPath: "M0 0h24v24z"})', "shape"));
+  // What the Host says of a result's rows, where they are drawn, is never written by a model.
+  assert.throws(() => sendUi.parse("root = Count(shown=1, total=2)", "shape"));
+  assert.throws(() => sendUi.parse('root = NoRows(child="t", line="Nothing yet.")\nt = Text("x")', "shape"));
 });
 
 test("under every answer the Host draws what its queries counted, in its own words: what a surface binds, or a text answer's every query; and what it keeps of an earlier question's condition, by a query or a filter, which one binding only a fresh result does not", async () => {
@@ -772,7 +780,7 @@ test("a table panel placed to refresh on the view asks again when the view comes
   assert.equal(selected(chat!), undefined);
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the choice; the chat is not told it");
   // A row of a panel that watches the view selects without moving it, or the panel would be asked again on its own zoom.
-  await panel!.clickRow("root", 0);
+  await panel!.clickRow("root_rows", 0);
   const action = panel!.actions.at(-1)!;
   map.calls.length = 0;
   await runner.click(action.name, action.context, action.surfaceId);
@@ -941,7 +949,9 @@ test("a panel of what is selected watches the selection: asked again whenever it
   assert.match(model.seen[4]!, /place\.watch: r1 did not run on the map's selection/);
   const picked = surfaces.at(-1)!;
   const rows = () => (picked.nodes().find((node) => node["type"] === "Table")!["rows"] as { objectId: number }[]).map((row) => row.objectId);
-  assert.deepEqual(rows(), [], "nothing is selected yet");
+  // Where its rows would be the Host says what they wait on, and says nothing once they come.
+  const line = () => picked.nodes().find((node) => node["type"] === "NoRows")!["line"];
+  assert.deepEqual([rows(), line()], [[], "Select features of “ChicagoCr”."], "nothing is selected yet");
 
   // A row's Check in the other panel selects its feature: the panel of what is selected is asked again, with no model.
   // Drawn in order: the first answer in the chat, then in its panel.
@@ -952,11 +962,11 @@ test("a panel of what is selected watches the selection: asked again whenever it
   const selecting = list.actions.at(-1)!;
   await runner.click(selecting.name, selecting.context, selecting.surfaceId);
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual([rows(), map.queries().at(-1)!.where], [[4], "FID IN (4)"]);
+  assert.deepEqual([rows(), map.queries().at(-1)!.where, line()], [[4], "FID IN (4)", ""]);
   assert.deepEqual(workspace.getState().panels.find((panel) => panel.key === "picked")!.shows, ["r3"]);
 
   // Its own zoom moves the view and leaves the selection, or it would be asked again on it.
-  await picked.clickRow("root", 0);
+  await picked.clickRow("root_rows", 0);
   const zoom = picked.actions.at(-1)!;
   map.calls.length = 0;
   await runner.click(zoom.name, zoom.context, zoom.surfaceId);
