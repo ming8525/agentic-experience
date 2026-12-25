@@ -15,6 +15,7 @@ import { type ComponentContext } from "@a2ui/web_core/v1_0";
 
 import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
+import { formatsProperty } from "./field-text.js";
 import { boundPath } from "./table.js";
 import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
@@ -31,11 +32,12 @@ export const filterApi = {
     clear: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
     selected: CommonSchemas.DynamicValue.describe(SET_BY_THE_APP).optional(),
     unfiltered: CommonSchemas.DynamicBoolean.describe(SET_BY_THE_APP).optional(),
+    formats: formatsProperty,
   }).strict().describe("Chooses which group of a breakdown the map draws, or all of them."),
 };
 
 /** The properties the app gives a filter; a model that writes one is told to leave it out. */
-export const FILTER_APP_PROPERTIES = ["choose", "clear", "selected", "unfiltered"] as const;
+export const FILTER_APP_PROPERTIES = ["choose", "clear", "selected", "unfiltered", "formats"] as const;
 
 /** Options written out are values typed by the model, and what a click does is the app's. */
 const boundOptions: SurfaceCheck = (messages) => {

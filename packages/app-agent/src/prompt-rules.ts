@@ -64,9 +64,11 @@ export const surfaceRules = (id: (n: number) => string) => ({
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath(id(1), "total")}} cases"). This app's data model is written by the app, not by you:`
     + " never assign to it ($/path = ...), whatever the Express rules below say about populating it.",
-  numbers: "Show a number as a person reads it, through formatNumber, never raw: a share, rate or average with one or two"
-    + ' decimals, a large count grouped. Inside formatString: "${formatNumber(value:${<column>}, decimals:1)}%";'
-    + " alone: formatNumber($<column>, 0, true). Ids, codes and years stay as they are.",
+  numbers: "A column bound as it is, alone or in formatString, is drawn as the map shows its field: a code by what it means,"
+    + " a count grouped, an average with up to two decimals, a field as its pop-up formats it, else grouped from five digits."
+    + " A number you make yourself, such as a share or a rate, show through formatNumber: inside formatString"
+    + ' "${formatNumber(value:${<column>}, decimals:1)}%"; alone formatNumber($<column>, 1).'
+    + " formatNumber on a field's value draws it your way instead; ids and years never.",
   buttons: `A button's action is Event(name, {context}), and the name must be one of: ${CLICKABLE_ACTIONS.join(", ")}.`
     + " Its context: " + Object.entries(BUTTON_CONTEXTS).map(([name, context]) => `${name} needs ${context}`).join("; ") + "."
     + " Map actions run on the map at once, without you.",
@@ -86,11 +88,10 @@ const SHAPE_NOTES: readonly string[] = [
   "Words are few. Under an answer in the chat the app draws what its queries counted, so it is not restated; a panel's"
   + " header shows its title, which with its labels says what it shows, so no sentence restates what was counted, its"
   + " scope or where the data comes from. A caveat the author's guidance gives is said where an answer turns on it, not"
-  + " in every surface. Codes a surface shows may be explained in one line.",
+  + " in every surface.",
   "What every row shares, such as what a Choice or a filter already fixed, is said once or not at all, not as a badge"
   + " or a word in each row.",
-  "A coded value — TRUE or FALSE, Y or N, a code — means something in words: say it as a badge or a label you word,"
-  + " from the value you saw, rather than showing the code. A label names the value; it does not explain the code.",
+  "A coded value is drawn by what the map says it means: bind it as it is, never word its codes yourself.",
 ];
 
 const numbered = (rules: readonly string[]): string[] => rules.map((rule, index) => `${index + 1}. ${rule}`);

@@ -51,8 +51,8 @@ export interface CatalogPart {
   /** Components the model writes and `send_ui` expands (`macro.ts`); their schemas join the components. */
   readonly macros?: readonly Macro[];
   /**
-   * Of its components, those only the Host writes, into a surface once accepted (`SendUiOptions.complete`): drawn, but
-   * not told to the model or compiled from its text, as a macro's `writes`.
+   * Of its components and functions, those only the Host writes, into a surface once accepted (`SendUiOptions.complete`):
+   * drawn, but not told to the model or compiled from its text, as a macro's `writes`.
    */
   readonly writes?: readonly string[];
   /** Rules on what this part's components carry, beyond their schemas. */
@@ -71,7 +71,7 @@ export interface CatalogPart {
 export interface ComposedCatalog<T extends ComponentApi = ComponentApi> {
   readonly catalog: Catalog<T>;
   readonly macros: readonly Macro[];
-  /** Components only the Host writes (`CatalogPart.writes`). */
+  /** Components and functions only the Host writes (`CatalogPart.writes`). */
   readonly writes: readonly string[];
   readonly checks: readonly SurfaceCheck[];
   /** What the surface's components read from the items of arrays they bind, as their parts say. */

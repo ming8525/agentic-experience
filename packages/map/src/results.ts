@@ -10,7 +10,7 @@
  * it needs to decide what to draw — and never retypes the values.
  */
 
-import type { Condition, DistanceUnit, DrawnShape, LayerInfo, MapPort, PortQuery, Row, ViewExtent } from "./port.js";
+import type { Condition, DistanceUnit, DrawnShape, FieldInfo, LayerInfo, MapPort, PortQuery, Row, StatisticSpec, ViewExtent } from "./port.js";
 
 /** Rows a result keeps for a surface to bind. A query may match more; the count says so. */
 export const MAX_RESULT_ROWS = 200;
@@ -200,6 +200,8 @@ export interface MapResult {
   /** Column names, in order. A feature row also has `objectId`. */
   readonly columns: readonly string[];
   readonly rows: readonly Row[];
+  /** How its columns are drawn, those the map says how (`columnFormats`): read from the layer, never told to a model. */
+  readonly formats?: Readonly<Record<string, ColumnFormat>>;
   /** Features: the layer's id field, which each row carries as `objectId`, not by its name. */
   readonly objectIdField?: string;
 }
@@ -338,6 +340,58 @@ export function renamedResultsIn(ui: string, to: ReadonlyMap<string, string>): s
   return ui
     .replace(RESULT_IN_PATH, (whole, prefix: string, id: string) => (to.has(id) ? prefix + to.get(id) : whole))
     .replace(QUOTED_RESULT, (whole, quote: string, id: string) => (to.has(id) ? quote + to.get(id) + quote : whole));
+}
+
+/**
+ * How a column of a result is drawn where a surface shows it: a code by what it means, a number in the map's decimals
+ * and grouping, at most `places` and grouped as `grouping` says, else from five digits. The rows keep the value itself,
+ * which queries, tones and choices compare.
+ */
+export interface ColumnFormat {
+  readonly codes?: readonly { readonly code: string | number; readonly name: string }[];
+  readonly places?: number;
+  readonly grouping?: boolean;
+}
+
+/**
+ * A field's own: its coded values, else how the map's pop-up shows it as a number, else, for a number, none of its own
+ * (drawn as a number is: grouped from five digits).
+ */
+function fieldFormat(field: FieldInfo | undefined): ColumnFormat | undefined {
+  if (!field || field.type === "date") return undefined;
+  if (field.codes && field.codes.length > 0) return { codes: field.codes };
+  return field.format ?? (field.type === "integer" || field.type === "double" ? {} : undefined);
+}
+
+/** What a statistic of a field is drawn as: a count whole and grouped, an amount grouped, an average with decimals. */
+function statisticFormat(stat: StatisticSpec, field: FieldInfo | undefined): ColumnFormat | undefined {
+  if (stat.type === "count") return { places: 0, grouping: true };
+  if (field?.type === "date") return undefined;
+  const own = field?.format;
+  if (stat.type === "min" || stat.type === "max") return fieldFormat(field);
+  if (stat.type === "sum") return field ? { ...own, grouping: own?.grouping ?? true } : undefined;
+  return { places: own?.places ?? 2, grouping: own?.grouping ?? true };
+}
+
+/**
+ * How each column of a query's rows is drawn, where the map says: a field's, or a group's, as its field; a statistic by
+ * what it counts. Columns it makes itself (calculated, a date's period) and ids have none, and are drawn as they are.
+ */
+export function columnFormats(
+  layer: LayerInfo,
+  query: Pick<PortQuery, "outFields" | "groupBy" | "statistics" | "calculated">,
+  area?: { readonly layer: LayerInfo; readonly labelField: string },
+): Record<string, ColumnFormat> {
+  const field = (of: LayerInfo, name: string) => of.fields.find((each) => each.name === name);
+  const made = new Set((query.calculated ?? []).map((column) => column.as));
+  const formats: Record<string, ColumnFormat> = {};
+  const set = (column: string, format: ColumnFormat | undefined) => {
+    if (format && !made.has(column)) formats[column] = format;
+  };
+  if (area) set(area.labelField, fieldFormat(field(area.layer, area.labelField)));
+  for (const name of [...query.outFields, ...(query.groupBy ?? [])]) set(name, fieldFormat(field(layer, name)));
+  for (const stat of query.statistics ?? []) set(stat.as, statisticFormat(stat, field(layer, stat.field)));
+  return formats;
 }
 
 /**

@@ -107,13 +107,14 @@ const interpolatedLiterals: SurfaceCheck = (messages) => {
  * one called inside a formatString template it passes, and the renderer draws
  * it blank. Held to the same catalog here.
  */
-function knownFunctions(catalog: Catalog<ComponentApi>): SurfaceCheck {
+function knownFunctions(catalog: Catalog<ComponentApi>, writes: readonly string[]): SurfaceCheck {
+  const told = [...catalog.functions.keys()].filter((name) => !writes.includes(name));
   return (messages) => {
-    const missing = functionsCalled(componentsOf(messages)).filter((name) => !catalog.functions.has(name));
+    const missing = functionsCalled(componentsOf(messages)).filter((name) => !told.includes(name));
     return missing.length > 0
       ? {
         reason: `formatString calls ${missing.join(", ")}, which this catalog does not have`,
-        advice: `Its functions are: ${[...catalog.functions.keys()].join(", ")}.`,
+        advice: `Its functions are: ${told.join(", ")}.`,
       }
       : undefined;
   };
@@ -124,7 +125,7 @@ export interface SendUiOptions {
   readonly name?: string;
   /** Components of the catalog that are macros, expanded once compiled (`macro.ts`). */
   readonly macros?: readonly Macro[];
-  /** Components of the catalog only the Host writes, in `complete`: not told to the model (`CatalogPart.writes`). */
+  /** Components and functions of the catalog only the Host writes, in `complete`: not told to the model (`CatalogPart.writes`). */
   readonly writes?: readonly string[];
   /** Rules on the expanded surface, in order; the first that fails refuses it. */
   readonly checks?: readonly SurfaceCheck[];
@@ -144,6 +145,7 @@ function toldCatalog(catalog: Catalog<ComponentApi>, macros: readonly Macro[], w
   return catalog.derive({
     catalogId: catalog.id,
     components: [...catalog.components.values()].filter((component) => !hidden.has(component.name)),
+    functions: [...catalog.functions.values()].filter((implementation) => !hidden.has(implementation.name)),
     ...(catalog.instructions ? { instructions: catalog.instructions } : {}),
   });
 }
@@ -176,7 +178,7 @@ export function createSendUi(catalog: Catalog<ComponentApi>, options: SendUiOpti
     prompt: processor.promptSnippet,
     parse(args, surfaceId) {
       const expanded = compile(args, surfaceId);
-      for (const check of [interpolatedLiterals, knownFunctions(catalog), ...(options.checks ?? [])]) {
+      for (const check of [interpolatedLiterals, knownFunctions(catalog, options.writes ?? []), ...(options.checks ?? [])]) {
         const problem = check(expanded);
         if (problem) throw new SurfaceRefusal(problem.reason, problem.advice);
       }

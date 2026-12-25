@@ -34,6 +34,8 @@ import { createDesignView, type OnDemandChecks } from "@agentic-workspace/runtim
 import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js";
 import { followsSelection } from "@agentic-workspace/a2ui/check.js";
 import { countShown } from "@agentic-workspace/a2ui/row-state.js";
+import { columnFormat, decodedRows } from "@agentic-workspace/a2ui/field-text.js";
+import { cellText } from "@agentic-workspace/a2ui/table.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
@@ -675,9 +677,9 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   const [now] = workspace.getState().panels;
   assert.deepEqual({ from: now!.from, title: now!.title, shows: now!.shows, same: now!.view === view }, { from: "turn-2", title: "有逮捕的各类型案件", shows: ["r3"], same: true });
   assert.equal(surfaces.length, 3, "no panel surface drawn again");
-  assert.deepEqual(texts(panel!), ["ROBBERY", 4]);
-  assert.deepEqual(texts(surfaces[2]!), ["ROBBERY", 4]);
-  assert.deepEqual(texts(first!), ["ROBBERY", 59], "the earlier answer is what it was answered with");
+  assert.deepEqual(texts(panel!), ["ROBBERY", "4"]);
+  assert.deepEqual(texts(surfaces[2]!), ["ROBBERY", "4"]);
+  assert.deepEqual(texts(first!), ["ROBBERY", "59"], "the earlier answer is what it was answered with");
 
   // New Express keeping the data: the result the panel shows is kept, not asked again, and the panel is drawn again.
   const queries = map.queries().length;
@@ -685,8 +687,8 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.equal(map.queries().length, queries);
   const [redrawn] = workspace.getState().panels;
   assert.deepEqual({ from: redrawn!.from, shows: redrawn!.shows, same: redrawn!.view === view }, { from: "turn-3", shows: ["r3"], same: false });
-  assert.deepEqual(texts(surfaces.at(-1)!), ["2015 年有逮捕的各类型案件数", 4]);
-  assert.deepEqual([texts(first!), texts(surfaces[2]!)], [["ROBBERY", 59], ["ROBBERY", 4]], "both earlier answers read as they were");
+  assert.deepEqual(texts(surfaces.at(-1)!), ["2015 年有逮捕的各类型案件数", "4"]);
+  assert.deepEqual([texts(first!), texts(surfaces[2]!)], [["ROBBERY", "59"], ["ROBBERY", "4"]], "both earlier answers read as they were");
   // Nothing of a change belongs to the app: the next turn is told the panel as it is now.
   assert.equal(workspace.getState().panels.length, 1);
 
@@ -1677,6 +1679,50 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(viewRoom.getState().panels[0]!.note ?? "", "", "moved, and no Run to take it");
   viewDesign.dispose();
+});
+
+test("a value is drawn as the map shows its field, with no model: a code by what it means, a number in its pop-up's format, a count grouped and an average with decimals; the rows keep the value itself, and one the model formats is its own; a model writing what draws them is refused", async () => {
+  const CODED: LayerInfo = {
+    ...CRIMES,
+    fields: [
+      ...CRIMES.fields.map((field) => (field.name === "Arrest" ? { ...field, codes: [{ code: "true", name: "Arrested" }, { code: "false", name: "Not arrested" }] } : field)),
+      { name: "Area", type: "double", format: { places: 1, grouping: true } },
+    ],
+  };
+  const ui = (written: string) => ({ calls: "send_ui", args: { ui: written } }) as ScriptStep;
+  const ROW = "row = Row([Badge($Arrest), Text(formatString(\"${Arrest} · ${formatNumber(value:${Area}, decimals:0)}\")), Text($Area), Text($Year)])";
+  const { runner, model, surfaces, ingested, map } = setup([
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件", where: "Year = 2015", outFields: ["Arrest", "Area", "Year"] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "按逮捕", where: "Year = 2015", groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }, { type: "avg", field: "Area", as: "mean" }] } },
+    ui("root = Text(fieldText($/results/r1/rows/0/Arrest, \"fmtx\"))"),
+    ui("root = Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"A\"}], formats={Arrest: \"fmtx\"})"),
+    ui([
+      ROW,
+      "group = Row([Text($Arrest), Text($count), Text($mean)])",
+      "root = Column([List(_template($/results/r1/rows, row)), Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"A\"}, {key: \"Area\", label: \"B\", decimals: 2}]),"
+        + " List(_template($/results/r2/rows, group)), Stat(formatNumber($/results/r2/rows/0/count, 1), \"n\")])",
+    ].join("\n")),
+  ], CONNECTION, catalog, undefined, undefined, [CODED]);
+  map.rows = [[{ FID: 4, Arrest: "true", Area: 12345.678, Year: 2015 }], [{ Arrest: "false", count: 12345, mean: 3.14159 }]];
+  map.counts["Year = 2015"] = 1;
+  await runner.ask("2015 年的案件");
+  assert.match(model.seen[3]!, /Function 'fieldText' is not defined in the catalog/);
+  assert.match(model.seen[4]!, /table "root" sets formats, which the app sets/);
+  assert.doesNotMatch(model.seen[0]!, /fieldText|fieldRows/, "neither function is told to the model");
+  const created = (ingested[0]![0] as unknown as { createSurface: { dataModel: { results: Record<string, { rows: Record<string, unknown>[] }> } } }).createSurface;
+  assert.deepEqual(created.dataModel.results["r1"]!.rows[0], { objectId: 4, Arrest: "true", Area: 12345.678, Year: 2015 }, "the rows keep the values");
+  const nodes = surfaces.at(-1)!.nodes();
+  const shown = nodes.filter((node) => ["Badge", "Text", "Stat"].includes(String(node["type"]))).map((node) => node["text"] ?? node["value"]);
+  // The row's code, in a formatString beside the model's own formatNumber, the pop-up's decimals, a number the pop-up does
+  // not format grouped from five digits, so a year whole; the group's code, its count grouped, its average in at most its
+  // field's decimals; a count the model formats itself.
+  assert.deepEqual(shown, ["Arrested", "Arrested · 12,346", "12,345.7", "2015", "Not arrested", "12,345", "3.1", "12,345.0"]);
+  const table = nodes.find((node) => node["type"] === "Table")!;
+  const cell = (value: unknown, key: string, decimals?: number) => cellText(value, decimals === undefined ? {} : { decimals }, "en-US", columnFormat(table["formats"], key));
+  assert.deepEqual([cell("true", "Arrest"), cell(12345.678, "Area"), cell(12345.678, "Area", 2)], ["Arrested", "12,345.7", "12,345.68"],
+    "a table's cells too, a column's own decimals before the field's");
+  assert.deepEqual(decodedRows([{ Arrest: "true", count: 2 }], { Arrest: (table["formats"] as Record<string, string>)["Arrest"]! }), [{ Arrest: "Arrested", count: 2 }],
+    "a chart's rows by what their codes mean, its numbers numbers");
 });
 
 test("a tone is set for each row by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {

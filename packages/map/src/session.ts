@@ -29,7 +29,7 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, askedColumns, chosenHandle, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, rowsAsAsked, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
+  MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, askedColumns, chosenHandle, columnFormats, chosenOf, createResultStore, layersDataModel, parseHandle, resultOf, resultPath, rowsAsAsked, shapeWords, type ChosenRow, type DrawnInput, type KeptCondition,
   type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultStore, type RowCondition, TEXT_MATCHES, type TextMatch, type TypedInput,
 } from "./results.js";
 import {
@@ -1635,6 +1635,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };
+    const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupBy } : {}), ...(statistics ? { statistics } : {}), calculated }, areas);
     const result = results.add({
       layerId: layer.id,
       description,
@@ -1659,6 +1660,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(readings.ask.length > 0 ? { unasked: readings.ask } : {}),
       columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
       rows: presented,
+      ...(Object.keys(formats).length > 0 ? { formats } : {}),
       ...(features ? { objectIdField: layer.objectIdField } : {}),
     });
     // As it was called: an input is kept by the breakdown it names, never by the row chosen.

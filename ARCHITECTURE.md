@@ -97,6 +97,17 @@ Once a surface passes the checks, each List, Table or chart that draws one resul
 (`/results/<id>/none`, `noRowsLine`): what to select while it was asked on a selection holding nothing, else "No results.". Neither it nor
 `Count` is told to a model (`CatalogPart.writes`), and no model may bind that line.
 
+A value is drawn as the map shows its field, also put in once a surface is accepted (`app-agent/src/field-formats.ts`,
+`a2ui/src/field-text.ts`). Each result keeps how its columns are drawn beside its rows, never in the data model
+(`MapResult.formats`, `columnFormats`): a field's coded values, else its pop-up's number format, else, for a number,
+grouped from five digits; a group's as its field's; a count whole and grouped, a sum grouped, an average with up to two
+decimals or its field's, a minimum or maximum as its field's. A property showing one column alone, or as a formatString's
+`${…}` standing alone, becomes `fieldText`; a Table, Choice or Filter over a result's rows is given `formats`; a chart's
+rows have their codes by what they mean (`fieldRows`). Each names a format by a key of letters, registered for the page
+(`formatKey`), so a format's words and numbers are not the surface's own, which its checks read. A pop-up's places are the
+most decimals shown, none trailing. The rows keep the values, which queries, tones and choices compare, and a value the
+model formats itself is its own. Neither function is told to a model, which is refused both, and `formats` is the app's.
+
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).

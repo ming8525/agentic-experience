@@ -22,7 +22,7 @@ root = Section("<what these are>", rows=$/results/r1/rows, item=item)`,
   {
     when: "A ranking or breakdown: one ListItem per group, its figure as the value, a second measure as a badge.",
     express: `zoom = IconButton("locate", formatString("Zoom to \${group}"), Event("zoomTo", {ref: $ref}))
-item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share}, decimals:1)}%"), value=formatNumber($count, 0, true), trailing=zoom)
+item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share}, decimals:1)}%"), value=$count, trailing=zoom)
 root = Column([Heading("<what is counted, by what>"), List(_template($/results/r2/rows, item))])`,
   },
   {
@@ -33,12 +33,12 @@ root = Column([Heading("<what is counted, by what>"), List(_template($/results/r
     when: "Several results in one answer: a Section each, whose count the Host draws beside its title where it shows fewer"
       + " than matched, a Table or Stats as its child where a list does not fit.",
     express: `feature = ListItem(title=$name, subtitle=$detail, trailing=IconButton("locate", formatString("Zoom to \${name}"), Event("zoomTo", {layer: "<layer>", objectId: $objectId})))
-group = ListItem(title=$group, value=formatNumber($count, 0, true))
+group = ListItem(title=$group, value=$count)
 root = Column([Section("<what the first are>", rows=$/results/r1/rows, item=feature, note="<how chosen>"), Section("<what is counted, by what>", rows=$/results/r2/rows, item=group)])`,
   },
   {
     when: "A few headline figures: Stats side by side, a caption for what they count.",
-    express: `root = Column([Heading("<what is counted>"), Row([Stat(formatNumber($/results/r3/rows/0/count, 0, true), "<first>"), Stat(formatNumber($/results/r3/rows/1/count, 0, true), "<second>")]), Text("<what the figures mean>", "caption")])`,
+    express: `root = Column([Heading("<what is counted>"), Row([Stat($/results/r3/rows/0/count, "<first>"), Stat($/results/r3/rows/1/count, "<second>")]), Text("<what the figures mean>", "caption")])`,
   },
   {
     when: "One feature in detail: a heading, its state as a badge if it has one, locate beside it; a line of what it is"

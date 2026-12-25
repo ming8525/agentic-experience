@@ -46,7 +46,7 @@ import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
 import type {
-  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
+  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, NumberFormat, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
 import { legendOf } from "./legend.js";
@@ -145,23 +145,38 @@ function descriptionOf(field: Field): string | undefined {
   return text.length > DESCRIPTION_CHARACTERS ? `${text.slice(0, DESCRIPTION_CHARACTERS - 1)}…` : text;
 }
 
-/** `labels`: the web map's pop-up labels, by field name. */
-function fieldInfo(field: Field, labels: ReadonlyMap<string, string>): FieldInfo {
+/** `popup`: the web map's pop-up fields, by name: a label, and a number's format. */
+function fieldInfo(field: Field, popup: ReadonlyMap<string, PopupField>): FieldInfo {
   const domain = field.domain;
   const codes = domain && domain.type === "coded-value"
     ? domain.codedValues.map((entry) => ({ code: entry.code, name: entry.name }))
     : undefined;
   const alias = field.alias && field.alias !== field.name ? field.alias : undefined;
-  const label = labels.get(field.name)?.trim();
+  const label = popup.get(field.name)?.label?.trim();
   const description = descriptionOf(field);
+  const type = fieldType(field);
+  const format = type === "integer" || type === "double" ? numberFormat(popup.get(field.name)?.format) : undefined;
   return {
     name: field.name,
     ...(alias ? { alias } : {}),
     ...(label && label !== field.name && label !== alias ? { label } : {}),
     ...(description && description !== alias && description !== label ? { description } : {}),
-    type: fieldType(field),
+    type,
     ...(codes ? { codes } : {}),
+    ...(format ? { format } : {}),
   };
+}
+
+interface PopupField {
+  readonly label?: string | null;
+  readonly format?: { readonly places?: number | null; readonly digitSeparator?: boolean | null } | null;
+}
+
+/** A pop-up's number format, as far as it says one. */
+function numberFormat(format: PopupField["format"]): NumberFormat | undefined {
+  const places = typeof format?.places === "number" && Number.isInteger(format.places) && format.places >= 0 ? format.places : undefined;
+  const grouping = typeof format?.digitSeparator === "boolean" ? format.digitSeparator : undefined;
+  return places === undefined && grouping === undefined ? undefined : { ...(places !== undefined ? { places } : {}), ...(grouping !== undefined ? { grouping } : {}) };
 }
 
 /** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
@@ -171,14 +186,15 @@ function advertises(layer: FeatureLayer, name: string): boolean {
 }
 
 function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
-  // What the map's author named each field in its pop-up; whether the pop-up shows it does not decide what the model may use.
-  const labels = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName && info.label ? [[info.fieldName, info.label] as const] : []));
+  // What the map's author named each field in its pop-up, and how it shows a number; whether the pop-up shows it does not
+  // decide what the model may use.
+  const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
   return {
     id: layer.id,
     title: layer.title ?? layer.id,
     geometryType: layer.geometryType ?? "none",
     objectIdField: layer.objectIdField,
-    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, labels)),
+    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, popup)),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
     ...(scope ? { scope } : {}),
     ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),

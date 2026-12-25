@@ -151,9 +151,14 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      on one, else "No results."; a Section's count only where it shows fewer than matched; the prompts' "say what to do
      while nothing is selected" and "say how many in all and how many it shows" go; a rule that the answer is the whole
      question asked, never another in its place, and says what the map cannot make. Checked live on the crime and
-     schools maps against the 12-15 no-typing panels.
+     schools maps against the 12-15 no-typing panels. Done 12-25 (#192).
    - Coded values and the layer's number formats drawn by the renderer from the field (a design page first; the data
      model keeps raw values, and the prompt's "say a code in words" goes). Dates stay as data model #2 left them.
+     Decided 12-26: the Host rewrites a bare binding once a surface is accepted, rather than the model writing
+     `formatField` as `ai-surface` does; each result's column formats are the Host's, beside its rows and never in the
+     data model; a pop-up's places are the most decimals shown, none trailing; a number field the pop-up does not
+     format is grouped from five digits, as a Table's cells were. Subtypes, date formats and a pop-up's Arcade wait for a
+     case.
    - Arcade columns (a value between a statistics row's statistics), only once a task asks what the service's SQL
      cannot.
    - Display components (a Table's bar, a feature's pop-up details first), each only once a task needs it.

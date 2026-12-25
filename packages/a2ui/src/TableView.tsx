@@ -13,6 +13,7 @@ import { createComponentImplementation } from "@a2ui/react";
 import { useEffect, useRef } from "react";
 
 import { filledHeight, watchFill } from "./fill.js";
+import { columnFormat } from "./field-text.js";
 import { cellText, clickRow, selectedRows, tableApi, type TableColumn } from "./table.js";
 
 /** A cell cut short with "…" shows its whole value on hover; one shown whole needs no tip. */
@@ -22,9 +23,9 @@ function titleIfCut(event: { readonly currentTarget: HTMLElement }) {
   else cell.removeAttribute("title");
 }
 
-/** The columns holding numbers alone, which keep their width: the others give way. */
-function numberColumns(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[]): Set<string> {
-  return new Set(columns.filter((column) => rows.some((row) => typeof row[column.key] === "number")
+/** The columns holding numbers alone, which keep their width: the others give way. A coded column is drawn as words. */
+function numberColumns(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[], formats: unknown): Set<string> {
+  return new Set(columns.filter((column) => !columnFormat(formats, column.key)?.codes && rows.some((row) => typeof row[column.key] === "number")
     && rows.every((row) => row[column.key] === null || row[column.key] === undefined || typeof row[column.key] === "number")).map((column) => column.key));
 }
 
@@ -35,7 +36,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
   const rows = Array.isArray(props.rows) ? props.rows as Record<string, unknown>[] : [];
   const columns = props.columns as readonly TableColumn[];
   const clickable = props.action !== undefined;
-  const numbers = numberColumns(columns, rows);
+  const numbers = numberColumns(columns, rows, props.formats);
   const locale = typeof navigator === "undefined" ? undefined : navigator.language;
   const selected = selectedRows(props.selected);
   const first = Math.min(...selected);
@@ -74,7 +75,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
                 },
               } : {})}
             >
-              {columns.map((column) => <td key={column.key} data-align={column.align} data-number={numbers.has(column.key) || undefined}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(row[column.key], column, locale)}</span></td>)}
+              {columns.map((column) => <td key={column.key} data-align={column.align} data-number={numbers.has(column.key) || undefined}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(row[column.key], column, locale, columnFormat(props.formats, column.key))}</span></td>)}
             </tr>
           ))}
         </tbody>

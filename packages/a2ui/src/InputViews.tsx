@@ -13,6 +13,7 @@ import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui
 
 import type { IconSet } from "./icon-button.js";
 import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi, textBoxApi } from "./inputs.js";
+import { columnFormat } from "./field-text.js";
 import { cellText } from "./table.js";
 
 export const choice = createComponentImplementation(choiceApi, ({ props }) => {
@@ -28,8 +29,8 @@ export const choice = createComponentImplementation(choiceApi, ({ props }) => {
         <option value="">{props.none}</option>
         {options.map((option, index) => (
           <option key={index} value={String(option["ref"] ?? "")}>
-            {cellText(option[props.key], {}, locale)}
-            {props.detail !== undefined ? ` (${cellText(option[props.detail], {}, locale)})` : ""}
+            {cellText(option[props.key], {}, locale, columnFormat(props.formats, props.key))}
+            {props.detail !== undefined ? ` (${cellText(option[props.detail], {}, locale, columnFormat(props.formats, props.detail))})` : ""}
           </option>
         ))}
       </select>
