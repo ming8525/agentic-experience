@@ -27,6 +27,13 @@ export interface FieldInfo {
   readonly type: FieldType;
   /** A coded-value domain, when the field has one: the stored code and what it means. */
   readonly codes?: readonly { readonly code: string | number; readonly name: string }[];
+  /** How the web map's pop-up shows a number field, when it says: its decimals, and whether its digits are grouped. */
+  readonly format?: NumberFormat;
+}
+
+export interface NumberFormat {
+  readonly places?: number;
+  readonly grouping?: boolean;
 }
 
 export interface LayerInfo {

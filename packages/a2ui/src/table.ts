@@ -23,6 +23,7 @@ import { type ComponentContext } from "@a2ui/web_core/v1_0";
 
 import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
+import { fieldText, formatsProperty, type FieldFormat } from "./field-text.js";
 import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
 export const tableApi = {
@@ -37,6 +38,7 @@ export const tableApi = {
     }).strict()).min(1).describe("The columns, in order."),
     action: CommonSchemas.Action.describe("Runs when a row is clicked; paths in its context are relative to that row.").optional(),
     selected: CommonSchemas.DynamicValue.describe("Set by the app; leave it out.").optional(),
+    formats: formatsProperty,
   }).strict().describe("Rows as a table under named columns."),
 };
 
@@ -71,15 +73,16 @@ export function actionReads(action: unknown): string[] {
 const boundRows: SurfaceCheck = (messages) => {
   const tables = componentsOf(messages).filter((component) => component.component === tableApi.name);
   const unbound = tables.filter((component) => tableRowsPath(component) === undefined);
-  const selecting = tables.filter((component) => component["selected"] !== undefined);
+  const written = (component: SurfaceComponent) => ["selected", "formats"].filter((name) => component[name] !== undefined);
+  const selecting = tables.filter((component) => written(component).length > 0);
   const reasons = [
     ...(unbound.length > 0 ? [`table ${unbound.map((component) => `"${component.id}"`).join(", ")} has rows that are not bound from the data model`] : []),
-    ...(selecting.length > 0 ? [`table ${selecting.map((component) => `"${component.id}"`).join(", ")} sets selected, which the app sets`] : []),
+    ...(selecting.length > 0 ? selecting.map((component) => `table "${component.id}" sets ${written(component).join(" and ")}, which the app sets`) : []),
   ];
   return reasons.length > 0
     ? {
       reason: reasons.join("; "),
-      advice: "A table's rows are bound — rows=$<path of the rows> — and each column's key is one of their columns, named exactly. Leave selected out.",
+      advice: "A table's rows are bound — rows=$<path of the rows> — and each column's key is one of their columns, named exactly. Leave selected and formats out.",
     }
     : undefined;
 };
@@ -113,9 +116,13 @@ export function selectedRows(value: unknown): ReadonlySet<number> {
   return new Set(Array.isArray(value) ? value.filter((index): index is number => typeof index === "number") : []);
 }
 
-/** How a cell shows its value: numbers grouped, with a column's decimals; nothing as a dash. */
-export function cellText(value: unknown, column: Pick<TableColumn, "decimals">, locale?: string): string {
+/**
+ * How a cell shows its value: as its column's format draws it, where the map gives one, unless the column asks for its
+ * own decimals; else numbers grouped, with a column's decimals; nothing as a dash.
+ */
+export function cellText(value: unknown, column: Pick<TableColumn, "decimals">, locale?: string, format?: FieldFormat): string {
   if (value === null || value === undefined || value === "") return "—";
+  if (format && (format.codes || column.decimals === undefined)) return fieldText(value, format, locale) || "—";
   if (typeof value === "number") {
     // Grouped from five digits: a year or a four-digit code reads whole ("2010"), an amount grouped ("12,345").
     const digits = column.decimals === undefined ? {} : { minimumFractionDigits: column.decimals, maximumFractionDigits: column.decimals };

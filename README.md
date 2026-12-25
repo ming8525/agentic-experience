@@ -501,6 +501,12 @@ schools, app route, one repeat): every task right (core 5 and 5, core-2 3 and 3,
 check refused. Each app built one surface on the selection, both through a Section, and neither wrote what to select nor
 a count of its own; every list in the five surfaces is a Section's. What they drew with nothing selected was not looked at.
 
+Values drawn as the map shows its fields (12-26, `feat/field-formats` on `72d4dfa`, `tasks-2026-12-25T17-07-39-548Z`, US
+Major Cities, bare map, cities-inspect and cities-capitals, one repeat): both right. Boise City drew median
+age 32.8 and household size 2.44 bound bare; a first try drew them in the pop-up's six places, "32.800000" (inferred to
+be a publishing default), so places became the most decimals shown. Its 2007 population drew 203529, where 12-14's model
+had written 203,529: the pop-up's format turns grouping off (inferred: a number field with none is now grouped).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

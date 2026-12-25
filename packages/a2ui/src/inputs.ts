@@ -25,6 +25,7 @@ import { type ComponentContext } from "@a2ui/web_core/v1_0";
 import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
 import type { IconSet } from "./icon-button.js";
+import { formatsProperty } from "./field-text.js";
 import { boundPath } from "./table.js";
 import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
@@ -39,6 +40,7 @@ export const choiceApi = {
     detail: z.string().describe("A column shown after it, such as a count, named exactly.").optional(),
     none: CommonSchemas.DynamicString.describe("The option choosing none, worded in the user's language: the queries are asked without it."),
     value: CommonSchemas.DynamicString.describe(SET_BY_THE_APP).optional(),
+    formats: formatsProperty,
   }).strict().describe("Lets the user choose one group of a breakdown, which the surface's queries are asked within when Run is pressed."),
 };
 
@@ -95,7 +97,7 @@ export function runApi(icons: IconSet) {
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
 const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
-  [choiceApi.name]: ["value"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run", "suggestions", "suggest"], [RUN]: ["run"],
+  [choiceApi.name]: ["value", "formats"], [drawApi.name]: ["drawn", "draw", "distance", "units"], [textBoxApi.name]: ["value", "run", "suggestions", "suggest"], [RUN]: ["run"],
 };
 
 /** A choice's options are rows the app gave, and what is chosen and what a press sends are the app's. */

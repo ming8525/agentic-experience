@@ -15,6 +15,7 @@ import { arcadeFunction, type ArcadeEngine } from "@agentic-workspace/a2ui/arcad
 import { composeCatalog, drawnWith, type CatalogPart, type ComponentApi, type ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { CHART } from "@agentic-workspace/a2ui/chart.js";
 import { CHECK } from "@agentic-workspace/a2ui/check.js";
+import { FIELD_ROWS, FIELD_TEXT, fieldRowsFunction, fieldTextFunction } from "@agentic-workspace/a2ui/field-text.js";
 import { inputs } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
@@ -78,6 +79,8 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     // What the Host says of a result's rows where they are drawn: written by Section and `withNoRows`, never told.
     { components: [noRowsApi, countApi], macros: [SECTION], writes: [noRowsApi.name] },
     { functions: [arcadeFunction(arcade)], instructions: ARCADE_INSTRUCTIONS },
+    // How a value is drawn, as the map shows its field: put in by `withFieldFormats`, never told.
+    { functions: [fieldTextFunction, fieldRowsFunction], writes: [FIELD_TEXT, FIELD_ROWS] },
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),
   ].map(drawnWith(implementations)));

@@ -101,6 +101,10 @@ Checked by `tests/map-turns.test.ts` unless named.
   results.", and a Section's count shows only where it shows fewer than matched. Both read the data model, so a panel asked
   again says what holds then; neither is told to a model, nor may one bind the line (`app-agent/src/no-rows.ts`,
   `a2ui/src/row-state.ts`; also `e2e/tests/conversation.spec.ts`).
+- A value is drawn as the map shows its field, never as a model words it: a code by what it means, a number in its pop-up's
+  format, at most its places, else grouped from five digits, a count grouped; put in by the Host once a surface is accepted
+  (`fieldText`, `fieldRows`, a Table's, Choice's or Filter's `formats`), none told to a model and each refused from one, the
+  rows keeping the value itself (`app-agent/src/field-formats.ts`; also `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
   nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).

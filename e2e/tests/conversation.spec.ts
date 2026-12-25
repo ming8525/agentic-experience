@@ -301,15 +301,27 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
   expect(stubs.modelRequests).toHaveLength(0);
 });
 
-test("a definition expression the web map gives a layer is the layer: every query is within it, and no filter clears it; its pop-up's labels and the service's descriptions say what fields mean", async ({ page }) => {
+test("a definition expression the web map gives a layer is the layer: every query is within it, and no filter clears it; its pop-up's labels and formats and the service's descriptions and coded values say what fields mean, a value drawn as the map shows it", async ({ page }) => {
   const stubs = await openMap(page, {
     scope: "Year = 2015",
-    popupInfo: { title: "{Case_Numbe}", fieldInfos: [{ fieldName: "Primary_Ty", label: "Offense type", visible: false }] },
+    popupInfo: {
+      title: "{Case_Numbe}",
+      fieldInfos: [{ fieldName: "Primary_Ty", label: "Offense type", visible: false }, { fieldName: "Year", format: { places: 2, digitSeparator: true } }],
+    },
     layer: (layer) => ({ ...layer, fields: layer.fields.map((field) => field.name === "Arrest"
-      ? { ...field, description: JSON.stringify({ value: "Whether an arrest was made.", fieldValueType: "binary" }) } : field) }),
+      ? {
+        ...field, description: JSON.stringify({ value: "Whether an arrest was made.", fieldValueType: "binary" }),
+        domain: { type: "codedValue", name: "Arrested", codedValues: [{ code: "TRUE", name: "Arrested" }, { code: "FALSE", name: "Not arrested" }] },
+      } : field) }),
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies", where: "Primary_Ty = 'ROBBERY'", select: "none", zoom: false } },
-      { say: "Found them." },
+      {
+        call: "send_ui",
+        args: {
+          ui: "row = Row([Badge($Arrest), Text($Year)])\nroot = Column([List(_template($/results/r1/rows, row)), Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"Arrest\"}])])",
+          say: "Found them.",
+        },
+      },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },
       { call: "clearLayerFilter", args: { layer: LAYER_ID } },
       { say: "Cleared." },
@@ -324,6 +336,13 @@ test("a definition expression the web map gives a layer is the layer: every quer
   expect(told).toContain('Primary_Ty \\"Offense type\\": string');
   expect(told).toContain('Arrest: string — \\"Whether an arrest was made.\\"');
   sent(stubs, (params) => params.get("where") === "(Year = 2015) AND (Primary_Ty = 'ROBBERY')" && !params.has("returnCountOnly"));
+  // The rows keep the code and the year; what is drawn is the code's meaning and the year as the pop-up formats it, grouped.
+  const answer = page.getByRole("group", { name: "Q&A: Robberies?" });
+  const drawn = ["Not arrested", "Not arrested", "Not arrested", "Not arrested", "Arrested", "Not arrested"];
+  await expect(answer.locator(".a2ui-badge")).toHaveText(drawn);
+  // The pop-up's places are the most decimals shown, none trailing.
+  await expect(answer.getByText("2,015", { exact: true })).toHaveCount(6);
+  await expect(answer.locator("td")).toHaveText(drawn);
 
   await ask(page, "Only arrests, then all again.");
   await expect(page.getByText("Cleared.")).toBeVisible();
@@ -1539,8 +1558,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over.locator("td .a2ui-cell")).toContainText(["20.5"]);
   await page.screenshot({ path: testInfo.outputPath("controller-table-1440x900.png") });
   await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
-  // Numbers are grouped from five digits: a year-like 2010 whole, 12,345 grouped.
-  expect(await over.locator("td .a2ui-cell").allTextContents()).toEqual(expect.arrayContaining(["2010", "12,345"]));
+  // A count is grouped, whatever its digits: 2,010 as 12,345.
+  expect(await over.locator("td .a2ui-cell").allTextContents()).toEqual(expect.arrayContaining(["2,010", "12,345"]));
   await over.getByRole("button", { name: "Fold Top types" }).click();
   await expect(over).toHaveCount(0);
   await expect(controller.getByRole("button")).toHaveCount(2);

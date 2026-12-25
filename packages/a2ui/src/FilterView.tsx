@@ -8,6 +8,7 @@
 import { createComponentImplementation } from "@a2ui/react";
 
 import { clickAll, filterApi } from "./filter.js";
+import { columnFormat } from "./field-text.js";
 import { cellText, clickRow, selectedRows } from "./table.js";
 
 export const filter = createComponentImplementation(filterApi, ({ props, context }) => {
@@ -24,8 +25,8 @@ export const filter = createComponentImplementation(filterApi, ({ props, context
       {options.map((option, index) => (
         <button key={index} type="button" className="a2ui-filter-option" aria-pressed={marked ? selected.has(index) : undefined}
           onClick={() => void clickRow(context, index, "options", "choose")}>
-          <span>{cellText(option[props.key], {}, locale)}</span>
-          {props.detail !== undefined ? <span className="a2ui-filter-detail">{cellText(option[props.detail], {}, locale)}</span> : null}
+          <span>{cellText(option[props.key], {}, locale, columnFormat(props.formats, props.key))}</span>
+          {props.detail !== undefined ? <span className="a2ui-filter-detail">{cellText(option[props.detail], {}, locale, columnFormat(props.formats, props.detail))}</span> : null}
         </button>
       ))}
     </div>
