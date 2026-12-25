@@ -807,7 +807,7 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   await expect(first.getByText("HY288269")).toHaveCount(0);
 });
 
-test("a panel of what is selected follows the selection, without the model: a row's checkbox in another panel or a click on the map changes what it shows", async ({ page }) => {
+test("a panel of what is selected follows the selection, without the model: a row's checkbox in another panel or a click on the map changes what it shows, and while nothing is selected the Host says what to select where its rows would be", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
@@ -816,7 +816,7 @@ test("a panel of what is selected follows the selection, without the model: a ro
       {
         call: "send_ui",
         args: {
-          ui: "item = ListItem(title=$Case_Numbe)\nroot = Column([Text(\"Check a case to see it here.\"), List(_template($/results/r2/rows, item))])",
+          ui: "item = ListItem(title=$Case_Numbe)\nroot = Column([Heading(\"Picked cases\", 2), List(_template($/results/r2/rows, item))])",
           say: "What you pick.", place: { key: "picked", title: "Picked", watch: ["selection"] },
         },
       },
@@ -828,12 +828,14 @@ test("a panel of what is selected follows the selection, without the model: a ro
   await expect(boxes).toHaveCount(6);
   await ask(page, "Show me what I pick.");
   const picked = page.locator('.workspace-panel[data-panel="picked"]');
-  await expect(picked.getByText("Check a case to see it here.")).toBeVisible();
+  const waiting = picked.locator(".a2ui-no-rows");
+  await expect(waiting).toHaveText("Select features of “ChicagoCr”.");
   const shown = picked.getByText(/^HY\d+$/);
   await expect(shown).toHaveCount(0);
 
   await boxes.nth(0).click();
   await expect(shown).toHaveText(["HY290547"]);
+  await expect(waiting).toHaveCount(0);
   await boxes.nth(1).click();
   await expect(shown).toHaveText(["HY290547", "HY288269"]);
   // A click on nothing on the map clears the selection, and the panel follows.
@@ -841,6 +843,7 @@ test("a panel of what is selected follows the selection, without the model: a ro
   const box = (await view.boundingBox())!;
   await view.click({ position: { x: box.width * 0.85, y: box.height * 0.3 } });
   await expect(shown).toHaveCount(0);
+  await expect(waiting).toBeVisible();
   expect(stubs.modelRequests, "no click is a turn").toHaveLength(4);
 });
 

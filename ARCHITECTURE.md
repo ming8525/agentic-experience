@@ -87,9 +87,15 @@ the rows it will draw (`app-agent/src/arcade-check.ts`): it must give a tone nam
 have and reach for no data. Drawn, it runs again when its row changes. The theme colours each tone (`--a2ui-tone-*`).
 
 An answer showing several results may give each a `Section` (`a2ui/src/section.ts`), a macro: a title with the count of its rows beside
-it, `shown / total` bound from the result its `rows` are, then a List of them or a child such as a Table. Rows bound from anything else,
-the layers included, have no count and are refused. Each leads with a rule, which `send_ui` drops where nothing is drawn above it
-(`withoutLeadingRule`), as a panel does once it drops a heading repeating its title.
+it, `shown / total` bound from the result its `rows` are and drawn only where it shows fewer (`Count`, `a2ui/src/row-state.ts`), then a
+List of them or a child such as a Table. Rows bound from anything else, the layers included, have no count and are refused. Each leads
+with a rule, which `send_ui` drops where nothing is drawn above it (`withoutLeadingRule`), as a panel does once it drops a heading
+repeating its title.
+
+Once a surface passes the checks, each List, Table or chart that draws one result's rows stands under a `NoRows` the Host puts in
+(`app-agent/src/no-rows.ts`): while the result has no rows it draws, in their place, the line the result holds beside them
+(`/results/<id>/none`, `noRowsLine`): what to select while it was asked on a selection holding nothing, else "No results.". Neither it nor
+`Count` is told to a model (`CatalogPart.writes`), and no model may bind that line.
 
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid

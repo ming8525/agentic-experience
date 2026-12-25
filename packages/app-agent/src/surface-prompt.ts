@@ -39,7 +39,7 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   "A surface about what the map draws — a breakdown or rows of a layer the user may filter — watches the layer's filter:"
   + ' watch ["layerFilter"]; the app shows on it the filter it is under, so do not type the filter. One about what is'
   + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
-  + ' (or spatial selection), watches ["selection"], and its words say what to do while nothing is selected. A surface with a Filter control or a button that sets a filter'
+  + ' (or spatial selection), watches ["selection"]; until something is selected, the app says what to select where its rows would be. A surface with a Filter control or a button that sets a filter'
   + " does not watch the filter: the app marks the group the filter is set to.",
   "Nothing is selected while you make a surface: a query on the selection holds no rows now, and will once the user selects.",
   "The map, its filters and its view belong to the app's users: do not set a filter or zoom. Nobody answers questions"
@@ -65,7 +65,7 @@ export function buildSurfaceSystemPrompt({ intent, guidance, sendTool, uiContrac
       + " binding their results as d1, d2…, its key, title and purpose and, as its say, one short sentence. The app asks the"
       + ` queries as your own calls would be, and the run ends when the surface is accepted. If ${sendTool} refuses, read what`
       + " it says, fix that, and call it again.",
-    rules: [RULES.fromData, RULES.language, RULES.spatial, RULES.summary],
+    rules: [RULES.fromData, RULES.whole, RULES.language, RULES.spatial, RULES.summary],
     surfaces: [SAVED_SURFACE_RULES.when, BINDS, SAVED_SURFACE_RULES.rows, SAVED_SURFACE_RULES.layers, SAVED_SURFACE_RULES.inputs, SAVED_SURFACE_RULES.bound, SAVED_SURFACE_RULES.numbers, SAVED_SURFACE_RULES.buttons, SAVED_SURFACE_RULES.short],
     more: { title: "Saved surfaces", rules: SAVED_RULES(sendTool) },
   });

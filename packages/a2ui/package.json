@@ -16,6 +16,7 @@
     "./CheckView.js": "./src/CheckView.tsx",
     "./SwatchView.js": "./src/SwatchView.tsx",
     "./InputViews.js": "./src/InputViews.tsx",
+    "./RowStateView.js": "./src/RowStateView.tsx",
     "./*.js": "./src/*.ts"
   },
   "scripts": {

@@ -16,6 +16,7 @@ import { knownActions } from "./actions.js";
 import type { AnswerCatalog } from "./answer-catalog.js";
 import { arcadeCheck, compileArcade } from "./arcade-check.js";
 import { filterOptionChecks, withFilterActions } from "./filter-control.js";
+import { withNoRows } from "./no-rows.js";
 import { rowCheckChecks, withRowChecks } from "./row-check.js";
 import { inputChecks } from "./surface-inputs.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
@@ -25,13 +26,14 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
   const store = session.results;
   return createSendUi(catalog.catalog, {
     macros: catalog.macros,
+    writes: catalog.writes,
     checks: [
       ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions,
       arcadeCheck(store, catalog, catalog.arcade),
     ],
     prepare: (messages) => compileArcade(messages, catalog.arcade),
-    // What a filter's and a row's checkbox's clicks do, and what the checkbox shows, are the app's.
-    complete: (messages) => withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap),
+    // What a filter's and a row's checkbox's clicks do, what the checkbox shows, and what stands for no rows, are the app's.
+    complete: (messages) => withNoRows(withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap)),
   });
 }
 

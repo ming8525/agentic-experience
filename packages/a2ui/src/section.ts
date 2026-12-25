@@ -8,13 +8,15 @@
  * differently, some wrongly ("up to 10 of 6").
  *
  * The count is only ever bound: how many rows it shows of how many matched,
- * as numbers (`10 / 605`), from the result its `rows` are. What a result's rows,
+ * as numbers (`10 / 605`), from the result its `rows` are, and said only where
+ * it shows fewer (`Count`, which only a Section writes). What a result's rows,
  * shown and total are is the app's, so the app gives it (`counts`); rows bound
  * from anything else, which has no count, are refused.
  */
 
 import { CommonSchemas, z } from "./catalog.js";
 import type { Component, Macro } from "./macro.js";
+import { countApi } from "./row-state.js";
 
 /** Where a result's counts sit, beside its rows. */
 export interface SectionCounts {
@@ -33,7 +35,7 @@ export function section(
       name: "Section",
       schema: z.object({
         title: CommonSchemas.DynamicString.describe("What the part shows, in a few words."),
-        rows: CommonSchemas.DynamicValue.describe(`The rows it lists, ${rowsTaken}, features or groups; the Host shows beside the title how many it shows of how many matched. A result of one row needs no Section.`).optional(),
+        rows: CommonSchemas.DynamicValue.describe(`The rows it lists, ${rowsTaken}, features or groups; where it shows fewer than matched, the Host says beside the title how many of how many. A result of one row needs no Section.`).optional(),
         item: CommonSchemas.Child.describe("Each row's component, such as a ListItem, as a List template takes it.").optional(),
         child: CommonSchemas.Child.describe("What it holds rather than a list of rows: a Table of those rows, a Row of Stats, a chart.").optional(),
         note: CommonSchemas.DynamicString.describe("A caption under the title, only where the rows need one, such as what a code in them means; never their count, which the app draws, nor the conditions they were counted under, which the title says.").optional(),
@@ -52,14 +54,7 @@ export function section(
       if (props["item"] !== undefined && !counted) throw new Error(`Section "${id}" has an item but no rows to list: give rows=${rowsTaken}`);
       const head: Component[] = [
         { id: part("title"), component: "Heading", text: props["title"], level: 2 },
-        ...(counted
-          ? [{
-            id: part("count"),
-            component: "Text",
-            text: { "@call": "formatString", args: { value: `\${formatNumber(value:\${${counted.shown}}, decimals:0)} / \${formatNumber(value:\${${counted.total}}, decimals:0)}` } },
-            variant: "caption",
-          }]
-          : []),
+        ...(counted ? [{ id: part("count"), component: countApi.name, shown: { "@path": counted.shown }, total: { "@path": counted.total } }] : []),
       ];
       const body = props["item"] !== undefined
         ? [{ id: part("list"), component: "List", children: { path, componentId: props["item"] } }]
@@ -77,5 +72,6 @@ export function section(
         ...body,
       ];
     },
+    writes: [countApi.name],
   };
 }

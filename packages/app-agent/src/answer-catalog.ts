@@ -19,6 +19,7 @@ import { inputs } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
+import { countApi, noRowsApi } from "@agentic-workspace/a2ui/row-state.js";
 import { section } from "@agentic-workspace/a2ui/section.js";
 import { iconButtonApi } from "@agentic-workspace/a2ui/icon-button.js";
 import { FORMAT, LAYOUT } from "@agentic-workspace/a2ui/parts.js";
@@ -74,7 +75,8 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).
     { components: ["Icon"], macros: [glyph(GLYPHS)], instructions: GLYPH_INSTRUCTIONS },
-    { macros: [SECTION] },
+    // What the Host says of a result's rows where they are drawn: written by Section and `withNoRows`, never told.
+    { components: [noRowsApi, countApi], macros: [SECTION], writes: [noRowsApi.name] },
     { functions: [arcadeFunction(arcade)], instructions: ARCADE_INSTRUCTIONS },
     { examples: MAP_APP_SHAPES },
     ...names.map((name) => APP_CATALOG_PARTS[name]),

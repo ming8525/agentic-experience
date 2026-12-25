@@ -496,6 +496,11 @@ map, 2 h 30 min) and `tasks-2026-12-21T05-35-15-207Z-130b546` (`EVAL_TASKS=schoo
   "2020年1月至2月，芝加哥共有8,608起主要犯罪类型标为“THEFT”的报告。这个数字不包括“MOTOR VEHICLE THEFT”。" Driven with no
   typing, the apps were much as on 12-17, and no card was raised.
 
+The Host saying a panel's state (12-25, `feat/panel-state` on `c3853aa`, `tasks-2026-12-25T15-16-50-056Z`, crime and
+schools, app route, one repeat): every task right (core 5 and 5, core-2 3 and 3, the thefts trap asked then right), no
+check refused. Each app built one surface on the selection, both through a Section, and neither wrote what to select nor
+a count of its own; every list in the five surfaces is a Section's. What they drew with nothing selected was not looked at.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

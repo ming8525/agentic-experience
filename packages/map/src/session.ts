@@ -1649,6 +1649,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(!base && !ignoreFilter && filter && filterWords.has(layer.id) ? { layerFilterWords: filterWords.get(layer.id)! } : {}),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
+      ...(none ? { waitingOn: port.layers.find((each) => each.id === ranOn!.layerId)?.title ?? ranOn!.layerId } : {}),
       ...(inputs.chosen.length > 0 ? { chosen: inputs.chosen } : {}),
       ...(inputs.drawn ? { drawn: inputs.drawn } : {}),
       ...(inputs.typed ? { typed: inputs.typed } : {}),

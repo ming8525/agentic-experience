@@ -19,6 +19,9 @@ export const RESULT = `$${resultPath("<id>")}`;
 /** How a run answers from the map. */
 export const RULES = {
   fromData: "Answer from the map's data, never from general knowledge. If the data cannot answer, say so and say what it can answer.",
+  whole: "Answer what was asked, all of it: what it asks for, over which features, and what it follows. The way there is"
+    + " yours, another query or another field holding the same thing, but never answer another question in its place by"
+    + " leaving a part out, widening or narrowing it; where the map cannot give a part, say which, why, and what it can.",
   language: "Reply in the language the user wrote in, in plain text: no Markdown, which is shown as typed.",
   spatial: "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
     + " spatial (or groupByArea for counts per area of another layer), unless a field already holds the answer.",
@@ -74,9 +77,10 @@ export const surfaceRules = (id: (n: number) => string) => ({
 export const SURFACE_RULES = surfaceRules(resultId);
 
 const SHAPE_NOTES: readonly string[] = [
-  "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top): say how many there"
-  + " are in all and how many it shows, bound from its result's total and shown, as a limit is only the most it may"
-  + " show; and offer a button that filters the map to all of them.",
+  "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top), in a Section, which"
+  + " says how many of how many where it shows fewer; offer a button that filters the map to all of them.",
+  "What a list, table or chart shows while it has no rows, nothing selected yet or nothing matched, the app says where"
+  + " its rows would be: no words say it.",
   "A panel's header shows its title: start below it rather than repeating it as a heading.",
   "An input's label says what to choose, draw or type; no sentence explains how to use it.",
   "Words are few. Under an answer in the chat the app draws what its queries counted, so it is not restated; a panel's"

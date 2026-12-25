@@ -16,7 +16,7 @@ import { swatchApi } from "@agentic-workspace/a2ui/swatch.js";
 import { absolutePaths, componentsOf, dataWrites, eventsOf, itemArrays, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import {
-  LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
+  LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, NO_ROWS, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
   type ResultStore,
 } from "@agentic-workspace/map/results.js";
 
@@ -138,7 +138,8 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       const named = parseResultPath(path);
       const result = named && store.get(named.id);
       if (!named || !result || named.part === undefined) continue;
-      const parts = Object.keys(resultDataModel(result));
+      // What stands in place of no rows is the Host's to draw (`withNoRows`).
+      const parts = Object.keys(resultDataModel(result)).filter((part) => part !== NO_ROWS);
       if (!parts.includes(named.part)) {
         problems.push(`${path} names "${named.part}", which a result does not have (it has: ${parts.join(", ")})`);
       } else if (named.part === "rows" && named.row !== undefined && !(/^\d+$/.test(named.row) && Number(named.row) < result.rows.length)) {

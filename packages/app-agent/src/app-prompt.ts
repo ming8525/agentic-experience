@@ -61,7 +61,7 @@ const PANEL_RULES: readonly string[] = [
   + " watches changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"
   + ' view — keeps up with the user\'s panning with watch ["view"], or both. One of details of what the user picks — on the map,'
   + " with a row's Check or a button — is queried with selection (or spatial selection for what is near it) and keeps up with"
-  + ' watch ["selection"]; its words say what to do while nothing is selected.',
+  + ' watch ["selection"]; until something is selected, the app says what to select where its rows would be.',
   "When the user wants to choose which group of a breakdown the map draws, and come back to it, answer with a Filter over"
   + ' the breakdown and place it in the workspace, without watch ["layerFilter"]; the app marks the group the filter is set to.',
   "When the user wants a variation of what a panel shows — only some of it, another grouping, another form — prefer changing"
@@ -89,7 +89,7 @@ export function buildAppSystemPrompt({ intent, guidance, sendTool, uiContract, s
       + ` one short sentence; the turn ends when the surface is accepted. If ${sendTool} refuses, read what it says, fix that,`
       + " and call it again.",
     rules: [
-      RULES.fromData, RULES.language, TURN_RULES.select, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
+      RULES.fromData, RULES.whole, RULES.language, TURN_RULES.select, TURN_RULES.filter, RULES.spatial, TURN_RULES.findPlace,
       TURN_RULES.base, TURN_RULES.keepNone, RULES.summary,
     ],
     surfaces: [
