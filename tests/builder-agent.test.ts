@@ -128,7 +128,7 @@ function buildCardOf(runner: { getState(): { entries: readonly ChatEntry<unknown
 }
 
 test("an app is first written whole: the builder asks with choices, then writes the app with the surface it opens with, made by the app's assistant, as one change with an Undo; after that a part is written directly, until the map changes; each change's Undo holds while the app is as it left it; a changed map is drawn as a card, kept at once when it has the layers and fields the app was written for, kept by the author or rewritten in a new conversation otherwise", async () => {
-  const { runner, model, state, open, access, surfaces, click, node, texts, openMap, agent } = builderRunning([
+  const { runner, model, state, surfaces, click, node, texts, openMap, agent } = builderRunning([
     { calls: "setIntent", args: { intent: INTENT } },
     { calls: "askAuthor", args: { questions: [1, 2, 3, 4].map((n) => ({ question: `问题${n}？`, recommended: { title: "是", means: "这样" }, others: [{ title: "否", means: "那样" }] })), say: "问几件事。" } },
     { calls: "askAuthor", args: { questions: [{ question: "谁会用这个 app？", recommended: { title: "给居民用", means: "首问围绕住处附近" }, others: [{ title: "给居民用", means: "同上" }] }], say: "谁会用？" } },
@@ -593,7 +593,7 @@ test("a surface is made by the surface agent, from the builder's instructions, t
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
   const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
-  const { runner, model, state, access, surfaces, texts, click, openMap } = builderRunning([
+  const { runner, model, state, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     // The surface agent: the surface's data with its ui and names, in one call.
     { calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say: "按类型列出案件数。" } },

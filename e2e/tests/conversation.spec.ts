@@ -1535,7 +1535,6 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   // In Design, the author is told what is shown as tabs only here; a click on its tab changes nothing of the app.
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/build?app=crowded");
-  const builder = page.locator(".builder-conversation");
   await openAppCard(page);
   for (const below of ["below-1", "below-2"]) await expect(cardSurface(page, below)).toContainText("; shown as a tab here for lack of room");
   await expect(appCard(page).getByText("Dragging a tab here saves what is shown.")).toBeVisible();

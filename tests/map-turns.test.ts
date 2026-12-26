@@ -982,7 +982,6 @@ test("a panel of what is selected watches the selection: asked again whenever it
   // Where its rows would be the Host says what they wait on, and says nothing once they come: in place of the table, and
   // of the details of its first row, under their heading.
   const lines = () => picked.nodes().filter((node) => node["type"] === "NoRows").map((node) => node["line"]);
-  const line = () => lines()[0];
   assert.deepEqual([rows(), lines()], [[], ["Select features of “ChicagoCr”.", "Select features of “ChicagoCr”."]], "nothing is selected yet");
   assert.ok(picked.nodes().some((node) => node["type"] === "Heading" && node["text"] === "第一件"));
 
