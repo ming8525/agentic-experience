@@ -12,7 +12,6 @@ import test, { mock } from "node:test";
 
 import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
-import { MAX_AREAS, MAX_GROUPS } from "@agentic-workspace/map/session-tools.js";
 import type { MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { countedLines, whereWords } from "@agentic-workspace/map/conditions.js";
@@ -1311,61 +1310,25 @@ test("the top of each group is one query where the service answers it, else one 
   assert.match(answered, /3 features\.\nThe top 2 by pop2000 DESC in each of 2 group\(s\) of st\./);
 });
 
-test("a statistic per area is one query per area feature, their shapes fetched together, labelled, and sorted by the session; a row's ref is its area", async () => {
-  const { map, session, produced, call } = usa();
-  map.counts["1=1"] = 2;
-  map.rows = [
-    [{ objectid: 1, state_name: "Colorado" }, { objectid: 2, state_name: "Utah" }],
-    [{ count: 3 }],
-    [{ count: 7 }],
-  ];
-  const text = await call("queryFeatures", {
-    layer: "cities", description: "每州的城市数",
-    statistics: [{ type: "count", as: "count" }],
-    groupByArea: { layer: "states", labelField: "state_name" },
-    orderBy: ["count DESC"],
-  });
+test("a count per area groups by the layer's own field: groupByArea is refused, and a row's place goes with it as a base", async () => {
+  const { map, call } = usa();
+  assert.match(await call("queryFeatures", {
+    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "states", labelField: "state_name" },
+  }), /"groupByArea" is gone: group by this layer's field naming the area \(groupBy\)/);
+  assert.equal(map.queries().length, 0, "nothing asked");
 
-  const [, ...perArea] = map.queries();
-  assert.deepEqual(map.calls.find((entry) => entry.method === "loadShapes")?.args, ["states", [1, 2]], "the areas' shapes in one request");
-  assert.deepEqual(perArea.map((query) => query.spatial), [
-    { source: { layerId: "states", objectIds: [1] }, relation: "intersects" },
-    { source: { layerId: "states", objectIds: [2] }, relation: "intersects" },
-  ]);
-  assert.ok(perArea.every((query) => query.num === undefined), "an ungrouped statistic carries no record count");
-  assert.match(text, /One row per feature of "USA - States" where 1=1 \(2\), aggregating the features that intersect it\./);
-  assert.match(text, /\{"ref":"r1\/1","state_name":"Utah","count":7\}\n {2}\{"ref":"r1\/2","state_name":"Colorado","count":3\}/);
-  assert.deepEqual(produced[0]!.rowConditions![0], {
-    condition: { where: "1=1", spatial: { source: { layerId: "states", objectIds: [2] }, relation: "intersects" } },
-    label: "Utah",
-    place: 'intersecting Utah of "USA - States"',
-  }, "sorted with its row");
-  assert.match((await session.act("zoomTo", { result: "r1" })).text, /each row of result r1 has its own place; act on one row by its ref/);
-  // A row's place goes with it as a base, and a second place is refused.
+  map.counts["state_name = 'Utah'"] = 1;
+  map.rows = [[{ st: "UT", count: 7 }]];
+  await call("queryFeatures", {
+    layer: "cities", description: "每州的城市数", statistics: [{ type: "count", as: "count" }], groupBy: ["st"],
+    spatial: { layer: "states", where: "state_name = 'Utah'" },
+  });
   map.rows = [[]];
   await call("queryFeatures", { layer: "cities", description: "x", base: "r1/1", where: "pop2000 > 1000" });
   assert.deepEqual([map.queries().at(-1)!.where, map.queries().at(-1)!.spatial],
-    ["pop2000 > 1000", { source: { layerId: "states", objectIds: [2] }, relation: "intersects" }]);
+    ["(st = 'UT') AND (pop2000 > 1000)", { source: { layerId: "states", where: "state_name = 'Utah'" }, relation: "intersects" }]);
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", base: "r1/1", spatial: { view: true } }),
-    /row 1 of result r1 \(每州的城市数\) already keeps only features intersecting Utah of "USA - States".*cannot add a second place\. Drop base/);
-
-  // Every area a result can hold is asked, more than a top-per-group's groups, so a ranking covers them all.
-  const many = MAX_GROUPS + 17;
-  map.counts["1=1"] = many;
-  map.rows = [
-    Array.from({ length: many }, (_, index) => ({ objectid: index + 1, state_name: `Area ${index + 1}` })),
-    ...Array.from({ length: many }, (_, index) => [{ count: index }]),
-  ];
-  const ranked = await call("queryFeatures", {
-    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }],
-    groupByArea: { layer: "states", labelField: "state_name" }, orderBy: ["count DESC"], limit: 2,
-  });
-  assert.match(ranked, new RegExp(`where 1=1 \\(${many}\\)`));
-  assert.match(ranked, new RegExp(`"state_name":"Area ${many}","count":${many - 1}\\}\\n {2}\\{"ref":"r\\d+/2","state_name":"Area ${many - 1}"`));
-  map.counts["1=1"] = MAX_AREAS + 1;
-  assert.match(await call("queryFeatures", {
-    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "states", labelField: "state_name" },
-  }), new RegExp(`groupByArea would make ${MAX_AREAS + 1} groups; at most ${MAX_AREAS}\\. Narrow them with groupByArea\\.where\\.`));
+    /row 1 of result r1 \(每州的城市数\) already keeps only features .*cannot add a second place\. Drop base/);
 });
 
 test("a filter may keep a place; queries run inside it, and a second place is refused rather than half-applied; what each counted is recorded in the Host's words", async () => {

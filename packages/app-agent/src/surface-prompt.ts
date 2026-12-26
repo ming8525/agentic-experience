@@ -20,7 +20,7 @@ const SAVED_SURFACE_RULES = surfaceRules(dataId);
 /** How a saved surface's ui binds the results of the data it comes with. */
 const BINDS = `A surface's ui binds its data's results, d1, d2… in the order of data, at ${RESULT}/rows, ${RESULT}/total`
   + ` and ${RESULT}/description. A row has, as columns: for a feature query, objectId, its outFields (all fields without`
-  + " them) and each calculated column's as; for statistics, ref, the groupByArea label field, the groupBy fields, each"
+  + " them) and each calculated column's as; for statistics, ref, the groupBy fields, each"
   + " statistic's as and each arcade column's as. Dates come as text.";
 
 /**

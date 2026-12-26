@@ -532,22 +532,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return shapes.get(key) ?? keepShape(key, fetchShape(source));
   }
 
-  /** Many features' shapes in one request, each kept as its own source's; one the request lacks is fetched alone. */
-  function loadShapes(layerId: string, objectIds: readonly number[]): void {
-    const wanted = objectIds.filter((id) => !shapes.has(shapeKey({ layerId, objectIds: [id] })));
-    if (wanted.length < 2) return;
-    const layer = layerOf(layerId);
-    const query = new Query({ objectIds: wanted, outFields: [layer.objectIdField], returnGeometry: true, outSpatialReference: view.spatialReference });
-    const found = executeQueryJSON(layerEndpoint(layer), query).then(
-      ({ features }) => new Map(features.map((feature) => [feature.attributes[layer.objectIdField] as unknown, feature.geometry as Geometry | null])),
-      () => new Map<unknown, Geometry | null>(),
-    );
-    for (const id of wanted) {
-      const source = { layerId, objectIds: [id] };
-      keepShape(shapeKey(source), found.then((geometries) => geometries.get(id) ?? fetchShape(source)));
-    }
-  }
-
   /**
    * A filter's place is drawn by the layer view (a FeatureFilter, as the SDK's
    * own feature effects do); its where clause, within the scope, is the
@@ -716,7 +700,6 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const layer = layerOf(layerId);
       return executeForCount(layerEndpoint(layer), await applySpatial(new Query({ where: scoped(layer, where) }), spatial));
     },
-    loadShapes,
     async setFilter(layerId, filter) {
       const layer = layerOf(layerId);
       const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;

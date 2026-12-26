@@ -58,7 +58,7 @@ What a service answers is read under the names the query asked by, at every `por
 its fields, groups, statistics and calculated columns, and a feature query's object id. Each column is found by its own name or the one name
 differing from it only in case; the row holds those columns and no other. A column no row holds, or one two names could be, is refused,
 naming the columns the service answered with, before any row's condition or label is read from it. The ArcGIS port names only the groups
-it calculates (`EXPR_1`…); `groupByArea`'s label is added by the session after. A service failing for a moment (a 5xx, 408 or 429, a
+it calculates (`EXPR_1`…). A service failing for a moment (a 5xx, 408 or 429, a
 timeout, no answer) is asked once more after half a second, at the same place (`map/src/transient.ts`); what it refuses is not.
 
 `top` is one query where the layer's service answers the first features of each group (`LayerInfo.topFeatures`,
@@ -74,7 +74,7 @@ their codes, and a date field's `min` or `max` as a date, of its kind (`FieldInf
 a string, which typed as a plain date fails the whole row), the port giving the row a stand-in layer of them, never loaded; a bare row's
 date is a number, so `Year` gives NaN, kept as nothing, and `DomainName` null. A statistic's column of a field's name stays untyped.
 An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
-limit; per area, the session already sorts. They carry no column format, as a calculated column does not.
+limit. They carry no column format, as a calculated column does not.
 
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
 

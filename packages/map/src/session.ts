@@ -33,7 +33,7 @@ import {
   type InputEditor, type InputOperator, type InputValue, type TimeUnit, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultInput, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
-  DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
+  DATE_PARTS, DISTANCE_UNITS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
 import { arcadeColumnsOf, withArcadeColumns } from "./arcade-columns.js";
 import { fieldLabel, whereWords } from "./conditions.js";
@@ -808,7 +808,7 @@ export interface MapSessionOptions {
 
 /** The tools that read a layer's fields through a where clause, a statistic or a column, and the layers they name. */
 const USES_FIELDS: Partial<Record<MapToolName, (args: Record<string, unknown>) => unknown[]>> = {
-  queryFeatures: (args) => [args["layer"], record(args["spatial"])["layer"], record(args["groupByArea"])["layer"]],
+  queryFeatures: (args) => [args["layer"], record(args["spatial"])["layer"]],
   setLayerFilter: (args) => [args["layer"], record(args["spatial"])["layer"]],
 };
 
@@ -1222,27 +1222,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return { groupBy: groupBy.map((field) => field.name), count };
   }
 
-  /** "Per area": one row per feature of a layer, aggregating what intersects it. */
-  async function areasOf(value: unknown): Promise<{ layer: LayerInfo; where: string; labelField: string; rows: readonly Row[] } | undefined> {
-    if (value === undefined || value === null) return undefined;
-    const spec = record(value);
-    const areaLayer = layerNamed(requiredString(spec, "layer"));
-    const labelField = fieldNamed(areaLayer, requiredString(spec, "labelField")).name;
-    const where = optionalWhere(spec)?.trim() || "1=1";
-    let matched: number;
-    try {
-      matched = await port.count(areaLayer.id, where);
-    } catch (error) {
-      throw new Refusal(`groupByArea.where failed on layer "${areaLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (matched === 0) throw new Refusal(`no feature of layer "${areaLayer.id}" matches groupByArea.where ${where}`);
-    if (matched > MAX_AREAS) {
-      throw new Refusal(`groupByArea would make ${matched} groups; at most ${MAX_AREAS}. Narrow them with groupByArea.where.`);
-    }
-    const rows = await port.query(areaLayer.id, { where, outFields: [labelField], orderBy: [labelField], num: MAX_AREAS });
-    return { layer: areaLayer, where, labelField, rows };
-  }
-
   function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] | undefined {
     if (value === undefined || value === null) return undefined;
     if (!Array.isArray(value) || value.length === 0) throw new Refusal('"statistics" must be a non-empty array of { type, field, as }');
@@ -1643,6 +1622,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, given: UserInputs = new Map(),
   ): Promise<Outcome> {
     const layer = layerNamed(requiredString(called, "layer"));
+    if (called["groupByArea"] !== undefined) {
+      throw new Refusal('"groupByArea" is gone: group by this layer\'s field naming the area (groupBy), its names read from the area layer where the field holds a number or code; or count one area with spatial { layer, where }');
+    }
     if (called["typed"] !== undefined) throw new Refusal(`"typed" is gone: a text a user types is an input, inputs: { <name>: { field, operator: "contains" } }, with AttributeInput(name)`);
     // What its user set, as it ran unless set again.
     const inputs = await inputsOf(called["inputs"], layer, new Map([...(again?.inputs ?? []).map((input) => [input.name, setOf(input)] as const), ...given]));
@@ -1650,7 +1632,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (inputs.placing && args["spatial"] !== undefined) {
       throw new Refusal(`inputs.${inputs.placing} is the query's place, so it names no spatial: a query is asked within one place`);
     }
-    if (inputs.placing && args["groupByArea"] !== undefined) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with a place input');
     if (record(args["spatial"])["drawn"] !== undefined) {
       throw new Refusal('a shape a user draws is an input: inputs: { <name>: { spatial: { drawn: true } } }, with Draw(name) and Run, not spatial.drawn');
     }
@@ -1663,8 +1644,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
     const top = topOf(layer, args["top"]);
     if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
-    if (args["groupByArea"] && !statistics) throw new Refusal('"groupByArea" needs "statistics" — to count per area, use statistics: [{ type: "count", as: "count" }]');
-    if (args["groupByArea"] && args["spatial"]) throw new Refusal('"groupByArea" already restricts each row to its area; it cannot be combined with "spatial"');
     const baseName = optionalString(args, "base");
     const base = baseName === undefined ? undefined : handleOf(baseName.includes("/") ? { ref: baseName } : { result: baseName }, "base");
     if (base && base.layer.id !== layer.id) throw new Refusal(`base ${base.from} is on layer "${base.layer.id}", not "${layer.id}"`);
@@ -1684,15 +1663,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const none = ranOn !== undefined && ranOn.objectIds.length === 0;
     const where = none ? "1=0" : onSelection ? and(scope.where, `${layer.objectIdField} IN (${ranOn!.objectIds.join(", ")})`) : scope.where;
     const spatial = none ? undefined : scope.place;
-    if (args["groupByArea"] && spatial) {
-      throw new Refusal(`"groupByArea" restricts each row to its area, and ${base ? `base ${base.from}` : "the layer's filter"} already keeps a place`
-        + ` (${spatial.text}); ${base ? "drop base" : "use ignoreFilter, or clear the filter first"}`);
-    }
-    const areas = await areasOf(args["groupByArea"]);
-    const columns = statistics && [...(areas ? [areas.labelField] : []), ...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
-    if (areas && statistics?.some((stat) => stat.as === areas.labelField)) {
-      throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
-    }
+    const columns = statistics && [...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
     const features = !statistics;
     if (features && args["arcade"] !== undefined) {
       throw new Refusal('"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the'
@@ -1743,14 +1714,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     // refuses it outright ("Unable to perform query") when it also carries a
     // record count — which is what "how many are there in total" looked like.
     const oneRow = statistics !== undefined && groupBy === undefined;
-    const statisticsQuery = (condition: SpatialCondition | undefined): PortQuery => ({
+    const statisticsQuery: PortQuery = {
       where,
       outFields,
       ...(groupBy ? { groupBy, num: limit } : {}),
       ...withCalculated,
       ...(statistics ? { statistics } : {}),
-      ...(condition ? { spatial: condition } : {}),
-    });
+      ...(spatial ? { spatial: spatial.condition } : {}),
+    };
 
     // Other readings of what it compared, in its own scope, asked alongside it so a query with none waits for nothing; never
     // on an empty selection, nor when the app asks it again with no model (a refresh, Run, a choice, a saved surface opened),
@@ -1772,27 +1743,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     /** Statistics: what each row stands for. */
     let rowConditions: RowCondition[] | undefined;
     try {
-      if (areas) {
-        const areaLayer = areas.layer;
-        const ofRow = new Map<Row, RowCondition>();
-        port.loadShapes(areaLayer.id, areas.rows.map((area) => area[areaLayer.objectIdField]).filter((id): id is number => typeof id === "number"));
-        const perArea = await eachLimited(areas.rows, async (area) => {
-          const objectId = area[areaLayer.objectIdField];
-          if (typeof objectId !== "number") return [];
-          const condition: SpatialCondition = { source: { layerId: areaLayer.id, objectIds: [objectId] }, relation: "intersects" };
-          const found = await port.query(layer.id, statisticsQuery(condition));
-          return worked(found.map((row) => ({ [areas.labelField]: area[areas.labelField], ...row }))).map((labelled) => {
-            ofRow.set(labelled, {
-              condition: { where, spatial: condition }, label: String(area[areas.labelField]), place: `intersecting ${String(area[areas.labelField])} of "${areaLayer.title}"`,
-            });
-            return labelled;
-          });
-        });
-        rows = sortRows(perArea.flat(), orderBy).slice(0, limit);
-        rowConditions = rows.map((row) => ofRow.get(row)!);
-        total = rows.length;
-        shape = `One row per feature of "${areaLayer.title}" where ${areas.where} (${areas.rows.length}), aggregating the features that intersect it.`;
-      } else if (top && layer.topFeatures && calculated.length === 0) {
+      if (top && layer.topFeatures && calculated.length === 0) {
         // One query where the service answers it, each group's in order of its values as the session's own would be.
         const found = await port.query(layer.id, {
           where, outFields, orderBy: [...top.groupBy, ...orderBy!], top: { ...top, orderBy: orderBy! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
@@ -1834,7 +1785,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       } else {
         const portQuery: PortQuery = features
           ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
-          : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow && !arcadeOrder ? { orderBy } : {}), ...(arcadeOrder ? { num: MAX_RESULT_ROWS + 1 } : {}) };
+          : { ...statisticsQuery, ...(orderBy && !oneRow && !arcadeOrder ? { orderBy } : {}), ...(arcadeOrder ? { num: MAX_RESULT_ROWS + 1 } : {}) };
         const found = await port.query(layer.id, portQuery);
         if (arcadeOrder && found.length > MAX_RESULT_ROWS) {
           throw new Refusal(`an order by an Arcade column needs every group, and there are more than ${MAX_RESULT_ROWS}; narrow the where clause, or order by a statistic`);
@@ -1869,7 +1820,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
     // and the reply says what that means; its ref still stands for those features.
-    const groupColumns = features ? [] : [...(areas ? [areas.labelField] : []), ...(groupBy ?? [])];
+    const groupColumns = features ? [] : groupBy ?? [];
     const blank = groupColumns.filter((column) => rows.some((row) => row[column] === null || row[column] === undefined));
     const presented = present(layer, rows, dateColumns, features)
       .map((row) => (blank.length === 0 ? row : { ...row, ...Object.fromEntries(blank.filter((column) => row[column] === null || row[column] === undefined).map((column) => [column, NO_VALUE])) }))
@@ -1884,7 +1835,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     }
     const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filterPlaceWords.get(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
-      : areas ? `per feature of “${areas.layer.title}”${whereWords(areas.where, areas.layer) ? ` where ${whereWords(areas.where, areas.layer)!.replace(/^where /, "")}` : ""}`
       : askedPlace?.words ?? base?.placeWords;
     // Within a base, what it counted is the base's condition too, which its kept line says whose it is.
     const ownWords = whereWords(base ? and(base.condition.where, asked?.trim() || "1=1") : asked, layer);
@@ -1894,7 +1844,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
     };
-    const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupBy } : {}), ...(statistics ? { statistics } : {}), calculated }, areas);
+    const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupBy } : {}), ...(statistics ? { statistics } : {}), calculated });
     const result = results.add({
       layerId: layer.id,
       description,
@@ -2216,7 +2166,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
    * The features a result stands for: the rows it kept, not everything its
    * query matched — "the top 5" is five. A feature result is its rows' ids
    * unless it kept them all; a statistics result is its rows' conditions,
-   * which must share one place to be one condition.
+   * in its one place.
    */
   function keptBy(layer: LayerInfo, result: MapResult): Condition {
     if (result.kind === "features") {
@@ -2227,9 +2177,6 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const rows = result.rowConditions ?? [];
     if (rows.length === 0) return result.condition;
     const spatial = rows[0]!.condition.spatial;
-    if (rows.some((row) => JSON.stringify(row.condition.spatial) !== JSON.stringify(spatial))) {
-      throw new Refusal(`each row of result ${result.id} has its own place; act on one row by its ref`);
-    }
     const where = rows.length === 1 ? rows[0]!.condition.where : rows.map((row) => `(${row.condition.where})`).join(" OR ");
     return { where, ...(spatial ? { spatial } : {}) };
   }

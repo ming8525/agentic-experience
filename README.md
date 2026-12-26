@@ -42,7 +42,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
   and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
-  (`top`), count per area of another layer (`groupByArea`), look past a filter
+  (`top`), look past a filter
   (`ignoreFilter`), or run within an earlier result (`base`) or the features a statistics row counted
   (`spatial.ref`). A map whose schema is too large for a
   turn gives its largest layers by field names and meanings, or outlined for a search of what the
@@ -807,13 +807,7 @@ date) is not detected.
 
 ### Chicago Crime, Jan–Feb 2020 — 37,037 crimes, 77 community areas, 25 police districts
 
-(12-04, GPT-6 Sol (inferred)) "Which 10 community areas had the most robberies in February 2020, by the Community Areas layer" was one
-`groupByArea` over all 77 areas, ranked by the session (Austin 57, North Lawndale 40, Near North Side 32 …), in 26 s. With
-at most 60 areas, the model had split them by name into two queries and listed each half's top five.
-Opening a saved app whose panel counts per area fetched the 77 areas' shapes in one request (`loadShapes`), not one
-each, and a later turn's count per area fetched none; "which community area had the most robberies" gave Austin 133,
-as the service's own counts per area do.
-Planning the app for district managers, the builder had written a starter on "community area number 25"; told to name
+(12-04, GPT-6 Sol (inferred)) Planning the app for district managers, the builder had written a starter on "community area number 25"; told to name
 things as users know them, its first plan asked about "AUSTIN 社区" and named districts and areas by name.
 
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
@@ -830,8 +824,7 @@ answered 54: the parks within 3,281 m.
 
 (11-10, GPT-6 Astra (inferred)) Counts and rankings past the service's page of 1,000; a coded value by its code (76
 permitted parcels); `spatial` intersects (I-25, I-70, I-76 through Colorado), touches
-(Nevada's five neighbours), within 20 miles of I-80 (455, 200 kept); `groupByArea` highways per
-state; `top` largest city per state (51); `ignoreFilter` under a user's filter; an outFields
+(Nevada's five neighbours), within 20 miles of I-80 (455, 200 kept); `top` largest city per state (51); `ignoreFilter` under a user's filter; an outFields
 expression on the hosted parcels; a 100-mile radius around a geocoded Grand Canyon (15 cities),
 Springfield answered by asking which state (9 in the layer), and a weak geocoder match not used.
 
@@ -865,8 +858,7 @@ REST.
   carrying the header. The four-layer schema fits the inline budget.
 - **Questions** (11-23, GPT-6 Sol (inferred)): the highest median household income (Ward 3, $141,849); facilities
   within 500 m of a school (57, `spatial` between two point layers); footprints intersecting
-  Ward 8 (10,807, after reading the ward names with `getFieldValues`); schools per ward by
-  `groupByArea` (11, 12, 11, 18, 14, 14, 21, 22, as the service's rows hold them).
+  Ward 8 (10,807, after reading the ward names with `getFieldValues`).
 
 ### DC, seven layers — two of 156 coded demographic fields, a 23.4k-character schema
 
@@ -1022,8 +1014,7 @@ characters on the wide page (−390 to −489).
 (`rowsAsAsked`), nothing refused: the five saved surfaces opened with their values; a chart of crimes by location
 description (`Location_D`, `incidents`); the 8 latest robberies with their dates; a calculated column per feature,
 `Year - 2000 AS yrs`, answered by the service as `yrs`; crimes per month, the service's `EXPR_1` named `Date_month` by the
-port; the 2 latest of three types by `top` (a groups query, then one per group, 6 features); three community areas by
-`groupByArea` (AUSTIN 2,062, NEAR NORTH SIDE 1,688); a TextBox's 8 suggestions for "MADISON" from one grouped query, and its
+port; the 2 latest of three types by `top` (a groups query, then one per group, 6 features); a TextBox's 8 suggestions for "MADISON" from one grouped query, and its
 Run (349 matching), with no model; and a panel watching the selection, empty at first, then the 5 homicides the model
 selected. Each in 2 or 3 requests. The service answered every other column by its exact name, so a match by case alone was
 not seen live.

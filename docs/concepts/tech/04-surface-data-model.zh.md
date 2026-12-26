@@ -18,7 +18,7 @@
 - `description` 模型给这次查询写的描述；`total` 匹配总数；`shown` 保留的行数（最多 200）；`filter` 运行时所在的图层过滤器。
 - `rows` 的列由**查询参数**决定，不由服务返回决定（`session.ts`）：
     - 要素查询：`objectId` + `outFields` + 计算列的 `as`
-    - 统计查询：`ref` + `groupByArea` 的标签列（若有）+ `groupBy` 字段 + 统计量的 `as`
+    - 统计查询：`ref` + `groupBy` 字段 + 统计量的 `as`
 - 表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，ArcGIS port 按顺序改回请求的名字（`namedColumns`，`arcgis-port.ts`）。
 - session 再按查询要的列读每个回答（`rowsAsAsked`，`results.ts`）：先原名，再只差大小写的唯一一列；找不到或有歧义就拒绝，列出服务返回的列；行里只留这些列。
 - 再由 session 补全（`present`）：要素 id 改名为 `objectId`；统计行加 `ref`；空分组写成 `—`；日期变成不带时区的 UTC 字符串。
@@ -63,7 +63,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 模型写的 surface 只有路径，渲染器从 data model 取值，数据不经过模型。所以模型知道数据的形状，不知道全部内容。由此有两点：
 
 - 模型可以绑定没看过的行（如 `rows/150`），`knownPaths` 只检查在保留行之内（见[待评估问题](../open-issues.zh.md)）。
-- 总数和排名来自服务，不是模型数样本行；所以有 `top`、`groupByArea`，模型不需要翻页。
+- 总数和排名来自服务，不是模型数样本行；所以有 `top`，模型不需要翻页。
 
 查询回复只在产生它的那一轮内可见。之后的轮次只有地图状态里「Results earlier…」的一行，带列：最近 8 个，加上这一轮在历史或某个 key 的槽里提到的每个结果。用户回复某个答案时只列它所指的结果，再带图层和保留行数。
 

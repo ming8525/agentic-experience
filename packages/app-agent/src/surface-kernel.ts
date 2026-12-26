@@ -602,7 +602,7 @@ export function measureSurface(shown: readonly { readonly result: MapResult; rea
   const results = shown.map(({ result, asked }): ResultMeasure => {
     const { rows } = result;
     const groupBy = asked?.["groupBy"];
-    const grouped = result.kind === "statistics" && ((Array.isArray(groupBy) ? groupBy.length > 0 : Boolean(groupBy)) || asked?.["groupByArea"] !== undefined);
+    const grouped = result.kind === "statistics" && (Array.isArray(groupBy) ? groupBy.length > 0 : Boolean(groupBy));
     const columns = result.columns.filter((name) => name !== "objectId" && name !== "ref").map((name): ColumnMeasure => {
       const values = rows.map((row) => row[name]);
       const held = values.filter((value) => !blank(value));

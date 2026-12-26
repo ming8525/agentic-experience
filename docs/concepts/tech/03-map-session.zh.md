@@ -6,7 +6,7 @@
 
 | 工具 | 作用 | 动地图？ |
 |---|---|---|
-| `queryFeatures` | 要素查询或统计查询（`where`、`outFields`、`groupBy`、`statistics`、`top`、`spatial`、`base`、`ignoreFilter`、`groupByArea`）；结果存为句柄 | 默认高亮并缩放到结果 |
+| `queryFeatures` | 要素查询或统计查询（`where`、`outFields`、`groupBy`、`statistics`、`top`、`spatial`、`base`、`ignoreFilter`）；结果存为句柄 | 默认高亮并缩放到结果 |
 | `getFieldValues` | 一个字段的实际取值和数量 | 否 |
 | `describeLayer` | 没有完整给出的图层：按名字或字段含义搜索字段；几个字段并列最佳时说出每一个（`bestFields`） | 否 |
 | `zoomTo` | 缩放到句柄、行或要素 | 是 |
@@ -90,7 +90,7 @@
 |---|---|---|---|
 | `highlight` | 查询已高亮并缩放，不要再 `zoomTo` 同一批要素 | 多一轮、多一次地图移动 | 不拒绝 |
 | `filter` | 过滤器改变地图且一直生效；只在用户要在地图上看子集时设置；问被过滤掉的要素用 `ignoreFilter` | 为了数一下就悄悄改了地图；清掉用户的过滤器 | 回复说明「在过滤器内运行」或「忽略了过滤器」 |
-| `spatial` | 按位置关联要素用 `spatial` 或 `groupByArea` | 用名字猜位置；自己逐区计数 | 参数与拒绝在工具里 |
+| `spatial` | 按位置关联要素用 `spatial`；按区计数按图层里的区域字段分组 | 用名字猜位置；自己逐区计数 | 参数与拒绝在工具里 |
 | `findPlace` | 图层里没有的地名用 `findPlace`，不能凭记忆；结果是点 | 编造坐标；把点当成面 | `spatial.place` 只接受找到的 `p1`… |
 | `base` | 「这些」「其中」用句柄做 `base`；不要重打之前的 where | 重打的条件出错、漂移，或无法表达「这 5 个」 | 句柄由 Host 解析；重打的 where 也会被识别为保留条件 |
 | `keepNone` | 不引用前文的新问题不继承之前的条件；不清楚就问 | 「一共多少逮捕」被悄悄加上 `Year = 2015` | `keptFrom` 算出保留了哪些条件，告诉模型，并由 Host 画在回答下方 |
