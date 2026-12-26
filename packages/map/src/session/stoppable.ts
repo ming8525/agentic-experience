@@ -1,7 +1,7 @@
 /** The map as a session asks and moves it. */
 
 import type { MapPort } from "../port.js";
-import { askedColumns, rowsAsAsked } from "../results.js";
+import { askedColumns, rowsAsAsked } from "../columns.js";
 import { askedTwiceIfTransient } from "../transient.js";
 import { Refusal } from "./args.js";
 

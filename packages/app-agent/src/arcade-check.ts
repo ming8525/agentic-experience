@@ -13,7 +13,8 @@ import type { ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/cata
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ARCADE_PLACES, ARCADE_USES, ARCADE_VALUES } from "@agentic-workspace/a2ui/display.js";
 import { componentsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
-import { noSuchColumn, parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+import { parseResultPath } from "@agentic-workspace/map/data-model.js";
+import { noSuchColumn, type ResultStore } from "@agentic-workspace/map/results.js";
 
 const ADVICE = `arcade("<expression>") gives a value for each row of a List template or a Table, $feature the row, its columns by name: ${ARCADE_USES}.`
   + " Write its strings in single quotes.";

@@ -11,7 +11,7 @@ import { chartDataPaths } from "@agentic-workspace/a2ui/chart.js";
 import { noRowsApi } from "@agentic-workspace/a2ui/row-state.js";
 import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
 import { absolutePaths, childIds, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
-import { NO_ROWS, parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
+import { NO_ROWS, parseResultPath, resultPath } from "@agentic-workspace/map/data-model.js";
 
 /** The result whose rows, whole, a component draws: a List's template, a Table's rows, every data of a chart. */
 function rowsDrawn(component: SurfaceComponent): string | undefined {

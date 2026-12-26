@@ -42,7 +42,9 @@ import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/exp
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
-import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultPath, resultsBoundIn, type AnsweredReading, type MapResult, type Replacing } from "@agentic-workspace/map/results.js";
+import { resultPath } from "@agentic-workspace/map/data-model.js";
+import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
+import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
 import { handleWords } from "@agentic-workspace/map/conditions.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";

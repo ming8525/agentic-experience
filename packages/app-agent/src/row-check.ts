@@ -18,7 +18,8 @@ import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import { checkApi } from "@agentic-workspace/a2ui/check.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
-import { layersPath, parseResultPath, resultPath, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { layersPath, parseResultPath, resultPath } from "@agentic-workspace/map/data-model.js";
+import type { MapResult, ResultStore } from "@agentic-workspace/map/results.js";
 
 type ComponentRefMap = Parameters<typeof itemArrays>[1];
 

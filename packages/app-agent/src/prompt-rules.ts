@@ -11,7 +11,8 @@
 
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { LAYER_COLUMNS, LEGEND_COLUMNS, layersPath, resultId, resultPath } from "@agentic-workspace/map/results.js";
+import { LAYER_COLUMNS, LEGEND_COLUMNS, layersPath, resultPath } from "@agentic-workspace/map/data-model.js";
+import { resultId } from "@agentic-workspace/map/handles.js";
 import { BUTTON_CONTEXTS, CLICKABLE_ACTIONS } from "./actions.js";
 
 export const RESULT = `$${resultPath("<id>")}`;

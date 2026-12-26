@@ -10,7 +10,8 @@
 import type { CatalogExample } from "@agentic-workspace/a2ui/catalog.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
-import { dataId, type AnsweredReading } from "@agentic-workspace/map/results.js";
+import { dataId } from "@agentic-workspace/map/handles.js";
+import type { AnsweredReading } from "@agentic-workspace/map/results.js";
 import { describeSurfaces, RESULT, RULES, surfaceRules, systemPromptOf } from "./prompt-rules.js";
 import type { SurfaceStart } from "./surface-kernel.js";
 

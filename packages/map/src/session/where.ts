@@ -4,7 +4,7 @@
  */
 
 import type { FieldInfo } from "../port.js";
-import type { InputOperator, InputValue, TimeUnit } from "../results.js";
+import type { InputOperator, InputValue, TimeUnit } from "../result-inputs.js";
 
 /** A value as a where clause compares it: a string quoted, never part of the clause; a code as it is. */
 function sqlValue(value: InputValue): string {

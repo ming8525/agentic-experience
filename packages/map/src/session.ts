@@ -30,9 +30,12 @@
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { whereWords } from "./conditions.js";
 import type { DrawnShape, MapPort } from "./port.js";
+import { layersDataModel, resultPath } from "./data-model.js";
+import { resultOf } from "./handles.js";
+import { picksValues, type InputValue } from "./result-inputs.js";
 import {
-  createResultStore, layersDataModel, NO_FILTER, picksValues, resultOf, resultPath,
-  type InputValue, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultStore,
+  createResultStore, NO_FILTER, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing,
+  type ReplyScope, type ResultStore,
 } from "./results.js";
 import { OFFERED_STILL, toolContracts, type MapToolName } from "./session-tools.js";
 import { optionalWhere, record, Refusal } from "./session/args.js";

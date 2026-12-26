@@ -205,7 +205,7 @@ test("only the surface kernel opens or captures a surface", () => {
   // renumbers it and makes it a saved surface (`checkSavedSurface`). A second path doing any of these would skip the kernel's checks.
   const KERNEL = "packages/app-agent/src/surface-kernel.ts";
   /** Where each is defined, and so may name it. */
-  const DEFINED = ["packages/map/src/session.ts", "packages/map/src/results.ts", "packages/definition/src/app-definition.ts"];
+  const DEFINED = ["packages/map/src/session.ts", "packages/map/src/handles.ts", "packages/definition/src/app-definition.ts"];
   const OPERATIONS = /\.replay\(|\.askedOf\(|\brenamedHandles\b|\brenamedResultsIn\b|\bcheckSavedSurface\(/;
   const violations: string[] = [];
   for (const layer of LAYERS) {

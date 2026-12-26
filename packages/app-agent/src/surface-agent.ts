@@ -23,7 +23,9 @@ import { expressOf, SEND_UI_TOOL, SurfaceRefusal, type SendUi } from "@agentic-w
 import {
   MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
-import { bindsLayers, dataId, type ReadingQuestion } from "@agentic-workspace/map/results.js";
+import { bindsLayers } from "@agentic-workspace/map/data-model.js";
+import { dataId } from "@agentic-workspace/map/handles.js";
+import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { captureSavedSurface, measureDrawn, measureProse, MOSTLY_NULL_SHARE, openSurface, PROSE_WORDS, withProse } from "./surface-kernel.js";
 import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";

@@ -5,7 +5,8 @@
  */
 
 import type { FieldInfo, LayerInfo } from "./port.js";
-import { parseHandle, resultOf, type KeptCondition, type MapResult, type ReadingQuestion } from "./results.js";
+import { parseHandle, resultOf } from "./handles.js";
+import type { KeptCondition, MapResult, ReadingQuestion } from "./results.js";
 
 type Token =
   | { readonly kind: "word" | "number" | "op"; readonly text: string }
