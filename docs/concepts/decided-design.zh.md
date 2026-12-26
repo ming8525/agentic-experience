@@ -65,7 +65,7 @@ SavedSurface = Surface & { mode: "live", key, title, purpose, icon? }
 
 ### 列映射（已实现）
 
-每次 `port.query` 的回答都按查询要的列名读（`rowsAsAsked`，`results.ts`）：`outFields` 和 `groupBy` 的字段、统计量、计算列，要素查询再加图层的 id 字段。先原名，再只差大小写的唯一一列；找不到，或有两列只差大小写，就拒绝这次查询并列出服务返回的列，而不是画成空白。行里只留这些列。表达式分组的 `EXPR_n` 仍由 ArcGIS port 按顺序改回请求的名字。
+每次 `port.query` 的回答都按查询要的列名读（`rowsAsAsked`，`columns.ts`）：`outFields` 和 `groupBy` 的字段、统计量、计算列，要素查询再加图层的 id 字段。先原名，再只差大小写的唯一一列；找不到，或有两列只差大小写，就拒绝这次查询并列出服务返回的列，而不是画成空白。行里只留这些列。表达式分组的 `EXPR_n` 仍由 ArcGIS port 按顺序改回请求的名字。
 
 ### Agent（已实现）
 

@@ -11,7 +11,7 @@ import type { FunctionImplementation } from "@a2ui/web_core/v1_0";
 
 import { z } from "./catalog.js";
 
-/** How a column is drawn: the same as `ColumnFormat` (`map/results.ts`), which this package does not import. */
+/** How a column is drawn: the same as `ColumnFormat` (`map/columns.ts`), which this package does not import. */
 export interface FieldFormat {
   readonly codes?: readonly { readonly code: string | number; readonly name: string }[];
   readonly places?: number;

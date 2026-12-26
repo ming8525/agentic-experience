@@ -17,7 +17,9 @@ import { componentsOf, type SurfaceComponent } from "@agentic-workspace/a2ui/tre
 import type { InputTried } from "@agentic-workspace/core/model/surface-measures.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawTool, LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
-import { dataId, picksValues, type MapResult, type ResultInput } from "@agentic-workspace/map/results.js";
+import { dataId } from "@agentic-workspace/map/handles.js";
+import { picksValues, type ResultInput } from "@agentic-workspace/map/result-inputs.js";
+import type { MapResult } from "@agentic-workspace/map/results.js";
 import { createMapSession, LEAST_SUGGESTED, type LayerSelection, type UserInputs } from "@agentic-workspace/map/session.js";
 
 import { componentsDrawn, type AnswerCatalog } from "./answer-catalog.js";

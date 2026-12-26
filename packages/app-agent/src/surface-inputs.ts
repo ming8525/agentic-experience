@@ -19,7 +19,9 @@ import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { attributeInputApi, drawApi, RUN } from "@agentic-workspace/a2ui/inputs.js";
 import { componentsOf, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
-import { inputPath, type InputEditor, type MapResult, type ResultInput, type ResultStore } from "@agentic-workspace/map/results.js";
+import { inputPath } from "@agentic-workspace/map/data-model.js";
+import type { InputEditor, ResultInput } from "@agentic-workspace/map/result-inputs.js";
+import type { MapResult, ResultStore } from "@agentic-workspace/map/results.js";
 import type { UserInputs } from "@agentic-workspace/map/session.js";
 import { boundResults } from "./result-bindings.js";
 

@@ -39,7 +39,8 @@ import { componentsOf, withoutLeadingRule, withoutTitle } from "@agentic-workspa
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
-import { inputPath, layersPath, picksValues, resultDataModel, resultPath, shapeWords, type ResultInput } from "@agentic-workspace/map/results.js";
+import { inputPath, layersPath, resultDataModel, resultPath } from "@agentic-workspace/map/data-model.js";
+import { picksValues, shapeWords, type ResultInput } from "@agentic-workspace/map/result-inputs.js";
 import type { InputSet, MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";

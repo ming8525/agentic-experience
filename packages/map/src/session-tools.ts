@@ -6,7 +6,8 @@
  */
 
 import { type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
-import { CODE_OPERATORS, DATE_OPERATORS, INPUT_OPERATORS, MAX_RESULT_ROWS, NUMBER_OPERATORS, STRING_OPERATORS, TIME_UNITS } from "./results.js";
+import { CODE_OPERATORS, DATE_OPERATORS, INPUT_OPERATORS, NUMBER_OPERATORS, STRING_OPERATORS, TIME_UNITS } from "./result-inputs.js";
+import { MAX_RESULT_ROWS } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
 export const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];

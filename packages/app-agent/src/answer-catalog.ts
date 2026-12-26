@@ -31,7 +31,7 @@ import { TABLE, tableApi } from "@agentic-workspace/a2ui/table.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf, functionsCalled, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import { APP_CATALOGS, type AppCatalogName } from "@agentic-workspace/definition/app-definition.js";
-import { parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
+import { parseResultPath, resultPath } from "@agentic-workspace/map/data-model.js";
 
 import { MAP_APP_SHAPES } from "./answer-shapes.js";
 import { GLYPH_INSTRUCTIONS, GLYPHS, MAP_ICON_INSTRUCTIONS, MAP_ICONS, RUN_ICONS } from "./map-icons.js";

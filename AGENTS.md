@@ -144,8 +144,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`). A choice on the Host's question which reading
   is the Host's event (`READING_ACTION`), never `ask`: the Host's words for it are the user's next message, a reply to what
   the asking turn replied to, or to nothing, so no scope narrows it (`tests/map-turns.test.ts`).
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>`, `/inputs/<name>` and
-  handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>` and
+  `/inputs/<name>` `map/src/data-model.ts`, handles `map/src/handles.ts` (actions checked by the compiler; the paths and handles no
+  check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
   result's rows, or as a Table column's tone over them, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
   is the theme's), reads a column they lack, fails or reaches for data. Where no engine is given it is refused

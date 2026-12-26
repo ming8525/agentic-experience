@@ -10,7 +10,9 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
-import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
+import { resultDataModel } from "@agentic-workspace/map/data-model.js";
+import { parseHandle, renamedHandles, renamedResultsIn } from "@agentic-workspace/map/handles.js";
+import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";

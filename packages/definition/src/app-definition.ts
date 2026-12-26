@@ -18,7 +18,8 @@
  */
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
-import { bindsLayers, dataId, handlesOf, parseDataId, resultsBoundIn } from "@agentic-workspace/map/results.js";
+import { bindsLayers } from "@agentic-workspace/map/data-model.js";
+import { dataId, handlesOf, parseDataId, resultsBoundIn } from "@agentic-workspace/map/handles.js";
 
 export interface MapAppDefinition {
   readonly title?: string;

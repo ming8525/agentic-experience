@@ -8,7 +8,7 @@ import type { DistanceUnit, FieldInfo, LayerInfo, SpatialCondition, SpatialRelat
 import {
   CODE_OPERATORS, DATE_OPERATORS, INPUT_NAME, NUMBER_OPERATORS, STRING_OPERATORS, TIME_UNITS, shapeWords,
   type InputEditor, type InputOperator, type InputValue, type ResultInput, type TimeUnit,
-} from "../results.js";
+} from "../result-inputs.js";
 import type { InputOption, InputSet, UserInputs } from "../session.js";
 import { DISTANCE_UNITS, SPATIAL_RELATIONS } from "../session-tools.js";
 import { optionalString, quoteList, record, Refusal } from "./args.js";

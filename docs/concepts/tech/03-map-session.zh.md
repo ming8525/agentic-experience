@@ -25,7 +25,7 @@
 
 ## 结果与句柄
 
-- **谁命名**：每次 `queryFeatures` 成功，结果库给它下一个编号（`results.ts`，`resultId(results.length + 1)`）。每个 session 从 `r1` 重新开始。
+- **谁命名**：每次 `queryFeatures` 成功，结果库给它下一个编号（`results.ts` 的结果库，`handles.ts` 的 `resultId(results.length + 1)`）。每个 session 从 `r1` 重新开始。
 - **模型从哪里看到**：查询回复（`Result r3 — …`）、每轮地图状态（`Focus: r3 — …`、`Results earlier in this conversation`）、回复某个回答时的 `Selected map handles`。
 - **结果永不改变**：在新的过滤器或视野下再问一次，就是一个新结果。
 

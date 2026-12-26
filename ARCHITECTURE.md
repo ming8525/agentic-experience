@@ -43,7 +43,7 @@ web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed b
 definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
-map         port.ts the map interface; session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
+map         port.ts the map interface; results.ts a result and the store, beside it result-inputs.ts (what an input is), handles.ts (r1, r1/3, d1), data-model.ts (/results, /inputs, /layers) and columns.ts (how a column is drawn, an answer read as asked); session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
 app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), app-agent and app-prompt (the app agent, which answers),
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)
@@ -61,7 +61,7 @@ Its filter goes into its group's definition expression, each filtered sublayer k
 its group's layer view draws them all; that view's one place filter would keep every sublayer by it, so a filter on a sublayer is a
 where clause alone (`LayerInfo.placeFilters`), refused otherwise naming a query by place instead.
 
-What a service answers is read under the names the query asked by, at every `port.query` the session makes (`rowsAsAsked`, `map/src/results.ts`):
+What a service answers is read under the names the query asked by, at every `port.query` the session makes (`rowsAsAsked`, `map/src/columns.ts`):
 its fields, groups, statistics and calculated columns, and a feature query's object id. Each column is found by its own name or the one name
 differing from it only in case; the row holds those columns and no other. A column no row holds, or one two names could be, is refused,
 naming the columns the service answered with, before any row's condition or label is read from it. The ArcGIS port names only the groups
@@ -161,7 +161,7 @@ The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).
 
-A layer list is composed, never a component: the map's layers sit in the data model at `/layers/rows` (`results.ts`), a row each with
+A layer list is composed, never a component: the map's layers sit in the data model at `/layers/rows` (`data-model.ts`), a row each with
 `layer`, `title`, `group` and `shown`, read from the port and asked by no query, so a saved surface keeps no query for them. The model
 writes a List over them with `Check()` in its template; once accepted, the Host gives that Check the layers shown and
 `setLayerVisibility` clicks (`row-check.ts`), as it gives one over feature rows the selection. A panel binding them is given them again

@@ -15,7 +15,8 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { FIELD_ROWS, FIELD_TEXT, formatKey } from "@agentic-workspace/a2ui/field-text.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
-import { parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+import { parseResultPath } from "@agentic-workspace/map/data-model.js";
+import type { ResultStore } from "@agentic-workspace/map/results.js";
 
 type ComponentRefMap = Parameters<typeof itemArrays>[1];
 

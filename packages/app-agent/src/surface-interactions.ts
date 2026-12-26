@@ -14,7 +14,7 @@ import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { attributeInputApi, drawApi } from "@agentic-workspace/a2ui/inputs.js";
 import { absolutePaths, eventsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { layersPath } from "@agentic-workspace/map/results.js";
+import { layersPath } from "@agentic-workspace/map/data-model.js";
 
 import { componentsDrawn } from "./answer-catalog.js";
 

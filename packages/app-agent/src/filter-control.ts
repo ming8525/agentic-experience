@@ -11,7 +11,8 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
+import { parseResultPath } from "@agentic-workspace/map/data-model.js";
+import type { ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The breakdown a filter's options bind, when they bind a whole result's rows. */
 function breakdownOf(options: string | undefined, store: ResultStore) {

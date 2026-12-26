@@ -10,7 +10,8 @@ import { linkApi, webAddress } from "@agentic-workspace/a2ui/link.js";
 import { pictureApi } from "@agentic-workspace/a2ui/picture.js";
 import { componentsOf, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
-import { parseResultPath, resultPath, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { parseResultPath, resultPath } from "@agentic-workspace/map/data-model.js";
+import type { MapResult, ResultStore } from "@agentic-workspace/map/results.js";
 
 type ComponentRefMap = Parameters<typeof itemArrays>[1];
 

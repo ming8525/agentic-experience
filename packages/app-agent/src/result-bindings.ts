@@ -1,7 +1,7 @@
 /**
  * An answer's data model is the Host's: the query results its surface binds,
  * each at `/results/<id>`, and the map's layers at `/layers` when it binds
- * them (`results.ts`), put in by the Host. The model writes none of it. These are the checks that keep a surface to that, and the one
+ * them (`data-model.ts`), put in by the Host. The model writes none of it. These are the checks that keep a surface to that, and the one
  * place that fills it.
  *
  * What a binding may name is read from the results the session holds, so a
@@ -16,9 +16,11 @@ import { swatchApi } from "@agentic-workspace/a2ui/swatch.js";
 import { absolutePaths, componentsOf, dataWrites, eventsOf, itemArrays, templateScopes } from "@agentic-workspace/a2ui/tree.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import {
-  LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, NO_ROWS, noSuchColumn, parseHandle, parseLayersPath, parseResultPath, resultDataModel, resultPath, resultsDataModel, type MapResult,
-  type ResultStore,
-} from "@agentic-workspace/map/results.js";
+  LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, NO_ROWS, parseLayersPath, parseResultPath, resultDataModel,
+  resultPath, resultsDataModel,
+} from "@agentic-workspace/map/data-model.js";
+import { parseHandle } from "@agentic-workspace/map/handles.js";
+import { noSuchColumn, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {

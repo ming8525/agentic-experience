@@ -6,7 +6,9 @@
 
 import { whereWords } from "../conditions.js";
 import type { Condition, DistanceUnit, DrawnShape, GeometrySource, LayerInfo, PlaceCandidate, SpatialCondition, SpatialRelation } from "../port.js";
-import { parseHandle, resultOf, shapeWords, type KeptCondition, type MapResult, type Replacing } from "../results.js";
+import { parseHandle, resultOf } from "../handles.js";
+import { shapeWords } from "../result-inputs.js";
+import type { KeptCondition, MapResult, Replacing } from "../results.js";
 import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "../schema-index.js";
 import { DISTANCE_UNITS, SPATIAL_RELATIONS } from "../session-tools.js";
 import { optionalString, optionalStrings, optionalWhere, quoteList, record, Refusal, requiredString } from "./args.js";
