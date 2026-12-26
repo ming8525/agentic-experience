@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTH_LIMITS, authErrorMessage, CLIENT_ID_KEY, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
+import { AUTH_LIMITS, CLIENT_ID_KEY, createPKCESession, CREDENTIAL_KEY, type AuthEnvironment, type AuthPopup } from "@agentic-workspace/web/auth/pkce-session.js";
 import { callbackMessage, OAUTH_MESSAGE, parseOAuthMessage } from "@agentic-workspace/web/auth/oauth-message.js";
 import { normalizePortal, pkceChallenge } from "@agentic-workspace/web/auth/portal.js";
 import { withBase, withoutBase } from "@agentic-workspace/web/base-path.js";

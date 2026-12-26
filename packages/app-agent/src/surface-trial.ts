@@ -53,7 +53,6 @@ const and = (...parts: readonly (string | undefined)[]): string => {
   const held = parts.flatMap((part) => (part && part.trim() !== "" && part.trim() !== "1=1" ? [`(${part.trim()})`] : []));
   return held.length > 0 ? held.join(" AND ") : "1=1";
 };
-const sameWhere = (left: unknown, right: unknown) => and(textOf(left)) === and(textOf(right));
 const spatialOf = (query: Query) => (query["spatial"] ?? undefined) as Record<string, unknown> | undefined;
 /** The place input a query follows, if any. */
 const placeInputOf = (query: Query) => Object.values((query["inputs"] ?? {}) as Record<string, Record<string, unknown>>).map((input) => input["spatial"] as Record<string, unknown> | undefined).find(Boolean);

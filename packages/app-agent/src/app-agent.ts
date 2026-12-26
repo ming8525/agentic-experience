@@ -27,7 +27,7 @@ import { replyScope, type KeptCondition, type MapResult, type ReadingQuestion } 
 import {
   EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, WATCH, checkPanelKey, checkPanelTitle, checkWatch, type Watch, type SavedSurface, type SurfaceData,
 } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, layoutKeys, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, describeLayout, LEAST_MAP, LEAST_PANEL, MAX_SHARE, MIN_SHARE, NEW_PANE, type PanelAt } from "@agentic-workspace/definition/layout.js";
 import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-loop.js";
 import { watchProblem } from "./answer-checks.js";
 import {

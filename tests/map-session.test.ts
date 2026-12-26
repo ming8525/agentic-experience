@@ -13,7 +13,7 @@ import test, { mock } from "node:test";
 import { resultDataModel } from "@agentic-workspace/map/data-model.js";
 import { parseHandle, renamedHandles, renamedResultsIn } from "@agentic-workspace/map/handles.js";
 import { MAX_RESULT_ROWS } from "@agentic-workspace/map/results.js";
-import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
+import { createMapSession, NO_VALUE, type MapSessionHooks } from "@agentic-workspace/map/session.js";
 import type { MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { countedLines, whereWords } from "@agentic-workspace/map/conditions.js";
@@ -888,12 +888,6 @@ test("layers are shown and hidden by id, saying everything that changed; a hidde
   assert.match(await call("setLayerFilter", { layer: "crimes", where: "Year = 2015" }), /9 of 134 features drawn\. "ChicagoCr" is hidden on the map/);
   assert.equal(map.isVisible("crimes"), false);
 });
-
-/** A layer of many described fields, as a demographic layer has. */
-const WIDE: LayerInfo = {
-  ...CRIMES, id: "wards", title: "Wards", geometryType: "polygon",
-  fields: [CRIMES.fields[0]!, ...Array.from({ length: 150 }, (_, i) => ({ name: `MEASURE_${i}`, type: "double" as const, alias: `Measure ${i} of households in the area` }))],
-};
 
 /**
  * A layer whose names are codes and whose aliases say what they mean, as a

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { checkLayout, distinctIcons, MAX_OPEN_SURFACES, parseDefinition, SURFACE_ICONS, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { checkPanelAt, controllerKeys, mapSideOf, gridKeys, movedPanel, PANE_RAIL, withOffGrid, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, placeOf, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept, withPanel } from "@agentic-workspace/definition/layout.js";
+import { checkPanelAt, controllerKeys, gridKeys, movedPanel, PANE_RAIL, withOffGrid, describeLayout, fittedLayout, foldedKeys, LEAST_MAP, LEAST_PANEL, leastExtent, layoutKeys, normalLayout, resizedKeys, resizedPanel, sameLayout, placeOf, surfaceAdded, surfacePutBack, surfaceReplaced, surfacesKept, withPanel } from "@agentic-workspace/definition/layout.js";
 import { dockviewLayout, layoutOf } from "@agentic-workspace/runtime/ui/arrangement.js";
 import { createWorkspace, describeArrangement, type Panel } from "@agentic-workspace/runtime/ui/workspace.js";
 

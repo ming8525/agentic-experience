@@ -33,7 +33,7 @@
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { AppCatalogName, LayoutNode, SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { layoutKeys, placeOf, resizedKeys, type SurfacesAndLayout } from "@agentic-workspace/definition/layout.js";
+import { placeOf, resizedKeys, type SurfacesAndLayout } from "@agentic-workspace/definition/layout.js";
 import type { SurfaceFlag } from "@agentic-workspace/core/model/surface-measures.js";
 import { INTERACTION_KINDS, missingKinds, type Coverage, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
