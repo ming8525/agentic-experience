@@ -76,7 +76,7 @@ const AT_NAMES = "A surface at names (of or tabWith) is one that opens with the 
 /** The most a reason for doing without a kind may run to: a sentence. */
 const MAX_DECLINE_WHY = 200;
 
-const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} on the fields the app's surfaces would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
+const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} once on all the fields the app's surfaces would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
 
 /** The builder's tools for each turn, over its draft: surfaces made by `draftSurfaces`, the app written whole by `writeWhole`. */
 export function createBuilderTools(context: BuilderContext, { draftSurfaces, writeWhole }: {
@@ -145,7 +145,7 @@ export function createBuilderTools(context: BuilderContext, { draftSurfaces, wri
       schema: {
         type: "object",
         properties: {
-          intent: { type: "string", maxLength: MAX_PLAN_INTENT, description: "What the app is for and for whom, in a sentence or two, in the author's language." },
+          intent: { type: "string", maxLength: MAX_PLAN_INTENT, description: `What the app is for and for whom, in the author's language: the card's summary in two or three sentences, at most ${MAX_PLAN_INTENT} characters, not the intent writeApp writes once it is built.` },
           starters: { type: "array", minItems: MIN_STARTERS, maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
           surfaces: {
             type: "array", minItems: 1, maxItems: MAX_OPEN_SURFACES,
@@ -154,7 +154,7 @@ export function createBuilderTools(context: BuilderContext, { draftSurfaces, wri
               type: "object",
               properties: {
                 name: { type: "string", maxLength: MAX_SURFACE_NAME, description: "A short name, unique in the plan, in the author's language: writeApp gives each surface its plan name." },
-                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: "What it shows, in a few words: what it counts, ranks, charts or lists, what its users set for it, if anything, and what the author asked of it (an order, a limit, how it is drawn); the app's assistant makes it from this." },
+                shows: { type: "string", maxLength: MAX_PLAN_SHOWS, description: `What it shows, in a sentence or two, at most ${MAX_PLAN_SHOWS} characters: what it counts, ranks, charts or lists and what its users set for it, if anything; an order, a limit or how it is drawn only where the author asked for one. The app's assistant makes it from this.` },
                 at: { ...AT_SCHEMA, description: `Where it sits; leave it out for where a new panel goes. ${AT_SCHEMA.description} A surface at names is one before it in the plan, by name.` },
                 basis: {
                   type: "array", minItems: 1, maxItems: MAX_SURFACE_BASIS,

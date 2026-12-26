@@ -13,7 +13,7 @@ import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { dataId } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading } from "@agentic-workspace/map/results.js";
 import { describeSurfaces, RESULT, RULES, surfaceRules, systemPromptOf } from "./prompt-rules.js";
-import type { SurfaceStart } from "./surface-kernel.js";
+import { PROSE_WORDS, type SurfaceStart } from "./surface-kernel.js";
 
 /** How a saved surface draws, its examples binding its own data. */
 const SAVED_SURFACE_RULES = surfaceRules(dataId);
@@ -42,6 +42,11 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
   + ' (or spatial selection), watches ["selection"]; until something is selected, the app says what to select where its rows would be. A surface with a Filter control or a button that sets a filter'
   + " does not watch the filter: the app marks the group the filter is set to.",
+  `Its words that bind no data, each Text and note longer than a label, come to ${PROSE_WORDS} words at most between them:`
+  + " one short sentence, or none; its title and labels say what it shows.",
+  "What this app is for and the author's guidance tell the app's assistant how to answer in the chat: a saved surface does"
+  + " not repeat their caveats, which an answer says where it turns on one, and a date or number they give is refused in its"
+  + " words as one seen in a result is.",
   "Nothing is selected while you make a surface: a query on the selection holds no rows now, and will once the user selects.",
   "The map, its filters and its view belong to the app's users: do not set a filter or zoom. Nobody answers questions"
   + " here: where the instructions leave something open, choose what fits what the app is for, and say in the sentence what"
