@@ -13,7 +13,11 @@ elsewhere.
   (12-14, after Express's rules for writing data and deleting a surface were left out); `chart` adds ~0.6k, `format`
   ~2k. Revisit when an app's contract outgrows its base.
 - Dates and plurals follow the page's language, not a locale the model names.
-- `session.ts` stays one file: one closure owns the session's state.
+- The session's state is reached only through `createMapSession`, and each piece of it is one module's
+  (`map/src/session/`), held in that module's closure: it alone changes it, and the others read it through its functions
+  (the selection `selection.ts`, the filters' words `filters.ts`, places found `named.ts`, how each result was asked
+  `query.ts`, the questions asked `readings.ts`, what "these" refers to `session.ts`). 12-26, replacing "one file, one
+  closure": at 2689 lines a change began with reading all of it; a tool or a query option is now added in its module.
 - Openings are drawn by the Host, not the model, as the official samples do.
 - Shelved by the author: abilities (until writes and edits; local stash
   `app abilities (shelved until edits)`, not in any clone — if revived, per-ability defaults,

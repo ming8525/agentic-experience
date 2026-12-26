@@ -18,7 +18,7 @@
  * through the group's definition expression, which its layer view draws.
  *
  * This is the one file that is checked only in a browser. Everything that
- * decides anything is in `session.ts`, against the interface.
+ * decides anything is in `session.ts` and `session/`, against the interface.
  */
 
 import esriConfig from "@arcgis/core/config.js";

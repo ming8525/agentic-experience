@@ -43,7 +43,7 @@ web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed b
 definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
-map         port.ts the map interface; session.ts tools, click actions, the map state each turn is told; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
+map         port.ts the map interface; session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
 app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), app-agent and app-prompt (the app agent, which answers),
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)

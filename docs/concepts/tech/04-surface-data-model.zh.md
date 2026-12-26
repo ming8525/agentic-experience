@@ -16,7 +16,7 @@
 ```
 
 - `description` 模型给这次查询写的描述；`total` 匹配总数；`shown` 保留的行数（最多 200）；`filter` 运行时所在的图层过滤器。
-- `rows` 的列由**查询参数**决定，不由服务返回决定（`session.ts`）：
+- `rows` 的列由**查询参数**决定，不由服务返回决定（`session/query.ts`）：
     - 要素查询：`objectId` + `outFields` + 计算列的 `as`
     - 统计查询：`ref` + `groupBy` 字段 + 统计量的 `as`
 - 表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，ArcGIS port 按顺序改回请求的名字（`namedColumns`，`arcgis-port.ts`）。
@@ -50,7 +50,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 
 ## 模型看到多少数据
 
-列由模型调用 `queryFeatures` 时的参数决定，查询由 Host 执行。完整的行只在 Host 手里，模型只看到摘要（`sampleOf`，`session.ts`；常量在 `results.ts`）：
+列由模型调用 `queryFeatures` 时的参数决定，查询由 Host 执行。完整的行只在 Host 手里，模型只看到摘要（`sampleOf`，`session/replies.ts`；常量在 `results.ts`）：
 
 | | 模型看到 | Host 保存 |
 |---|---|---|
@@ -71,7 +71,7 @@ Bind these paths to show the values — one row's at /results/r1/rows/<n>/<colum
 
 | | 在哪里 | 生命周期 | 装什么 |
 |---|---|---|---|
-| 结果存储 | `createMapSession` 闭包里的 `createResultStore()`（`session.ts`、`results.ts`），每个 session 一份 | 一次对话（run）：新对话就是新 session，`r1` 重新编号 | 所有结果，完整：行、列、条件、总数、kept… |
+| 结果存储 | `createMapSession` 里的 `createResultStore()`（`session.ts`、`results.ts`），每个 session 一份 | 一次对话（run）：新对话就是新 session，`r1` 重新编号 | 所有结果，完整：行、列、条件、总数、kept… |
 | surface 的 data model | 该 surface 的 `createSurface.dataModel`，由 `withResults` 复制（`chat-runner.ts`） | 该 surface | 只有它绑定的结果：本轮的，加上它绑定的之前的（`app-agent.ts`） |
 | 保存的 app | `surfaces[].data` | 持久 | 只有查询，没有行 |
 

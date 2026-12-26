@@ -810,6 +810,11 @@ date) is not detected.
 (12-04, GPT-6 Sol (inferred)) Planning the app for district managers, the builder had written a starter on "community area number 25"; told to name
 things as users know them, its first plan asked about "AUSTIN 社区" and named districts and areas by name.
 
+(12-26, `refactor/session-split`, one run) The session split into `map/src/session/`. "How many robberies are there? Filter
+the map to them": `queryFeatures` with `Primary_Ty = 'ROBBERY'` (1,367), `setLayerFilter` on Crimes with the same clause, then
+the answer, its Counted block saying “Crimes”: Primary type is “ROBBERY”; three requests, no refusal (29.6 s; 30.4 s again once
+each piece of the session's state was its module's).
+
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 
 (12-04, GPT-6 Sol (inferred)) A plan for parents (find schools near home, compare ratings, see what is near a chosen school) read field values
