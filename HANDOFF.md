@@ -194,6 +194,9 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    service within its subtype, filtered through the group's definition expression, a filter on one a where clause alone
    (the group's layer view has one place filter for all). A field holding subtype or type codes is named by them. Not
    taken: a scene layer and oriented imagery (no web scene here), a map image layer's sublayers.
+   The last of ai-surface's components not taken (12-26): `Field(to)`, a range from one column to another, as a
+   formatString of the two here already draws each as its field (`withFieldFormats`); Expandable, still with no task
+   (no eval answer reached for one, and ai-surface's one live use was a row's large photo, open on nothing where it had none).
 
 7. Inputs are names a query follows (agreed 12-26, from EXB's ai-surface Gap 1, reshaped for this product). Today each
    input has its own form (a Choice over a breakdown with `base`/`spatial.ref "<id>/chosen"`, `spatial.drawn` with a Draw,
