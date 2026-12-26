@@ -1505,7 +1505,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
     surface("legend-types", "Types on the map", list, "category"),
     {
       ...surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases", bar: true},'
-        + ' {key: "arrests", label: "Cases with an arrest", align: "end"}, {key: "share", label: "Share with an arrest (%)", align: "end", decimals: 1}])', "category"),
+        + ' {key: "arrests", label: "Cases with an arrest", align: "end"}, {key: "share", label: "Share with an arrest (%)", align: "end", decimals: 1,'
+        + ' tone: arcade("IIf($feature.share > 21, \'danger\', \'neutral\')")}])', "category"),
       data: [{ id: "d1", query: { layer: LAYER_ID, description: "Top types", statistics: [{ type: "count", as: "count" }, { type: "sum", field: "Year", as: "arrests" }, { type: "avg", field: "Year", as: "share" }], groupBy: ["Primary_Ty"] } }],
     },
   ];
@@ -1630,6 +1631,27 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
   // A count is grouped, whatever its digits: 2,010 as 12,345.
   expect(await over.locator("td .a2ui-cell").allTextContents()).toEqual(expect.arrayContaining(["2,010", "12,345"]));
+  // A column's tone is its row's, worked out by Arcade on that row.
+  const shares = over.locator("tbody tr td:last-child");
+  expect(await shares.evaluateAll((cells) => cells.map((each) => [each.textContent, each.className]))).toEqual([["20.5", "a2ui-tone-neutral"], ["21.1", "a2ui-tone-danger"]]);
+  // A heading sorts the rows: up, down, then back to the query's order.
+  const firsts = () => over.locator("tbody tr td:first-child .a2ui-cell").allTextContents();
+  const cases = over.getByRole("columnheader", { name: "Cases", exact: true });
+  await expect(cases).toHaveAttribute("aria-sort", "none");
+  await cases.getByRole("button").click();
+  await expect(cases).toHaveAttribute("aria-sort", "ascending");
+  expect(await firsts()).toEqual([long, "BATTERY"]);
+  await cases.getByRole("button").click();
+  await expect(cases).toHaveAttribute("aria-sort", "descending");
+  expect(await firsts()).toEqual(["BATTERY", long]);
+  await expect(shares.first()).toHaveClass("a2ui-tone-danger");
+  await over.getByRole("columnheader", { name: "Type", exact: true }).getByRole("button").click();
+  await expect(cases).toHaveAttribute("aria-sort", "none");
+  expect(await firsts()).toEqual(["BATTERY", long]);
+  await over.getByRole("columnheader", { name: "Type", exact: true }).getByRole("button").click();
+  await over.getByRole("columnheader", { name: "Type", exact: true }).getByRole("button").click();
+  await expect(over.getByRole("columnheader", { name: "Type", exact: true })).toHaveAttribute("aria-sort", "none");
+  expect(await firsts(), "back to the query's order").toEqual([long, "BATTERY"]);
   await over.getByRole("button", { name: "Fold Top types" }).click();
   await expect(over).toHaveCount(0);
   await expect(controller.getByRole("button")).toHaveCount(2);

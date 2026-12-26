@@ -180,7 +180,9 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      linked where a Field or a Table cell shows it; `Picture(url | attachment, size)`, an attachment only in a template
      over feature rows of a layer holding attachments, its layer and feature the Host's, fetched through the map's
      requests and drawn from an object URL. Not now: a pop-up's media images (each with its own link), a link inside
-     text, a picture's place where it is not a row's. Expandable waits for a task.
+     text, a picture's place where it is not a row's. Expandable waits for a task. Then, from EXB's ai-surface, a
+     Table its user sorts by a heading and a column's `tone`, written, bound or per row by Arcade, and an Arcade column's
+     row typed by the fields its columns hold (12-26).
    Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
    actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
 

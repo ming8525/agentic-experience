@@ -1,8 +1,8 @@
 /**
  * What an `arcade(...)` value is held to (`a2ui/src/arcade.ts`): it stands
  * only where a property takes one of a few values — a tone, whether a Check is
- * checked (`ARCADE_VALUES`) — and inside a template over a result's rows, each
- * row its `$feature`. It is run on those rows here, so a value the property
+ * checked (`ARCADE_VALUES`) — and inside a template over a result's rows, or as
+ * a column of a Table of them, each row its `$feature`. It is run on those rows here, so a value the property
  * does not take, a column the rows lack, or a run that fails is refused while
  * the model can fix it; a colour or CSS is not a tone, so a surface still
  * names none.
@@ -12,10 +12,11 @@ import { arcadeCalls, type ArcadeEngine } from "@agentic-workspace/a2ui/arcade.j
 import type { ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ARCADE_PLACES, ARCADE_USES, ARCADE_VALUES } from "@agentic-workspace/a2ui/display.js";
+import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
 import { noSuchColumn, parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
 
-const ADVICE = `arcade("<expression>") gives a value for each row of a List template, $feature the row, its columns by name: ${ARCADE_USES}.`
+const ADVICE = `arcade("<expression>") gives a value for each row of a List template or a Table, $feature the row, its columns by name: ${ARCADE_USES}.`
   + " Write its strings in single quotes.";
 
 /** What arcade(...) may set, as a refusal names it: "a tone or whether a Check is checked". */
@@ -58,11 +59,12 @@ export function arcadeCheck(store: ResultStore, composed: ComposedCatalog, engin
         problems.push(`${at}'s Arcade expression writes to the browser's console: leave Console out`);
         continue;
       }
-      const path = arrays.get(componentId);
+      // A table's column is drawn for each of its own rows; anything else for each row of the template it is in.
+      const path = component.component === tableApi.name ? tableRowsPath(component) : arrays.get(componentId);
       const named = path === undefined ? undefined : parseResultPath(path);
       const result = named?.part === "rows" && named.row === undefined ? store.get(named.id) : undefined;
       if (!result) {
-        problems.push(`${at} has arcade(...) outside a template over a result's rows, where no row is $feature`);
+        problems.push(`${at} has arcade(...) outside a template over a result's rows or a Table of them, where no row is $feature`);
         continue;
       }
       const columns = new Set(result.columns.map((column) => column.toLowerCase()));

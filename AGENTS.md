@@ -138,7 +138,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 - One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>`, `/inputs/<id>` and
   handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
-  result's rows, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
+  result's rows, or as a Table column's tone over them, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
   is the theme's), reads a column they lack, fails or reaches for data. Where no engine is given it is refused
   (`app-agent/src/arcade-check.ts`; also `e2e/tests/conversation.spec.ts`).
 
@@ -326,7 +326,9 @@ A reply must let the model repair a mistake and never let it believe something f
 - What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
 - A value between a statistics row's statistics, which no statistic is (one sum's share of another), is an Arcade column
   (`arcade`), worked out by the session on the rows the service answered and kept with the query, so asked again it is
-  worked out again; ordered by one, every group is asked and the session orders and cuts them. A feature query has none,
+  worked out again; ordered by one, every group is asked and the session orders and cuts them. Its row is typed by the
+  fields its columns hold, a group's field and a date field's least or greatest, so a date is a date and a code has its
+  name, never silently nothing. A feature query has none,
   as a value per feature is the service's. One that does not compile, reaches for data, reads a column the rows lack or
   fails on a row is refused while the model asked; asked again with no model, that row's value is blank
   (`map/src/arcade-columns.ts`; `tests/map-session.test.ts`).

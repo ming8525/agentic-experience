@@ -16,7 +16,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { createSchemaIndex, describeLayer } from "@agentic-workspace/map/schema-index.js";
-import { createMapSession } from "@agentic-workspace/map/session.js";
+import { createMapSession, NO_VALUE } from "@agentic-workspace/map/session.js";
 import { asksWith } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import { movedFrom } from "@agentic-workspace/runtime/agent/surface-panels.js";
@@ -35,7 +35,7 @@ import { arcadeEngine, arcadeFunction } from "@agentic-workspace/a2ui/arcade.js"
 import { followsSelection } from "@agentic-workspace/a2ui/check.js";
 import { countShown } from "@agentic-workspace/a2ui/row-state.js";
 import { columnFormat, decodedRows } from "@agentic-workspace/a2ui/field-text.js";
-import { cellText } from "@agentic-workspace/a2ui/table.js";
+import { cellText, sortedOrder } from "@agentic-workspace/a2ui/table.js";
 import { changeText, changeTone, meterShare, statChange } from "@agentic-workspace/a2ui/display.js";
 import { webAddress } from "@agentic-workspace/a2ui/link.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
@@ -1752,6 +1752,12 @@ test("a value is drawn as the map shows its field, with no model: a code by what
     "a table's cells too, a column's own decimals before the field's");
   assert.deepEqual(decodedRows([{ Arrest: "true", count: 2 }], { Arrest: (table["formats"] as Record<string, string>)["Arrest"]! }), [{ Arrest: "Arrested", count: 2 }],
     "a chart's rows by what their codes mean, its numbers numbers");
+  // The reader's sort: numbers as numbers, a code by what it means, empty cells and a group of no value last either way, ties as they came.
+  const rows = [{ Arrest: "false", n: 10 }, { Arrest: "true", n: 9 }, { Arrest: null, n: null }, { Arrest: "true", n: 100 }, { Arrest: NO_VALUE, n: 1 }];
+  const arrest = (row: Record<string, unknown>) => cell(row["Arrest"], "Arrest");
+  assert.deepEqual([sortedOrder(rows, "n", "ascending", () => ""), sortedOrder(rows, "n", "descending", () => "")], [[4, 1, 0, 3, 2], [3, 0, 1, 4, 2]]);
+  assert.deepEqual([sortedOrder(rows, "Arrest", "ascending", arrest, "en-US", true), sortedOrder(rows, "Arrest", "descending", arrest, "en-US", true)], [[1, 3, 0, 2, 4], [0, 1, 3, 2, 4]],
+    "a group of no value too");
 });
 
 test("a link goes where a result's column says and a picture is a row's own attachment, its feature put in by the Host, with no model: one bound to a column holding no address, an attachment outside a template over feature rows or of a layer holding none is refused; a layer holding attachments says so", async () => {
@@ -1784,7 +1790,7 @@ test("a link goes where a result's column says and a picture is a row's own atta
   assert.match(plain.model.seen[2]!, /Picture "item" shows an attachment of "ChicagoCr", which holds none[\s\S]*none of the map's does/);
 });
 
-test("a tone is set for each row by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {
+test("a tone is set for each row of a List or a Table by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {
   const arcade = arcadeEngine(compileArcade);
   const toned = answerCatalog([], [], arcade);
   const list = (expression: string) => `item = ListItem(title=$Primary_Ty, value=formatNumber($objectId), valueTone=arcade("${expression}"))\nroot = List(_template($/results/r1/rows, item))`;
@@ -1826,6 +1832,13 @@ test("a tone is set for each row by an Arcade expression, run on the rows it is 
   assert.match(await refusal(titled("${arcade(expression: 'danger')}")), /component "item_title" has arcade\(\.\.\.\) inside another value/);
   assert.equal(await refusal(titled("${Primary_Ty} near an arcade (indoor)")), "accepted");
   assert.equal(await refusal(list(LATER)), "accepted");
+  // A Table's column is toned for each of its own rows, held to the same; one bound reads a column of the rows.
+  const table = (tone: string) => `root = Table(rows=$/results/r1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "objectId", label: "Id", tone: ${tone}}])`;
+  assert.equal(await refusal(table(`arcade("${LATER}")`)), "accepted");
+  assert.equal(await refusal(table("\"danger\"")), "accepted");
+  assert.match(await refusal(table("arcade(\"IIf($feature.objectId > 5, 'red', 'neutral')\")")),
+    /component "root"'s Arcade expression gives "red" for row 1 of \/results\/r1\/rows, but its columns\.tone takes one of neutral/);
+  assert.match(await refusal(table("$Tone")), /component "root" reads "Tone" from each row of \/results\/r1\/rows, which its rows do not have/);
   // Where nothing can run it, it is refused rather than drawn as nothing.
   const plain = answerSendUi(answerCatalog(), session);
   assert.throws(() => plain.parse({ ui: list(LATER) }, "check"), /arcade\(\.\.\.\) cannot be run here/);

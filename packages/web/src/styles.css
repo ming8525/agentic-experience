@@ -909,6 +909,22 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-table td.a2ui-bar-cell + td { width: 1%; padding-inline-start: 4px; }
 .a2ui-bar-track { display: block; min-width: 2.5em; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--a2ui-color-border, #ddd) 50%, transparent); }
 .a2ui-bar { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--a2ui-color-primary); }
+/* A heading sorts its rows: its words wrap as plain text would, the mark after the last. */
+.a2ui-table-sort { display: inline; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.a2ui-table-sort:hover, .a2ui-table th[aria-sort$="ending"] .a2ui-table-sort { color: var(--a2ui-color-on-surface); }
+.a2ui-table-sort:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 2px; }
+.a2ui-table-sort-last { white-space: nowrap; }
+.a2ui-table-sort-mark { width: 10px; height: 10px; margin-inline-start: 3px; vertical-align: -1px; fill: currentColor; opacity: 0.4; }
+.a2ui-table-sort-mark[data-sorted], .a2ui-table-sort:hover .a2ui-table-sort-mark, .a2ui-table-sort:focus-visible .a2ui-table-sort-mark { opacity: 1; }
+/* A cell's tone for its row: the theme's, as a value's elsewhere; its bar too. */
+.a2ui-table td.a2ui-tone-info { color: var(--a2ui-tone-info); }
+.a2ui-table td.a2ui-tone-success { color: var(--a2ui-tone-success); }
+.a2ui-table td.a2ui-tone-warning { color: var(--a2ui-tone-warning); }
+.a2ui-table td.a2ui-tone-danger { color: var(--a2ui-tone-danger); }
+.a2ui-table td.a2ui-tone-info .a2ui-bar { background: var(--a2ui-tone-info); }
+.a2ui-table td.a2ui-tone-success .a2ui-bar { background: var(--a2ui-tone-success); }
+.a2ui-table td.a2ui-tone-warning .a2ui-bar { background: var(--a2ui-tone-warning); }
+.a2ui-table td.a2ui-tone-danger .a2ui-bar { background: var(--a2ui-tone-danger); }
 .a2ui-table [data-align="end"] { text-align: end; }
 .a2ui-table[data-clickable] tbody tr { cursor: pointer; }
 .a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }

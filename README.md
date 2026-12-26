@@ -1119,6 +1119,18 @@ with a photo (2851) drew it large from an object URL, the other two nothing; one
 and one image was fetched. In an earlier run of the same turn the model drew small thumbnails, read 3 s after the turn
 ended, before the image (994 px wide) had arrived, so all three still showed a thumbnail's place.
 
+Table sort and a column's tone (12-26, `feat/next-slice` on `fc4bec5`, uncommitted, the dev server's default model (not
+recorded), one turn read by a scratch script): "In a table, count the hydrants by manufacturer with their average flow, most
+first, and show average flows under 1000 in red" grouped by the coded manufacturer field and placed a Table with bars on the
+count and the average flow column's tone by Arcade: 2 requests, 17 s, 15k tokens in each, no refusal. Averages under 1,000
+drew red, the blank ones none; the Manufacturer heading sorted the rows A to Z, the group of no value ("—") last.
+
+An Arcade column on a date (same branch and day, one turn): "In a table, for each manufacturer, show the earliest and latest
+install year and how many years apart they are" asked the service the `min` and `max` of `INSTALLDATE` per manufacturer
+(read from the request) and drew whole years and their difference (American Darling 2021, 2026, 5): worked out by Arcade on
+the dates, as the table shows no date text (inferred; the expressions were not recorded). 2 requests, 22 s, 15–16k tokens
+in each, no refusal.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

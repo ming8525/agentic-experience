@@ -1075,7 +1075,7 @@ test("a value no field holds is an expression for the service — a statistic, a
   assert.match(String(await queryHosted.invoke({ layer: "states", description: "x", outFields: [share] })), /is an expression; name its column: "<expression> AS <name>"/);
 });
 
-test("a value between a statistics row's statistics, which no statistic is, is an Arcade column worked out on the rows the service answered: ordered by one, every group is asked and the session orders and cuts them; one a feature query asks, that does not compile, reaches for data, reads what the rows lack or fails is refused while the model can fix it, and asked again it is blank", async () => {
+test("a value between a statistics row's statistics, which no statistic is, is an Arcade column worked out on the rows the service answered: ordered by one, every group is asked and the session orders and cuts them; one a feature query asks, that does not compile, reaches for data, reads what the rows lack or fails is refused while the model can fix it, and asked again it is blank; a row is typed by the fields its columns hold, a date a date and a code with its name", async () => {
   // Found live: asked which states' cities rent the most of their homes, the model divided 52 rows' sums itself and drew a
   // table of the three it picked by name, with no share and in no order.
   const { map, session, produced, call } = usa();
@@ -1122,6 +1122,24 @@ test("a value between a statistics row's statistics, which no statistic is, is a
   map.rows = [[{ state_name: "D", renters: 0, owners: 0 }]];
   const again = await session.requery("r1");
   assert.deepEqual(again.rows.map((row) => row["share"]), [null], "0 of 0 is no share");
+
+  // A row is typed by the fields its columns hold: a date field's least and greatest are dates, so Year and DateDiff work
+  // rather than giving nothing, and a group's code has its name; a statistic named as a field is as it is.
+  const coded = createFakeMap([{ ...CRIMES, fields: CRIMES.fields.map((field) => (field.name === "Arrest" ? { ...field, codes: [{ code: "Y", name: "Arrested" }] } : field)) }]);
+  const typed = createMapSession(coded);
+  const query = Object.fromEntries(typed.tools({}).map((tool) => [tool.name, tool]))["queryFeatures"]!;
+  coded.rows = [[{ Arrest: "Y", first: Date.UTC(2015, 2, 1), last: Date.UTC(2015, 5, 30), Year: 4 }]];
+  const reply = String(await query.invoke({
+    layer: "crimes", description: "x", groupBy: ["Arrest"],
+    statistics: [{ type: "min", field: "Date", as: "first" }, { type: "max", field: "Date", as: "last" }, { type: "count", field: "Date", as: "Year" }],
+    arcade: [
+      { as: "since", expression: "Year($feature.first)" }, { as: "days", expression: "DateDiff($feature.last, $feature.first, 'days')" },
+      { as: "status", expression: "DomainName($feature, 'Arrest')" }, { as: "twice", expression: "$feature.Year * 2" },
+    ],
+  }));
+  assert.match(reply, /since/);
+  const [worked] = (await typed.requery("r1")).rows;
+  assert.deepEqual([worked!["since"], worked!["days"], worked!["status"], worked!["twice"]], [2015, 121, "Arrested", 8]);
 });
 
 test("a spatial source is a layer's features, counted first, refused when empty, and the reply says the relation", async () => {
