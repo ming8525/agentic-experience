@@ -54,6 +54,13 @@ builder     BuilderPage: the builder conversation on the left (an app written wh
             Takes only the app's page from runtime
 ```
 
+The layers the session asks are the map's feature layers and each subtype group's sublayers (`queriedLayers`,
+`map/src/arcgis/arcgis-port.ts`). A sublayer is its group's features of one subtype: asked of the group's service, its scope its
+group's definition expression and its subtype (`TYPE = 3`), its codes' names its group's subtypes, selected and shown as a layer.
+Its filter goes into its group's definition expression, each filtered sublayer keeping `NOT (<its subtype>) OR (<its where>)`, as
+its group's layer view draws them all; that view's one place filter would keep every sublayer by it, so a filter on a sublayer is a
+where clause alone (`LayerInfo.placeFilters`), refused otherwise naming a query by place instead.
+
 What a service answers is read under the names the query asked by, at every `port.query` the session makes (`rowsAsAsked`, `map/src/results.ts`):
 its fields, groups, statistics and calculated columns, and a feature query's object id. Each column is found by its own name or the one name
 differing from it only in case; the row holds those columns and no other. A column no row holds, or one two names could be, is refused,

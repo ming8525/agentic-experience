@@ -2250,6 +2250,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     const target = (await targetOf(args, true))!;
     const { layer, condition, place, from } = target;
     const aimed = referentOf(target, true);
+    if (condition.spatial && layer.placeFilters === false) {
+      throw new Refusal(`a filter on "${layer.title}" keeps features by a where clause only: it is drawn with the other layers of`
+        + ` its group${layer.group ? ` "${layer.group}"` : ""}, which a place would filter too. Filter it by its fields, or ask its features in a place with queryFeatures' spatial`);
+    }
     // A model's written condition; a click's is the user's own.
     if (earlier && !target.id) await refuseUnheld(layer, optionalWhere(args), "filter");
     // A model's written condition's other readings, counted as the same filter would keep them, asked alongside what it
@@ -2646,18 +2650,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const lines = [
         `Map view: extent [${view.extent.map((value) => value.toFixed(3)).join(", ")}] (WGS84 xmin, ymin, xmax, ymax), scale 1:${Math.round(view.scale)}.`,
       ];
-      for (const layer of port.layers) {
+      // Each layer's line, counted at once: a subtype group's sublayers are a scope each.
+      lines.push(...await Promise.all(port.layers.map(async (layer) => {
         const filter = port.filterOf(layer.id);
         if (!filter) {
           // A scope can keep few features or none, which the model cannot tell from the schema.
-          lines.push(layer.scope
+          return layer.scope
             ? `Layer "${layer.id}": no filter; the ${await port.count(layer.id, "1=1")} features the map keeps are drawn.`
-            : `Layer "${layer.id}": no filter, every feature drawn.`);
-          continue;
+            : `Layer "${layer.id}": no filter, every feature drawn.`;
         }
         const [matched, all] = await Promise.all([port.count(layer.id, filter.where, filter.spatial), port.count(layer.id, "1=1")]);
-        lines.push(`Layer "${layer.id}": filtered to ${filterText(layer.id, filter)} — ${matched} of ${all} features drawn.`);
-      }
+        return `Layer "${layer.id}": filtered to ${filterText(layer.id, filter)} — ${matched} of ${all} features drawn.`;
+      })));
       const hidden = port.layers.filter((layer) => !port.isVisible(layer.id));
       if (hidden.length > 0) {
         lines.push(`Hidden, so nothing of them is drawn; they are still queried and filtered: ${hidden.map((layer) => `"${layer.id}"`).join(", ")}.`);

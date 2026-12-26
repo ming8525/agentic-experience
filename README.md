@@ -36,7 +36,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   author arranged them by hand in Design.
 - **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
   items, and private layers on the Portal's own or federated servers (the token in a header,
-  never a URL). Services on any other server load anonymously.
+  never a URL). Services on any other server load anonymously. A subtype group's sublayers are layers, each its subtype.
 - **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
   call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
@@ -834,6 +834,15 @@ Springfield answered by asking which state (9 in the layer), and a weak geocoder
 the unit not in the data, and said so); a share computed by the service and formatted
 (65+ share, FL 17.57% … ND 14.71%) with a locate button per row by `ref`; a filter from a
 result (5 of 51). Open: number formatting is a prompt preference, so a raw number may be bound.
+
+### Marine Life — one subtype group layer, 11 sublayers of 381 points (devext `630fc0d0…`)
+
+(12-26, `feat/next-slice`, uncommitted, one run each) The map opened as 11 layers, one per subtype. "How many whales are there
+in each region? Then filter the map to the whales of the region with the most": one grouped query `TYPE = 3` (Carolinian 19,
+Gulf of Maine/Bay of Fundy 12, none 7, Floridian 1, as the service counts), a panel, and the Whale filter drawn by the group as
+`NOT (TYPE = 3) OR (REGION = 'Carolinian')`, the other sublayers whole (30.6 s). "Select the turtles in the Carolinian region"
+selected the 52 the service holds and drew them selected. A place filter on the manatees was refused; the model asked them by
+place instead (none within 50 km of Jacksonville) and filtered the layer to `1 = 0` to draw none.
 
 ### US Major Cities — `access: org`
 

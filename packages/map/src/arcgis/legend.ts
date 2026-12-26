@@ -6,6 +6,7 @@
  */
 
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+import type SubtypeSublayer from "@arcgis/core/layers/support/SubtypeSublayer.js";
 import * as symbolUtils from "@arcgis/core/symbols/support/symbolUtils.js";
 
 import type { LegendEntry } from "../port.js";
@@ -13,7 +14,7 @@ import type { LegendEntry } from "../port.js";
 type Symbol = Parameters<typeof symbolUtils.renderPreviewHTML>[0];
 
 /** What the renderer names: each class's label and symbol, the default last. */
-function classes(layer: FeatureLayer): { label: string; symbol: Symbol | null | undefined }[] {
+function classes(layer: FeatureLayer | SubtypeSublayer): { label: string; symbol: Symbol | null | undefined }[] {
   const renderer = layer.renderer;
   if (!renderer) return [];
   const fallback = "defaultSymbol" in renderer && renderer.defaultSymbol
@@ -53,7 +54,7 @@ function asImage(preview: HTMLElement | null | undefined): string {
 }
 
 /** The layer's legend; none when its renderer cannot be read, as the map opens either way. */
-export async function legendOf(layer: FeatureLayer): Promise<LegendEntry[]> {
+export async function legendOf(layer: FeatureLayer | SubtypeSublayer): Promise<LegendEntry[]> {
   try {
     return await Promise.all(classes(layer).map(async ({ label, symbol }) => ({
       label,

@@ -58,8 +58,13 @@ export interface LayerInfo {
    * count and filter is within them, and nothing in a conversation clears it.
    */
   readonly scope?: string;
-  /** The title of the group layer holding it in the web map, when one does. */
+  /** The title of the group layer holding it in the web map, when one does: a subtype group, for its sublayers. */
   readonly group?: string;
+  /**
+   * False where a filter on it cannot keep features by place, only by a where clause: a subtype sublayer, drawn by its
+   * group's layer view, whose one place filter would keep its other sublayers' features by it too.
+   */
+  readonly placeFilters?: false;
   /** What the web map's pop-up shows of a feature, when it has one the map's author set. */
   readonly popup?: PopupInfo;
   /** Whether its features may hold files attached to them (`supportsAttachment`), such as photos. */
