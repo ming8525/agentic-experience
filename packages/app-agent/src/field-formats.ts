@@ -4,7 +4,7 @@
  * not format showed every digit the service sent.
  *
  * Where a property shows one column's value, bound alone or as a formatString's `${...}`, it becomes `fieldText`; a
- * Table, Choice or Filter over a result's rows is given `formats`, by column; a chart's rows have their codes by what
+ * Table or Filter over a result's rows is given `formats`, by column; a chart's rows have their codes by what
  * they mean. A value the model formats itself (formatNumber, formatDate) is its own and left as written. A Stat's change
  * is worked out from its figure as it is, so a Stat with `before` keeps its value's binding as `now`, and its format, by which
  * the change's amount is drawn.
@@ -25,7 +25,7 @@ const SHOWN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The components that draw a result's rows and show columns of them, with the property they bind the rows at. */
-const ROWS: Readonly<Record<string, string>> = { Table: "rows", Choice: "options", Filter: "options" };
+const ROWS: Readonly<Record<string, string>> = { Table: "rows", Filter: "options" };
 
 export function withFieldFormats(messages: readonly AgentToRendererMessage[], store: ResultStore, refs: ComponentRefMap): AgentToRendererMessage[] {
   const arrays = itemArrays(componentsOf(messages), refs);

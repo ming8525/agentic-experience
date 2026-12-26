@@ -1,45 +1,38 @@
 /**
- * A surface's inputs (`a2ui/inputs.ts`) are its queries': a query names the
- * group a user chooses of a breakdown (`<id>/chosen`, `MapSession.choose`), a
- * Choice over that breakdown's rows lets the user choose it, and Run asks the
- * queries naming it again with the group chosen, with no model. A query may name
- * the shape a user draws as its place (`spatial: { drawn: true }`) the same way,
- * with a Draw, which lets the user set how far from it where the query names a
- * distance, and a field to match a text a user types in (`typed`), with a
- * TextBox. Each holds only with the others, so a surface is refused that has a
- * Choice, Draw or TextBox no query is asked with, a query within a group no
- * Choice offers, a shape no Draw draws or a text no TextBox takes, or any of
- * them without Run. Run alone asks again the queries within the view or on the
- * selection (`MapResult.view`, `MapResult.selection`), as they are at the press,
- * which no one writes either: the map is the user's.
+ * A surface's inputs (`a2ui/inputs.ts`) are its queries': a query names the inputs it follows (`inputs: { <name>: ... }`,
+ * `MapSession.askWith`), a value of its layer's field, a shape a user draws, or a value of another layer's field as its
+ * place; the surface places one control for each name, an AttributeInput for a value, a Draw for a shape, and Run asks
+ * the queries naming them again with what is set, with no model. Each holds only with the others, so a surface is
+ * refused that has a control for a name no query it shows follows, a name followed with no control or the wrong one, a
+ * name followed in two ways, or any of them without Run. Run alone asks again the queries within the view or on the
+ * selection (`MapResult.view`, `MapResult.selection`), as they are at the press, which no one writes either: the map is
+ * the user's.
  *
- * What the user chose is the surface's own, at `/inputs/<id>` in its data
- * model: only a panel follows it, so it is given there (`withInputs`), and an
- * answer in the chat, which never changes, is refused one (`app-agent.ts`). The
- * shape drawn is the Host's, kept per panel; `/inputs/drawn` holds only its words, and `/inputs/distance` how far from
- * it the user asks, where the queries drawn within name a distance. The text typed is at `/inputs/typed`, and the
- * field's values the Host suggests for it at `/inputs/suggested`.
+ * What the user set is the surface's own, at `/inputs/<name>/...` in its data model: only a panel follows it, so it is
+ * given there (`withInputs`), and an answer in the chat, which never changes, is refused one (`app-agent.ts`). The shape
+ * drawn is the Host's, kept per panel; `/inputs/<name>/drawn` holds only its words, and `/inputs/<name>/distance` how far
+ * from it the user asks, where the queries drawn within name a distance. The values an AttributeInput offers to pick, and
+ * those it suggests for a text, are the Host's at `/inputs/<name>/options` and `/inputs/<name>/suggested`.
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { choiceApi, drawApi, RUN, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
-import { boundPath } from "@agentic-workspace/a2ui/table.js";
-import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
-import { chosenHandle, DISTANCE, DRAWN, inputPath, parseResultPath, resultPath, SUGGESTED, TYPED, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { attributeInputApi, drawApi, RUN } from "@agentic-workspace/a2ui/inputs.js";
+import { componentsOf, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
+import { inputPath, picksValues, type MapResult, type ResultInput, type ResultStore } from "@agentic-workspace/map/results.js";
 import type { UserInputs } from "@agentic-workspace/map/session.js";
 import { boundResults } from "./result-bindings.js";
 
-/** The event a Run press sends, with the row chosen for each input by the breakdown it chooses of. */
+/** The event a Run press sends, with what is set for each input by its name: a value or several, a text, or a Draw's distance. */
 export const RUN_ACTION = "run";
 
-/** The event a Draw's tool sends, with the tool (`tool`), or "" to clear what is drawn. */
+/** The event a Draw's tool sends, with its input's name (`name`) and the tool (`tool`), or "" to clear what is drawn. */
 export const DRAW_ACTION = "draw";
 
-/** The event a TextBox sends as typing pauses, with what is typed (`typed`), for the values to suggest for it. */
+/** The event an AttributeInput sends as typing pauses, with its name (`name`) and what is typed (`typed`), for the values to suggest. */
 export const SUGGEST_ACTION = "suggest";
 
-const INPUT_COMPONENTS: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name, RUN];
+const INPUT_COMPONENTS: readonly string[] = [attributeInputApi.name, drawApi.name, RUN];
 
 /** Whether a surface draws an input, which only a panel follows. */
 export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolean {
@@ -47,150 +40,149 @@ export function drawsInputs(messages: readonly AgentToRendererMessage[]): boolea
 }
 
 /**
- * Whether a result is asked again with what a panel's user set: it names an input `given` sets, a breakdown it chooses
- * of, the shape drawn or the text typed. What Run asks again, and the Host's trial of a surface (`surface-trial.ts`).
+ * Whether a result is asked again with what a panel's user set: it follows an input `given` sets. What Run asks again,
+ * and the Host's trial of a surface (`surface-trial.ts`).
  */
 export function asksWith(result: MapResult | undefined, given: UserInputs): boolean {
-  return (result?.chosen ?? []).some((input) => given.chosen?.has(input.of) ?? false)
-    || (result?.drawn !== undefined && given.drawn !== undefined) || (result?.typed !== undefined && given.typed !== undefined);
+  return (result?.inputs ?? []).some((input) => given.has(input.name));
 }
 
-/** The breakdown a choice offers the rows of, when its options bind a whole result's rows. */
-export function offered(component: Record<string, unknown>): string | undefined {
-  const path = boundPath(component, "options");
-  const named = path === undefined ? undefined : parseResultPath(path);
-  return named?.part === "rows" && named.row === undefined ? named.id : undefined;
+/** The inputs the results a surface shows follow, by name, each as the first result following it names it. */
+export function inputsFollowed(messages: readonly AgentToRendererMessage[], store: ResultStore): Map<string, ResultInput> {
+  const followed = new Map<string, ResultInput>();
+  for (const id of boundResults(messages)) for (const input of store.get(id)?.inputs ?? []) if (!followed.has(input.name)) followed.set(input.name, input);
+  return followed;
 }
+
+/** The control an input is set with: an AttributeInput for a value, a Draw for a shape. */
+const controlOf = (input: ResultInput): string => (input.form === "drawn" ? drawApi.name : attributeInputApi.name);
+
+/** How an input is followed, as two queries following one name must agree. */
+function formOf(input: ResultInput): string {
+  if (input.form === "field") return `a value of ${input.field}, ${input.operator}`;
+  if (input.form === "place") return `a value of ${input.field} of layer "${input.layerId}" as its place${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}`;
+  return `a shape drawn${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}`;
+}
+
+const nameOf = (component: SurfaceComponent): string | undefined => (typeof component["name"] === "string" ? component["name"] : undefined);
 
 /**
- * A Choice offers a breakdown's groups, a query the surface shows is asked within each, and Run asks them. Which
- * breakdowns a query is asked within is its result's (`MapResult.chosen`): the session refused one naming anything else.
+ * Every input the queries a surface shows follow has one control, of its kind, every control sets one of them, and Run
+ * asks with them. What each query follows is its result's (`MapResult.inputs`): the session refused one naming anything else.
  */
 export function inputChecks(store: ResultStore): SurfaceCheck {
   return (messages) => {
     const components = componentsOf(messages);
-    const choices = components.filter((component) => component.component === choiceApi.name);
-    const draws = components.filter((component) => component.component === drawApi.name);
-    const boxes = components.filter((component) => component.component === textBoxApi.name);
+    const controls = components.filter((component) => component.component === attributeInputApi.name || component.component === drawApi.name);
     const runs = components.filter((component) => component.component === RUN);
-    // The inputs the queries it shows are asked within, each with the first result that names it.
-    const named = new Map<string, string>();
     const bound = boundResults(messages);
-    for (const id of bound) {
-      for (const input of store.get(id)?.chosen ?? []) if (!named.has(input.of)) named.set(input.of, id);
-    }
-    const drawnIn = bound.filter((id) => store.get(id)?.drawn !== undefined);
-    const typedIn = bound.filter((id) => store.get(id)?.typed !== undefined);
+    const followed = inputsFollowed(messages, store);
     const takenIn = bound.filter((id) => store.get(id)?.view !== undefined || store.get(id)?.selection !== undefined);
-    const setting = choices.length + draws.length + boxes.length;
-    if (setting === 0 && runs.length === 0 && named.size === 0 && drawnIn.length === 0 && typedIn.length === 0) return undefined;
+    if (controls.length === 0 && runs.length === 0 && followed.size === 0) return undefined;
     const reasons: string[] = [];
-    const wrong = choices.filter((component) => store.get(offered(component) ?? "")?.kind !== "statistics");
-    if (wrong.length > 0) {
-      reasons.push(`choice ${wrong.map((component) => `"${component.id}"`).join(", ")} offers options that are not the rows of a breakdown`
-        + " (a queryFeatures with groupBy and statistics)");
-    }
-    const over = choices.flatMap((component) => offered(component) ?? []);
-    const twice = [...new Set(over.filter((id, index) => over.indexOf(id) !== index))];
-    if (twice.length > 0) reasons.push(`more than one choice offers the rows of ${twice.join(", ")}: one Choice is one input`);
-    for (const [of, id] of named) {
-      if (!over.includes(of)) {
-        reasons.push(`${id} is asked within ${chosenHandle(of)}, the group a user chooses of ${of}, but no Choice offers ${of}'s rows:`
-          + ` add Choice(options=$${resultPath(of, "rows")}, ...)`);
+    // One name, one way: each query following it follows it alike.
+    for (const id of bound) {
+      for (const input of store.get(id)?.inputs ?? []) {
+        const first = followed.get(input.name)!;
+        if (formOf(input) !== formOf(first)) reasons.push(`inputs.${input.name} is ${formOf(first)} in one query and ${formOf(input)} in ${id}: one input is set one way`);
       }
     }
-    const idle = [...new Set(over.filter((of) => store.get(of)?.kind === "statistics" && !named.has(of)))];
-    if (idle.length > 0) {
-      reasons.push(`the choice of ${idle.join(", ")} chooses nothing: no result the surface shows is asked within ${idle.map(chosenHandle).join(", ")}`
-        + ` (base "${chosenHandle(idle[0]!)}" on the same layer, or spatial { ref: "${chosenHandle(idle[0]!)}" } in or near it)`);
+    for (const [name, input] of followed) {
+      const own = controls.filter((component) => nameOf(component) === name);
+      const kind = controlOf(input);
+      if (own.length === 0) {
+        reasons.push(`the queries follow inputs.${name}, but nothing sets it: add ${kind}(name="${name}", none="<words while nothing is ${kind === drawApi.name ? "drawn" : "set"}>")`);
+      } else if (own.length > 1) {
+        reasons.push(`more than one control sets inputs.${name}: one input, one control`);
+      } else if (own[0]!.component !== kind) {
+        reasons.push(`inputs.${name} is ${formOf(input)}, set with ${kind}, not ${own[0]!.component}`);
+      }
     }
-    if (draws.length > 1) reasons.push("more than one Draw: what a user draws is one input");
-    if (drawnIn.length > 0 && draws.length === 0) {
-      reasons.push(`${drawnIn.join(", ")} ${drawnIn.length === 1 ? "is" : "are"} asked within the shape a user draws (spatial { drawn: true }), but nothing lets them`
-        + " draw: add Draw(none=\"<words while nothing is drawn>\")");
+    for (const component of controls) {
+      const name = nameOf(component);
+      if (name === undefined || !followed.has(name)) {
+        reasons.push(`${component.component} "${component.id}" sets ${name === undefined ? "no input" : `inputs.${name}`}, which no result the surface shows follows`
+          + ` (inputs: { ${name ?? "<name>"}: ... } in its query)`);
+      }
     }
-    const distances = [...new Set(drawnIn.flatMap((id) => {
-      const distance = store.get(id)?.drawn?.distance;
-      return distance ? [`${distance.value} ${distance.units}`] : [];
-    }))];
-    if (distances.length > 1) {
-      reasons.push(`the queries asked within the shape a user draws name different distances from it (${distances.join(", ")}): a user sets one,`
-        + " so give them the same distance and units");
-    }
-    if (draws.length > 0 && drawnIn.length === 0) {
-      reasons.push("Draw draws nothing the surface asks within: no result it shows is asked with spatial { drawn: true }");
-    }
-    if (boxes.length > 1) reasons.push("more than one TextBox: what a user types is one input");
-    if (typedIn.length > 0 && boxes.length === 0) {
-      reasons.push(`${typedIn.join(", ")} ${typedIn.length === 1 ? "is" : "are"} asked with the text a user types (typed { field }), but nothing lets them`
-        + " type it: add TextBox(none=\"<words while it is empty>\")");
-    }
-    if (boxes.length > 0 && typedIn.length === 0) {
-      reasons.push("TextBox takes a text nothing the surface asks with: no result it shows is asked with typed { field }");
-    }
-    if (setting > 0 && runs.length === 0) reasons.push("nothing asks with what is chosen, drawn or typed: add Run(label=\"<what it does>\")");
-    if (runs.length > 0 && setting === 0 && takenIn.length === 0) {
-      reasons.push("Run has nothing chosen, drawn or typed to ask with, nor a query within the view or on the selection to ask again:"
-        + " it goes with a Choice, a Draw or a TextBox, or a query with spatial { view: true }, selection or spatial { selection }");
+    if (controls.length > 0 && runs.length === 0) reasons.push("nothing asks with what is set or drawn: add Run(label=\"<what it does>\")");
+    if (runs.length > 0 && controls.length === 0 && takenIn.length === 0) {
+      reasons.push("Run has nothing set or drawn to ask with, nor a query within the view or on the selection to ask again:"
+        + " it goes with an AttributeInput or a Draw, or a query with spatial { view: true }, selection or spatial { selection }");
     }
     return reasons.length > 0
       ? {
-        reason: reasons.join("; "),
-        advice: "An input is three parts: a breakdown of the groups to choose from, a query asked within the one chosen"
-          + " (base \"<id>/chosen\", or spatial { ref: \"<id>/chosen\" } for another layer), and Choice(options=$/results/<id>/rows,"
-          + " key=\"<group column>\", none=\"<words for none>\") with Run(label=\"<what it does>\") in the surface. A shape the user"
-          + " draws is two: a query asked within it (spatial { drawn: true }, and a distance and units for a point, which the user may change),"
-          + " and Draw(none=\"<words while nothing is drawn>\") with Run;"
-          + " a text the user types too: a query matching it (typed { field: \"<string field>\" }), and TextBox(none=\"<words while it is"
-          + " empty>\") with Run. Run alone asks again, as they are then, the queries within the view or on the selection.",
+        reason: [...new Set(reasons)].join("; "),
+        advice: "An input is a name its queries follow and one control for it: a value of a field, inputs: { <name>: { field, operator } } and"
+          + " AttributeInput(name=\"<name>\", none=\"<words while nothing is set>\"); a value of another layer's field as the place, inputs: { <name>: { spatial:"
+          + " { layer, field } } } and AttributeInput(name); a shape the user draws, inputs: { <name>: { spatial: { drawn: true } } } (a distance and units"
+          + " for a point, which the user may change) and Draw(name=\"<name>\", none=\"<words while nothing is drawn>\"); with Run(label=\"<what it does>\")."
+          + " Run alone asks again, as they are then, the queries within the view or on the selection.",
       }
       : undefined;
   };
 }
 
+/** How an AttributeInput is set, as its queries compare its field: one value picked, several, or a text typed. */
+function kindOf(input: ResultInput): "pick" | "picks" | "text" {
+  if (input.form === "place") return "pick";
+  if (input.form === "field") return input.operator === "isAnyOf" ? "picks" : picksValues(input.operator) ? "pick" : "text";
+  return "text";
+}
+
 /**
- * The surface as a panel draws it: each choice keeps what is chosen at `/inputs/<id>` of the breakdown it offers, a
- * Draw shows the words for what is drawn at `/inputs/drawn` and sends its tool, and keeps how far from it at
- * `/inputs/distance` where the queries drawn within name a distance, and a TextBox keeps what is typed at
- * `/inputs/typed`, each none ("") to begin with, the distance the queries' own; a TextBox also shows the values the Host
- * suggests at `/inputs/suggested` and asks for them with what is typed. Each Run, and Enter in a TextBox, sends every
- * input, and a Run over none, only the press.
+ * The surface as a panel draws it: each AttributeInput keeps what is set at `/inputs/<name>/value`, offering the Host's
+ * values at `/inputs/<name>/options` where they are picked, or suggesting them at `/inputs/<name>/suggested` and asking
+ * for them as a text is typed; a Draw shows the words for what is drawn at `/inputs/<name>/drawn` and sends its tool, and
+ * keeps how far from it at `/inputs/<name>/distance` where the queries drawn within name a distance; each none to begin
+ * with, the distance the queries' own. Each Run, and Enter in a box, sends every input; a Run over none, only the press.
  */
 export function withInputs(messages: readonly AgentToRendererMessage[], store: ResultStore): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
   const components = componentsOf(copy);
-  const distance = boundResults(messages).flatMap((id) => store.get(id)?.drawn?.distance ?? [])[0];
-  const starts = new Map<string, string>();
-  let suggesting = false;
-  const inputs = components.flatMap((component) => {
-    if (component.component === drawApi.name) {
-      component["drawn"] = { "@path": inputPath(DRAWN) };
-      component["draw"] = { event: { name: DRAW_ACTION, context: {} } };
-      if (!distance) return [DRAWN];
-      component["distance"] = { "@path": inputPath(DISTANCE) };
-      component["units"] = distance.units;
-      starts.set(DISTANCE, String(distance.value));
-      return [DRAWN, DISTANCE];
-    }
-    if (component.component === textBoxApi.name) {
-      component["value"] = { "@path": inputPath(TYPED) };
-      component["suggestions"] = { "@path": inputPath(SUGGESTED) };
-      component["suggest"] = { event: { name: SUGGEST_ACTION, context: { [TYPED]: { "@path": inputPath(TYPED) } } } };
-      suggesting = true;
-      return [TYPED];
-    }
-    const of = component.component === choiceApi.name ? offered(component) : undefined;
-    if (of === undefined) return [];
-    component["value"] = { "@path": inputPath(of) };
-    return [of];
-  });
+  const followed = inputsFollowed(messages, store);
+  const starts: [path: string, value: unknown][] = [];
+  const sent: Record<string, unknown> = {};
   for (const component of components) {
-    if (component.component !== RUN && component.component !== textBoxApi.name) continue;
-    component["run"] = { event: { name: RUN_ACTION, context: Object.fromEntries(inputs.map((of) => [of, { "@path": inputPath(of) }])) } };
+    const name = nameOf(component);
+    const input = name === undefined ? undefined : followed.get(name);
+    if (!input || !name) continue;
+    if (component.component === drawApi.name && input.form === "drawn") {
+      component["drawn"] = { "@path": inputPath(name, "drawn") };
+      component["draw"] = { event: { name: DRAW_ACTION, context: { name } } };
+      starts.push([inputPath(name, "drawn"), ""]);
+      if (input.distance) {
+        component["distance"] = { "@path": inputPath(name, "distance") };
+        component["units"] = input.distance.units;
+        starts.push([inputPath(name, "distance"), String(input.distance.value)]);
+        sent[name] = { "@path": inputPath(name, "distance") };
+      } else {
+        sent[name] = "";
+      }
+    }
+    if (component.component === attributeInputApi.name && input.form !== "drawn") {
+      const kind = kindOf(input);
+      component["kind"] = kind;
+      component["value"] = { "@path": inputPath(name, "value") };
+      starts.push([inputPath(name, "value"), kind === "picks" ? [] : ""]);
+      if (kind === "text") {
+        component["suggestions"] = { "@path": inputPath(name, "suggested") };
+        component["suggest"] = { event: { name: SUGGEST_ACTION, context: { name, typed: { "@path": inputPath(name, "value") } } } };
+        starts.push([inputPath(name, "suggested"), []]);
+      } else {
+        component["options"] = { "@path": inputPath(name, "options") };
+        starts.push([inputPath(name, "options"), []]);
+      }
+      sent[name] = { "@path": inputPath(name, "value") };
+    }
+  }
+  for (const component of components) {
+    if (component.component === RUN || (component.component === attributeInputApi.name && component["kind"] === "text")) {
+      component["run"] = { event: { name: RUN_ACTION, context: sent } };
+    }
   }
   const surfaceId = copy.flatMap((message) => ("createSurface" in message ? [message.createSurface.surfaceId] : []))[0];
   return surfaceId === undefined ? copy : [
-    ...copy, ...inputs.map((of) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(of), value: starts.get(of) ?? "" } })),
-    ...(suggesting ? [{ version: "1.0" as const, updateDataModel: { surfaceId, path: inputPath(SUGGESTED), value: [] } }] : []),
+    ...copy, ...starts.map(([path, value]) => ({ version: "1.0" as const, updateDataModel: { surfaceId, path, value } })),
   ];
 }

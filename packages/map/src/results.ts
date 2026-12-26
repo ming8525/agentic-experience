@@ -20,54 +20,41 @@ export const SAMPLE_ROWS = 10;
 
 export interface RowCondition {
   readonly condition: Condition;
-  /**
-   * A breakdown's row: the comparison choosing its group alone, without its query's where or filter, which a user's choice
-   * of the row adds to a query (`chosenOf`).
-   */
-  readonly group?: string;
   /** What the row's group or area is called, in its values ("ROBBERY · 2015"), for what a person reads. */
   readonly label?: string;
   /** The place, as a reply says it, when the condition has one. */
   readonly place?: string;
 }
 
-/**
- * A surface's input a query names, `<id>/chosen`: the row of breakdown `of` a user chose for it, by `ref`, and the
- * group it stands for; neither while none is chosen, and the query ran without it.
- */
-export interface ChosenRow {
-  readonly of: string;
-  readonly ref?: string;
-  readonly group?: string;
-  /** The row chosen, in its values (`RowCondition.label`). */
-  readonly label?: string;
+/** How an input compares a field with the values its user sets: one of them, any of several, held in it, its start. */
+export const INPUT_OPERATORS = ["is", "isAnyOf", "contains", "startsWith"] as const;
+export type InputOperator = (typeof INPUT_OPERATORS)[number];
+
+/** Whether an input's user picks values the Host offers, rather than typing a text. */
+export function picksValues(operator: InputOperator): boolean {
+  return operator === "is" || operator === "isAnyOf";
 }
 
+/** A value of a field a user sets, as the field holds it: a string, or a code. */
+export type InputValue = string | number;
+
 /**
- * A surface's input a query names as its place, `spatial: { drawn: true }`: the shape a user drew for it on the map, and
- * how a reply and the panel word it; neither while none is drawn, and the query ran without it. When the query names a
- * distance, `distance` is how far from the shape it asks, the user's own or else the query's, in the query's units.
+ * A surface's input a query follows, by its name (`query.inputs`), with what its user set when it ran: none while
+ * nothing was, and the query ran without it. Its form: a value of the query's own field, compared as `operator` says;
+ * a shape the user draws; or a value of another layer's field the user picks, those features its place.
  */
-export interface DrawnInput {
-  readonly shape?: DrawnShape;
+export type ResultInput = {
+  readonly name: string;
+  /** The Host's words for what was set: “Manufacturer is Eddy”, “rectangle about 9.8 km across, within 5 km”. */
   readonly text?: string;
-  readonly distance?: { readonly value: number; readonly units: DistanceUnit };
-}
-
-/** How a typed text matches a field's values, case aside: held anywhere in one, at its start, or the whole of it. */
-export type TextMatch = "contains" | "startsWith" | "is";
-
-export const TEXT_MATCHES: readonly TextMatch[] = ["contains", "startsWith", "is"];
-
-/**
- * A surface's input a query names, `typed: { field, match }`: the text a user typed for it, matched against the string
- * field's values; none while nothing is typed, and the query ran without it.
- */
-export interface TypedInput {
-  readonly field: string;
-  readonly match: TextMatch;
-  readonly text?: string;
-}
+} & (
+  | { readonly form: "field"; readonly field: string; readonly operator: InputOperator; readonly values?: readonly InputValue[] }
+  | { readonly form: "drawn"; readonly shape?: DrawnShape; readonly distance?: { readonly value: number; readonly units: DistanceUnit } }
+  | {
+    readonly form: "place"; readonly layerId: string; readonly field: string; readonly values?: readonly InputValue[];
+    readonly distance?: { readonly value: number; readonly units: DistanceUnit };
+  }
+);
 
 /**
  * A condition a result keeps from an earlier turn's question: named by its
@@ -177,12 +164,8 @@ export interface MapResult {
   readonly selection?: { readonly layerId: string; readonly objectIds: readonly number[] };
   /** Asked on the selection while nothing of its layer was selected: that layer's title, as what it waits on is said. */
   readonly waitingOn?: string;
-  /** The inputs its query names, with the rows chosen for them when it ran: asked again, it keeps them (`MapSession.choose`). */
-  readonly chosen?: readonly ChosenRow[];
-  /** The shape its query names as its place, as drawn when it ran: asked again, it keeps it (`MapSession.choose`). */
-  readonly drawn?: DrawnInput;
-  /** The text its query names, as typed when it ran: asked again, it keeps it (`MapSession.choose`). */
-  readonly typed?: TypedInput;
+  /** The inputs its query follows, with what was set for each when it ran: asked again, it keeps them (`MapSession.askWith`). */
+  readonly inputs?: readonly ResultInput[];
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
@@ -229,46 +212,25 @@ export function parseResultPath(path: string): { readonly id: string; readonly p
   return { id, ...(part ? { part } : {}), ...(row ? { row } : {}), ...(column ? { column } : {}) };
 }
 
-/** What names a surface's input in a query, after the breakdown it chooses a row of: `r1/chosen`. */
-const CHOSEN = "chosen";
-
-/** The handle of the input that chooses a row of breakdown `id`, as a query names it: `chosenHandle("r1")` is `r1/chosen`. */
-export function chosenHandle(id: string): string {
-  return `${id}/${CHOSEN}`;
-}
-
-/** The breakdown an input's handle chooses a row of, or undefined for any other handle. */
-export function chosenOf(handle: string): string | undefined {
-  const [id, part, more] = handle.trim().split("/");
-  return part === CHOSEN && more === undefined && /^r[1-9]\d*$/.test(id ?? "") ? id : undefined;
-}
+/** How an input is named, by the queries it narrows and the control for it: a word of letters and digits, starting lowercase. */
+export const INPUT_NAME = /^[a-z][A-Za-z0-9]*$/;
 
 /**
- * A surface's inputs, beside the results and the layers: what the user's hand chose, each at `/inputs/<id>`, by the
- * breakdown it chooses a row of, `/inputs/drawn`, what the shape a user drew is, worded, `/inputs/distance`, how far from it
- * a user asks, or `/inputs/typed`, the text a user typed. The Host binds a Choice, a Draw or a TextBox there; only the user's
- * hand writes it, and no query reads it until Run takes it. Beside the text, `/inputs/suggested` holds the field's values the
- * Host suggests for it, which only the Host writes.
+ * A surface's inputs, beside the results and the layers, each under its name: `/inputs/<name>/value`, what the user's
+ * hand set (a value, several, or a text typed), `/inputs/<name>/drawn`, the Host's words for the shape drawn, and
+ * `/inputs/<name>/distance`, how far from it a user asks. The Host binds an AttributeInput or a Draw there; only the user's
+ * hand writes them, and no query reads them until Run takes them. Beside them the Host's own, which only it writes and
+ * nothing sends: `/inputs/<name>/options`, the values to pick, and `/inputs/<name>/suggested`, those for a text typed.
  */
 const INPUTS = "/inputs";
 
-/** The input of the shape a user draws, beside those named by the breakdown they choose of. */
-export const DRAWN = "drawn";
+/** The parts of an input in a surface's data model. */
+export type InputPart = "value" | "drawn" | "distance" | "options" | "suggested";
 
-/** The input of how far from the shape drawn a user asks, where its queries name a distance. */
-export const DISTANCE = "distance";
-
-/** The input of the text a user types. */
-export const TYPED = "typed";
-
-/** Beside it, the values the Host suggests for what is typed so far: the Host's alone, never sent. */
-export const SUGGESTED = "suggested";
-
-/** Where the input choosing a row of breakdown `id`, the shape drawn (`DRAWN`), its distance (`DISTANCE`) or the text typed (`TYPED`), sits in a surface's data model. */
-export function inputPath(id: string): string {
-  return `${INPUTS}/${id}`;
+/** Where a part of input `name` sits in a surface's data model. */
+export function inputPath(name: string, part: InputPart): string {
+  return `${INPUTS}/${name}/${part}`;
 }
-
 /** A shape a user drew, in words, as a reply and a panel say it: "rectangle about 9.8 km across", "point". */
 export function shapeWords(shape: DrawnShape): string {
   const km = shape.acrossKm;
@@ -288,7 +250,7 @@ export function dataId(n: number): string {
   return `d${n}`;
 }
 
-/** Which of a surface's data a handle names, by number: `d2`, or a row or the input of it (`d2/3`, `d2/chosen`). Undefined for anything else. */
+/** Which of a surface's data a handle names, by number: `d2`, or a row of it (`d2/3`). Undefined for anything else. */
 export function parseDataId(handle: string): number | undefined {
   const match = /^d([1-9]\d*)(?:\/[^/]+)?$/.exec(handle.trim());
   return match ? Number(match[1]) : undefined;

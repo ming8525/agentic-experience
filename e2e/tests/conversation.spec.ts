@@ -962,28 +962,33 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a panel's Choice and Run ask its query again within the group the user chose, without the model, and say what was chosen; a pick alone asks nothing; folded in a launcher, the chat's note opens it; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and a TextBox type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
+test("a panel's AttributeInput and Run ask its query again with the value the user picked of those the Host offers, without the model, and say what was set; a pick alone asks nothing; folded in a launcher, the chat's note opens it; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and an AttributeInput type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
   const CHOOSING_UI = [
-    'pick = Choice(label="Type", options=$/results/r1/rows, key="Primary_Ty", detail="count", none="All types")',
+    'pick = AttributeInput(name="type", label="Type", none="All types")',
     'go = Run(label="Show cases")',
     "row = Text($Case_Numbe)",
-    "root = Column([pick, go, List(_template($/results/r2/rows, row))])",
+    "root = Column([pick, go, List(_template($/results/r1/rows, row))])",
   ].join("\n");
   const BESIDE_UI = CHOOSING_UI.replace('Run(label="Show cases")', 'Run(label="Show cases", icon="filter")')
     .replace("Column([pick, go,", 'Column([Row([pick, go], align="end"),');
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the chosen type", base: "r1/chosen", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the type picked", inputs: { type: { field: "Primary_Ty", operator: "is" } }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
       { call: "send_ui", args: { ui: CHOOSING_UI, say: "Pick a type, then show its cases.", place: { key: "cases", title: "Cases by type" } } },
       // The same, in a launcher, its Run beside the choice as an icon.
       { call: "send_ui", args: { ui: BESIDE_UI, say: "Pick a type here.", place: { key: "pick", title: "Pick a type", at: { controller: "top-right" } } } },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", spatial: { drawn: true, distance: 1, units: "kilometers" }, typed: { field: "Case_Numbe" }, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      {
+        call: "queryFeatures",
+        args: {
+          layer: LAYER_ID, description: "Cases in the area drawn, by the number typed", outFields: ["Case_Numbe"], zoom: false, select: "none",
+          inputs: { area: { spatial: { drawn: true, distance: 1, units: "kilometers" } }, number: { field: "Case_Numbe", operator: "contains" } },
+        },
+      },
       {
         call: "send_ui",
         args: {
-          ui: 'area = Draw(label="Area", none="No area drawn")\nnumber = TextBox(label="Case number", none="Any number")\ngo = Run(label="Show cases here")'
-            + '\nrow = Text($Case_Numbe)\nroot = Column([area, number, go, List(_template($/results/r5/rows, row))])',
+          ui: 'area = Draw(name="area", label="Area", none="No area drawn")\nnumber = AttributeInput(name="number", label="Case number", none="Any number")'
+            + '\ngo = Run(label="Show cases here")\nrow = Text($Case_Numbe)\nroot = Column([area, number, go, List(_template($/results/r4/rows, row))])',
           say: "Draw an area, then show its cases.", place: { key: "area", title: "Cases in an area" },
         },
       },
@@ -996,27 +1001,28 @@ test("a panel's Choice and Run ask its query again within the group the user cho
   const panel = page.locator('.workspace-panel[data-panel="cases"]');
   const choice = panel.getByRole("combobox", { name: "Type" });
   await expect(choice).toHaveValue("");
-  await expect(choice.locator("option")).toHaveText(["All types", "ROBBERY (3)", "BATTERY (2)"]);
-  await expect(panel.locator(".workspace-note"), "nothing chosen, nothing said").toHaveCount(0);
+  // The values to pick are the Host's: the field's in the query's scope, each with how many hold it, in order of their words.
+  await expect(choice.locator("option")).toHaveText(["All types", "BATTERY (2)", "ROBBERY (3)"]);
+  await expect(panel.locator(".workspace-note"), "nothing set, nothing said").toHaveCount(0);
   // What it counted is said under the chat's answer, never under the panel.
   const counted = panel.locator(".answer-conditions");
   await expect(counted).toHaveCount(0);
-  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*“ChicagoCr”: every feature\s*$/);
-  // Asked without the choice: every case, inside the layer's own scope.
+  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature\s*$/);
+  // Asked without the value: every case, inside the layer's own scope.
   expect(sent(stubs, (params) => params.get("outFields") === "FID,Case_Numbe").get("where")).toBe("1=1");
 
   const before = stubs.queries.length;
   await choice.selectOption({ label: "BATTERY (2)" });
-  await expect(choice).toHaveValue("r1/2");
+  await expect(choice).toHaveValue("BATTERY");
   expect(stubs.queries.length, "a pick alone asks nothing").toBe(before);
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect.poll(() => stubs.queries.slice(before).map((params) => params.get("where"))).toContain("Primary_Ty = 'BATTERY'");
-  await expect(panel.locator(".workspace-note")).toHaveText("Chosen: BATTERY");
+  await expect(panel.locator(".workspace-note")).toHaveText("Primary_Ty is “BATTERY”");
   await expect(counted).toHaveCount(0);
   await choice.selectOption({ label: "All types" });
   await panel.getByRole("button", { name: "Show cases" }).click();
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
-  expect(stubs.modelRequests, "no press is a turn").toHaveLength(3);
+  expect(stubs.modelRequests, "no press is a turn").toHaveLength(2);
 
   // In a launcher, folded by hand, the chat's note opens it again, the chat staying where it is beside the workspace.
   await ask(page, "Let me pick one here.");
@@ -1085,14 +1091,14 @@ test("a panel's Choice and Run ask its query again within the group the user cho
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "HY289014");
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
   });
-  await expect(area.locator(".workspace-note")).toHaveText("Typed: “HY289014”");
+  await expect(area.locator(".workspace-note")).toHaveText("Case_Numbe holds “HY289014”");
   expect(stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY289014%'");
   await number.fill("hy'28");
   await number.press("Enter");
   await expect.poll(() => stubs.queries.map((params) => params.get("where"))).toContain("UPPER(Case_Numbe) LIKE '%HY''28%'");
-  await expect(area.locator(".workspace-note")).toHaveText("Typed: “hy'28”");
+  await expect(area.locator(".workspace-note")).toHaveText("Case_Numbe holds “hy'28”");
   await expect(number).toHaveValue("hy'28");
-  expect(stubs.modelRequests, "neither drawing, typing nor a press is a turn").toHaveLength(6);
+  expect(stubs.modelRequests, "neither drawing, typing nor a press is a turn").toHaveLength(5);
 });
 
 test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {

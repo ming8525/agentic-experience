@@ -51,16 +51,17 @@ export const surfaceRules = (id: (n: number) => string) => ({
     + ` A layer's legend is a list of its symbols, each with ${LEGEND_COLUMNS.join(", ")}:`
     + " a template over $legend inside one over the layers draws a legend, Swatch($symbol) beside $label; it may stand alone or"
     + " under each layer of a layer list. A layer whose legend is empty draws none.",
-  inputs: "A panel may let the user choose before it is asked, without you: query the groups to choose from as a breakdown"
-    + " (statistics with groupBy), then what to show within the one chosen, with base \"<id>/chosen\" on the same layer or spatial"
-    + " { ref: \"<id>/chosen\" } for another layer's features in or near it. Draw Choice over the breakdown's rows beside Run;"
-    + " until the user chooses and presses Run, those queries are asked without the choice. For a place the user marks by hand"
-    + " (an area they draw, a point to search around), ask with spatial { drawn: true }, and a distance for a point, and draw Draw"
-    + " beside Run; with a distance, the Draw lets the user set another, in its units, so word its title and labels without the"
-    + " number. For a name or words the user types to look for, ask with typed { field: \"<string field>\" } and draw TextBox beside"
-    + " Run. Run alone, with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they"
-    + " are when it is pressed, for a user who moves the map or selects first and asks when ready, rather than following each change."
-    + " Use them when the user, or the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
+  inputs: "A panel may let the user set what it is asked with, without you: a query follows an input by a name of yours,"
+    + " inputs: { <name>: ... }, and the panel places one control for that name beside Run; queries naming the same input are narrowed"
+    + " together, and until the user sets it and presses Run they are asked without it, so word them for what they show then."
+    + " For a value of one of the layer's fields, { field, operator } and AttributeInput(name): is or isAnyOf to pick from the values the"
+    + " app offers (a category, a state, a type), contains or startsWith for a name or words typed. For a place picked of another layer"
+    + " (a state, a district), its features the place, { spatial: { layer, field } } and AttributeInput(name). For a place the user marks"
+    + " by hand (an area they draw, a point to search around), { spatial: { drawn: true } }, and a distance for a point, and Draw(name);"
+    + " with a distance, the Draw lets the user set another, in its units, so word its title and labels without the number. Run alone,"
+    + " with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they are when it is pressed,"
+    + " for a user who moves the map or selects first and asks when ready, rather than following each change. Use them when the user, or"
+    + " the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath(id(1), "total")}} cases"). This app's data model is written by the app, not by you:`
@@ -85,12 +86,12 @@ const SHAPE_NOTES: readonly string[] = [
   "What a list, table or chart shows while it has no rows, nothing selected yet or nothing matched, the app says where"
   + " its rows would be: no words say it.",
   "A panel's header shows its title: start below it rather than repeating it as a heading.",
-  "An input's label says what to choose, draw or type; no sentence explains how to use it.",
+  "An input's label says what to pick, draw or type; no sentence explains how to use it.",
   "Words are few. Under an answer in the chat the app draws what its queries counted, so it is not restated; a panel's"
   + " header shows its title, which with its labels says what it shows, so no sentence restates what was counted, its"
   + " scope or where the data comes from. A caveat the author's guidance gives is said where an answer turns on it, not"
   + " in every surface.",
-  "What every row shares, such as what a Choice or a filter already fixed, is said once or not at all, not as a badge"
+  "What every row shares, such as what an input or a filter already fixed, is said once or not at all, not as a badge"
   + " or a word in each row.",
   "A coded value is drawn by what the map says it means: bind it as it is, never word its codes yourself.",
 ];

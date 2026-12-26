@@ -31,7 +31,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { reportReadingQuestion } from "@agentic-workspace/core/model/surface-measures.js";
 import { askedWords, chosenWords, countedLines, keptLine, readingOptions } from "@agentic-workspace/map/conditions.js";
-import { TYPED, type AnsweredReading, type MapResult, type ReadingQuestion } from "@agentic-workspace/map/results.js";
+import type { AnsweredReading, MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { SchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { isMapAction, type MapSession } from "@agentic-workspace/map/session.js";
 import type { OpeningSurface } from "../ui/opening.js";
@@ -329,7 +329,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       }
       // A panel's Draw lets its user draw on the map, for its Run, with no model.
       if (name === DRAW_ACTION) {
-        if (!surfaceId || !panels.draw(surfaceId, context["tool"])) append({ kind: "error", text: "Draw was pressed on a surface no panel shows, so nothing is drawn." });
+        if (!surfaceId || !panels.draw(surfaceId, context["name"], context["tool"])) append({ kind: "error", text: "Draw was pressed on a surface no panel shows, so nothing is drawn." });
         return;
       }
       // A choice on the Host's question: the Host's words for it are the user's next message, once each question has one,
@@ -347,9 +347,9 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         await ask(words, card.replyTo, chosenWords(words));
         return;
       }
-      // A panel's TextBox is given the field's values for what its user types, with no model; elsewhere it suggests nothing.
+      // A panel's box to type in is given the field's values for what its user types, with no model; elsewhere it suggests nothing.
       if (name === SUGGEST_ACTION) {
-        if (surfaceId) panels.suggest(surfaceId, context[TYPED]);
+        if (surfaceId) panels.suggest(surfaceId, context["name"], context["typed"]);
         return;
       }
       if (isMapAction(name)) {

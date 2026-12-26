@@ -3,7 +3,7 @@
  * data model keeps the value itself, which queries, tones and choices compare; only what is drawn changes.
  *
  * The Host puts it in once a surface is accepted, never a model: a value bound alone becomes `fieldText(value, format)`,
- * and a Table, Choice or Filter is given `formats`, by column. Both name a format by a key (`formatKey`) rather than
+ * and a Table or Filter is given `formats`, by column. Both name a format by a key (`formatKey`) rather than
  * holding it, so a format's words and numbers are not in the surface's own, which its checks read as stated.
  */
 
@@ -108,7 +108,7 @@ export const fieldRowsFunction: FunctionImplementation = {
   execute: (args: Record<string, unknown>) => decodedRows(args["rows"], (args["formats"] ?? {}) as Record<string, unknown>),
 };
 
-/** A Table's, Choice's or Filter's `formats`: the Host's, by column; a model leaves it out. */
+/** A Table's or Filter's `formats`: the Host's, by column; a model leaves it out. */
 export const formatsProperty = z.record(z.string()).describe("Set by the app; leave it out.").optional();
 
 /** A cell's or option's value drawn by its column's format, given as `formats`; none where it has none. */

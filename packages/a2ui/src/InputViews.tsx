@@ -1,39 +1,102 @@
 /**
- * The browser half of `inputs.ts`: a Choice as a dropdown, the option choosing
- * none first, writing the chosen row's ref where the app keeps it; a Draw as a
- * button per tool, one to clear, what is drawn, as the app words it, and, where
- * the app keeps one, a number for how far from it, writing it there; a
- * TextBox as a search box writing what is typed where the app keeps it, Enter
- * pressing Run, the values the app suggests offered under it as typing pauses,
- * one picked pressing Run too; Run as a button, its label or the icon named, the label then its tooltip. Each draws nothing where the app has not given it what it does.
+ * The browser half of `inputs.ts`: an AttributeInput as the app says it is set, a dropdown of the values offered, the
+ * option for none first, each with how many hold it; a list of them to tick several; or a search box, Enter pressing
+ * Run, the values the app suggests offered under it as typing pauses, one picked pressing Run too; each writing what is
+ * set where the app keeps it. A Draw as a button per tool, one to clear, what is drawn, as the app words it, and, where
+ * the app keeps one, a number for how far from it, writing it there; Run as a button, its label or the icon named, the
+ * label then its tooltip. Each draws nothing where the app has not given it what it does.
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
 import type { IconSet } from "./icon-button.js";
-import { choiceApi, DRAW_TOOLS, drawApi, pressInput, runApi, textBoxApi } from "./inputs.js";
-import { columnFormat } from "./field-text.js";
-import { cellText } from "./table.js";
+import { attributeInputApi, DRAW_TOOLS, drawApi, pressInput, runApi } from "./inputs.js";
 
-export const choice = createComponentImplementation(choiceApi, ({ props }) => {
+/** A value the app offers to pick, as it puts it in: the value, its words, how many hold it. */
+interface Offered {
+  readonly value: string | number;
+  readonly label: string;
+  readonly count: number;
+}
+
+function offeredOf(options: unknown): Offered[] {
+  return (Array.isArray(options) ? options : []).filter((option): option is Offered =>
+    !!option && typeof option === "object" && typeof (option as Offered).label === "string" && ["string", "number"].includes(typeof (option as Offered).value));
+}
+
+/** How long typing pauses before the app is asked for values to suggest. */
+const SUGGEST_AFTER_MS = 250;
+
+export const attributeInput = createComponentImplementation(attributeInputApi, ({ props, context }) => {
   const id = useId();
-  // Kept nowhere until the app says where, with none chosen: an answer drawn once has nothing to keep it in.
-  if (typeof props.value !== "string") return null;
-  const options = Array.isArray(props.options) ? props.options as Record<string, unknown>[] : [];
+  const listId = useId();
+  // A text is its own while typed, so the caret stays put, and written through to where the app keeps it.
+  const [text, setText] = useState(typeof props.value === "string" ? props.value : "");
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(waiting.current), []);
+  // Kept nowhere until the app says where: an answer drawn once has nothing to keep it in.
+  if (!props.kind || props.value === undefined) return null;
   const locale = typeof navigator === "undefined" ? undefined : navigator.language;
-  return (
-    <div className="a2ui-choice">
-      {props.label ? <label htmlFor={id}>{props.label}</label> : null}
-      <select id={id} value={props.value} onChange={(event) => props.setValue?.(event.target.value)}>
-        <option value="">{props.none}</option>
-        {options.map((option, index) => (
-          <option key={index} value={String(option["ref"] ?? "")}>
-            {cellText(option[props.key], {}, locale, columnFormat(props.formats, props.key))}
-            {props.detail !== undefined ? ` (${cellText(option[props.detail], {}, locale, columnFormat(props.formats, props.detail))})` : ""}
-          </option>
+  const counted = (option: Offered) => `${option.label} (${new Intl.NumberFormat(locale).format(option.count)})`;
+  const label = props.label ? <label htmlFor={id}>{props.label}</label> : null;
+  if (props.kind === "pick") {
+    return (
+      <div className="a2ui-attribute-input">
+        {label}
+        <select id={id} value={typeof props.value === "string" ? props.value : ""} onChange={(event) => props.setValue?.(event.target.value)}>
+          <option value="">{props.none}</option>
+          {offeredOf(props.options).map((option) => <option key={String(option.value)} value={String(option.value)}>{counted(option)}</option>)}
+        </select>
+      </div>
+    );
+  }
+  if (props.kind === "picks") {
+    const picked = new Set(Array.isArray(props.value) ? props.value.map(String) : []);
+    const options = offeredOf(props.options);
+    return (
+      <fieldset className="a2ui-attribute-input a2ui-attribute-picks">
+        {props.label ? <legend>{props.label}</legend> : null}
+        {options.length === 0 ? <span className="a2ui-attribute-none">{props.none}</span> : null}
+        {options.map((option) => (
+          <label key={String(option.value)}>
+            <input type="checkbox" checked={picked.has(String(option.value))} onChange={(event) => {
+              const next = new Set(picked);
+              if (event.target.checked) next.add(String(option.value)); else next.delete(String(option.value));
+              props.setValue?.(options.map((each) => String(each.value)).filter((value) => next.has(value)));
+            }} />
+            {counted(option)}
+          </label>
         ))}
-      </select>
+      </fieldset>
+    );
+  }
+  const suggestions = Array.isArray(props.suggestions) ? props.suggestions.filter((value): value is string => typeof value === "string") : [];
+  return (
+    <div className="a2ui-attribute-input a2ui-text-box">
+      {label}
+      <input
+        id={id}
+        type="search"
+        value={text}
+        placeholder={props.none}
+        maxLength={200}
+        list={props.suggest ? listId : undefined}
+        autoComplete="off"
+        onChange={(event) => {
+          setText(event.target.value);
+          props.setValue?.(event.target.value);
+          clearTimeout(waiting.current);
+          // A value picked from the suggestions is sent as Enter would; what is typed asks for them once typing pauses.
+          const native = event.nativeEvent;
+          if (!(native instanceof InputEvent) || native.inputType === "insertReplacementText") {
+            if (props.run && suggestions.includes(event.target.value)) { void pressInput(context, "run"); return; }
+          }
+          if (props.suggest) waiting.current = setTimeout(() => void pressInput(context, "suggest"), SUGGEST_AFTER_MS);
+        }}
+        onKeyDown={(event) => { if (event.key === "Enter" && props.run) { clearTimeout(waiting.current); void pressInput(context, "run"); } }}
+      />
+      {props.suggest ? <datalist id={listId}>{suggestions.map((value) => <option key={value} value={value} />)}</datalist> : null}
     </div>
   );
 });
@@ -80,47 +143,6 @@ function DrawDistance(props: { readonly distance: string; readonly units: string
     </div>
   );
 }
-
-/** How long typing pauses before the app is asked for values to suggest. */
-const SUGGEST_AFTER_MS = 250;
-
-export const textBox = createComponentImplementation(textBoxApi, ({ props, context }) => {
-  const id = useId();
-  const listId = useId();
-  // Its own while typed, so the caret stays put, and written through to where the app keeps it.
-  const [text, setText] = useState(typeof props.value === "string" ? props.value : "");
-  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(waiting.current), []);
-  if (typeof props.value !== "string") return null;
-  const suggestions = Array.isArray(props.suggestions) ? props.suggestions.filter((value): value is string => typeof value === "string") : [];
-  return (
-    <div className="a2ui-text-box">
-      {props.label ? <label htmlFor={id}>{props.label}</label> : null}
-      <input
-        id={id}
-        type="search"
-        value={text}
-        placeholder={props.none}
-        maxLength={200}
-        list={props.suggest ? listId : undefined}
-        autoComplete="off"
-        onChange={(event) => {
-          setText(event.target.value);
-          props.setValue?.(event.target.value);
-          clearTimeout(waiting.current);
-          // A value picked from the suggestions is sent as Enter would; what is typed asks for them once typing pauses.
-          const native = event.nativeEvent;
-          if (!(native instanceof InputEvent) || native.inputType === "insertReplacementText") {
-            if (props.run && suggestions.includes(event.target.value)) { void pressInput(context, "run"); return; }
-          }
-          if (props.suggest) waiting.current = setTimeout(() => void pressInput(context, "suggest"), SUGGEST_AFTER_MS);
-        }}
-        onKeyDown={(event) => { if (event.key === "Enter" && props.run) { clearTimeout(waiting.current); void pressInput(context, "run"); } }}
-      />
-      {props.suggest ? <datalist id={listId}>{suggestions.map((value) => <option key={value} value={value} />)}</datalist> : null}
-    </div>
-  );
-});
 
 export function run(icons: IconSet): ReactCatalogComponent {
   return createComponentImplementation(runApi(icons), ({ props, context }) => {

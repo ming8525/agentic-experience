@@ -19,12 +19,13 @@
  * Express) is put into that view in place; any other is drawn afresh. Either
  * way the panel then shows that answer, as it was answered.
  *
- * A panel with inputs (`surface-inputs.ts`) keeps what its user chose, and a
- * press of its Run asks again, with no model, each result it shows whose query
- * names an input, with the group chosen; its note says what that is. A panel
- * with a Draw has the shape its user draws drawn on the map, kept here under its
- * key until it is cleared, drawn again or the panel is given another view; Run
- * asks the results whose query names it within that shape. Run also asks again
+ * A panel with inputs (`surface-inputs.ts`) keeps what its user set, offers the
+ * values to pick and suggests those for a text, read with no model, and a press
+ * of its Run asks again, with no model, each result it shows whose query follows
+ * an input, with what is set; its note says what that is. A panel with a Draw has
+ * the shape its user draws drawn on the map, kept here under its key and the
+ * input's name until it is cleared, drawn again or the panel is given another
+ * view; Run asks the results whose query follows it within that shape. Run also asks again
  * the results that took the view or the selection, if either has changed since,
  * as they are at the press: a panel not watching them says when they have.
  */
@@ -37,8 +38,8 @@ import { componentsOf, withoutLeadingRule, withoutTitle } from "@agentic-workspa
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
-import { DISTANCE, DRAWN, inputPath, layersPath, resultDataModel, resultPath, shapeWords, SUGGESTED, TYPED } from "@agentic-workspace/map/results.js";
-import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
+import { inputPath, layersPath, picksValues, resultDataModel, resultPath, shapeWords, type ResultInput } from "@agentic-workspace/map/results.js";
+import type { InputSet, MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
@@ -87,20 +88,20 @@ export interface SurfacePanels<S extends SurfaceRenderer> {
   /** A panel just set out: its rows marked as the map has chosen, and brought up to the map if it changed meanwhile. */
   settle(panel: Panel<S>): void;
   /**
-   * A press of Run on the panel drawing `surfaceId`: what it sent, the row chosen for each input by where the panel keeps
-   * it, "" for none. False when no panel draws it.
+   * A press of Run on the panel drawing `surfaceId`: what it sent, what is set for each input by its name, "" or none for
+   * nothing, and for a Draw how far from its shape. False when no panel draws it.
    */
   run(surfaceId: string, sent: Readonly<Record<string, unknown>>): boolean;
   /**
-   * A press of a Draw's tool on the panel drawing `surfaceId`: the user draws a shape with it on the map, kept for the
-   * panel's Run in place of the one it held; "" clears it. False when no panel draws it, or the tool is no tool.
+   * A press of input `name`'s Draw tool on the panel drawing `surfaceId`: the user draws a shape with it on the map, kept
+   * for the panel's Run in place of the one it held; "" clears it. False when no panel draws it, or the tool is no tool.
    */
-  draw(surfaceId: string, tool: unknown): boolean;
+  draw(surfaceId: string, name: unknown, tool: unknown): boolean;
   /**
-   * Typing paused in a TextBox on the panel drawing `surfaceId`: the field's values for what is typed are put where it shows
-   * them, the latest typing's alone. False when no panel draws it.
+   * Typing paused in input `name`'s box on the panel drawing `surfaceId`: the field's values for what is typed are put
+   * where it shows them, the latest typing's alone. False when no panel draws it.
    */
-  suggest(surfaceId: string, typed: unknown): boolean;
+  suggest(surfaceId: string, name: unknown, typed: unknown): boolean;
   /** Stops watching the map: its panels' conversation is over. */
   dispose(): void;
 }
@@ -116,25 +117,11 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   const { session, workspace, answers, pressable = true } = options;
   const layerOf = (result: string) => session.results.get(result)?.layerId;
 
-  /** What the Host says on a panel with inputs: the group its results were asked within, in its values; nothing until one is chosen. */
-  function chosenNote(shows: readonly string[]): string {
-    const inputs = shows.flatMap((id) => session.results.get(id)?.chosen ?? []);
-    const groups = [...new Set(inputs.flatMap((input) => input.label ?? input.group ?? []))];
-    return groups.length > 0 ? `Chosen: ${groups.join("; ")}` : "";
-  }
-
-  /** What the Host says on a panel with a Draw: the shape its results were asked within; nothing until one is drawn. */
-  function drawnNote(shows: readonly string[]): string {
-    const inputs = shows.flatMap((id) => session.results.get(id)?.drawn ?? []);
-    const shapes = [...new Set(inputs.flatMap((input) => input.text ?? []))];
-    return shapes.length > 0 ? `Drawn: ${shapes.join("; ")}` : "";
-  }
-
-  /** What the Host says on a panel with a TextBox: the text its results were asked with; nothing until one is typed. */
-  function typedNote(shows: readonly string[]): string {
-    const inputs = shows.flatMap((id) => session.results.get(id)?.typed ?? []);
-    const texts = [...new Set(inputs.flatMap((input) => input.text ?? []))];
-    return texts.length > 0 ? `Typed: ${texts.map((text) => `“${text}”`).join("; ")}` : "";
+  /** What the Host says on a panel with inputs: what its results were asked with, in its words; nothing until something is set. */
+  function inputsNote(shows: readonly string[]): string {
+    const set = shows.flatMap((id) => session.results.get(id)?.inputs ?? []).flatMap((input) => (input.text === undefined ? []
+      : [input.form === "drawn" ? `Drawn: ${input.text}` : input.text]));
+    return [...new Set(set)].join("; ");
   }
 
   /** What the Host says on a panel with Run whose results took the view or the selection: that it has changed since, which Run takes. */
@@ -158,13 +145,11 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
-   * What the Host says on a panel showing `shows`: what was chosen, drawn and typed, and, when it has Run, what has changed
-   * since that it would take. What they keep by handle is said apart (`keptOf`).
+   * What the Host says on a panel showing `shows`: what was set and drawn, and, when it has Run, what has changed since
+   * that it would take. What they keep by handle is said apart (`keptOf`).
    */
   function noteOf(watching: boolean, runs: boolean, shows: readonly string[], more: readonly string[] = []): string {
-    return [
-      chosenNote(shows), drawnNote(shows), typedNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more,
-    ].filter(Boolean).join(" · ");
+    return [inputsNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more].filter(Boolean).join(" · ");
   }
 
   /**
@@ -207,13 +192,12 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
   const running = new Set<string>();
   const queued = new Set<string>();
-  /**
-   * Per panel, what its Run last sent, by the breakdown each input chooses of, the shape drawn when it has a Draw and the
-   * text typed when it has a TextBox (null for none), until a refresh asks with it.
-   */
-  const pressed = new Map<string, UserInputs & { readonly chosen: ReadonlyMap<string, string | null> }>();
-  /** Per panel, the shape its user drew, drawn on the map under its key. */
+  /** Per panel, what its Run last sent for each input by name (null for nothing set), until a refresh asks with it. */
+  const pressed = new Map<string, UserInputs>();
+  /** Per panel and input, the shape its user drew, drawn on the map under that key (`drawKey`). */
   const drawnShapes = new Map<string, DrawnShape>();
+  /** Where the shape drawn for a panel's input is kept and drawn: its key and the input's name. */
+  const drawKey = (key: string, name: string) => `${key}#${name}`;
 
   function refresh(key: string): void {
     if (running.has(key)) { queued.add(key); return; }
@@ -249,7 +233,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     for (const index of stale) {
       try {
         const id = shows[index]!;
-        shows[index] = (await (chosen(id) ? session.choose(id, choice!) : session.requery(id))).id;
+        shows[index] = (await (chosen(id) ? session.askWith(id, choice!) : session.requery(id))).id;
       } catch (error) {
         failed.push(`${shows[index]}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -260,6 +244,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     putResults(panel, stale.filter((index) => shows[index] !== panel.shows[index]).map((index) => [index, shows[index]!]));
     workspace.refreshed(key, { shows, note: noteOf(watching, runsIn(panel.from), shows, failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : []), ...keptOf(shows) });
     markSelection(key);
+    void putOptions(key);
   }
 
   /** Puts results into a panel's view where it holds the data of the one at each index. */
@@ -270,46 +255,70 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     })));
   }
 
-  /** Puts into a panel's view the words for what its user drew, at `/inputs/drawn`, which its Draw shows. */
-  function putDrawn(panel: Panel<S>, words: string): void {
-    panel.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: panel.surfaceId, path: inputPath(DRAWN), value: words } }]);
+  /** Puts into a panel's view the words for what its user drew for input `name`, which its Draw shows. */
+  function putDrawn(panel: Panel<S>, name: string, words: string): void {
+    panel.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: panel.surfaceId, path: inputPath(name, "drawn"), value: words } }]);
   }
 
-  /** Lets go of what a panel's user drew: the map no longer draws it, and no Run asks within it. */
-  function forgetDrawn(key: string): void {
-    if (!drawnShapes.delete(key)) return;
-    session.port.undraw(key);
+  /** Lets go of what a panel's user drew, for each of its inputs: the map no longer draws it, and no Run asks within it. */
+  function forgetDrawn(key: string, name?: string): void {
+    for (const at of [...drawnShapes.keys()].filter((each) => (name === undefined ? each.startsWith(`${key}#`) : each === drawKey(key, name)))) {
+      drawnShapes.delete(at);
+      session.port.undraw(at);
+    }
   }
 
-  /** Per panel, how many times its user's typing asked for values to suggest: only the latest is shown. */
+  /** The inputs a panel's results follow, by name, each as the first result following it names it, with that result. */
+  function inputsOf(panel: Panel<S>): Map<string, { readonly input: ResultInput; readonly id: string }> {
+    const named = new Map<string, { readonly input: ResultInput; readonly id: string }>();
+    for (const id of panel.shows) for (const input of session.results.get(id)?.inputs ?? []) if (!named.has(input.name)) named.set(input.name, { input, id });
+    return named;
+  }
+
+  /** Puts into a panel's view the values each input whose values are picked offers, as its query asks them now; none for a failure. */
+  async function putOptions(key: string): Promise<void> {
+    const panel = workspace?.getState().panels.find((each) => each.key === key);
+    if (!panel) return;
+    const picked = [...inputsOf(panel)].filter(([, { input }]) => input.form === "place" || (input.form === "field" && picksValues(input.operator)));
+    await Promise.all(picked.map(async ([name, { id }]) => {
+      const options = await session.inputOptions(id, name).catch(() => []);
+      const now = workspace?.getState().panels.find((each) => each.key === key);
+      if (now?.view !== panel.view) return;
+      now.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: now.surfaceId, path: inputPath(name, "options"), value: options } }]);
+    }));
+  }
+
+  /** Per panel and input, how many times its user's typing asked for values to suggest: only the latest is shown. */
   const suggesting = new Map<string, number>();
 
-  /** Puts into a panel's view the values of its typed query's field for `text`; none for a failure, as they are only advice. */
-  async function suggestFor(panel: Panel<S>, text: string): Promise<void> {
-    const asked = (suggesting.get(panel.key) ?? 0) + 1;
-    suggesting.set(panel.key, asked);
-    const id = panel.shows.find((each) => session.results.get(each)?.typed !== undefined);
+  /** Puts into a panel's view the values of input `name`'s field for `text`; none for a failure, as they are only advice. */
+  async function suggestFor(panel: Panel<S>, name: string, text: string): Promise<void> {
+    const at = drawKey(panel.key, name);
+    const asked = (suggesting.get(at) ?? 0) + 1;
+    suggesting.set(at, asked);
+    const id = inputsOf(panel).get(name)?.id;
     let values: readonly string[] = [];
     try {
-      if (id !== undefined) values = await session.suggest(id, text);
+      if (id !== undefined) values = await session.suggest(id, name, text);
     } catch {
       values = [];
     }
     const now = workspace?.getState().panels.find((each) => each.key === panel.key);
-    if (suggesting.get(panel.key) !== asked || now?.view !== panel.view) return;
-    now.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: now.surfaceId, path: inputPath(SUGGESTED), value: values } }]);
+    if (suggesting.get(at) !== asked || now?.view !== panel.view) return;
+    now.view.ingest([{ version: "1.0", updateDataModel: { surfaceId: now.surfaceId, path: inputPath(name, "suggested"), value: values } }]);
   }
 
-  /** What the user draws on the map for the panel showing `surfaceId` now, with `tool`. */
-  async function drawFor(panel: Panel<S>, tool: DrawTool): Promise<void> {
-    const before = drawnShapes.get(panel.key);
-    const shape = await session.port.draw(panel.key, tool, () => putDrawn(panel, `Drawing a ${tool} on the map…`));
+  /** What the user draws on the map for input `name` of the panel showing `surfaceId` now, with `tool`. */
+  async function drawFor(panel: Panel<S>, name: string, tool: DrawTool): Promise<void> {
+    const at = drawKey(panel.key, name);
+    const before = drawnShapes.get(at);
+    const shape = await session.port.draw(at, tool, () => putDrawn(panel, name, `Drawing a ${tool} on the map…`));
     const now = workspace?.getState().panels.find((each) => each.key === panel.key);
     // Given another view meanwhile: what it holds is not this drawing's.
-    if (now?.view !== panel.view) { if (shape) session.port.undraw(panel.key); return; }
-    if (shape) drawnShapes.set(panel.key, shape);
+    if (now?.view !== panel.view) { if (shape) session.port.undraw(at); return; }
+    if (shape) drawnShapes.set(at, shape);
     const held = shape ?? before;
-    putDrawn(panel, held ? capitalized(shapeWords(held)) : "");
+    putDrawn(panel, name, held ? capitalized(shapeWords(held)) : "");
   }
 
   /** What the Host says on a panel showing `shows` of `surface`: what was chosen, drawn or typed, and what they keep by handle. */
@@ -336,7 +345,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       return view !== undefined && JSON.stringify(view) !== JSON.stringify(now) && !movedFrom(view, now);
     });
     if (!resized) { renote(key); return; }
-    if (!pressed.has(key)) pressed.set(key, { chosen: new Map() });
+    if (!pressed.has(key)) pressed.set(key, new Map());
     refresh(key);
   }
 
@@ -395,6 +404,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   function settle(panel: Panel<S>): void {
     markSelection(panel.key);
     markLayers(panel.key);
+    void putOptions(panel.key);
     if (watchingOf(panel, layerOf)) refresh(panel.key);
   }
 
@@ -437,45 +447,46 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
       const answer = panel && answers.get(panel.from);
       if (!panel || !answer) return false;
-      // Kept where the panel's view binds each breakdown; asked as the answer's queries name it. The shape is the Host's;
-      // the text is the user's own.
-      const named = showsOf(answer);
-      const chosen = new Map(Object.entries(sent).flatMap(([at, ref]) => {
-        const index = panel.boundAt.indexOf(at);
-        return index >= 0 ? [[named[index]!, typeof ref === "string" && ref !== "" ? ref : null] as const] : [];
-      }));
-      const typed = sent[TYPED];
-      // A distance not a positive number is none: the queries' own.
-      const far = Number(sent[DISTANCE]);
-      pressed.set(panel.key, {
-        chosen,
-        ...(DRAWN in sent ? { drawn: drawnShapes.get(panel.key) ?? null } : {}),
-        ...(DISTANCE in sent ? { distance: typeof sent[DISTANCE] === "string" && Number.isFinite(far) && far > 0 ? far : null } : {}),
-        ...(TYPED in sent ? { typed: typeof typed === "string" && typed.trim() !== "" ? typed : null } : {}),
-      });
+      // Each input as its queries follow it: a shape is the Host's, with the user's distance; a value or a text the user's own.
+      const named = inputsOf(panel);
+      const given = new Map<string, InputSet | null>();
+      for (const [name, value] of Object.entries(sent)) {
+        const input = named.get(name)?.input;
+        if (!input) continue;
+        if (input.form === "drawn") {
+          // A distance not a positive number is none: the queries' own.
+          const far = Number(value);
+          given.set(name, { shape: drawnShapes.get(drawKey(panel.key, name)) ?? null, distance: typeof value === "string" && value.trim() !== "" && Number.isFinite(far) && far > 0 ? far : null });
+          continue;
+        }
+        const values = (Array.isArray(value) ? value : [value]).filter((each): each is string | number => (typeof each === "string" && each.trim() !== "") || typeof each === "number");
+        given.set(name, values.length > 0 ? { values } : null);
+      }
+      pressed.set(panel.key, given);
       refresh(panel.key);
       return true;
     },
-    draw(surfaceId, tool) {
+    draw(surfaceId, name, tool) {
       const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
-      if (!panel || typeof tool !== "string" || (tool !== "" && !(DRAW_TOOLS as readonly string[]).includes(tool))) return false;
+      if (!panel || typeof name !== "string" || typeof tool !== "string" || (tool !== "" && !(DRAW_TOOLS as readonly string[]).includes(tool))) return false;
       if (tool === "") {
-        forgetDrawn(panel.key);
-        putDrawn(panel, "");
+        forgetDrawn(panel.key, name);
+        putDrawn(panel, name, "");
       } else {
-        void drawFor(panel, tool as DrawTool);
+        void drawFor(panel, name, tool as DrawTool);
       }
       return true;
     },
-    suggest(surfaceId, typed) {
+    suggest(surfaceId, name, typed) {
       const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
-      if (!panel) return false;
-      void suggestFor(panel, typeof typed === "string" ? typed : "");
+      if (!panel || typeof name !== "string") return false;
+      void suggestFor(panel, name, typeof typed === "string" ? typed : "");
       return true;
     },
     dispose: () => {
       unfollow.forEach((stop) => stop());
-      for (const key of [...drawnShapes.keys()]) forgetDrawn(key);
+      for (const at of [...drawnShapes.keys()]) session.port.undraw(at);
+      drawnShapes.clear();
     },
   };
 }
