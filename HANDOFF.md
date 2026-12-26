@@ -186,8 +186,10 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    Then (12-26, #200) a service failing for a moment asked once more, `top` as the service's one query where it answers
    it, a row bound by its place said while it waits, and a layer row's zoom.
    Not taken: what EXB's other widgets do there (the Filter control removed; output data sources, data actions, the map
-   view as a source), attribute operators on EXB's SQL runtime. `groupByArea`'s removal waits on whether the layers the
-   evals grouped by area have a field for it.
+   view as a source), attribute operators on EXB's SQL runtime. `groupByArea` removed (12-26): one query per area (77 on Chicago, again
+   on every refresh), and the layers the evals counted per area have a field naming it (`Community_`, `District`), the
+   names read from the area layer. Lost: a count per area where the features have none (a highway per state); it could
+   come back as a statistics query grouped by a `spatial` source's features, if a case needs it.
 
 7. Inputs are names a query follows (agreed 12-26, from EXB's ai-surface Gap 1, reshaped for this product). Today each
    input has its own form (a Choice over a breakdown with `base`/`spatial.ref "<id>/chosen"`, `spatial.drawn` with a Draw,

@@ -332,7 +332,7 @@ A reply must let the model repair a mistake and never let it believe something f
   naming each (`neighboursOf`, `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
-- What a model would do by hand, the session does (`top`, `groupByArea`): no paging. `top` is the service's one query where it
+- What a model would do by hand, the session does (`top`): no paging. `top` is the service's one query where it
   answers it (`LayerInfo.topFeatures`).
 - A value between a statistics row's statistics, which no statistic is (one sum's share of another), is an Arcade column
   (`arcade`), worked out by the session on the rows the service answered and kept with the query, so asked again it is

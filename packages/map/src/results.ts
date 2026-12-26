@@ -20,7 +20,7 @@ export const SAMPLE_ROWS = 10;
 
 export interface RowCondition {
   readonly condition: Condition;
-  /** What the row's group or area is called, in its values ("ROBBERY · 2015"), for what a person reads. */
+  /** What the row's group is called, in its values ("ROBBERY · 2015"), for what a person reads. */
   readonly label?: string;
   /** The place, as a reply says it, when the condition has one. */
   readonly place?: string;
@@ -368,7 +368,6 @@ function statisticFormat(stat: StatisticSpec, field: FieldInfo | undefined): Col
 export function columnFormats(
   layer: LayerInfo,
   query: Pick<PortQuery, "outFields" | "groupBy" | "statistics" | "calculated">,
-  area?: { readonly layer: LayerInfo; readonly labelField: string },
 ): Record<string, ColumnFormat> {
   const field = (of: LayerInfo, name: string) => of.fields.find((each) => each.name === name);
   const made = new Set((query.calculated ?? []).map((column) => column.as));
@@ -376,7 +375,6 @@ export function columnFormats(
   const set = (column: string, format: ColumnFormat | undefined) => {
     if (format && !made.has(column)) formats[column] = format;
   };
-  if (area) set(area.labelField, fieldFormat(field(area.layer, area.labelField)));
   for (const name of [...query.outFields, ...(query.groupBy ?? [])]) set(name, fieldFormat(field(layer, name)));
   for (const stat of query.statistics ?? []) set(stat.as, statisticFormat(stat, field(layer, stat.field)));
   return formats;
