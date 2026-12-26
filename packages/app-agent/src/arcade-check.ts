@@ -1,8 +1,8 @@
 /**
  * What an `arcade(...)` value is held to (`a2ui/src/arcade.ts`): it stands
  * only where a property takes one of a few values — a tone, whether a Check is
- * checked (`ARCADE_VALUES`) — and inside a template over a result's rows, or as
- * a column of a Table of them, each row its `$feature`. It is run on those rows here, so a value the property
+ * checked (`ARCADE_VALUES`) — and inside a template over a result's rows, or on
+ * a component drawing them itself (a Table's column), each row its `$feature`. It is run on those rows here, so a value the property
  * does not take, a column the rows lack, or a run that fails is refused while
  * the model can fix it; a colour or CSS is not a tone, so a surface still
  * names none.
@@ -12,7 +12,6 @@ import { arcadeCalls, type ArcadeEngine } from "@agentic-workspace/a2ui/arcade.j
 import type { ComposedCatalog, SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { ARCADE_PLACES, ARCADE_USES, ARCADE_VALUES } from "@agentic-workspace/a2ui/display.js";
-import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
 import { componentsOf, itemArrays } from "@agentic-workspace/a2ui/tree.js";
 import { noSuchColumn, parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
 
@@ -36,6 +35,11 @@ export function arcadeCheck(store: ResultStore, composed: ComposedCatalog, engin
     if (!engine) return { reason: "arcade(...) cannot be run here", advice: "Leave the value out, or bind it." };
     const byId = new Map(components.map((component) => [component.id, component]));
     const arrays = itemArrays(components, composed.catalog.componentRefMap);
+    // The rows a component draws itself, as its catalog part reads them: one array each, else none.
+    const drawsOwn = new Map<string, string | undefined>();
+    for (const { path, bindings } of composed.reads(components)) {
+      for (const { componentId } of bindings) drawsOwn.set(componentId, drawsOwn.has(componentId) && drawsOwn.get(componentId) !== path ? undefined : path);
+    }
     const problems: string[] = [];
     for (const { componentId, property, expression } of calls) {
       const at = `component "${componentId}"`;
@@ -59,8 +63,8 @@ export function arcadeCheck(store: ResultStore, composed: ComposedCatalog, engin
         problems.push(`${at}'s Arcade expression writes to the browser's console: leave Console out`);
         continue;
       }
-      // A table's column is drawn for each of its own rows; anything else for each row of the template it is in.
-      const path = component.component === tableApi.name ? tableRowsPath(component) : arrays.get(componentId);
+      // A component drawing its own rows gives the value for each of them; anything else for each row of the template it is in.
+      const path = drawsOwn.has(componentId) ? drawsOwn.get(componentId) : arrays.get(componentId);
       const named = path === undefined ? undefined : parseResultPath(path);
       const result = named?.part === "rows" && named.row === undefined ? store.get(named.id) : undefined;
       if (!result) {

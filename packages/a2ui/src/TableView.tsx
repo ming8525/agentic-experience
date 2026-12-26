@@ -109,8 +109,9 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
     ? sortedOrder(rows, sorted.key, sort.direction, (row) => cellText(row[sorted.key], sorted, locale, sortFormat), locale, sortFormat?.codes !== undefined)
     : rows.map((_, index) => index);
   const selected = selectedRows(props.selected);
-  // The first selected row as drawn, which may be sorted.
-  const first = order.findIndex((index) => selected.has(index));
+  // The rows as drawn, for the scroll below, which a sort alone does not run.
+  const drawn = useRef(order);
+  drawn.current = order;
   const body = useRef<HTMLTableSectionElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -121,10 +122,12 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
       element.style.maxHeight = height === undefined ? "" : `${height}px`;
     });
   }, []);
-  // A selection made elsewhere, on the map, is brought into sight.
+  // A selection made elsewhere, on the map, is brought into sight: its first row as drawn, which may be sorted.
+  const selection = [...selected].join(" ");
   useEffect(() => {
+    const first = drawn.current.findIndex((index) => selected.has(index));
     if (first >= 0) body.current?.rows[first]?.scrollIntoView({ block: "nearest" });
-  }, [first]);
+  }, [selection]);
   return (
     <div className="a2ui-table-scroll" ref={scroll}>
       <table className="a2ui-table" data-clickable={clickable || undefined}>
