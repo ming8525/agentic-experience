@@ -1363,6 +1363,15 @@ test("a filter may keep a place; queries run inside it, and a second place is re
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { view: true } }),
     /already keeps only features inside 1 feature of "USA - States".*cannot add a second place\. Use ignoreFilter/);
   assert.match(await session.describeState(), /filtered to pop2000 > 1000, and only features inside 1 feature of "USA - States" where state_name = 'Colorado' — 12 of 3500/);
+
+  // A subtype sublayer is drawn by its group's layer view, whose place would keep the other sublayers' too: its filter is a
+  // where clause alone.
+  const sublayer = createFakeMap([{ ...CRIMES, group: "Incidents", placeFilters: false }]);
+  const filter = createMapSession(sublayer).tools().find((tool) => tool.name === "setLayerFilter")!;
+  assert.match(String(await filter.invoke({ layer: "crimes", where: "Beat = 1", spatial: { view: true } })),
+    /keeps features by a where clause only: it is drawn with the other layers of its group "Incidents".*queryFeatures' spatial/);
+  assert.equal(sublayer.filterOf("crimes"), null);
+  assert.match(String(await filter.invoke({ layer: "crimes", where: "Beat = 1" })), /Filter on "ChicagoCr" set to Beat = 1/);
 });
 
 test("a place the geocoder found is a point: near it takes a distance, in it is refused, and the tool needs a geocoder", async () => {

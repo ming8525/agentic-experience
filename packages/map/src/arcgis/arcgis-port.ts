@@ -13,6 +13,10 @@
  * opens, and put into every query, count, shape and filter here, so the
  * session never sees the features it leaves out and cannot clear it.
  *
+ * A subtype group's sublayers are layers here, each its group's features of one
+ * subtype: asked of the group's service, scoped to its code, and filtered
+ * through the group's definition expression, which its layer view draws.
+ *
  * This is the one file that is checked only in a browser. Everything that
  * decides anything is in `session.ts`, against the interface.
  */
@@ -31,11 +35,14 @@ import * as projectOperator from "@arcgis/core/geometry/operators/projectOperato
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+import type SubtypeGroupLayer from "@arcgis/core/layers/SubtypeGroupLayer.js";
+import type SubtypeSublayer from "@arcgis/core/layers/support/SubtypeSublayer.js";
 import type AttachmentInfo from "@arcgis/core/rest/query/support/AttachmentInfo.js";
 import esriRequest from "@arcgis/core/request.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
+import type Layer from "@arcgis/core/layers/Layer.js";
 import Query from "@arcgis/core/rest/support/Query.js";
 import StatisticDefinition from "@arcgis/core/rest/support/StatisticDefinition.js";
 import { executeForCount, executeQueryJSON, executeTopFeaturesQuery } from "@arcgis/core/rest/query.js";
@@ -64,6 +71,23 @@ export interface OpenedMap {
   readonly snippet?: string;
   destroy(): void;
 }
+
+/** A layer the session asks: a feature layer, or a subtype group's sublayer. */
+export type QueriedLayer = FeatureLayer | SubtypeSublayer;
+
+/** The layer holding a layer's service, definition expression and layer view: itself, or a sublayer's group. */
+function serviceOf(layer: QueriedLayer): FeatureLayer | SubtypeGroupLayer {
+  return layer.type === "subtype-sublayer" ? layer.parent! : layer;
+}
+
+/** The map's layers the session asks, in the map's order, a subtype group's sublayers in its place; none loaded yet. */
+export function queriedLayers(layers: readonly Layer[]): QueriedLayer[] {
+  return layers.flatMap((layer): QueriedLayer[] => layer.type === "feature" ? [layer as FeatureLayer]
+    : layer.type === "subtype-group" ? (layer as SubtypeGroupLayer).sublayers.toArray() : []);
+}
+
+/** The condition keeping a sublayer's features in its group's: its subtype. */
+const subtypeClause = (layer: SubtypeSublayer) => `${layer.parent!.subtypeField} = ${layer.subtypeCode}`;
 
 /** Candidates a geocode asks for: enough to tell a clear match from an ambiguous name. */
 const PLACE_CANDIDATES = 3;
@@ -149,12 +173,24 @@ function descriptionOf(field: Field): string | undefined {
   return text.length > DESCRIPTION_CHARACTERS ? `${text.slice(0, DESCRIPTION_CHARACTERS - 1)}…` : text;
 }
 
+const sameName = (a: string | null | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+
+/**
+ * What a field's codes stand for: its coded-value domain, as the layer has it (a sublayer's, for its subtype), else the
+ * layer's subtypes or types where the field holds their codes.
+ */
+function codesOf(layer: QueriedLayer, field: Field): FieldInfo["codes"] {
+  const domain = layer.getFieldDomain(field.name) ?? field.domain;
+  if (domain?.type === "coded-value") return domain.codedValues.map((entry) => ({ code: entry.code, name: entry.name }));
+  const service = serviceOf(layer);
+  if (sameName(service.subtypeField, field.name) && service.subtypes?.length) return service.subtypes.map((subtype) => ({ code: subtype.code, name: subtype.name }));
+  if (layer.type === "feature" && sameName(layer.typeIdField, field.name) && layer.types?.length) return layer.types.map((type) => ({ code: type.id, name: type.name }));
+  return undefined;
+}
+
 /** `popup`: the web map's pop-up fields, by name: a label, and a number's format. */
-function fieldInfo(field: Field, popup: ReadonlyMap<string, PopupField>): FieldInfo {
-  const domain = field.domain;
-  const codes = domain && domain.type === "coded-value"
-    ? domain.codedValues.map((entry) => ({ code: entry.code, name: entry.name }))
-    : undefined;
+function fieldInfo(layer: QueriedLayer, field: Field, popup: ReadonlyMap<string, PopupField>): FieldInfo {
+  const codes = codesOf(layer, field);
   const alias = field.alias && field.alias !== field.name ? field.alias : undefined;
   const label = popup.get(field.name)?.label?.trim();
   const description = descriptionOf(field);
@@ -199,7 +235,7 @@ function namedFields(text: string, fields: ReadonlySet<string>): string[] | null
  * Its fields are those its fields elements list, shown, and those its text names, in order; none where it is made by a
  * function or none was set, as the SDK's default lists every field.
  */
-function popupOf(layer: FeatureLayer): PopupInfo | undefined {
+function popupOf(layer: QueriedLayer): PopupInfo | undefined {
   const template = layer.popupTemplate;
   if (!template || layer.popupEnabled === false) return undefined;
   // The object id identifies a feature to the service; no answer shows it as a detail.
@@ -217,12 +253,12 @@ function popupOf(layer: FeatureLayer): PopupInfo | undefined {
 }
 
 /** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
-function advertises(layer: FeatureLayer, name: string): boolean {
-  const capabilities = (layer.sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
+function advertises(layer: QueriedLayer, name: string): boolean {
+  const capabilities = (serviceOf(layer).sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
   return Object.entries(capabilities).some(([key, value]) => key.toLowerCase() === name.toLowerCase() && value === true);
 }
 
-function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
+function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
   // What the map's author named each field in its pop-up, and how it shows a number; whether the pop-up shows it does not
   // decide what the model may use.
   const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
@@ -232,11 +268,13 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
     title: layer.title ?? layer.id,
     geometryType: layer.geometryType ?? "none",
     objectIdField: layer.objectIdField,
-    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, popup)),
+    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(layer, field, popup)),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
     ...(layer.capabilities?.operations?.supportsQueryTopFeatures ? { topFeatures: true as const } : {}),
     ...(scope ? { scope } : {}),
-    ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),
+    ...(layer.parent && "type" in layer.parent && (layer.parent.type === "group" || layer.parent.type === "subtype-group") ? { group: layer.parent.title ?? layer.parent.id } : {}),
+    // Its group's layer view draws one place filter for all its sublayers alike.
+    ...(layer.type === "subtype-sublayer" ? { placeFilters: false as const } : {}),
     ...(shows ? { popup: shows } : {}),
     ...(layer.capabilities?.data?.supportsAttachment ? { attachments: true as const } : {}),
   };
@@ -269,7 +307,7 @@ function uniqueFields(names: readonly string[]): string[] {
  * the name of anything over an expression — a statistic or a calculated
  * column; it takes the expression itself: `MAX(<expression>) DESC`.
  */
-function serviceOrderTerm(layer: FeatureLayer, term: string, spec: PortQuery): string {
+function serviceOrderTerm(layer: QueriedLayer, term: string, spec: PortQuery): string {
   const match = /^(.*?)(\s+(?:ASC|DESC))?$/i.exec(term.trim())!;
   const direction = match[2] ?? "";
   const column = spec.calculated?.find((entry) => entry.as === match[1]);
@@ -298,9 +336,10 @@ function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row
   return attributes;
 }
 
-/** The layer's REST endpoint, which `rest/query` addresses directly. */
-export function layerEndpoint(layer: FeatureLayer): string {
-  return layer.layerId === undefined || layer.layerId === null ? layer.url! : `${layer.url}/${layer.layerId}`;
+/** The layer's REST endpoint, which `rest/query` addresses directly: a sublayer's group's. */
+export function layerEndpoint(layer: QueriedLayer): string {
+  const service = serviceOf(layer);
+  return service.layerId === undefined || service.layerId === null ? service.url! : `${service.url}/${service.layerId}`;
 }
 
 export interface OpenMapOptions {
@@ -336,15 +375,17 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
       signal.throwIfAborted();
       await map.load({ signal });
       signal.throwIfAborted();
-      const layers = map.allLayers.filter((layer): layer is FeatureLayer => layer.type === "feature").toArray();
-      await Promise.all(layers.map(async (layer) => {
-        try { await layer.load({ signal }); }
+      // A subtype group, loaded with its sublayers, which it makes from its service's subtypes.
+      const services = map.allLayers.filter((layer) => layer.type === "feature" || layer.type === "subtype-group").toArray() as (FeatureLayer | SubtypeGroupLayer)[];
+      await Promise.all(services.map(async (layer) => {
+        try { await (layer.type === "subtype-group" ? layer.loadAll() : layer.load({ signal })); }
         catch {
           signal.throwIfAborted();
           throw new Error(`Layer “${layer.title ?? layer.id}” could not load. Check its service, your access to it and the connection.`);
         }
       }));
       signal.throwIfAborted();
+      const layers = queriedLayers(services);
       const problem = baselineProblem(layers.map((layer) => ({
         title: layer.title ?? layer.id,
         supports: {
@@ -386,11 +427,17 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   /** Each layer's legend, drawn once: no tool changes a renderer. */
   const legends = new Map(await Promise.all(layers.map(async (layer) => [layer.id, await legendOf(layer)] as const)));
-  /** Each layer's scope, as the web map came: its author's definition expression. */
-  const scopes = new Map(layers.map((layer) => [layer.id, layer.definitionExpression?.trim() ?? ""]));
-  const scoped = (layer: FeatureLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
-  /** Which layers the web map shows, as it came. */
-  const shownAtStart = new Map(map.allLayers.toArray().map((layer) => [layer, layer.visible]));
+  /** Each service's definition expression as the web map came, its author's: a subtype group's is its sublayers'. */
+  const ownScopes = new Map([...new Set(layers.map(serviceOf))].map((service) => [service, service.definitionExpression?.trim() ?? ""]));
+  /** Each layer's scope: its service's as it came, and a sublayer's subtype. */
+  const scopes = new Map(layers.map((layer) => {
+    const own = ownScopes.get(serviceOf(layer)) ?? "";
+    return [layer.id, layer.type === "subtype-sublayer" ? within(own, subtypeClause(layer)) : own];
+  }));
+  const scoped = (layer: QueriedLayer, where: string) => within(scopes.get(layer.id) ?? "", where);
+  /** What the map draws of each layer and group, as the web map came; a sublayer is shown or hidden as a layer is. */
+  const shown = () => [...map.allLayers.toArray(), ...layers.filter((layer) => layer.type === "subtype-sublayer")];
+  const shownAtStart = new Map(shown().map((layer) => [layer, layer.visible]));
   /** This conversation's filter on each layer; what the layer draws is it within the scope. */
   const filters = new Map<string, Condition>();
   const filterListeners = new Set<(layerId: string) => void>();
@@ -409,7 +456,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     for (const listener of viewListeners) listener();
   });
   // Whoever shows or hides a layer or a group: what each layer draws follows from them all.
-  reactiveUtils.watch(() => map.allLayers.map((layer) => layer.visible).join(), () => {
+  reactiveUtils.watch(() => shown().map((layer) => layer.visible).join(), () => {
     for (const listener of visibilityListeners) listener();
   });
   // Shapes users draw, each kept under the key it was drawn for, on a layer of their own that no layer list shows.
@@ -455,11 +502,14 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   // The topmost feature of a layer the session knows, or nothing; a pan's drag is not a click, nor is drawing.
   view.on("click", (event) => {
     if (clickListeners.size === 0 || drawing || Date.now() - drawingEnded < DRAWING_CLICK_MS) return;
-    void view.hitTest(event, { include: layers }).then(({ results }) => {
+    void view.hitTest(event, { include: [...ownScopes.keys()] }).then(({ results }) => {
       let hit: { layerId: string; objectId: number } | null = null;
       for (const result of results) {
         if (result.type !== "graphic") continue;
-        const layer = byId.get(String(result.graphic.layer?.id ?? ""));
+        // A subtype group's feature is its sublayer's.
+        const drawn = result.graphic.layer;
+        const of = drawn?.type === "subtype-group" ? (drawn as SubtypeGroupLayer).findSublayerForFeature(result.graphic) : drawn;
+        const layer = byId.get(String(of?.id ?? ""));
         const objectId = layer && result.graphic.attributes?.[layer.objectIdField];
         if (layer && typeof objectId === "number") { hit = { layerId: layer.id, objectId }; break; }
       }
@@ -467,7 +517,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     }, () => undefined);
   });
 
-  function layerOf(id: string): FeatureLayer {
+  function layerOf(id: string): QueriedLayer {
     const layer = byId.get(id);
     if (!layer) throw new Error(`no feature layer "${id}"`);
     return layer;
@@ -560,7 +610,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return query;
   }
 
-  async function buildQuery(layer: FeatureLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
+  async function buildQuery(layer: QueriedLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
     const query = new Query({
       where: scoped(layer, spec.where),
       outFields: spec.statistics ? undefined : [
@@ -583,7 +633,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   }
 
   /** The first features of each group, in one query the service answers (`queryTopFeatures`). */
-  async function buildTopQuery(layer: FeatureLayer, spec: PortQuery & Required<Pick<PortQuery, "top">>, num: number | undefined): Promise<TopFeaturesQuery> {
+  async function buildTopQuery(layer: QueriedLayer, spec: PortQuery & Required<Pick<PortQuery, "top">>, num: number | undefined): Promise<TopFeaturesQuery> {
     const query = new TopFeaturesQuery({
       where: scoped(layer, spec.where),
       outFields: uniqueFields([layer.objectIdField, ...spec.outFields]),
@@ -601,9 +651,9 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
    * the view's extent must not: a MapServer in degrees made five cities look a
    * few metres wide, and the view zoomed all the way in.
    */
-  async function extentOf(layer: FeatureLayer, query: Query): Promise<Extent | null> {
+  async function extentOf(layer: QueriedLayer, query: Query): Promise<Extent | null> {
     query.outSpatialReference = view.spatialReference;
-    const { extent } = await layer.queryExtent(query);
+    const { extent } = await serviceOf(layer).queryExtent(query);
     if (!extent) return null;
     if (extent.spatialReference.equals(view.spatialReference)) return extent;
     if (!projectOperator.projectIsLoaded()) await projectOperator.projectLoad();
@@ -702,11 +752,24 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     async setFilter(layerId, filter) {
       const layer = layerOf(layerId);
-      const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;
-      layer.definitionExpression = scoped(layer, filter?.where ?? "");
-      if (filter) filters.set(layerId, filter);
-      else filters.delete(layerId);
-      (await view.whenLayerView(layer)).filter = filterView;
+      if (layer.type === "subtype-sublayer") {
+        if (filter?.spatial) throw new Error(`a filter on "${layer.title}" cannot keep features by place: its group's layer view draws one for all its sublayers`);
+        if (filter) filters.set(layerId, filter);
+        else filters.delete(layerId);
+        // Each filtered sublayer of the group keeps its features its filter keeps, the others all of theirs.
+        const group = layer.parent!;
+        const kept = group.sublayers.toArray().flatMap((each) => {
+          const where = filters.get(each.id)?.where.trim();
+          return where && where !== "1=1" ? [`NOT (${subtypeClause(each)}) OR (${where})`] : [];
+        });
+        group.definitionExpression = within(ownScopes.get(group) ?? "", kept.map((each) => `(${each})`).join(" AND "));
+      } else {
+        const filterView = filter?.spatial ? await placeFilter(filter.spatial) : null;
+        layer.definitionExpression = scoped(layer, filter?.where ?? "");
+        if (filter) filters.set(layerId, filter);
+        else filters.delete(layerId);
+        (await view.whenLayerView(layer)).filter = filterView;
+      }
       for (const listener of filterListeners) listener(layerId);
     },
     onFilterChange(listener) {

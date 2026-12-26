@@ -232,6 +232,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   yet).
 - A layer's web-map definition expression scopes every query and is never cleared
   (`e2e/tests/conversation.spec.ts`).
+- A subtype group's sublayers are layers, each its group's features of one subtype, which scopes every query of it; its
+  filter is a where clause alone, as its group's layer view would keep every sublayer by a place (`LayerInfo.placeFilters`;
+  `tests/map-session.test.ts`; that the group draws each sublayer's filter: no check yet).
 - The filters a conversation set are said once, over the map, never on each panel: a layer each, in the Host's words
   (`MapSession.filters`), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model;
   plain chrome, clear of the launchers (`tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).

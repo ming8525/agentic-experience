@@ -9,15 +9,14 @@
  */
 
 import esriRequest from "@arcgis/core/request.js";
-import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
 
-import { layerEndpoint, type OpenedMap } from "./arcgis-port.js";
+import { layerEndpoint, queriedLayers, type OpenedMap } from "./arcgis-port.js";
 
 export type RestParameters = Readonly<Record<string, string | number | boolean>>;
 
 /** What the layer's `query` answers to `parameters`, as JSON; refused for anything but a layer of `opened`. */
 export async function restQuery(opened: OpenedMap, layer: string, parameters: RestParameters): Promise<unknown> {
-  const layers = (opened.view.map?.allLayers.toArray() ?? []).filter((each): each is FeatureLayer => each.type === "feature");
+  const layers = queriedLayers(opened.view.map?.allLayers.toArray() ?? []);
   const asked = layers.find((each) => each.id === layer) ?? layers.find((each) => each.title === layer);
   if (!asked) throw new Error(`"${layer}" is not one of this map's layers: ${layers.map((each) => JSON.stringify(each.title ?? each.id)).join(", ")}`);
   const named = Object.keys(parameters).filter((key) => /^(f|token)$/i.test(key));

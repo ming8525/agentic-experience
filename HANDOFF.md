@@ -190,6 +190,10 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    on every refresh), and the layers the evals counted per area have a field naming it (`Community_`, `District`), the
    names read from the area layer. Lost: a count per area where the features have none (a highway per state); it could
    come back as a statistics query grouped by a `spatial` source's features, if a case needs it.
+   A subtype group's sublayers are layers (12-26), as EXB's ai-surface asks a `SubtypeSublayer`: asked of the group's
+   service within its subtype, filtered through the group's definition expression, a filter on one a where clause alone
+   (the group's layer view has one place filter for all). A field holding subtype or type codes is named by them. Not
+   taken: a scene layer and oriented imagery (no web scene here), a map image layer's sublayers.
 
 7. Inputs are names a query follows (agreed 12-26, from EXB's ai-surface Gap 1, reshaped for this product). Today each
    input has its own form (a Choice over a breakdown with `base`/`spatial.ref "<id>/chosen"`, `spatial.drawn` with a Draw,
