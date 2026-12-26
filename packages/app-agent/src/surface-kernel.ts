@@ -624,7 +624,7 @@ export function measureSurface(shown: readonly { readonly result: MapResult; rea
   return { results, flags: [...new Set(results.flatMap((result) => result.flags))] };
 }
 
-/** Words a surface may say bound to no data, its Text and captions together: about one short sentence. A preference, tuned from live runs. */
+/** Words a surface may say bound to no data, its Text and captions together: about one short sentence. A preference, told the surface agent before it sends and measured after; tuned from live runs. */
 export const PROSE_WORDS = 12;
 /** A Text of at most this many words is a label, not prose. */
 const LABEL_WORDS = 3;
