@@ -356,17 +356,21 @@ layer's filter: one value or several compared as they are, a text upper-cased an
 LIKE's wildcards escaped, so it is only ever a value. Or a value the user picks of another layer's field, `{ spatial: { layer, field } }`,
 those features the query's place, as a spatial source by layer and where would be; or the shape the user draws, `{ spatial: { drawn:
 true } }`. A query has one place, its `spatial` or one such input. With nothing set it is asked without it, as the model's own call and a
-saved surface opening are; the result keeps what it ran with (`MapResult.inputs`, `ResultInput`), and `MapSession.askWith` asks it
-again with what is set (`UserInputs`, by name). The surface draws an AttributeInput for a value and a Draw for a shape, by name, with
-Run; a panel gives each where what is set is kept, `/inputs/<name>/value` of its own data model, none to begin with, and Run an event
-whose context binds every input, so a press sends what is set then (`withInputs`, `app-agent/surface-inputs.ts`). An AttributeInput is
+saved surface opening are, or with the value it starts at (`initial`), which a model's call refuses where no feature holds it there
+(`refuseUnheldStarts`, naming those that do) and one asked with no model takes as it is; the result keeps what it ran with (`MapResult.inputs`, `ResultInput`), and `MapSession.askWith` asks it
+again with what is set (`UserInputs`, by name). The surface draws an AttributeInput for a value and a Draw for a shape, by name, and a
+Run where several are set before asking; a panel gives each where what is set is kept, `/inputs/<name>/value` of its own data model,
+starting at what the result ran with, and Run an event whose context binds every input, so a press sends what is set then
+(`withInputs`, `app-agent/surface-inputs.ts`). With no Run, each control is given an event binding its own input alone (`atOnce`):
+a value picked or ticked sends it, a box left changed, a Draw's distance set, and the panel asks once a shape is drawn or cleared
+(`askedDrawn`, at the distance last asked with), so the queries following the others are left as they are. An AttributeInput is
 set as its queries compare the field (`kind`): a dropdown of the values to pick, or a list to tick several, which the panel puts at
 `/inputs/<name>/options` as it is set out and asked again (`MapSession.inputOptions`: the field's in the query's own where and the
 filter it ran inside, at most `MAX_OPTIONS`, each with its count, in order of their words; another layer's inside that layer's
 filter); or a box to type in, Enter in it sending what Run does. The Host runs it as it runs a refresh, the panel's note saying what is
-set in the Host's words (`ResultInput.text`), and nothing until something is. A pick alone asks nothing: what is drawn is always what
-was asked, and the note says with what. The chat's copy is given neither and draws neither. Every name a shown query follows needs
-its one control, of its kind, every control a name some query follows, one name is followed one way, and all need Run
+set in the Host's words (`ResultInput.text`), and nothing until something is. With a Run, a pick alone asks nothing: what is drawn is
+always what was asked, and the note says with what. The chat's copy is given neither and draws neither. Every name a shown query follows needs
+its one control, of its kind, every control a name some query follows, and one name is followed one way, its initial too
 (`inputChecks`). A Draw's tool asks the map to let the user draw (`MapPort.draw`, the SDK's sketch on a layer of its own, a click
 selecting nothing meanwhile); the panel keeps the shape under its key and the input's name, drawn on the map until it is cleared, drawn
 again or the panel is drawn afresh, and puts its words at `/inputs/<name>/drawn`, which the Draw shows. Run sends the Draw's name, and

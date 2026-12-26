@@ -1,10 +1,10 @@
 /**
  * A surface's inputs (`a2ui/inputs.ts`) are its queries': a query names the inputs it follows (`inputs: { <name>: ... }`,
  * `MapSession.askWith`), a value of its layer's field, a shape a user draws, or a value of another layer's field as its
- * place; the surface places one control for each name, an AttributeInput for a value, a Draw for a shape, and Run asks
- * the queries naming them again with what is set, with no model. Each holds only with the others, so a surface is
- * refused that has a control for a name no query it shows follows, a name followed with no control or the wrong one, a
- * name followed in two ways, or any of them without Run. Run alone asks again the queries within the view or on the
+ * place; the surface places one control for each name, an AttributeInput for a value, a Draw for a shape, and each asks
+ * the queries naming them again as it is set, with no model, or, where the surface has a Run, all at its press. Each
+ * holds only with the others, so a surface is refused that has a control for a name no query it shows follows, a name
+ * followed with no control or the wrong one, or a name followed in two ways. Run alone asks again the queries within the view or on the
  * selection (`MapResult.view`, `MapResult.selection`), as they are at the press, which no one writes either: the map is
  * the user's.
  *
@@ -23,7 +23,10 @@ import { inputPath, picksValues, type MapResult, type ResultInput, type ResultSt
 import type { UserInputs } from "@agentic-workspace/map/session.js";
 import { boundResults } from "./result-bindings.js";
 
-/** The event a Run press sends, with what is set for each input by its name: a value or several, a text, or a Draw's distance. */
+/**
+ * The event a Run press sends, with what is set for each input by its name: a value or several, a text, or a Draw's
+ * distance; with no Run, what an input sends as it is set, and what the Host sends once a shape is drawn.
+ */
 export const RUN_ACTION = "run";
 
 /** The event a Draw's tool sends, with its input's name (`name`) and the tool (`tool`), or "" to clear what is drawn. */
@@ -59,16 +62,17 @@ const controlOf = (input: ResultInput): string => (input.form === "drawn" ? draw
 
 /** How an input is followed, as two queries following one name must agree. */
 function formOf(input: ResultInput): string {
-  if (input.form === "field") return `a value of ${input.field}, ${input.operator}`;
-  if (input.form === "place") return `a value of ${input.field} of layer "${input.layerId}" as its place${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}`;
+  const starts = input.form !== "drawn" && input.initial ? `, starting at ${input.initial.map((value) => JSON.stringify(value)).join(", ")}` : "";
+  if (input.form === "field") return `a value of ${input.field}, ${input.operator}${starts}`;
+  if (input.form === "place") return `a value of ${input.field} of layer "${input.layerId}" as its place${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}${starts}`;
   return `a shape drawn${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}`;
 }
 
 const nameOf = (component: SurfaceComponent): string | undefined => (typeof component["name"] === "string" ? component["name"] : undefined);
 
 /**
- * Every input the queries a surface shows follow has one control, of its kind, every control sets one of them, and Run
- * asks with them. What each query follows is its result's (`MapResult.inputs`): the session refused one naming anything else.
+ * Every input the queries a surface shows follow has one control, of its kind, and every control sets one of them; a Run
+ * asks with them, or with the view or the selection. What each query follows is its result's (`MapResult.inputs`): the session refused one naming anything else.
  */
 export function inputChecks(store: ResultStore): SurfaceCheck {
   return (messages) => {
@@ -105,7 +109,6 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
           + ` (inputs: { ${name ?? "<name>"}: ... } in its query)`);
       }
     }
-    if (controls.length > 0 && runs.length === 0) reasons.push("nothing asks with what is set or drawn: add Run(label=\"<what it does>\")");
     if (runs.length > 0 && controls.length === 0 && takenIn.length === 0) {
       reasons.push("Run has nothing set or drawn to ask with, nor a query within the view or on the selection to ask again:"
         + " it goes with an AttributeInput or a Draw, or a query with spatial { view: true }, selection or spatial { selection }");
@@ -116,8 +119,8 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
         advice: "An input is a name its queries follow and one control for it: a value of a field, inputs: { <name>: { field, operator } } and"
           + " AttributeInput(name=\"<name>\", none=\"<words while nothing is set>\"); a value of another layer's field as the place, inputs: { <name>: { spatial:"
           + " { layer, field } } } and AttributeInput(name); a shape the user draws, inputs: { <name>: { spatial: { drawn: true } } } (a distance and units"
-          + " for a point, which the user may change) and Draw(name=\"<name>\", none=\"<words while nothing is drawn>\"); with Run(label=\"<what it does>\")."
-          + " Run alone asks again, as they are then, the queries within the view or on the selection.",
+          + " for a point, which the user may change) and Draw(name=\"<name>\", none=\"<words while nothing is drawn>\"). Each asks as it is set; a"
+          + " Run(label=\"<what it does>\") holds them until pressed, and alone asks again, as they are then, the queries within the view or on the selection.",
       }
       : undefined;
   };
@@ -135,7 +138,9 @@ function kindOf(input: ResultInput): "pick" | "picks" | "text" {
  * values at `/inputs/<name>/options` where they are picked, or suggesting them at `/inputs/<name>/suggested` and asking
  * for them as a text is typed; a Draw shows the words for what is drawn at `/inputs/<name>/drawn` and sends its tool, and
  * keeps how far from it at `/inputs/<name>/distance` where the queries drawn within name a distance; each none to begin
- * with, the distance the queries' own. Each Run, and Enter in a box, sends every input; a Run over none, only the press.
+ * with, the distance the queries' own, a value what the result ran with (its initial). Each Run, and Enter in a box,
+ * sends every input; a Run over none, only the press. With no Run, each input sends itself alone as it is set: a value
+ * picked, a text left, a Draw's distance set (and the Host once a shape is drawn).
  */
 export function withInputs(messages: readonly AgentToRendererMessage[], store: ResultStore): AgentToRendererMessage[] {
   const copy = structuredClone(messages) as AgentToRendererMessage[];
@@ -143,6 +148,7 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
   const followed = inputsFollowed(messages, store);
   const starts: [path: string, value: unknown][] = [];
   const sent: Record<string, unknown> = {};
+  const atOnce = !components.some((component) => component.component === RUN);
   for (const component of components) {
     const name = nameOf(component);
     const input = name === undefined ? undefined : followed.get(name);
@@ -164,7 +170,9 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
       const kind = kindOf(input);
       component["kind"] = kind;
       component["value"] = { "@path": inputPath(name, "value") };
-      starts.push([inputPath(name, "value"), kind === "picks" ? [] : ""]);
+      const values = input.values ?? [];
+      starts.push([inputPath(name, "value"), kind === "picks" ? values : kind === "text" ? String(values[0] ?? "") : values[0] ?? ""]);
+      if (atOnce) component["atOnce"] = true;
       if (kind === "text") {
         component["suggestions"] = { "@path": inputPath(name, "suggested") };
         component["suggest"] = { event: { name: SUGGEST_ACTION, context: { name, typed: { "@path": inputPath(name, "value") } } } };
@@ -177,7 +185,11 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
     }
   }
   for (const component of components) {
-    if (component.component === RUN || (component.component === attributeInputApi.name && component["kind"] === "text")) {
+    // With no Run, each control asks with its own input alone, so the queries following the others are left as they are.
+    const name = nameOf(component);
+    if (atOnce && name !== undefined && name in sent && (component.component === attributeInputApi.name || component["distance"] !== undefined)) {
+      component["run"] = { event: { name: RUN_ACTION, context: { [name]: sent[name] } } };
+    } else if (component.component === RUN || (component.component === attributeInputApi.name && component["kind"] === "text")) {
       component["run"] = { event: { name: RUN_ACTION, context: sent } };
     }
   }

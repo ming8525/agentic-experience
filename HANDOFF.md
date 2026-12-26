@@ -197,23 +197,25 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    - Forms: `{field, operator}`, a value of the queried layer's field; `{spatial: {drawn: true, distance?, units?}}`, a
      shape the user draws; `{spatial: {layer, field, relation?, distance?, units?}}`, a value the user picks of another
      layer's field, those features the place (what a Choice's `spatial.ref` did: a state picked, its cities listed).
-   - Controls: `AttributeInput(name, label?, initial?)`, its editor the field's type and operator's, never the model's: a
+   - Controls: `AttributeInput(name, label?)`, its editor the field's type and operator's, never the model's: a
      string's `is` a pick of the values held in the query's scope (its where, filter and place), each with its count, read
      by the Host with one grouped query (what a Choice gave); `isAnyOf` several of them; `contains` and `startsWith` a box
      with the Host's suggestions in scope, as the TextBox had; a coded field `is` and `isAnyOf` alone, by name. `Draw(name,
      tools?, label?)`. The Host writes the SQL from field, operator and value, the value only ever quoted.
    - Run is optional: without one an input asks at once (a pick as picked, a box on Enter, leaving it or a suggestion, a
      Draw as drawn); with one, all at its press, which also asks again what ran in the view or on the selection. A watch
-     asks again with the inputs last asked. `initial` starts it, a saved surface opening with it; one picked must be held in
-     scope, refused otherwise naming those held.
+     asks again with the inputs last asked. The query's `initial` starts it, a saved surface opening with it; one picked
+     must be held in scope, refused otherwise naming those held.
    - Removed: Choice, TextBox, `chosen`, `typed`, a root `spatial.drawn`, the `/inputs/<id>` and `/inputs/drawn|distance|
      typed|suggested` paths (now `/inputs/<name>/…`). Kept: the Filter control; an input narrows only its surface; the
      panel's note says in the Host's words what is set; `trySurface` tries each input, sampled by its form.
    - Lost: a pick of groups by a date period, two fields or a calculated group; a breakdown row that narrows another
      panel goes through the selection or `ask` (EXB's `setInput` row action waits for a case).
    - Slices: (1) named inputs for the three forms, string and coded operators, Choice and TextBox removed, Run still
-     required; (2) Run optional and `initial`; (3) number and date operators with their editors (number `is`, `atLeast`,
-     `atMost`, `between`; date `before`, `after`, `between`, `inTheLast`). One basic live case after each.
+     required (12-26, #201); (2) Run optional and `initial` (12-26): `initial` went on the query's input, not the control,
+     so the query is asked with it at once, its condition counted as any, and the held check is the session's; with no
+     Run each control asks with its own input alone; (3) number and date operators with their editors (number `is`,
+     `atLeast`, `atMost`, `between`; date `before`, `after`, `between`, `inTheLast`). One basic live case after each.
 
 Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
 keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or

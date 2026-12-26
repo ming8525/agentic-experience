@@ -41,18 +41,22 @@ export type InputValue = string | number;
 /**
  * A surface's input a query follows, by its name (`query.inputs`), with what its user set when it ran: none while
  * nothing was, and the query ran without it. Its form: a value of the query's own field, compared as `operator` says;
- * a shape the user draws; or a value of another layer's field the user picks, those features its place.
+ * a shape the user draws; or a value of another layer's field the user picks, those features its place. `initial`: what
+ * it is set to until its user sets it, as its query names it.
  */
 export type ResultInput = {
   readonly name: string;
   /** The Host's words for what was set: “Manufacturer is Eddy”, “rectangle about 9.8 km across, within 5 km”. */
   readonly text?: string;
 } & (
-  | { readonly form: "field"; readonly field: string; readonly operator: InputOperator; readonly values?: readonly InputValue[] }
+  | {
+    readonly form: "field"; readonly field: string; readonly operator: InputOperator; readonly values?: readonly InputValue[];
+    readonly initial?: readonly InputValue[];
+  }
   | { readonly form: "drawn"; readonly shape?: DrawnShape; readonly distance?: { readonly value: number; readonly units: DistanceUnit } }
   | {
     readonly form: "place"; readonly layerId: string; readonly field: string; readonly values?: readonly InputValue[];
-    readonly distance?: { readonly value: number; readonly units: DistanceUnit };
+    readonly initial?: readonly InputValue[]; readonly distance?: { readonly value: number; readonly units: DistanceUnit };
   }
 );
 

@@ -217,8 +217,9 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
           },
           inputs: {
             type: "object",
-            description: "What a panel's user sets to narrow the query, by a name of yours (\"state\"), with one control for it in the panel and Run;"
-              + " queries naming one are narrowed together, and until it is set they run without it. Never the value itself: no one but the user writes it."
+            description: "What a panel's user sets to narrow the query, by a name of yours (\"state\"), with one control for it in the panel;"
+              + " queries naming one are narrowed together, and until it is set they run without it, or with its initial (a value the field holds,"
+              + " several for isAnyOf, or a text) where the panel should start at one."
               + ` Each is { field, operator }, a value of one of this layer's fields: a string field takes ${INPUT_OPERATORS.join(", ")} (is and isAnyOf picked`
               + " from its values, contains and startsWith typed), a field holding codes is and isAnyOf; with AttributeInput(name). Or { spatial: { drawn: true,"
               + " relation?, distance?, units? } }, a shape they draw on the map, with Draw(name); or { spatial: { layer, field, relation?, distance?, units? } },"
@@ -228,6 +229,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               properties: {
                 field: { type: "string" },
                 operator: { type: "string", enum: [...INPUT_OPERATORS] },
+                initial: { description: "What it is set to until its user sets it: a value of the field, several for isAnyOf; not for a shape drawn." },
                 spatial: {
                   type: "object",
                   properties: {

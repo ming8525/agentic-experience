@@ -1072,7 +1072,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   assert.deepEqual(state(panel!), { selected: [], unfiltered: true });
 });
 
-test("a panel may let its user set what it is asked with: an AttributeInput a value of a field, picked from those the Host offers or typed, a Draw a shape drawn on the map, and Run asks the queries following them again with what is set, with no model, saying what it was; one in the chat, given what the app sets, or missing a part is refused; saved, it keeps the inputs and opens with none set", async () => {
+test("a panel may let its user set what it is asked with: an AttributeInput a value of a field, picked from those the Host offers or typed, a Draw a shape drawn on the map, each asking the queries following it again as it is set, or all at Run, with what is set, with no model, saying what it was, starting at a query's initial; one in the chat, given what the app sets, or missing a part is refused; saved, it keeps the inputs and opens with none set", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const place = { key: "by-type", title: "按类型" };
   const FOLLOWING = { layer: "crimes", description: "所选类型的案件", inputs: { type: { field: "Primary_Ty", operator: "is" } }, zoom: false, select: "none" };
@@ -1088,11 +1088,10 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
     for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
     return run;
   };
-  // Refused, each with what to do: no Run, the wrong control, a control for a name nothing follows and a name followed with
-  // none, a Run drawn as an icon not the app's, a value the model wrote, and one in the chat.
+  // Refused, each with what to do: the wrong control, a control for a name nothing follows and a name followed with none,
+  // a Run drawn as an icon not the app's, a value the model wrote, and one in the chat.
   const refusals = [
     await answered([
-      { calls: "send_ui", args: { ui: ui(PICK, "r2", 'Text("")'), place } },
       { calls: "send_ui", args: { ui: ui('Draw(name="type", none="未画")'), place } },
       { calls: "send_ui", args: { ui: ui(PICK.replace('name="type"', 'name="kind"')), place } },
       { calls: "send_ui", args: { ui: ui(PICK, "r2", 'Run(label="查询", icon="rocket")'), place } },
@@ -1103,8 +1102,7 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
       { calls: "send_ui", args: { ui: ui() } },
     ]),
   ].map((run) => run.model.seen.join("\n")).join("\n");
-  assert.match(refusals, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\) and Run\); none is set now/);
-  assert.match(refusals, /nothing asks with what is set or drawn: add Run/);
+  assert.match(refusals, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\)\); none is set now/);
   assert.match(refusals, /inputs\.type is a value of Primary_Ty, is, set with AttributeInput, not Draw/);
   assert.match(refusals, /the queries follow inputs\.type, but nothing sets it: add AttributeInput\(name="type"/);
   assert.match(refusals, /AttributeInput "pick" sets inputs\.kind, which no result the surface shows follows/);
@@ -1176,6 +1174,41 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   const drawn = await openSurface(saved, { session: opened.session, sendUi: answerSendUi(catalog, opened.session), surfaceId: "again" });
   const again = captureSavedSurface(drawn, { key: saved.key, title: saved.title, purpose: saved.purpose }, opened.session);
   assert.deepEqual("saved" in again && again.saved.data, saved.data);
+
+  // With no Run, each input asks as it is set: a value picked sends what Run would, with no model. A query's initial starts
+  // it, picked and said; a Draw asks once its shape is drawn or cleared.
+  const atOnceWorkspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
+  const atOnce = setup([
+    ROBBERIES,
+    { calls: "queryFeatures", args: { ...FOLLOWING, inputs: { type: { field: "Primary_Ty", operator: "is", initial: "THEFT" } } } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "范围内的案件", inputs: { area: { spatial: { drawn: true } } }, zoom: false, select: "none" } },
+    { calls: "send_ui", args: { ui: ui(PICK, "r2", 'Draw(name="area", none="未画范围")').replace("row = ", "rest = List(_template($/results/r3/rows, row))\nrow = ").replace(/\]\)$/, ", rest])"), place } },
+  ], CONNECTION, catalog, undefined, { workspace: atOnceWorkspace });
+  atOnce.map.rows = [atOnce.map.rows[0]!, [{ Primary_Ty: "THEFT", count: 5 }], [{ FID: 7, Primary_Ty: "THEFT" }], [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
+  await atOnce.runner.ask("选一类案件看看");
+  const settled = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+  await settled();
+  const atOncePanel = atOnce.surfaces.at(-1)!;
+  const atOnceNote = () => atOnceWorkspace.getState().panels[0]!.note ?? "";
+  assert.deepEqual([input(atOncePanel)["value"], input(atOncePanel)["atOnce"], texts(atOncePanel).slice(0, 1), atOnceNote()], ["THEFT", true, ["THEFT"], "Primary_Ty is “THEFT”"]);
+  const asks = async (pressing: () => Promise<void>) => {
+    await pressing();
+    const action = atOncePanel.actions.at(-1)!;
+    await atOnce.runner.click(action.name, action.context, action.surfaceId);
+    await settled();
+    return [action.name, action.context];
+  };
+  await atOncePanel.choose("pick", "ROBBERY");
+  atOnce.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }], OPTIONS];
+  assert.deepEqual(await asks(() => atOncePanel.pressRun("pick")), ["run", { type: "ROBBERY" }], "itself alone: the drawn one's query is left as it is");
+  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.where, atOnceNote()], ["Primary_Ty = 'ROBBERY'", "Primary_Ty is “ROBBERY”"]);
+  atOnce.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
+  await asks(() => atOncePanel.pressDraw("go", "rectangle"));
+  assert.deepEqual(atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects" }, "drawn, asked at once");
+  assert.equal(atOnceNote(), "Drawn: rectangle about 9.8 km across; Primary_Ty is “ROBBERY”");
+  atOnce.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
+  await asks(() => atOncePanel.pressDraw("go", ""));
+  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.spatial, atOnceNote()], [undefined, "Primary_Ty is “ROBBERY”"], "cleared, asked without it");
 
   // A shape the user draws: Draw lets them draw it on the map, with no model, and Run asks within it, as far from it as the
   // query names or the user sets; Clear lets it go.
