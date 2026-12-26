@@ -76,7 +76,7 @@ const AT_NAMES = "A surface at names (of or tabWith) is one that opens with the 
 /** The most a reason for doing without a kind may run to: a sentence. */
 const MAX_DECLINE_WHY = 200;
 
-const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} on the fields the app's surfaces would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
+const UNREAD = `a plan is made from the map's data, and this conversation has not read it yet: call ${VALUES_TOOL} once on all the fields the app's surfaces would count, rank, chart or list, to see what they hold and how their values spread, then propose the plan.`;
 
 /** The builder's tools for each turn, over its draft: surfaces made by `draftSurfaces`, the app written whole by `writeWhole`. */
 export function createBuilderTools(context: BuilderContext, { draftSurfaces, writeWhole }: {

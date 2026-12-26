@@ -7,7 +7,7 @@
 | 工具 | 作用 | 动地图？ |
 |---|---|---|
 | `queryFeatures` | 要素查询或统计查询（`where`、`outFields`、`groupBy`、`statistics`、`top`、`spatial`、`base`、`ignoreFilter`）；结果存为句柄 | 默认高亮并缩放到结果 |
-| `getFieldValues` | 一个字段的实际取值和数量 | 否 |
+| `getFieldValues` | 一次调用里各字段（最多 8 个，可跨图层）的实际取值和数量 | 否 |
 | `describeLayer` | 没有完整给出的图层：按名字或字段含义搜索字段；几个字段并列最佳时说出每一个（`bestFields`） | 否 |
 | `zoomTo` | 缩放到句柄、行或要素 | 是 |
 | `setLayerFilter` / `clearLayerFilter` | 设置或清除图层过滤器；之后的查询都在过滤器内 | 是 |
