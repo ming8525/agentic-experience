@@ -6,7 +6,7 @@
  */
 
 import { type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
-import { MAX_RESULT_ROWS, TEXT_MATCHES } from "./results.js";
+import { INPUT_OPERATORS, MAX_RESULT_ROWS } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
 export const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
@@ -80,12 +80,9 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
       result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
-      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area;"
-        + " or \"<id>/chosen\", the group of breakdown <id> a panel's user chooses (Choice and Run), none until they do." },
+      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area." },
       selection: { type: "string", description: "Source: a layer id — its features selected on the map now, whoever selected them." },
       view: { type: "boolean", description: "Source: the current map view." },
-      drawn: { type: "boolean", description: "Source, queryFeatures alone: the shape a panel's user draws on the map (Draw and Run), none until they do,"
-        + " and then the query runs without it." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
       relation: {
         type: "string",
@@ -216,18 +213,30 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             type: "string",
             description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
               + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
-              + ' query the whole layer. Or "<id>/chosen": within the group of breakdown <id> a panel\'s user chooses (Choice and Run),'
-              + " inside the layer's filter; until they do, as if base were omitted.",
+              + " query the whole layer.",
           },
-          typed: {
+          inputs: {
             type: "object",
-            description: "Only features whose string field matches the text a panel's user types (TextBox and Run), case aside;"
-              + " until they type one, as if typed were omitted. Never the text itself: no one but the user writes it.",
-            properties: {
-              field: { type: "string", description: "The string field the text is looked for in." },
-              match: { type: "string", enum: [...TEXT_MATCHES], description: "contains (the default), startsWith, or is: the whole value." },
+            description: "What a panel's user sets to narrow the query, by a name of yours (\"state\"), with one control for it in the panel and Run;"
+              + " queries naming one are narrowed together, and until it is set they run without it. Never the value itself: no one but the user writes it."
+              + ` Each is { field, operator }, a value of one of this layer's fields: a string field takes ${INPUT_OPERATORS.join(", ")} (is and isAnyOf picked`
+              + " from its values, contains and startsWith typed), a field holding codes is and isAnyOf; with AttributeInput(name). Or { spatial: { drawn: true,"
+              + " relation?, distance?, units? } }, a shape they draw on the map, with Draw(name); or { spatial: { layer, field, relation?, distance?, units? } },"
+              + " a value they pick of another layer's field, those features the place, with AttributeInput(name). At most one place, and then no spatial.",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                field: { type: "string" },
+                operator: { type: "string", enum: [...INPUT_OPERATORS] },
+                spatial: {
+                  type: "object",
+                  properties: {
+                    drawn: { type: "boolean" }, layer: { type: "string" }, field: { type: "string" },
+                    relation: { type: "string", enum: [...SPATIAL_RELATIONS] }, distance: { type: "number" }, units: { type: "string", enum: [...DISTANCE_UNITS] },
+                  },
+                },
+              },
             },
-            required: ["field"],
           },
           ignoreFilter: {
             type: "boolean",

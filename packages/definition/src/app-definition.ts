@@ -293,7 +293,7 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     const id = dataId(index + 1);
     if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
     if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
-    // By the data each names: itself, a row's ref, or the group a user chooses of a breakdown (`d1/chosen`).
+    // By the data each names: itself, or a row's ref.
     const later = handlesOf(entry["query"]).find((handle) => (parseDataId(handle) ?? Infinity) > index);
     if (later) throw new AppDefinitionError(`${at}.data[${index}] names ${later}, which is not an earlier query.`);
     return { id, query: entry["query"] };

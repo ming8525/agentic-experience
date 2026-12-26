@@ -11,7 +11,7 @@ import { check } from "@agentic-workspace/a2ui/CheckView.js";
 import { DISPLAY_COMPONENTS } from "@agentic-workspace/a2ui/DisplayComponents.js";
 import { iconButton } from "@agentic-workspace/a2ui/IconButton.js";
 import { filter } from "@agentic-workspace/a2ui/FilterView.js";
-import { choice, draw, run, textBox } from "@agentic-workspace/a2ui/InputViews.js";
+import { attributeInput, draw, run } from "@agentic-workspace/a2ui/InputViews.js";
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { ROW_STATE_COMPONENTS } from "@agentic-workspace/a2ui/RowStateView.js";
 import { swatch } from "@agentic-workspace/a2ui/SwatchView.js";
@@ -49,6 +49,6 @@ export function mapPictures(port: Pick<MapPort, "attachedImage">): PictureSource
 
 /** `pictures`: where a feature's pictures come from; none where no map is open, and they draw nothing. */
 export function pageCatalog(catalogs: readonly AppCatalogName[] = [], pictures?: PictureSource) {
-  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, check, swatch, link, pictureView(pictures), choice, draw, textBox, run(RUN_ICONS), iconButton(MAP_ICONS), vegaChart, ...ROW_STATE_COMPONENTS], ARCADE);
+  const catalog = answerCatalog<ReactCatalogComponent>(catalogs, [...DISPLAY_COMPONENTS, table, filter, check, swatch, link, pictureView(pictures), attributeInput, draw, run(RUN_ICONS), iconButton(MAP_ICONS), vegaChart, ...ROW_STATE_COMPONENTS], ARCADE);
   return { catalog, drawn: inLocale(catalog.catalog, navigator.language) };
 }

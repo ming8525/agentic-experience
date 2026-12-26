@@ -1,29 +1,28 @@
 /**
- * The Host trying a saved surface's inputs once it is made, as its users would set them: a group its Choice offers, the
- * most common value of its TextBox's field, a rectangle drawn around a feature, a feature selected. Each sample is the
- * Host's, picked from the map with no model, and goes only into a session of its own, made for the trial and let go
- * after: never into the brief, the draft or what is saved. What came of it is the author's, on the surface's row of the
- * build card, and development's record; no model is told it, it refuses nothing and adds no round.
+ * The Host trying a saved surface's inputs once it is made, as its users would set them: a value its AttributeInput
+ * offers, the most common value of the field it types in, a rectangle drawn around a feature, a feature selected. Each
+ * sample is the Host's, picked from the map with no model, and goes only into a session of its own, made for the trial
+ * and let go after: never into the brief, the draft or what is saved. What came of it is the author's, on the surface's
+ * row of the build card, and development's record; no model is told it, it refuses nothing and adds no round.
  *
- * Only where the sample is one the query should match is matching nothing a problem: a group of the breakdown's own
- * rows, for a query within it on the same layer adding nothing of its own; the most common value within the typed
- * query's own where and filter; a rectangle around a feature the drawn query's own where and filter match; a feature
- * they match, for a query on the selection. Anything else matching nothing, and how much what matched holds, is only
- * recorded. The trial asks at most `MAX_TRIAL_QUERIES` queries beside opening the surface, all at once, for at most
- * `TRIAL_MS`; one past either is not tried.
+ * Only where the sample is one the query should match is matching nothing a problem: a value offered of the query's own
+ * field, or the most common one typed, within its own where and filter, for a query naming no other place; a rectangle
+ * around a feature the drawn query's own where and filter match; a feature they match, for a query on the selection.
+ * Anything else matching nothing, and how much what matched holds, is only recorded. The trial asks at most
+ * `MAX_TRIAL_QUERIES` queries beside opening the surface, all at once, for at most `TRIAL_MS`; one past either is not tried.
  */
 
-import { choiceApi, drawApi, textBoxApi } from "@agentic-workspace/a2ui/inputs.js";
+import { attributeInputApi, drawApi } from "@agentic-workspace/a2ui/inputs.js";
 import { componentsOf, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import type { InputTried } from "@agentic-workspace/core/model/surface-measures.js";
 import type { SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { DrawTool, LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
-import { dataId, type MapResult } from "@agentic-workspace/map/results.js";
+import { dataId, picksValues, type MapResult, type ResultInput } from "@agentic-workspace/map/results.js";
 import { createMapSession, LEAST_SUGGESTED, type LayerSelection, type UserInputs } from "@agentic-workspace/map/session.js";
 
 import { componentsDrawn, type AnswerCatalog } from "./answer-catalog.js";
 import { answerSendUi } from "./answer-checks.js";
-import { asksWith, offered } from "./surface-inputs.js";
+import { asksWith } from "./surface-inputs.js";
 import { measureSurface, openSurface } from "./surface-kernel.js";
 
 /** Queries a trial asks at most beside opening the surface: samples read, queries asked again, values suggested. */
@@ -54,14 +53,16 @@ const and = (...parts: readonly (string | undefined)[]): string => {
 };
 const sameWhere = (left: unknown, right: unknown) => and(textOf(left)) === and(textOf(right));
 const spatialOf = (query: Query) => (query["spatial"] ?? undefined) as Record<string, unknown> | undefined;
+/** The place input a query follows, if any. */
+const placeInputOf = (query: Query) => Object.values((query["inputs"] ?? {}) as Record<string, Record<string, unknown>>).map((input) => input["spatial"] as Record<string, unknown> | undefined).find(Boolean);
 /** A query naming nothing but its layer, its own where and the input tried: what the sample is sure to match. */
-const plain = (query: Query, input: "base" | "drawn" | "none") => (input === "base" ? true : query["base"] === undefined)
-  && (input === "drawn" ? ["intersects", "inside", undefined].includes(spatialOf(query)?.["relation"] as string | undefined) : spatialOf(query) === undefined);
+const plain = (query: Query, input: "drawn" | "none") => query["base"] === undefined && spatialOf(query) === undefined
+  && (input === "drawn" ? ["intersects", "inside", undefined].includes(placeInputOf(query)?.["relation"] as string | undefined) : placeInputOf(query) === undefined);
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Whether a surface has anything to try: a Choice, Draw or TextBox, or a query on the selection. */
+/** Whether a surface has anything to try: an AttributeInput or a Draw, or a query on the selection. */
 function hasInputs(saved: SavedSurface): boolean {
-  const inputs: readonly string[] = [choiceApi.name, drawApi.name, textBoxApi.name];
+  const inputs: readonly string[] = [attributeInputApi.name, drawApi.name];
   return componentsDrawn(saved.ui).components.some((component) => inputs.includes(component.component))
     || saved.data.some(({ query }) => query["selection"] === true || textOf(spatialOf(query)?.["selection"]) !== undefined);
 }
@@ -153,7 +154,7 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       const asked = opened.filter((id) => asksWith(session.results.get(id), given));
       await Promise.all(asked.map(async (id) => {
         const data = dataOf(id);
-        const again = await within(() => session.choose(id, given)).catch((error: unknown) => ({ failed: failure(error) }));
+        const again = await within(() => session.askWith(id, given)).catch((error: unknown) => ({ failed: failure(error) }));
         if ("not" in again) { tried.push({ input, sample, data, outcome: "notTried", reason: again.not, problem: false }); return; }
         if ("failed" in again) {
           tried.push({ input, sample, data, outcome: "failed", reason: again.failed, problem: true, line: `${words}: ${described(data)} failed: ${again.failed}` });
@@ -165,29 +166,37 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
     }
 
     const trials: Promise<void>[] = [];
-    for (const choice of components.filter((component) => component.component === choiceApi.name)) {
-      const of = offered(choice);
-      const breakdown = of === undefined ? undefined : session.results.get(of);
-      if (!breakdown || of === undefined) continue;
-      const own = queryOf(of);
-      const groups = (breakdown.rowConditions ?? []).flatMap((row, index) => (row.group && !/\bIS\s+NULL\b/i.test(row.group) ? [{ index, label: row.label ?? row.group }] : []));
-      const picked = [...new Set([groups[0], groups.at(-1)])].filter((group) => group !== undefined);
-      // Sure to match: on the breakdown's layer, within the group by base, adding nothing to the breakdown's own where.
-      const sure = (result: MapResult) => {
-        const query = queryOf(result.id);
-        return result.layerId === breakdown.layerId && plain(query, "base") && sameWhere(query["where"], own["where"])
-          && spatialOf(query) === undefined && (query["ignoreFilter"] === true) === (own["ignoreFilter"] === true);
-      };
-      for (const { index, label } of picked) {
-        trials.push(askAgain("choice", `group ${index + 1} of ${breakdown.rowConditions!.length}`, { chosen: new Map([[of, `${of}/${index + 1}`]]) }, sure,
-          `Tried choosing "${label}"`));
+    // Each input the surface sets, by the first result following it, as its control sets it.
+    const named = new Map<string, { readonly input: ResultInput; readonly result: MapResult }>();
+    for (const id of opened) {
+      const result = session.results.get(id)!;
+      for (const input of result.inputs ?? []) if (!named.has(input.name)) named.set(input.name, { input, result });
+    }
+    const controlled = (name: string, kind: string) => components.some((component) => component.component === kind && component["name"] === name);
+    for (const [name, { input, result }] of named) {
+      if (input.form === "drawn") {
+        const draw = components.find((component) => component.component === drawApi.name && component["name"] === name);
+        if (draw) trials.push(tryDrawn(name, draw, result));
+      } else if (controlled(name, attributeInputApi.name)) {
+        trials.push(input.form === "field" && !picksValues(input.operator) ? tryTyped(name, input.field, result) : tryPicked(name, input, result));
       }
     }
 
-    const typedIn = opened.map((id) => session.results.get(id)).find((result) => result?.typed !== undefined);
-    if (typedIn && components.some((component) => component.component === textBoxApi.name)) trials.push(tryTyped(typedIn));
-    async function tryTyped(result: MapResult): Promise<void> {
-      const { field } = result.typed!;
+    async function tryPicked(name: string, input: ResultInput, result: MapResult): Promise<void> {
+      const options = await within(() => session.inputOptions(result.id, name)).catch((error: unknown) => ({ not: failure(error) }));
+      const values = "value" in options ? options.value : [];
+      if (values.length === 0) {
+        tried.push({ input: "picked", sample: "a value offered", data: dataOf(result.id), outcome: "notTried", reason: "not" in options ? options.not : "it offers none", problem: false });
+        return;
+      }
+      const picked = [...new Set([values[0], values.at(-1)])].filter((value) => value !== undefined);
+      // Sure to match: a value of the query's own field, offered within its own where and filter, where it names no other place.
+      const sure = (each: MapResult) => input.form === "field" && plain(queryOf(each.id), "none");
+      await Promise.all(picked.map((option) => askAgain("picked", `value ${values.indexOf(option) + 1} of ${values.length}`, new Map([[name, { values: [option.value] }]]), sure,
+        `Tried picking "${option.label}"`)));
+    }
+
+    async function tryTyped(name: string, field: string, result: MapResult): Promise<void> {
       const layer = layerOf(result.layerId)!;
       const query = queryOf(result.id);
       const scope = scopeOf(query, layer, { place: false });
@@ -202,15 +211,15 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       }
       const sure = (each: MapResult) => each.id === result.id && plain(query, "none") && !scope.placed;
       await Promise.all([
-        askAgain("typed", "the most common value", { typed: value }, sure, `Tried typing "${value}"`),
-        value.length < LEAST_SUGGESTED ? Promise.resolve() : trySuggested(result, value, !scope.placed),
+        askAgain("typed", "the most common value", new Map([[name, { values: [value] }]]), sure, `Tried typing "${value}"`),
+        value.length < LEAST_SUGGESTED ? Promise.resolve() : trySuggested(name, result, value, !scope.placed),
       ]);
     }
-    async function trySuggested(result: MapResult, value: string, sure: boolean): Promise<void> {
+    async function trySuggested(name: string, result: MapResult, value: string, sure: boolean): Promise<void> {
       const start = value.slice(0, TYPED_START);
       const sample = `its first ${start.length} characters`;
       const words = `Tried typing "${start}"`;
-      const suggested = await within(() => session.suggest(result.id, start)).catch((error: unknown) => ({ failed: failure(error) }));
+      const suggested = await within(() => session.suggest(result.id, name, start)).catch((error: unknown) => ({ failed: failure(error) }));
       if ("not" in suggested) { tried.push({ input: "suggested", sample, data: dataOf(result.id), outcome: "notTried", reason: suggested.not, problem: false }); return; }
       if ("failed" in suggested) {
         tried.push({ input: "suggested", sample, data: dataOf(result.id), outcome: "failed", reason: suggested.failed, problem: true, line: `${words}: suggesting failed: ${suggested.failed}` });
@@ -223,10 +232,7 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       });
     }
 
-    const draw = components.find((component) => component.component === drawApi.name);
-    const drawnIn = opened.map((id) => session.results.get(id)).find((result) => result?.drawn !== undefined);
-    if (draw && drawnIn) trials.push(tryDrawn(draw, drawnIn));
-    async function tryDrawn(component: SurfaceComponent, result: MapResult): Promise<void> {
+    async function tryDrawn(name: string, component: SurfaceComponent, result: MapResult): Promise<void> {
       const tools = (Array.isArray(component["tools"]) ? component["tools"] : ["rectangle", "polygon"]) as DrawTool[];
       const tool = tools.find((each) => each === "rectangle" || each === "polygon");
       const layer = layerOf(result.layerId)!;
@@ -239,7 +245,7 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       const shape = await within(() => port.shapeAround(layer.id, found.id)).catch((error: unknown) => ({ not: failure(error) }));
       if ("not" in shape || !shape.value) { skip("not" in shape ? shape.not : "the feature has no shape"); return; }
       const sure = (each: MapResult) => each.id === result.id && plain(query, "drawn");
-      await askAgain("drawn", sample, { drawn: { ...shape.value, tool } }, sure, `Tried drawing a ${tool} around one of ${layer.title}`);
+      await askAgain("drawn", sample, new Map([[name, { shape: { ...shape.value, tool } }]]), sure, `Tried drawing a ${tool} around one of ${layer.title}`);
     }
 
     await Promise.all(trials);

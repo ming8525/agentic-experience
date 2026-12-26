@@ -87,7 +87,7 @@ export function reportSurfaceMeasure(measured: SurfaceMeasured): void {
  * the sample was one it should match, which alone the author's card shows; `flags` are the measure's, for the record.
  */
 export interface InputTried {
-  readonly input: "open" | "choice" | "typed" | "suggested" | "drawn" | "selection";
+  readonly input: "open" | "picked" | "typed" | "suggested" | "drawn" | "selection";
   readonly sample: string;
   readonly data?: string;
   readonly outcome: "matched" | "nothing" | "failed" | "notTried";

@@ -121,7 +121,7 @@ A value is drawn as the map shows its field, also put in once a surface is accep
 (`MapResult.formats`, `columnFormats`): a field's coded values, else its pop-up's number format, else, for a number,
 grouped from five digits; a group's as its field's; a count whole and grouped, a sum grouped, an average with up to two
 decimals or its field's, a minimum or maximum as its field's. A property showing one column alone, or as a formatString's
-`${…}` standing alone, becomes `fieldText`; a Table, Choice or Filter over a result's rows is given `formats`; a chart's
+`${…}` standing alone, becomes `fieldText`; a Table or Filter over a result's rows is given `formats`; a chart's
 rows have their codes by what they mean (`fieldRows`). Each names a format by a key of letters, registered for the page
 (`formatKey`), so a format's words and numbers are not the surface's own, which its checks read. A pop-up's places are the
 most decimals shown, none trailing. The rows keep the values, which queries, tones and choices compare, and a value the
@@ -236,7 +236,7 @@ The turn's build card (`builder-changes.ts`) is drawn as the first surface start
 fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a surface that opens shows it in Design (`Workspace.show`).
 Once the surface agent's call ends, the Host tries the saved surface's inputs, if it has any (`app-agent/surface-trial.ts`): it opens it again on a still session of its
 own, with a feature selected there where a query is on the selection (`MapSessionOptions.selected`, never the map's), and asks again what Run would, with
-the first and last groups its Choice offers, the most common value of its TextBox's field (and its first letters for the values suggested) and a rectangle
+the first and last values its AttributeInput offers, the most common value of the field it types in (and its first letters for the values suggested) and a rectangle
 around a feature for its Draw (`MapPort.shapeAround`), within `MAX_TRIAL_QUERIES` and `TRIAL_MS`. Only where the sample is sure to match (on the query's own
 where and filter, adding nothing) does matching nothing count as a problem, and failures and those are the row's lines alone, which no turn reads;
 everything tried is development's record (`.trials`), which the task evaluation keeps per app.
@@ -245,8 +245,8 @@ and why, and the plan's `shows` for it; the next surfaces written end the turn w
 again, a builder turn in the Host's words, and Remove, a change of its own with no model, while the app holds it as made and no later turn made it again:
 a surface open and unchanged stays as it is and only those added or changed are made (one gone is taken away, as no user closed it); a write while in Live
 is shown in Design, the Live run thrown away. The same round, shared, tells the builder what the app's surfaces do not let its users do, read by the Host
-from how each is made (`app-agent/surface-interactions.ts`): find a particular feature (a TextBox, rows zooming to or selecting their feature), narrow what is
-counted (a Choice, a Draw, a Filter), inspect what they pick (a query on the selection, or watching it), orient (watching the view, the map's layers, rows
+from how each is made (`app-agent/surface-interactions.ts`): find a particular feature (a box to type in, rows zooming to or selecting their feature), narrow what is
+counted (a value picked, a Draw, a Filter), inspect what they pick (a query on the selection, or watching it), orient (watching the view, the map's layers, rows
 zooming to what a group counted). Each kind is told once a builder conversation, kept by the runner and never in the builder's history; the builder asks
 the author, recommending a surface, or says why the app does without one (`declineInteractions`); a surface the author did not ask for, new or changed, is
 refused for the rest of that turn but on keys still flagged (`unaskedSurfaces`), and written in the turn after they answer. Every card of a change to the surfaces says what they
@@ -348,30 +348,34 @@ The Filter control (Experience Builder's Filter widget, but with options from th
 (`MapSession.chosenRows`), and "All" when there is no filter, whoever set it, shown only in a panel: in the chat, which never changes, the Host
 gives it no choice, and its options are plain buttons with no pressed state. It replaces the layer's filter; conditions are not combined.
 A surface with a Filter or `setLayerFilter` cannot use `watch: ["layerFilter"]`, or one click would refresh it down to a single option.
-A panel may let its user choose before it is asked, with no model, as a form would (Experience Builder's Query widget asks for values the same
-way): a query names the group a user chooses of a breakdown, `<id>/chosen`, as its base (its group's comparison added to the query's own
-where, so it stays inside the layer's filter; `RowCondition.group`) or as a spatial ref (that group's features as the place). With nothing
-chosen it is asked without it, as the model's own call and a saved surface opening are; the result keeps what it ran with
-(`MapResult.chosen`), and `MapSession.choose` asks it again with another row, of that breakdown or of one asked as it was. The surface
-draws Choice over the breakdown's rows and Run (`a2ui/inputs.ts`); a panel gives the Choice where its pick is kept, `/inputs/<id>` of its
-own data model, none ("") to begin with, and Run an event whose context binds every input, so a press sends what is chosen then
-(`withInputs`, `app-agent/surface-inputs.ts`). The Host runs it as it runs a refresh, the panel's note saying the group chosen, in its values, and nothing until one is, as for a
-shape drawn or a text typed. A pick
-alone asks nothing: what is drawn is always what was asked, and the note says with what. The chat's copy is given neither and draws
-neither. A Choice must offer a breakdown some query the surface shows is asked within, such a query needs its Choice, and both need Run
-(`inputChecks`). A shape the user draws is an input the same way: a query names it as its place, `spatial: { drawn: true }`, asked without
-it while nothing is drawn (`MapResult.drawn`). A Draw's tool asks the map to let the user draw (`MapPort.draw`, the SDK's sketch on a layer
-of its own, a click selecting nothing meanwhile); the panel keeps the shape under its key, drawn on the map until it is cleared, drawn
-again or the panel is drawn afresh, and puts its words at `/inputs/drawn`, which the Draw shows. Run sends `drawn` with the choices, and
-the panel gives `MapSession.choose` the shape it holds (a geometry never passes through the data model). Where the queries drawn
-within name a distance from it, all one (`inputChecks`), the Draw starts at it and keeps the user's own at `/inputs/distance`, in their
-units; Run sends it, and the session asks with it in the query's place, keeping the query as it named its own (`DrawnInput.distance`). A text the user types is one too:
-a query names the string field to look for it in, `typed: { field, match }` (contains, starts with, or is the whole value), and the session
-adds `UPPER(<field>) LIKE '%<TEXT>%'` to its own where, the text upper-cased, quotes doubled and a LIKE's wildcards escaped, so it is only
-ever a value (`MapResult.typed`). A TextBox keeps it at `/inputs/typed`, and Enter in it sends what Run does. As typing pauses it
-sends `suggest` with the text, and the panel puts at `/inputs/suggested` the field's values matching it as the query would (its start
-where it must be the whole value), most common first, inside the query's own where and the filter it ran in (`MapSession.suggest`),
-the latest typing's alone and none on a failure, as they are only advice; the box offers them as a `datalist`, and one picked sends
+A panel may let its user set what it is asked with, with no model, as a form would (Experience Builder's Query widget asks for values the
+same way): a query follows an input by a name of the model's, `inputs: { <name>: ... }`, and the surface places one control for each name
+(`a2ui/inputs.ts`). An input is a value of the query's own field, `{ field, operator }` (`is`, `isAnyOf`, `contains`, `startsWith` on a
+string field; `is`, `isAnyOf` on a coded one), whose condition the session adds to the query's own where, so it stays inside the
+layer's filter: one value or several compared as they are, a text upper-cased and matched in `UPPER(<field>)` with quotes doubled and a
+LIKE's wildcards escaped, so it is only ever a value. Or a value the user picks of another layer's field, `{ spatial: { layer, field } }`,
+those features the query's place, as a spatial source by layer and where would be; or the shape the user draws, `{ spatial: { drawn:
+true } }`. A query has one place, its `spatial` or one such input. With nothing set it is asked without it, as the model's own call and a
+saved surface opening are; the result keeps what it ran with (`MapResult.inputs`, `ResultInput`), and `MapSession.askWith` asks it
+again with what is set (`UserInputs`, by name). The surface draws an AttributeInput for a value and a Draw for a shape, by name, with
+Run; a panel gives each where what is set is kept, `/inputs/<name>/value` of its own data model, none to begin with, and Run an event
+whose context binds every input, so a press sends what is set then (`withInputs`, `app-agent/surface-inputs.ts`). An AttributeInput is
+set as its queries compare the field (`kind`): a dropdown of the values to pick, or a list to tick several, which the panel puts at
+`/inputs/<name>/options` as it is set out and asked again (`MapSession.inputOptions`: the field's in the query's own where and the
+filter it ran inside, at most `MAX_OPTIONS`, each with its count, in order of their words; another layer's inside that layer's
+filter); or a box to type in, Enter in it sending what Run does. The Host runs it as it runs a refresh, the panel's note saying what is
+set in the Host's words (`ResultInput.text`), and nothing until something is. A pick alone asks nothing: what is drawn is always what
+was asked, and the note says with what. The chat's copy is given neither and draws neither. Every name a shown query follows needs
+its one control, of its kind, every control a name some query follows, one name is followed one way, and all need Run
+(`inputChecks`). A Draw's tool asks the map to let the user draw (`MapPort.draw`, the SDK's sketch on a layer of its own, a click
+selecting nothing meanwhile); the panel keeps the shape under its key and the input's name, drawn on the map until it is cleared, drawn
+again or the panel is drawn afresh, and puts its words at `/inputs/<name>/drawn`, which the Draw shows. Run sends the Draw's name, and
+the panel gives `MapSession.askWith` the shape it holds (a geometry never passes through the data model). Where the queries drawn
+within name a distance from it, all one (`inputChecks`), the Draw starts at it and keeps the user's own at `/inputs/<name>/distance`,
+in their units; Run sends it, and the session asks with it in the query's place, keeping the query as it named its own. As typing in a
+box pauses it sends `suggest` with its name and the text, and the panel puts at `/inputs/<name>/suggested` the field's values matching
+it as the query would, most common first, inside the query's own where and the filter it ran in (`MapSession.suggest`), the latest
+typing's alone and none on a failure, as they are only advice; the box offers them as a `datalist`, and one picked sends
 what Run does. The view and the selection
 are taken at Run rather than followed: a query within the view or on the selection already takes them as they are when asked
 (`MapResult.view`, `MapResult.selection`), so a panel that does not watch them asks again at a press of Run, alone or beside other

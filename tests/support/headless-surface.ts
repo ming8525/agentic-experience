@@ -39,11 +39,11 @@ export interface HeadlessSurface {
   /** Clicks the row checkbox whose component id and data scope match, as the page does: checked, it unselects. */
   clickCheck(componentId: string, dataPath: string): Promise<void>;
   /**
-   * Picks an option of a choice, by the value it writes (a row's ref, "" for none), as its dropdown does; or types a
-   * TextBox's text, or into what else a component keeps, `property`, such as a Draw's distance.
+   * Picks a value an input offers, as its dropdown does ("" for none, a list for several), or types an input's text, or
+   * into what else a component keeps, `property`, such as a Draw's distance.
    */
-  choose(componentId: string, value: string, property?: string): Promise<void>;
-  /** Presses a Run, as the page does, or sends what else a component sends, `property`, such as a TextBox's suggest. */
+  choose(componentId: string, value: unknown, property?: string): Promise<void>;
+  /** Presses a Run, as the page does, or sends what else a component sends, `property`, such as an input's suggest. */
   pressRun(componentId: string, property?: "run" | "suggest"): Promise<void>;
   /** Presses a Draw's tool, or its Clear for "". */
   pressDraw(componentId: string, tool: string): Promise<void>;
@@ -137,7 +137,7 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
     choose(componentId, value, property = "value") {
       return withTree((root) => {
         const match = flatten(root).find((node) => node.componentId === componentId);
-        const kept = match && (getValue(match.props) as Record<string, unknown>)[property] as { set?: (value: string) => void } | undefined;
+        const kept = match && (getValue(match.props) as Record<string, unknown>)[property] as { set?: (value: unknown) => void } | undefined;
         if (typeof kept?.set !== "function") throw new Error(`${componentId} keeps no choice`);
         kept.set(value);
       });

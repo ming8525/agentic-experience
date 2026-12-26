@@ -425,7 +425,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .workspace-panel a2ui-basic-row { flex-wrap: wrap; }
 /* In a row, an input takes what the rest leave, wrapping only below a usable width, and a Run sits level with the inputs'
    boxes, under their labels: one beside an input stays on its line. */
-.workspace-panel a2ui-basic-row > * > :is(.a2ui-choice, .a2ui-text-box, .a2ui-draw) { flex: 1 1 10em; width: auto; min-width: 0; }
+.workspace-panel a2ui-basic-row > * > :is(.a2ui-attribute-input, .a2ui-draw) { flex: 1 1 10em; width: auto; min-width: 0; }
 .workspace-panel a2ui-basic-row > * > .a2ui-run { align-self: flex-end; }
 .workspace-panel .a2ui-table-scroll { max-height: 100cqh; overflow: auto; }
 .workspace-map { position: relative; height: 100%; }
@@ -936,10 +936,13 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-filter-option:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-filter-option[aria-pressed="true"] { color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); }
 .a2ui-filter-detail { font-variant-numeric: tabular-nums; opacity: .72; }
-.a2ui-choice { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.a2ui-choice > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
-.a2ui-choice > select { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
-.a2ui-choice > select:focus-visible, .a2ui-run:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
+.a2ui-attribute-input { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.a2ui-attribute-input > :is(label, legend) { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
+.a2ui-attribute-picks { box-sizing: border-box; max-height: 12rem; margin: 0; padding: 4px 0; overflow-y: auto; border: 0; }
+.a2ui-attribute-picks > label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--a2ui-color-on-surface); }
+.a2ui-attribute-none { font-size: 12px; color: var(--a2ui-color-on-surface); opacity: .8; }
+.a2ui-attribute-input > select { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-attribute-input > select:focus-visible, .a2ui-run:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-draw { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .a2ui-draw-label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
 .a2ui-draw-tools { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -950,8 +953,6 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-draw-distance { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--a2ui-color-on-surface); }
 .a2ui-draw-distance > input { box-sizing: border-box; width: 6em; padding: 4px 8px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
 .a2ui-draw-distance > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
-.a2ui-text-box { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.a2ui-text-box > label { font-size: var(--a2ui-label-font-size, 12px); color: var(--a2ui-color-on-surface); }
 .a2ui-text-box > input { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
 .a2ui-text-box > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-run { align-self: flex-start; padding: var(--a2ui-button-padding, 6px 14px); font: inherit; font-weight: 500; color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); border: 0; border-radius: var(--a2ui-button-border-radius, var(--a2ui-border-radius)); cursor: pointer; }

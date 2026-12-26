@@ -839,15 +839,12 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     { calls: "declineInteractions", args: { declined: [{ kind: "narrow", why: "民警只看全辖区。" }, { kind: "inspect", why: "不看选中的案件。" }] } },
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各逮捕状态案件数" }] } },
     surfaceMade("crimes", "Arrest", "arrests"),
-    // A surface with a choice, whose queries within the group chosen the Host's trial finds matching nothing.
+    // A surface with a value to pick, whose query with each value it offers the Host's trial finds matching nothing.
     { calls: "draftSurface", args: { surfaces: [{ instructions: "选一类看案件" }] } },
     { calls: "send_ui", args: {
-      data: [
-        { query: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
-        { query: { layer: "crimes", description: "所选类型的案件", base: "d1/chosen", outFields: ["Primary_Ty"] } },
-      ],
-      ui: 'pick = Choice(label="类型", options=$/results/d1/rows, key="Primary_Ty", none="全部类型")\ngo = Run(label="查询")\nrow = Text($Primary_Ty)'
-        + "\nroot = Column([pick, go, List(_template($/results/d2/rows, row))])",
+      data: [{ query: { layer: "crimes", description: "所选类型的案件", inputs: { type: { field: "Primary_Ty", operator: "is" } }, outFields: ["Primary_Ty"] } }],
+      ui: 'pick = AttributeInput(name="type", label="类型", none="全部类型")\ngo = Run(label="查询")\nrow = Text($Primary_Ty)'
+        + "\nroot = Column([pick, go, List(_template($/results/d1/rows, row))])",
       key: "picked", title: "按类型", purpose: "选一类来看",
     } },
   ], { intent: INTENT, port, onShowSurface: (key) => shown.push(key) });
@@ -967,11 +964,11 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   assert.deepEqual(coverageOn(surfaces.indexOf((last?.kind === "assistant" ? last.surface?.view : undefined) as HeadlessSurface)),
     ["Lets its users orient", "Not find", "Not narrow: the builder says 民警只看全辖区。", "Not inspect: the builder says 不看选中的案件。"]);
 
-  // Its inputs tried once it is made, by the Host alone: a group of the breakdown's own matching nothing within it is the
+  // Its inputs tried once it is made, by the Host alone: a value it offers of the query's own field matching nothing is the
   // author's, on its row, and no model is told it.
   const GROUPS = [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }];
   const FEATURES = [{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }];
-  port.rows = [GROUPS, FEATURES, GROUPS, FEATURES, []];
+  port.rows = [FEATURES, FEATURES, GROUPS, []];
   port.counts["1=1"] = FEATURES.length;
   await runner.ask("再加一个能选类型的");
   assert.equal(model.calls, calls + 6, "the trial asks no model");
@@ -979,32 +976,32 @@ test("the build card is the Host's: a row per surface, Making… until its makin
   const triedCard = surfaces.indexOf((tried?.kind === "assistant" ? tried.surface?.view : undefined) as HeadlessSurface);
   const rowLines = surfaces[triedCard]!.nodes().filter((each) => each.type === "ChoiceRow").map((each) => String(each["description"]));
   assert.deepEqual(rowLines.map((lines) => lines.split("\n").filter((line) => line.startsWith("Tried"))), [[
-    "Tried choosing \"ROBBERY\": 所选类型的案件 matched nothing", "Tried choosing \"THEFT\": 所选类型的案件 matched nothing",
+    "Tried picking \"ROBBERY\": 所选类型的案件 matched nothing", "Tried picking \"THEFT\": 所选类型的案件 matched nothing",
   ]]);
   assert.doesNotMatch(tried?.kind === "assistant" ? tried.surface?.dialogueText ?? "" : "", /Tried/, "the turns read the row without it");
-  assert.ok(!model.seen.some((seen) => seen.includes("Tried choosing")), "no model is told what the trial found");
+  assert.ok(!model.seen.some((seen) => seen.includes("Tried picking")), "no model is told what the trial found");
 
   // What the Host reads, each signal one kind's: a crime app's three surfaces, as a live build made them, offer narrowing
-  // (a choice) and orienting (rows zooming to what a group counted), not finding nor inspecting.
+  // (a value picked) and orienting (rows zooming to what a group counted), not finding nor inspecting.
   const saved = (key: string, ui: string, data: readonly Record<string, unknown>[] = [{}], watch?: SavedSurface["watch"]): SavedSurface => ({
     key, title: key, purpose: "", mode: "live", ui, data: data.map((query, i) => ({ id: `d${i + 1}`, query })), ...(watch ? { watch } : {}),
   });
   const crime = coverageOf([
     saved("types", "item = ListItem(title=$Primary_Ty, value=$count)\nroot = List(_template($/results/d1/rows, item))", [{}], ["layerFilter"]),
     saved("arrests", 'root = Table($/results/d1/rows, [{key: "Primary_Ty", label: "Type"}], action=Event("zoomTo", {ref: $ref}))', [{}], ["layerFilter"]),
-    saved("profile", 'chooser = Choice("Area", $/results/d1/rows, "community", none="All")\nrun = Run("Show")\nlocate = IconButton("locate", "Zoom", Event("zoomTo", {ref: $ref}))'
-      + "\nitem = ListItem(title=$Primary_Ty, trailing=locate)\nroot = Column([chooser, run, List(_template($/results/d2/rows, item))])", [{}, { spatial: { ref: "d1/chosen", relation: "inside" } }]),
+    saved("profile", 'chooser = AttributeInput(name="area", label="Area", none="All")\nrun = Run("Show")\nlocate = IconButton("locate", "Zoom", Event("zoomTo", {ref: $ref}))'
+      + "\nitem = ListItem(title=$Primary_Ty, trailing=locate)\nroot = Column([chooser, run, List(_template($/results/d2/rows, item))])", [{}, { inputs: { area: { spatial: { layer: "areas", field: "community", relation: "inside" } } } }]),
   ]);
   assert.deepEqual(crime, {
-    find: [], narrow: [{ title: "profile", by: ["a choice"] }], inspect: [],
+    find: [], narrow: [{ title: "profile", by: ["a value picked"] }], inspect: [],
     orient: [{ title: "arrests", by: ["rows that zoom to what they counted"] }, { title: "profile", by: ["rows that zoom to what they counted"] }],
   });
   assert.deepEqual(missingKinds(crime), ["find", "inspect"]);
   const others = coverageOf([
-    saved("search", 'name = TextBox("Name", "Any")\nrun = Run("Find")\nitem = ListItem(title=$Primary_Ty, trailing=IconButton("locate", "Zoom", Event("zoomTo", {layer: "crimes", objectId: $objectId})))'
-      + "\nroot = Column([name, run, List(_template($/results/d1/rows, item))])", [{ typed: { field: "Primary_Ty" } }]),
+    saved("search", 'name = AttributeInput(name="name", label="Name", none="Any")\nrun = Run("Find")\nitem = ListItem(title=$Primary_Ty, trailing=IconButton("locate", "Zoom", Event("zoomTo", {layer: "crimes", objectId: $objectId})))'
+      + "\nroot = Column([name, run, List(_template($/results/d1/rows, item))])", [{ inputs: { name: { field: "Primary_Ty", operator: "contains" } } }]),
     saved("picked", "item = ListItem(leading=Check(), title=$Primary_Ty)\nroot = List(_template($/results/d1/rows, item))", [{ selection: true }], ["selection"]),
-    saved("near", 'draw = Draw("Area")\nrun = Run("Count")\nroot = Column([draw, run, Text($/results/d1/rows/0/count)])', [{ spatial: { drawn: true } }]),
+    saved("near", 'draw = Draw(name="area", label="Area", none="None")\nrun = Run("Count")\nroot = Column([draw, run, Text($/results/d1/rows/0/count)])', [{ inputs: { area: { spatial: { drawn: true } } } }]),
     saved("legend", "item = ListItem(leading=Check(), title=$title)\nroot = List(_template($/layers/rows, item))", []),
     saved("in view", "root = Text($/results/d1/total)", [{ spatial: { view: true } }], ["view"]),
   ]);

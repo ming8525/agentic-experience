@@ -79,22 +79,27 @@ Checked by `tests/map-turns.test.ts` unless named.
 - No HTML, JSX, CSS or JS from a model: every surface is Express, checked by `createSendUi`
   (`a2ui/src/express.ts`) before rendering (also `tests/app-agent.test.ts`).
 - The Host owns the data model, which holds only the session's results, the map's layers (`/layers`, a row each with
-  its legend, asked by no query) and a panel's inputs (`/inputs/<id>`, written only by its user's pick, `/inputs/drawn`,
-  the Host's words for what its user drew, `/inputs/distance`, how far from it its user asks, and `/inputs/typed`, what its user typed, with `/inputs/suggested`, the Host's values for it); a surface that writes it, binds a result the conversation lacks or reads what the
+  its legend, asked by no query) and a panel's inputs, each under its name (`/inputs/<name>/value`, written only by its user's
+  hand, `/inputs/<name>/drawn`, the Host's words for what its user drew, `/inputs/<name>/distance`, how far from it its user asks,
+  and the Host's `/inputs/<name>/options` and `/inputs/<name>/suggested`, the values to pick or suggested for a text); a surface that writes it, binds a result the conversation lacks or reads what the
   layers or a legend lack is refused (also `tests/app-agent.test.ts`).
-- A surface's input is its queries': a query names the group a user chooses of a breakdown (`<id>/chosen`, as a base on its
-  layer, inside the layer's filter, or as a spatial ref), a Choice offers that breakdown's rows, and its panel's Run asks those
-  queries again within the group chosen, with no model, its note saying what was chosen; until then, and as a saved surface
-  opens, they are asked without it. A query may name the shape a user draws on the map as its place (`spatial: { drawn: true }`,
-  `queryFeatures` alone) the same way, with a Draw: the Host keeps the shape per panel and draws it on the map, and `/inputs/drawn`
-  holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. Where those queries name a distance,
-  one distance in one unit, the Draw starts at it and its user may set another, in that unit; it is asked with theirs and saved with its own. A query may name a string field to match
-  the text a user types in (`typed`), with a TextBox, Enter in it sending what Run does: the text is only ever a quoted value, matched case
-  aside. As typing pauses the Host offers under it the field's values matching it, inside the query's own where and the filter it
-  ran in, read with no model; one picked sends what Run does. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
+- A surface's input is its queries': a query follows an input by name (`inputs: { <name>: ... }`, `queryFeatures` alone), the
+  surface places one control for each name, and its panel's Run asks the queries following them again with what is set, with
+  no model, its note saying in the Host's words what that is; until then, and as a saved surface opens, they are asked without
+  it. An input is a value of the query's field (`{ field, operator }`: a string field's `is`, `isAnyOf`, `contains` or
+  `startsWith`, a coded field's `is` or `isAnyOf`), with an AttributeInput: picked from the values the Host offers, its field's
+  inside the query's own where and the filter it ran in, each with its count, read with no model; or typed, the Host offering as
+  typing pauses the field's values matching it, there too, one picked or Enter sending what Run does. The Host writes its
+  condition, the value only ever quoted, a text matched case aside. Or a value the user picks of another layer's field, those
+  features its place (`{ spatial: { layer, field } }`), with an AttributeInput; or the shape a user draws on the map
+  (`{ spatial: { drawn: true } }`), with a Draw: the Host keeps the shape per panel and input and draws it on the map, and
+  `/inputs/<name>/drawn` holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A query
+  has one place: such an input or its `spatial`. Where queries following a shape name a distance, one distance in one unit,
+  the Draw starts at it and its user may set another, in that unit; it is asked with theirs and saved with its own. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
   the panel saying so until then, except in Design, where no button answers. Run is drawn as its label, or as an icon the model
-  names from the Host's set (`RUN_ICONS`), refused otherwise, the label then its tooltip. A Choice, Draw, TextBox, Run or such a query without the others is refused, and so is any in the chat; the model writes none of
-  what is chosen, drawn or typed, nor what Run sends
+  names from the Host's set (`RUN_ICONS`), refused otherwise, the label then its tooltip. A control for a name no query it
+  shows follows, a name followed with no control or the wrong one, or two ways, any control without Run, or any in the chat,
+  is refused; the model writes none of what is set or drawn, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - Where a result's rows would be while it has none, the Host says why, never a model: each List, Table or chart drawing one
   result's rows, and each part showing a row of one by its place, draws instead "Select features of “<layer>”." while it was asked on a selection holding nothing, else "No
@@ -103,7 +108,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   `a2ui/src/row-state.ts`; also `e2e/tests/conversation.spec.ts`).
 - A value is drawn as the map shows its field, never as a model words it: a code by what it means, a number in its pop-up's
   format, at most its places, else grouped from five digits, a count grouped; put in by the Host once a surface is accepted
-  (`fieldText`, `fieldRows`, a Table's, Choice's or Filter's `formats`), none told to a model and each refused from one, the
+  (`fieldText`, `fieldRows`, a Table's or Filter's `formats`), none told to a model and each refused from one, the
   rows keeping the value itself (`app-agent/src/field-formats.ts`; also `e2e/tests/conversation.spec.ts`).
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
@@ -135,7 +140,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`). A choice on the Host's question which reading
   is the Host's event (`READING_ACTION`), never `ask`: the Host's words for it are the user's next message, a reply to what
   the asking turn replied to, or to nothing, so no scope narrows it (`tests/map-turns.test.ts`).
-- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>`, `/inputs/<id>` and
+- One owner each: actions and icons `MAP_ACTIONS`, `ask` `ASK_ACTION`, Run `RUN_ACTION`, Draw `DRAW_ACTION`, a reading chosen `READING_ACTION`, `/results/<id>`, `/inputs/<name>` and
   handles `map/src/results.ts` (actions checked by the compiler; `results.ts` no check yet).
 - A value set per row is an Arcade expression (`arcade`), never code: it stands only as a tone inside a template over a
   result's rows, or as a Table column's tone over them, and `send_ui` runs it on those rows, refusing one that gives anything but a tone name (`TONES`; a colour
@@ -270,8 +275,8 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   question answered is asked no more in the conversation, nor one an answer referenced from Live rests on, with its user's
   reply (`SurfaceStart.readings`). A turn that holds one gives no round on what the app lets its users do.
 - Once the surface agent's call ends, the Host tries the saved surface's inputs once (`trySurface`), on a still session of
-  its own with samples it picks from the map (a group its Choice offers, a value for its TextBox, a rectangle for its
-  Draw, a feature for a query on the selection), never in the brief, the draft or what is saved; a still session's
+  its own with samples it picks from the map (a value its AttributeInput offers, or the most common one typed, a rectangle
+  for its Draw, a feature for a query on the selection), never in the brief, the draft or what is saved; a still session's
   starting selection never reaches `port.select` (`tests/map-session.test.ts`). It refuses nothing and adds no round,
   and no model is told what it found: what failed, or matched nothing where its sample should, is a line on the surface's
   row of the card alone, never in what the turns read of it; the rest is development's record.

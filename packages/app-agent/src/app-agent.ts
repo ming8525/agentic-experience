@@ -371,9 +371,9 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         }
         // What the user chooses is asked with in a panel, which keeps it: an answer in the chat never changes.
         if (drawsInputs(messages)) {
-          throw new Error(turn.workspace === undefined ? "Choice, Draw, TextBox and Run ask the surface again with what the user chooses, draws or types, which only a workspace"
-            + " panel does, and this page has none: leave them out, and ask without a choice, a shape or a text"
-            : "Choice, Draw, TextBox and Run ask the surface again with what the user chooses, draws or types, which only a workspace panel"
+          throw new Error(turn.workspace === undefined ? "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a workspace"
+            + " panel does, and this page has none: leave them out, and ask without inputs"
+            : "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a workspace panel"
               + " does: give place {key, title}"
               + " to set the surface out as a panel");
         }

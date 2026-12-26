@@ -183,8 +183,37 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      text, a picture's place where it is not a row's. Expandable waits for a task. Then, from EXB's ai-surface, a
      Table its user sorts by a heading and a column's `tone`, written, bound or per row by Arcade, and an Arcade column's
      row typed by the fields its columns hold (12-26).
-   Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
-   actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
+   Then (12-26, #200) a service failing for a moment asked once more, `top` as the service's one query where it answers
+   it, a row bound by its place said while it waits, and a layer row's zoom.
+   Not taken: what EXB's other widgets do there (the Filter control removed; output data sources, data actions, the map
+   view as a source), attribute operators on EXB's SQL runtime. `groupByArea`'s removal waits on whether the layers the
+   evals grouped by area have a field for it.
+
+7. Inputs are names a query follows (agreed 12-26, from EXB's ai-surface Gap 1, reshaped for this product). Today each
+   input has its own form (a Choice over a breakdown with `base`/`spatial.ref "<id>/chosen"`, `spatial.drawn` with a Draw,
+   `typed` with a TextBox), each with a Run. Instead a query names the inputs it follows, `inputs: {<name>: …}`, and the
+   surface places one control per name; queries naming one are narrowed together, and asked without it while nothing is
+   set. Compatibility is no cost (`AGENTS.md`'s stored format changes with it).
+   - Forms: `{field, operator}`, a value of the queried layer's field; `{spatial: {drawn: true, distance?, units?}}`, a
+     shape the user draws; `{spatial: {layer, field, relation?, distance?, units?}}`, a value the user picks of another
+     layer's field, those features the place (what a Choice's `spatial.ref` did: a state picked, its cities listed).
+   - Controls: `AttributeInput(name, label?, initial?)`, its editor the field's type and operator's, never the model's: a
+     string's `is` a pick of the values held in the query's scope (its where, filter and place), each with its count, read
+     by the Host with one grouped query (what a Choice gave); `isAnyOf` several of them; `contains` and `startsWith` a box
+     with the Host's suggestions in scope, as the TextBox had; a coded field `is` and `isAnyOf` alone, by name. `Draw(name,
+     tools?, label?)`. The Host writes the SQL from field, operator and value, the value only ever quoted.
+   - Run is optional: without one an input asks at once (a pick as picked, a box on Enter, leaving it or a suggestion, a
+     Draw as drawn); with one, all at its press, which also asks again what ran in the view or on the selection. A watch
+     asks again with the inputs last asked. `initial` starts it, a saved surface opening with it; one picked must be held in
+     scope, refused otherwise naming those held.
+   - Removed: Choice, TextBox, `chosen`, `typed`, a root `spatial.drawn`, the `/inputs/<id>` and `/inputs/drawn|distance|
+     typed|suggested` paths (now `/inputs/<name>/…`). Kept: the Filter control; an input narrows only its surface; the
+     panel's note says in the Host's words what is set; `trySurface` tries each input, sampled by its form.
+   - Lost: a pick of groups by a date period, two fields or a calculated group; a breakdown row that narrows another
+     panel goes through the selection or `ask` (EXB's `setInput` row action waits for a case).
+   - Slices: (1) named inputs for the three forms, string and coded operators, Choice and TextBox removed, Run still
+     required; (2) Run optional and `initial`; (3) number and date operators with their editors (number `is`, `atLeast`,
+     `atMost`, `between`; date `before`, `after`, `between`, `inTheLast`). One basic live case after each.
 
 Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
 keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or
