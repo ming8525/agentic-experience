@@ -2,8 +2,8 @@
  * Dev only: the open map's state, and a REST query on its layers, for an evaluation to grade against
  * (`e2e/tests/live-tasks.spec.ts`).
  *
- * `window.mapState()` is what the page does not show whole: each layer's filter this conversation set and whether it is
- * shown, the selection, the open panels and what each shows, and the session's results with their rows. No credential
+ * `window.mapState()` is what the page does not show whole: each layer's filter this conversation set, whether it is
+ * shown and what its pop-up shows, the selection, the open panels and what each shows, and the session's results with their rows. No credential
  * and no address: layers by id and title. Null while no map runs.
  *
  * `window.restQuery(layer, parameters)` asks one of the open map's layers, by id or title, through the SDK's requests
@@ -19,7 +19,10 @@ function read({ opened, session, workspace }: StageSeen) {
     map: opened.title,
     layers: port.layers.map((layer) => {
       const filter = port.filterOf(layer.id);
-      return { id: layer.id, title: layer.title, shown: port.isVisible(layer.id), filter: filter?.where ?? null, filterHasPlace: filter?.spatial !== undefined };
+      return {
+        id: layer.id, title: layer.title, shown: port.isVisible(layer.id), filter: filter?.where ?? null, filterHasPlace: filter?.spatial !== undefined,
+        popup: layer.popup ?? null,
+      };
     }),
     selection: session.selection().map(({ layerId, objectIds }) => ({ layerId, objectIds: [...objectIds] })),
     panels: workspace.getState().panels.map(({ key, title, shows, saved, note }) => ({ key, title, shows: [...shows], ...(saved ? { saved } : {}), ...(note ? { note } : {}) })),

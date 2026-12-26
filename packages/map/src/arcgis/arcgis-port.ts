@@ -46,7 +46,7 @@ import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
 import type {
-  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, NumberFormat, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
+  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, NumberFormat, PlaceCandidate, PlacePoint, PopupInfo, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
 import { compileArcade } from "./arcade.js";
@@ -180,6 +180,37 @@ function numberFormat(format: PopupField["format"]): NumberFormat | undefined {
   return places === undefined && grouping === undefined ? undefined : { ...(places !== undefined ? { places } : {}), ...(grouping !== undefined ? { grouping } : {}) };
 }
 
+/** At most this many fields a layer's pop-up is said to show. */
+const POPUP_FIELDS = 24;
+
+/** The `{field}`s of a pop-up's text, by name; null where one is an expression's or not a field. */
+function namedFields(text: string, fields: ReadonlySet<string>): string[] | null {
+  const named = [...text.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]!.trim());
+  return named.every((name) => fields.has(name)) ? named : null;
+}
+
+/**
+ * What a layer's pop-up shows of a feature: its title and fields, read from its template as the map's author set it.
+ * Its fields are those its fields elements list, shown, and those its text names, in order; none where it is made by a
+ * function or none was set, as the SDK's default lists every field.
+ */
+function popupOf(layer: FeatureLayer): PopupInfo | undefined {
+  const template = layer.popupTemplate;
+  if (!template || layer.popupEnabled === false) return undefined;
+  // The object id identifies a feature to the service; no answer shows it as a detail.
+  const fields = new Set((layer.fields ?? []).flatMap((field) => (field.type === "oid" ? [] : [field.name])));
+  type Element = { readonly type?: string; readonly text?: string | null; readonly fieldInfos?: readonly { readonly fieldName?: string | null; readonly visible?: boolean | null }[] | null };
+  const content = template.content as unknown;
+  const elements: readonly Element[] = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content as Element[] : [];
+  const shown = (infos: Element["fieldInfos"]) => (infos ?? []).flatMap((info) => (info.fieldName && info.visible !== false && fields.has(info.fieldName) ? [info.fieldName] : []));
+  const listed = elements.flatMap((element) => element.type === "fields"
+    ? shown(element.fieldInfos?.length ? element.fieldInfos : template.fieldInfos)
+    : element.type === "text" && element.text ? namedFields(element.text, fields) ?? [] : []);
+  const title = typeof template.title === "string" && template.title.trim() && namedFields(template.title, fields) ? template.title.trim() : undefined;
+  const ordered = [...new Set(listed)].slice(0, POPUP_FIELDS);
+  return ordered.length > 0 || title ? { ...(title ? { title } : {}), fields: ordered } : undefined;
+}
+
 /** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
 function advertises(layer: FeatureLayer, name: string): boolean {
   const capabilities = (layer.sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
@@ -190,6 +221,7 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
   // What the map's author named each field in its pop-up, and how it shows a number; whether the pop-up shows it does not
   // decide what the model may use.
   const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
+  const shows = popupOf(layer);
   return {
     id: layer.id,
     title: layer.title ?? layer.id,
@@ -199,6 +231,7 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
     ...(scope ? { scope } : {}),
     ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),
+    ...(shows ? { popup: shows } : {}),
   };
 }
 

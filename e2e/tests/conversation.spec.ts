@@ -318,7 +318,8 @@ test("a definition expression the web map gives a layer is the layer: every quer
       {
         call: "send_ui",
         args: {
-          ui: "row = Row([Badge($Arrest), Text($Year)])\nroot = Column([List(_template($/results/r1/rows, row)), Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"Arrest\"}])])",
+          ui: "row = Row([Badge($Arrest), Text($Year)])\nroot = Column([List(_template($/results/r1/rows, row)), Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"Arrest\"}]),"
+            + " Details([Field(\"Arrest\", $/results/r1/rows/0/Arrest), Field(\"Year\", $/results/r1/rows/0/Year)])])",
           say: "Found them.",
         },
       },
@@ -332,17 +333,24 @@ test("a definition expression the web map gives a layer is the layer: every quer
   const told = JSON.stringify(stubs.modelRequests[0]!.body.input);
   expect(told).toContain("The map keeps only features where Year = 2015");
   expect(told).toMatch(/no filter; the 6 features the map keeps are drawn/);
-  // A label is read whether or not the pop-up shows the field.
+  // A label is read whether or not the pop-up shows the field; what the pop-up shows of a feature is said too.
   expect(told).toContain('Primary_Ty \\"Offense type\\": string');
+  expect(told).toContain('Its pop-up titles a feature \\"{Case_Numbe}\\", each {field} its value, and shows these fields, in order: ');
   expect(told).toContain('Arrest: string — \\"Whether an arrest was made.\\"');
   sent(stubs, (params) => params.get("where") === "(Year = 2015) AND (Primary_Ty = 'ROBBERY')" && !params.has("returnCountOnly"));
   // The rows keep the code and the year; what is drawn is the code's meaning and the year as the pop-up formats it, grouped.
   const answer = page.getByRole("group", { name: "Q&A: Robberies?" });
   const drawn = ["Not arrested", "Not arrested", "Not arrested", "Not arrested", "Arrested", "Not arrested"];
   await expect(answer.locator(".a2ui-badge")).toHaveText(drawn);
-  // The pop-up's places are the most decimals shown, none trailing.
-  await expect(answer.getByText("2,015", { exact: true })).toHaveCount(6);
+  // The pop-up's places are the most decimals shown, none trailing: each row's, and the first's in Details.
+  await expect(answer.getByText("2,015", { exact: true })).toHaveCount(7);
   await expect(answer.locator("td")).toHaveText(drawn);
+  // Details lines each label up beside its value, drawn as the map shows its field.
+  const details = answer.locator(".a2ui-details");
+  await expect(details.locator(".a2ui-field-value")).toHaveText(["Not arrested", "2,015"]);
+  const [label, value] = [(await details.locator(".a2ui-field-label").first().boundingBox())!, (await details.locator(".a2ui-field-value").first().boundingBox())!];
+  expect(value.x, "the value beside its label").toBeGreaterThanOrEqual(label.x + label.width);
+  expect(Math.abs(value.y - label.y), "on its line").toBeLessThan(2);
 
   await ask(page, "Only arrests, then all again.");
   await expect(page.getByText("Cleared.")).toBeVisible();
@@ -1449,7 +1457,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
     // Two surfaces of one controller with the same icon.
     surface("legend-types", "Types on the map", list, "category"),
     {
-      ...surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases"},'
+      ...surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases", bar: true},'
         + ' {key: "arrests", label: "Cases with an arrest", align: "end"}, {key: "share", label: "Share with an arrest (%)", align: "end", decimals: 1}])', "category"),
       data: [{ id: "d1", query: { layer: LAYER_ID, description: "Top types", statistics: [{ type: "count", as: "count" }, { type: "sum", field: "Year", as: "arrests" }, { type: "avg", field: "Year", as: "share" }], groupBy: ["Primary_Ty"] } }],
     },
@@ -1556,6 +1564,12 @@ test("a pane shares its area among its panels, always showing one, switched by i
   const [inside, last] = [(await scroller.boundingBox())!, (await over.getByRole("columnheader", { name: "Share with an arrest (%)" }).boundingBox())!];
   expect(last.x + last.width, "the last column in sight").toBeLessThanOrEqual(inside.x + inside.width + 1);
   await expect(over.locator("td .a2ui-cell")).toContainText(["20.5"]);
+  // The count's bars, before its numbers under its one heading, each as long as its value against the greatest.
+  const bars = await over.locator(".a2ui-bar-track").evaluateAll((tracks) => tracks.map((track) => {
+    const bar = track.querySelector(".a2ui-bar");
+    return bar ? Math.round(100 * bar.getBoundingClientRect().width / track.getBoundingClientRect().width) : 0;
+  }));
+  expect(bars).toEqual([16, 100]);
   await page.screenshot({ path: testInfo.outputPath("controller-table-1440x900.png") });
   await expect(over.locator(".a2ui-cell").filter({ hasText: "BATTERY" }), "one shown whole needs no tip").not.toHaveAttribute("title");
   // A count is grouped, whatever its digits: 2,010 as 12,345.

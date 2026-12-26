@@ -166,7 +166,11 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      service's SQL is theirs) and never in a surface; an order by one asks every group and the session cuts them; refused
      while the model asked, blank when asked again. Dates are a column's text, codes its code: `DomainName` and typed
      dates wait for a case.
-   - Display components (a Table's bar, a feature's pop-up details first), each only once a task needs it.
+   - Display components (a Table's bar, a feature's pop-up details first), each only once a task needs it. The tasks:
+     core-2's `cities-largest`, ten cities ranked by population, and `cities-about`, "Tell me about Boise.", nothing
+     named of it. Decided 12-26: a Table column's `bar`, beside its numbers; a layer's pop-up told with the schema, its
+     title and the fields it shows, in order, with what they are for, and `Details`, Fields listed label beside value,
+     only Fields. Meter, a Stat's change, Link, Expandable and Picture wait for a task. Done 12-26.
    Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
    actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
 

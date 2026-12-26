@@ -337,7 +337,9 @@ A reply must let the model repair a mistake and never let it believe something f
 - A schema over budget drops its largest layers' field types, then field lists; never a kept field's
   meaning, never a cut. A layer not given whole is refused until that turn's `describeLayer` (by
   name or field-meaning search). A field means its alias, pop-up label and description, whether or
-  not the pop-up shows it.
+  not the pop-up shows it. What the pop-up shows of a feature, as the map's author set it, is said with the layer: its
+  title and fields in order, never the object id, and nothing where the SDK would make it (`popupOf`; `tests/map-session.test.ts`,
+  `e2e/tests/conversation.spec.ts`).
 - Places are named, never drawn by a model; a user may draw one for a panel's Run. Geocoding is one unstored request per name: batch and `forStorage:
   true` cost credits (`map/src/port.ts`; `e2e/tests/conversation.spec.ts`).
 - View and paging rules come from the map, not constants (`tests/map-view-rules.test.ts`).
