@@ -524,6 +524,16 @@ of the pop-up's fields in its order, three to a Row and ragged; with `Details` (
 4 requests, 22 s, 60k tokens in, the 15 as one column of labels beside their values. Numbers drew ungrouped, as the
 pop-up's format says (inferred, as 12-26 above).
 
+A Stat's change and Meter (12-26, `feat/next-slice` on `dbcf615`, uncommitted, US Major Cities, bare map, core-2's
+`cities-rented` and the new `cities-grew`, one repeat each, `EVAL_SHOTS=1`; `tasks-2026-12-26T03-32-48-572Z`): both right in
+a sentence alone, as the surface rules let a single figure be: 39.3% in 2 requests and 11 s, Boise's 17,742 more people and
+about 9.5% in 5 requests and 24 s. Asked to put each in a panel (the wording changed for this run only,
+`tasks-2026-12-26T03-34-59-030Z`): right, 3 requests each; the share as a Meter at 39.3% under a Stat of it and Stats of the
+two sums, ungrouped; the growth as a Stat of the gain, an Arcade column (inferred: no query is recorded), beside Stats of the
+two years, no Stat's change. With a change's amount as an option (`tasks-2026-12-26T03-42-33-080Z`, the panel wording):
+right, 3 requests, 23 s, 46k tokens in; one Stat of the 2007 population with its change, "▲ +17742 (+9.5%) 2000", ungrouped
+as the pop-up's format says, its since written "2000" rather than "since 2000".
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

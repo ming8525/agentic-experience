@@ -121,7 +121,10 @@ text names; never the object id, and nothing where the SDK would make the pop-up
 layer, with what it is for: asked about a feature with nothing named of it, a model shows these. `Details` lists Fields one under
 another, each label beside its value, as a pop-up does, and holds Fields alone (`a2ui/src/display.ts`). A Table's column of a measure
 may draw bars (`bar`), each as long as its value against the column's greatest, a cell of their own before its numbers; none where a
-value is below 0 or the column is coded (`barFull`).
+value is below 0 or the column is coded (`barFull`). A Stat with `before` shows its figure's change from it, an arrow and a
+signed percent, with `amount` by how much first, drawn as its value's field is, in the tone `rising` gives a rise; a Meter a part against its whole as a bar and a percent. Both are worked out by
+the renderer from numbers bound from results, never written: a number typed in is one no query asked, and would stay as typed
+when the rest is asked again. A Stat's own number is its value bound alone, which the Host keeps as `now`, with its field's `format` (`field-formats.ts`).
 
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid

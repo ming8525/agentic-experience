@@ -170,7 +170,12 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      core-2's `cities-largest`, ten cities ranked by population, and `cities-about`, "Tell me about Boise.", nothing
      named of it. Decided 12-26: a Table column's `bar`, beside its numbers; a layer's pop-up told with the schema, its
      title and the fields it shows, in order, with what they are for, and `Details`, Fields listed label beside value,
-     only Fields. Meter, a Stat's change, Link, Expandable and Picture wait for a task. Done 12-26.
+     only Fields. Done 12-26. Then a Stat's change and Meter, on core-2's `cities-rented` and the new `cities-grew`
+     ("How much did Boise's population grow between 2000 and 2007?"). Decided 12-26: both worked out by the renderer
+     from numbers bound, refused written; a Stat's change from its value bound alone (`now`, the Host's), as a signed
+     percent, and with `amount` by how much too, drawn as the value's field (`format`, the Host's); a Meter's text is
+     its share, never the model's. In the chat a single figure stays a sentence (the
+     surface rules), so they show in panels. Link, Expandable and Picture wait for a task.
    Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
    actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
 

@@ -640,6 +640,21 @@ const CITIES: TaskMap = {
       grade: ({ text }, { answer }) => gradeValues(text, answer as Record<string, number | string>),
     },
     {
+      // How much, as a number of people or a share of where it was: either is right.
+      id: "cities-grew", group: "core-2", ask: "How much did Boise's population grow between 2000 and 2007?",
+      stored: { gain: 17742, percent: 9.55 },
+      async expected(rest) {
+        const found = (await rest.query(CITY, { where: "NAME LIKE 'Boise%' AND ST = 'ID'", outFields: "POP2000,POP2007", returnGeometry: false })).features;
+        if (found.length !== 1) throw new Error(`Boise: ${found.length} features match`);
+        const [before, after] = [Number(found[0]!.attributes["POP2000"]), Number(found[0]!.attributes["POP2007"])];
+        return { answer: { gain: after - before, percent: percentOf(after - before, before) } };
+      },
+      grade: ({ text }, { answer }) => {
+        const share = gradeShare(text, answer["percent"] as number);
+        return share.grade === "right" ? share : gradeValues(text, { gain: answer["gain"] as number });
+      },
+    },
+    {
       // A share per group, ranked: one sum over another per state, which a statistics query cannot order by.
       id: "cities-rented-states", group: "core-2", ask: "In which three states are the largest shares of their cities' occupied homes rented?",
       stored: { order: ["District of Columbia", "New York", "Vermont"], states: ["New York", "Vermont", "Maine"], percents: [59.24, 57.79, 49.22, 48.55] },

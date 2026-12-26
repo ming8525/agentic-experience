@@ -1453,7 +1453,8 @@ test("a pane shares its area among its panels, always showing one, switched by i
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
   const surfaces = [
-    surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/d1/description), Text(formatString("${/results/d1/total} types"))])', "stat"),
+    surface("by-type", "Cases by type", list), surface("chart", "Chart of types", chart), surface("count", "Type count", 'root = Column([Text($/results/d1/description), Text(formatString("${/results/d1/total} types")),'
+      + ' Stat($/results/d1/rows/1/count, "The second", before=$/results/d1/rows/0/count, since="over the first", rising="bad", amount=true), Meter("The first of the second", $/results/d1/rows/0/count, $/results/d1/rows/1/count)])', "stat"),
     // Two surfaces of one controller with the same icon.
     surface("legend-types", "Types on the map", list, "category"),
     {
@@ -1502,6 +1503,15 @@ test("a pane shares its area among its panels, always showing one, switched by i
   await rail.getByRole("button", { name: "Type count" }).click();
   await expect(shownPanes).toHaveAccessibleName("Type count");
   await expect(shownPanes.locator('.workspace-panel[data-panel="count"]')).toContainText("2 types");
+  // A Stat's change and a Meter's share are worked out by the Host from the numbers bound, never written by a model.
+  const counted = shownPanes.locator('.workspace-panel[data-panel="count"]');
+  await expect(counted.locator(".a2ui-stat-change")).toHaveText("▲ +10,335 (+514.2%) over the first");
+  await expect(counted.locator(".a2ui-stat-change")).toHaveClass(/a2ui-tone-danger/);
+  const meter = counted.getByRole("meter", { name: "The first of the second" });
+  await expect(meter).toHaveAttribute("aria-valuetext", "16.3%");
+  const filled = await meter.locator(".a2ui-bar-track").evaluate((track) => Math.round(100 * track.querySelector(".a2ui-bar")!.getBoundingClientRect().width / track.getBoundingClientRect().width));
+  expect(filled).toBe(16);
+  await counted.screenshot({ path: testInfo.outputPath("stat-meter.png") });
   await expect(rail.getByRole("button", { name: "Type count" })).toHaveAttribute("aria-current", "true");
   // A click on the one shown collapses the pane to its rail, the map taking its room, and again expands it as it was.
   const mapWidth = async () => (await page.locator(".workspace-map").boundingBox())!.width;
