@@ -402,7 +402,7 @@ test("a macro is expanded to primitives before the checks and the renderer see i
   assert.deepEqual(surfaces[0]!.actions.at(-1)!.context, { layer: "crimes", objectId: 9 });
 });
 
-test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph, and a rule never first", () => {
+test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph, a rule never first, and Details holds only Fields", () => {
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
   assert.ok(every.examples.length > 0);
@@ -417,6 +417,8 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
   // What the Host says of a result's rows, where they are drawn, is never written by a model.
   assert.throws(() => sendUi.parse("root = Count(shown=1, total=2)", "shape"));
   assert.throws(() => sendUi.parse('root = NoRows(child="t", line="Nothing yet.")\nt = Text("x")', "shape"));
+  // Details lines up a label beside each value, so it holds Fields alone.
+  assert.throws(() => sendUi.parse('root = Details([Field("a", "1"), Text("b")])', "shape"), /Details "root" holds "root_children_1", which is not a Field/);
 });
 
 test("under every answer the Host draws what its queries counted, in its own words: what a surface binds, or a text answer's every query; and what it keeps of an earlier question's condition, by a query or a filter, which one binding only a fresh result does not", async () => {

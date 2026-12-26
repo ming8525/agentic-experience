@@ -783,6 +783,12 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-field { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .a2ui-field-label { font-size: 11px; color: var(--a2ui-text-caption-color); }
 .a2ui-field-value { font-size: 13px; color: var(--a2ui-color-on-surface); overflow-wrap: anywhere; }
+/* Details: each Field a row, its label beside its value, the labels one column, as a pop-up lists a feature's fields. */
+.a2ui-details { display: grid; grid-template-columns: minmax(6em, max-content) minmax(0, 1fr); }
+.a2ui-details-row, .a2ui-details-row > * { display: contents; }
+.a2ui-details .a2ui-field { display: contents; }
+.a2ui-details .a2ui-field > span { padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--a2ui-color-border, #ddd) 60%, transparent); }
+.a2ui-details .a2ui-field > .a2ui-field-label { padding-inline-end: 16px; font-size: 12px; }
 .a2ui-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--a2ui-color-secondary, #eef3f6); }
 .a2ui-stat-value { font-size: 22px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
 .a2ui-stat-label { font-size: 11px; color: var(--a2ui-text-caption-color); }
@@ -875,7 +881,13 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* The table fits its width: numbers keep theirs, the other columns share what is left, down to a few letters each,
    their long cells cut. */
 .a2ui-table th[data-number] { width: 7em; }
-.a2ui-table td:not([data-number]) { max-width: 0; min-width: 4em; }
+.a2ui-table td:not([data-number]):not(.a2ui-bar-cell) { max-width: 0; min-width: 4em; }
+/* A column's bars take a share of the width before its numbers, under its one heading. */
+.a2ui-table th[data-number][colspan] { width: auto; }
+.a2ui-table td.a2ui-bar-cell { width: 18%; padding-inline-end: 4px; }
+.a2ui-table td.a2ui-bar-cell + td { width: 1%; padding-inline-start: 4px; }
+.a2ui-bar-track { display: block; min-width: 2.5em; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--a2ui-color-border, #ddd) 50%, transparent); }
+.a2ui-bar { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--a2ui-color-primary); }
 .a2ui-table [data-align="end"] { text-align: end; }
 .a2ui-table[data-clickable] tbody tr { cursor: pointer; }
 .a2ui-table[data-clickable] tbody tr:hover { background: var(--a2ui-color-secondary, #eef3f6); }

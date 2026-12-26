@@ -26,8 +26,9 @@ item = ListItem(title=$group, badge=formatString("\${formatNumber(value:\${share
 root = Column([Heading("<what is counted, by what>"), List(_template($/results/r2/rows, item))])`,
   },
   {
-    when: "Many rows compared on several values: a Table, numbers aligned to the end, a row click locating it, in a Section.",
-    express: `root = Section("<what these are>", rows=$/results/r1/rows, child=Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId})))`,
+    when: "Many rows compared on several values: a Table, numbers aligned to the end, a bar on the measure they are ranked by,"
+      + " a row click locating it, in a Section.",
+    express: `root = Section("<what these are>", rows=$/results/r1/rows, child=Table(rows=$/results/r1/rows, columns=[{key: "name", label: "<name>"}, {key: "category", label: "<category>"}, {key: "amount", label: "<amount>", align: "end", decimals: 1, bar: true}], action=Event("zoomTo", {layer: "<layer>", objectId: $objectId})))`,
   },
   {
     when: "Several results in one answer: a Section each, whose count the Host draws beside its title where it shows fewer"
@@ -42,12 +43,11 @@ root = Column([Section("<what the first are>", rows=$/results/r1/rows, item=feat
   },
   {
     when: "One feature in detail: a heading, its state as a badge if it has one, locate beside it; a line of what it is"
-      + " under it, with a Glyph before a value only where one fits; then its values as Fields, three or so to a Row rather"
-      + " than one per line.",
+      + " under it, with a Glyph before a value only where one fits; then its values as Fields: a few, three or so to a Row;"
+      + " more, in Details, each label beside its value. Where the question names none, those its layer's pop-up shows, in its order.",
     express: `head = Row([Heading($/results/r4/rows/0/name, 2), Badge("<its state, in words>", "info"), IconButton("locate", "Zoom to it", Event("zoomTo", {layer: "<layer>", objectId: $/results/r4/rows/0/objectId}))], align="center")
 about = Row([Glyph("category"), Text($/results/r4/rows/0/kind, "caption")], align="center")
-first = Row([Field("<label>", $/results/r4/rows/0/a), Field("<label>", $/results/r4/rows/0/b), Field("<label>", $/results/r4/rows/0/c)])
-second = Row([Field("<label>", $/results/r4/rows/0/d), Field("<label>", $/results/r4/rows/0/e), Field("<label>", $/results/r4/rows/0/f)])
-root = Column([head, about, Divider(), first, second])`,
+values = Details([Field("<label>", $/results/r4/rows/0/a), Field("<label>", $/results/r4/rows/0/b), Field("<label>", $/results/r4/rows/0/c), Field("<label>", $/results/r4/rows/0/d)])
+root = Column([head, about, Divider(), values])`,
   },
 ];

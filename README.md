@@ -515,6 +515,15 @@ listed the three by a where clause naming them, with no share, in alphabetical o
 state's share in order, 57.8%, 49.2%, 48.5%, asked as every state but DC (that it was an Arcade column, inferred: the
 record keeps no query, and a bound share has no other source).
 
+Display components (12-26, `feat/ai-surface-next` on `20bf9a4`, US Major Cities, bare map, the new core-2 `cities-largest`
+and `cities-about`, one repeat each, `EVAL_SHOTS=1`). Ten cities by population (`tasks-2026-12-26T02-50-01-130Z`): right,
+a panel's Table in order with a bar on the population. "Tell me about Boise." in the same run: unclear, a panel of nine
+values the model chose (median age, households, tenure), though the schema named the pop-up's fields; once the schema said
+what they are for (`tasks-2026-12-26T02-52-14-789Z`): right, all 15
+of the pop-up's fields in its order, three to a Row and ragged; with `Details` (`tasks-2026-12-26T02-55-48-052Z`): right,
+4 requests, 22 s, 60k tokens in, the 15 as one column of labels beside their values. Numbers drew ungrouped, as the
+pop-up's format says (inferred, as 12-26 above).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

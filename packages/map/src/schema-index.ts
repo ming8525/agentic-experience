@@ -54,7 +54,17 @@ function layerHeader(layer: LayerInfo): string[] {
     // Said so a count is read rightly; every query is already within it.
     ...(layer.scope ? [`    The map keeps only features where ${layer.scope}; every query, count and filter is within them. This is the layer as`
       + " the map defines it, not a filter: mention it only when it explains an answer."] : []),
+    ...(layer.popup ? [popupLine(layer.popup)] : []),
   ];
+}
+
+/** What a map's user sees of a feature, as the map's author chose: the details to show of one where a question names none. */
+function popupLine(popup: NonNullable<LayerInfo["popup"]>): string {
+  const title = popup.title ? `titles a feature ${JSON.stringify(popup.title)}, each {field} its value, and ` : "";
+  const fields = popup.fields.length > 0
+    ? `shows these fields, in order: ${popup.fields.join(", ")}. Asked about a feature with nothing named of it, show these, as the map's user sees it`
+    : "shows no fields";
+  return `    Its pop-up ${title}${fields}.`;
 }
 
 const described = (layer: LayerInfo) => layer.fields.filter((field) => field.type !== "oid");

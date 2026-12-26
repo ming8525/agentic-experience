@@ -56,6 +56,16 @@ export interface LayerInfo {
   readonly scope?: string;
   /** The title of the group layer holding it in the web map, when one does. */
   readonly group?: string;
+  /** What the web map's pop-up shows of a feature, when it has one the map's author set. */
+  readonly popup?: PopupInfo;
+}
+
+/** A layer's pop-up, as far as it is fields: what a map's user sees of a feature, as its author chose. */
+export interface PopupInfo {
+  /** Its title as written, each `{field}` a field's value; none where it has none, or it is made otherwise. */
+  readonly title?: string;
+  /** The fields it shows, in order, by name. */
+  readonly fields: readonly string[];
 }
 
 /** One entry of a layer's legend: what the map's author called a class of its symbols, and the symbol as an image. */

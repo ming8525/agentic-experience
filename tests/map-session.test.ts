@@ -836,7 +836,7 @@ const CODED: LayerInfo = {
 };
 const codeOf = (alias: string) => CODED.fields.find((field) => field.alias === alias)!.name;
 
-test("the schema omits the object id field and shows what a field means; past its budget the largest layer gives up its types, then its fields, keeping what they mean", async () => {
+test("the schema omits the object id field and shows what a field means and what the map's pop-up shows; past its budget the largest layer gives up its types, then its fields, keeping what they mean", async () => {
   const { createSchemaIndex, describeLayer } = await import("@agentic-workspace/map/schema-index.js");
   const inline = createSchemaIndex([CRIMES]);
   assert.deepEqual(inline.describeFirst, []);
@@ -848,6 +848,10 @@ test("the schema omits the object id field and shows what a field means; past it
   // The map's pop-up label and the service's description are what a coded name means; both are quoted, as data.
   const coded = { ...CRIMES, fields: [...CRIMES.fields, { name: "X_07E", alias: "Households", label: "Households (all)", description: "Occupied housing units.", type: "double" as const }] };
   assert.match(await createSchemaIndex([coded]).describe("anything"), / {4}X_07E "Households" \/ "Households \(all\)": double — "Occupied housing units\."\n?/);
+  // What the map's user sees of a feature, as its author chose: the details to show where a question names none.
+  const popped = { ...CRIMES, popup: { title: "{Primary_Ty} at {Location_D}", fields: ["Primary_Ty", "Year"] } };
+  assert.match(await createSchemaIndex([popped]).describe("anything"),
+    / {4}Its pop-up titles a feature "\{Primary_Ty\} at \{Location_D\}", each \{field\} its value, and shows these fields, in order: Primary_Ty, Year\. Asked about a feature with nothing named of it, show these/);
 
   const whole = describeLayer(CODED).length;
   // Under the whole, the large layer is given by its fields' names and meanings; the small one stays whole.

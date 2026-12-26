@@ -38,7 +38,8 @@
  *
  * `EVAL_REPEATS` (2), `EVAL_MAPS` (crime, schools, cities) and `EVAL_ROUTES` (chat, app) narrow it, and so does
  * `EVAL_TASKS`: task ids, `traps`, `core-2` or a map's id, each on every route or one (`cities@chat`); a map's app is built only
- * where a task is asked in it. Records go to `e2e/eval-results/`, which git ignores.
+ * where a task is asked in it. Records go to `e2e/eval-results/`, which git ignores, with a screenshot of each answer not
+ * right, or of every answer with `EVAL_SHOTS=1`, for what a grade does not read: how it is drawn.
  */
 
 import { execSync } from "node:child_process";
@@ -58,7 +59,10 @@ type Json = Record<string, unknown>;
 type Feature = { readonly attributes: Json; readonly geometry?: Json };
 
 interface MapState {
-  readonly layers: readonly { readonly id: string; readonly title: string; readonly shown: boolean; readonly filter: string | null; readonly filterHasPlace: boolean }[];
+  readonly layers: readonly {
+    readonly id: string; readonly title: string; readonly shown: boolean; readonly filter: string | null; readonly filterHasPlace: boolean;
+    readonly popup: { readonly title?: string; readonly fields: readonly string[] } | null;
+  }[];
   readonly panels: readonly { readonly key: string; readonly title: string; readonly shows: readonly string[] }[];
   readonly results: readonly { readonly id: string; readonly description: string; readonly total: number; readonly rows: readonly Json[] }[];
 }
@@ -70,6 +74,8 @@ interface Rest {
   count(layer: RegExp, where: string, polygon?: Json): Promise<number>;
   /** Every feature, a page at a time. */
   all(layer: RegExp, parameters: Parameters): Promise<Feature[]>;
+  /** The fields the layer's pop-up shows, in order, as the open map reads them. */
+  popupFields(layer: RegExp): Promise<readonly string[]>;
 }
 
 /**
@@ -604,6 +610,36 @@ const CITIES: TaskMap = {
       grade: ({ text }, { answer }) => gradeShare(text, answer["percent"] as number, { "all units": answer["allUnits"] as number, averaged: answer["averaged"] as number }),
     },
     {
+      // A ranking compared by size, ten rows of one measure: seen in its screenshot, drawn with bars (`EVAL_SHOTS=1`).
+      id: "cities-largest", group: "core-2", ask: "Which ten cities had the most people in 2007?",
+      stored: { order: ["New York", "Los Angeles", "Chicago", "Houston", "Phoenix", "Philadelphia", "San Diego", "San Antonio", "Dallas", "San Jose"] },
+      async expected(rest) {
+        const top = (await rest.query(CITY, { where: "POP2007 IS NOT NULL", outFields: "NAME,POP2007", orderByFields: "POP2007 DESC", resultRecordCount: 25, returnGeometry: false })).features
+          .map(({ attributes }) => String(attributes["NAME"]));
+        return { answer: { order: top.slice(0, 10) }, candidates: top.map((name) => named(name, name.replace(/\s+city$/i, ""), name.split("-")[0]!)) };
+      },
+      grade: ({ text }, { answer, candidates }) => gradeOrder(text, answer["order"] as string[], candidates ?? []),
+    },
+    {
+      // One feature with nothing named of it: what the map's pop-up shows of it, as its author chose.
+      id: "cities-about", group: "core-2", ask: "Tell me about Boise.",
+      stored: {
+        NAME: "Boise City", AreaClass: "City", ST: "ID", POP2000: 185787, POP2007: 203529, WHITE: 171204, BLACK: 1437, AMERI_ES: 1300, ASIAN: 3870,
+        HAWN_PI: 302, OTHER: 3241, MULT_RACE: 4433, HISPANIC: 8410, MALES: 92014, FEMALES: 93773,
+      },
+      async expected(rest) {
+        const fields = await rest.popupFields(CITY);
+        const found = (await rest.query(CITY, { where: "NAME LIKE 'Boise%' AND ST = 'ID'", outFields: fields.join(","), returnGeometry: false })).features;
+        if (found.length !== 1) throw new Error(`Boise: ${found.length} features match`);
+        const { attributes } = found[0]!;
+        return { answer: Object.fromEntries(fields.flatMap((field) => {
+          const value = attributes[field];
+          return typeof value === "number" || (typeof value === "string" && value.trim()) ? [[field, value]] : [];
+        })) };
+      },
+      grade: ({ text }, { answer }) => gradeValues(text, answer as Record<string, number | string>),
+    },
+    {
       // A share per group, ranked: one sum over another per state, which a statistics query cannot order by.
       id: "cities-rented-states", group: "core-2", ask: "In which three states are the largest shares of their cities' occupied homes rented?",
       stored: { order: ["District of Columbia", "New York", "Vermont"], states: ["New York", "Vermont", "Maine"], percents: [59.24, 57.79, 49.22, 48.55] },
@@ -653,10 +689,10 @@ function restOn(page: Page): Rest {
     const state = await mapStateOf(page);
     const found = state?.layers.filter((each) => layer.test(each.title)) ?? [];
     if (found.length !== 1) throw new Error(`${found.length} of the map's layers match ${layer}: ${state?.layers.map(({ title }) => title).join(", ")}`);
-    return found[0]!.id;
+    return found[0]!;
   };
   const query = async (layer: RegExp, parameters: Parameters) => {
-    const id = await layerOf(layer);
+    const { id } = await layerOf(layer);
     const reply = await page.evaluate(([id, parameters]) => (window as unknown as { restQuery(layer: string, parameters: Parameters): Promise<unknown> }).restQuery(id, parameters), [id, parameters] as const) as Json;
     if (reply["error"]) throw new Error(`${layer}: ${JSON.stringify(reply["error"])}`);
     return reply as { features: Feature[] };
@@ -674,6 +710,11 @@ function restOn(page: Page): Rest {
         features.push(...page.features);
         if (!page.exceededTransferLimit || page.features.length === 0) return features;
       }
+    },
+    async popupFields(layer) {
+      const { popup } = await layerOf(layer);
+      if (!popup?.fields.length) throw new Error(`${layer}: the map's pop-up shows no fields`);
+      return popup.fields;
     },
   };
 }
@@ -888,7 +929,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
       // A service that failed during the turn is not the answer's doing: unless right anyway, left out and asked again.
       const failed = answered.grade === "right" ? [] : serviceFailures(outages.since(mark), [...rejected.map(({ reason }) => reason), ...earlier?.errors ?? [], ...seen.errors]);
       const graded = failed.length > 0 ? { grade: "service failed", why: `graded ${answered.grade}: ${answered.why}`, outages: failed } : answered;
-      const shot = graded.grade === "right" ? undefined : `tasks-${map.id}-${route}-${repeat}-${task.id}${retry ? "-retry" : ""}.png`;
+      const shot = graded.grade === "right" && process.env["EVAL_SHOTS"] !== "1" ? undefined : `tasks-${map.id}-${route}-${repeat}-${task.id}${retry ? "-retry" : ""}.png`;
       if (shot) await page.screenshot({ path: join(OUT, shot) });
       entry = {
         ...run, ...graded, ...(truth && !task.stored ? { unstored: true } : {}),

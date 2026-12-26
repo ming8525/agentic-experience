@@ -12,6 +12,9 @@
  * resolved here rather than by the binder, which resolves a property once,
  * against the component.
  *
+ * A column of a measure may draw a bar in each cell (`bar`), as long as its value against the column's greatest, so rows
+ * compare at a glance; none where a value is below 0 or none is above it, or the column is coded.
+ *
  * `selected` is the Host's: the rows to show as selected — in a workspace
  * panel, those whose features the user selected. A model leaves it out.
  *
@@ -35,6 +38,8 @@ export const tableApi = {
       label: z.string().describe("Its heading, in the user's language."),
       align: z.enum(["start", "end"]).describe("end for numbers. Defaults to start.").optional(),
       decimals: z.number().int().min(0).max(4).describe("A number shown with this many decimals. Numbers are grouped either way.").optional(),
+      bar: z.boolean().describe("For a measure (a count, an amount, a share): a bar beside each number, as long as it is against the"
+        + " column's greatest. Not for a code, a year or a rank.").optional(),
     }).strict()).min(1).describe("The columns, in order."),
     action: CommonSchemas.Action.describe("Runs when a row is clicked; paths in its context are relative to that row.").optional(),
     selected: CommonSchemas.DynamicValue.describe("Set by the app; leave it out.").optional(),
@@ -47,6 +52,18 @@ export interface TableColumn {
   readonly label: string;
   readonly align?: "start" | "end";
   readonly decimals?: number;
+  readonly bar?: boolean;
+}
+
+/**
+ * What a column's full bar stands for: its greatest value among `rows`. None where it draws no bars: a value is below 0,
+ * or none is a number above 0.
+ */
+export function barFull(rows: readonly Record<string, unknown>[], key: string): number | undefined {
+  const values = rows.flatMap((row) => (typeof row[key] === "number" && Number.isFinite(row[key]) ? [row[key] as number] : []));
+  if (values.some((value) => value < 0)) return undefined;
+  const greatest = values.reduce((most, value) => Math.max(most, value), 0);
+  return greatest > 0 ? greatest : undefined;
 }
 
 /** The path a component's `property` is bound at, or undefined when it is not bound. */
@@ -139,5 +156,6 @@ export const TABLE: CatalogPart = {
   instructions: "Table shows rows under named columns: Table(rows=$/rows, columns=[{key: \"<column>\", label: \"<heading>\"},"
     + " {key: \"<number column>\", label: \"<heading>\", align: \"end\", decimals: 1}], action=Event(...)). Its rows are bound with $;"
     + " each key is one of their columns. Its action runs when a row is clicked, with paths in its context relative to"
-    + " that row. Use it to compare several values across many rows; a few items read better as a List.",
+    + " that row. A column of a measure may draw bars, bar: true: a ranking compared by size is a Table ordered by its query with"
+    + " a bar on its measure. Use it to compare several values across many rows; a few items read better as a List.",
 };

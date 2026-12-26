@@ -115,6 +115,14 @@ rows have their codes by what they mean (`fieldRows`). Each names a format by a 
 most decimals shown, none trailing. The rows keep the values, which queries, tones and choices compare, and a value the
 model formats itself is its own. Neither function is told to a model, which is refused both, and `formats` is the app's.
 
+What a map's user sees of a feature is the layer's pop-up (`LayerInfo.popup`, read by the port from its template as the map's author set
+it): its title, where each `{…}` is a field, and the fields it shows, in order, those of its fields elements left visible and those its
+text names; never the object id, and nothing where the SDK would make the pop-up, as it lists every field. The schema says it under the
+layer, with what it is for: asked about a feature with nothing named of it, a model shows these. `Details` lists Fields one under
+another, each label beside its value, as a pop-up does, and holds Fields alone (`a2ui/src/display.ts`). A Table's column of a measure
+may draw bars (`bar`), each as long as its value against the column's greatest, a cell of their own before its numbers; none where a
+value is below 0 or the column is coded (`barFull`).
+
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).
