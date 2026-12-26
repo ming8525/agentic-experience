@@ -546,6 +546,15 @@ again, and three were refused for stating 2020. Answers: 17 of 18 right; `crime-
 readings as the right runs before it did, District 6 by count first rather than the share (inferred: the order, not the
 read).
 
+A plan refused for every problem at once, and the surface agent told its word budget before it sends (12-26,
+`feat/fewer-refusal-rounds`, uncommitted on `24b370d`, the same as `84ea3a9`; crime and schools, app route, one repeat,
+`tasks-2026-12-26T15-38-50-313Z`, against `tasks-2026-12-26T14-48-17-565Z` above). A plan's `shows` may now be 240
+characters and its intent 600, as live runs wrote them. No plan was refused; each plan's turn still read in two
+`getFieldValues` calls rather than one (crime 32 s, schools 38 s). The crime build took 8 requests and 61 s, against 18
+and 116 s. Its surface agent sent `send_ui` 4 times for four surfaces, none refused, none flagged wordy. The schools
+build took 13 requests and 101 s, against 12 and 160 s over two turns. It sent 6 times for three surfaces: two were
+refused for stating "2021–22", the school year its intent and guidance give, and one for a watch. Answers: 18 of 18 right.
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

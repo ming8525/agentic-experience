@@ -27,8 +27,10 @@ export const BUILD_PLAN_ACTION = "buildPlan";
 export const BUILD_PLAN_LABEL = "Build this";
 /** The most characters of a new surface's name, in a plan or a call that writes it. */
 export const MAX_SURFACE_NAME = 40;
-export const MAX_PLAN_INTENT = 400;
-export const MAX_PLAN_SHOWS = 160;
+/** The most characters of a plan's intent, the card's summary: two or three sentences. */
+export const MAX_PLAN_INTENT = 600;
+/** The most characters of what a planned surface shows: a sentence or two, as long as the purposes surfaces are given. */
+export const MAX_PLAN_SHOWS = 240;
 /** The most reads a surface names as its basis. */
 export const MAX_SURFACE_BASIS = 2;
 /** The read a surface's basis names, as the map package's tool is called. */
@@ -112,18 +114,34 @@ const standIn = (name: string): SavedSurface => ({ key: name, title: name, purpo
 const readName = (read: ValuesRead) => `${read.field.name} on layer "${read.layer.id}"`;
 const same = (asked: unknown, ...names: string[]) => typeof asked === "string" && names.some((name) => name.toLowerCase() === asked.trim().toLowerCase());
 
-/** The reads a surface's basis names, each one of `reads`, the latest of a field read again. Throws what to fix. */
-function checkBasis(basis: unknown, reads: readonly ValuesRead[], where: string): ValuesRead[] {
-  const known = `The fields read in this conversation: ${[...new Set(reads.map(readName))].join("; ") || "none"}.`;
+/** Why `text` is not a plan's `what`, at most `most` characters, saying how long it is; undefined when it is. */
+function lengthProblem(text: unknown, most: number, what: string, asked: string): string | undefined {
+  if (typeof text !== "string" || !text.trim()) return `${what} must say ${asked}, at most ${most} characters.`;
+  return text.length > most ? `${what} is ${text.length} characters, ${text.length - most} over ${most}: say ${asked} in fewer words.` : undefined;
+}
+
+/** `check`'s value, or undefined with what it threw added to `problems`. */
+function attempt<T>(problems: string[], check: () => T): T | undefined {
+  try {
+    return check();
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
+}
+
+/** The reads a surface's basis names, each one of `reads`, the latest of a field read again; what is wrong goes to `problems`. */
+function checkBasis(basis: unknown, reads: readonly ValuesRead[], where: string, problems: string[]): ValuesRead[] {
   if (!Array.isArray(basis) || basis.length === 0 || basis.length > MAX_SURFACE_BASIS) {
-    throw new Error(`${where}.basis must name the fields read with ${READ_TOOL} that it rests on, 1 to ${MAX_SURFACE_BASIS}, each {layer, field}. ${known}`);
+    problems.push(`${where}.basis must name the fields read with ${READ_TOOL} that it rests on, 1 to ${MAX_SURFACE_BASIS}, each {layer, field}.`);
+    return [];
   }
   const named: ValuesRead[] = [];
   basis.forEach((entry, index) => {
     const { layer, field } = (entry ?? {}) as Record<string, unknown>;
     const read = [...reads].reverse().find((each) => same(layer, each.layer.id, each.layer.title) && same(field, each.field.name));
-    if (!read) throw new Error(`${where}.basis[${index}] ${JSON.stringify(entry)} is not a field this conversation read with ${READ_TOOL}: read it first, or name one read. ${known}`);
-    if (!named.includes(read)) named.push(read);
+    if (!read) problems.push(`${where}.basis[${index}] ${JSON.stringify(entry)} is not a field this conversation read with ${READ_TOOL}: read it first, with any other missing in the same call, or name one read.`);
+    else if (!named.includes(read)) named.push(read);
   });
   return named;
 }
@@ -131,54 +149,79 @@ function checkBasis(basis: unknown, reads: readonly ValuesRead[], where: string)
 /**
  * `proposePlan`'s arguments checked, as `writeApp` would check the app they name: its surfaces laid out in order, each
  * where it asks — naming the map, a corner or one named before it — and held to the layout's rules; each one's basis,
- * against the fields `reads` read. Throws what to fix.
+ * against the fields `reads` read. Throws every problem at once, so one plan more fixes them all.
  */
 export function checkPlan(args: unknown, id: string, mapId: string, reads: readonly ValuesRead[]): Plan {
   const { intent, starters, surfaces, ...rest } = (args ?? {}) as Record<string, unknown>;
+  const problems: string[] = [];
   const extra = Object.keys(rest).filter((name) => name !== "say");
-  if (extra.length > 0) throw new Error(`the plan has ${extra.map((name) => `"${name}"`).join(", ")}: give intent, starters, surfaces and say.`);
-  if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_PLAN_INTENT) throw new Error(`intent must be a short summary, at most ${MAX_PLAN_INTENT} characters.`);
-  const questions = checkStarters(starters ?? []);
-  if (!Array.isArray(surfaces) || surfaces.length === 0) throw new Error("surfaces must list the surfaces the app opens with, at least one.");
-  if (surfaces.length > MAX_OPEN_SURFACES) throw new Error(tooManyOpen(surfaces.length));
+  if (extra.length > 0) problems.push(`the plan has ${extra.map((name) => `"${name}"`).join(", ")}: give intent, starters, surfaces and say.`);
+  const intentProblem = lengthProblem(intent, MAX_PLAN_INTENT, "intent", "what the app is for and for whom");
+  if (intentProblem) problems.push(intentProblem);
+  const questions = attempt(problems, () => checkStarters(starters ?? [])) ?? [];
+  if (!Array.isArray(surfaces) || surfaces.length === 0) {
+    problems.push("surfaces must list the surfaces the app opens with, at least one.");
+    throw planProblems(problems, reads, false);
+  }
+  if (surfaces.length > MAX_OPEN_SURFACES) problems.push(tooManyOpen(surfaces.length));
   const names: string[] = [];
   let laid: { readonly surfaces: readonly SavedSurface[]; readonly layout: LayoutNode | undefined } = { surfaces: [], layout: undefined };
   const panes = new Map<string, string>();
-  const planned = surfaces.map((entry, index): Omit<PlanSurface, "where"> => {
+  let unread = false;
+  const planned = surfaces.map((entry, index): Omit<PlanSurface, "where"> | undefined => {
     const where = `surfaces[${index}]`;
     const { name, shows, at, basis, ...others } = (entry ?? {}) as Record<string, unknown>;
-    if (Object.keys(others).length > 0) throw new Error(`${where} has ${Object.keys(others).map((each) => `"${each}"`).join(", ")}: give name, shows, at and basis.`);
-    if (typeof name !== "string" || !name.trim() || name.trim().length > MAX_SURFACE_NAME) throw new Error(`${where}.name must be a short name, at most ${MAX_SURFACE_NAME} characters.`);
-    const own = name.trim();
-    if (own === "map" || names.includes(own)) throw new Error(`${where}.name "${own}" is ${own === "map" ? "the map's" : "another surface's"}: give each its own.`);
-    if (typeof shows !== "string" || !shows.trim() || shows.length > MAX_PLAN_SHOWS) throw new Error(`${where}.shows must say in a few words what it shows, at most ${MAX_PLAN_SHOWS} characters.`);
+    if (Object.keys(others).length > 0) problems.push(`${where} has ${Object.keys(others).map((each) => `"${each}"`).join(", ")}: give name, shows, at and basis.`);
+    const own = typeof name === "string" && name.trim() && name.trim().length <= MAX_SURFACE_NAME ? name.trim() : undefined;
+    if (own === undefined) problems.push(`${where}.name must be a short name, at most ${MAX_SURFACE_NAME} characters.`);
+    else if (own === "map" || names.includes(own)) problems.push(`${where}.name "${own}" is ${own === "map" ? "the map's" : "another surface's"}: give each its own.`);
+    const showsProblem = lengthProblem(shows, MAX_PLAN_SHOWS, `${where}.shows`, "what it shows");
+    if (showsProblem) problems.push(showsProblem);
     let asked: Record<string, unknown> | undefined;
-    if (at !== undefined && at !== null) {
-      if (typeof at !== "object" || Array.isArray(at)) throw new Error(`${where}.at is not {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
-      asked = { ...(at as Record<string, unknown>) };
-      for (const field of ["of", "tabWith"] as const) {
-        const named = asked[field];
-        if (typeof named !== "string" || named === "map") continue;
-        if (named === own) throw new Error(`${where}.at.${field} "${named}" is this surface: name one before it in the plan.`);
-        if (!names.includes(named)) {
-          throw new Error(`${where}.at.${field} "${named}" is not a surface before it in the plan: name one of ${names.map(quoted).join(", ") || "none (it is the first)"}${field === "of" ? ', or "map"' : ""}.`);
+    if (own !== undefined && at !== undefined && at !== null) {
+      attempt(problems, () => {
+        if (typeof at !== "object" || Array.isArray(at)) throw new Error(`${where}.at is not {side, of, share?, pane?}, {tabWith, pane?}, {edge, collapsed?} or {controller}.`);
+        const placing = { ...(at as Record<string, unknown>) };
+        for (const field of ["of", "tabWith"] as const) {
+          const named = placing[field];
+          if (typeof named !== "string" || named === "map") continue;
+          if (named === own) throw new Error(`${where}.at.${field} "${named}" is this surface: name one before it in the plan.`);
+          if (!names.includes(named)) {
+            throw new Error(`${where}.at.${field} "${named}" is not a surface before it in the plan: name one of ${names.map(quoted).join(", ") || "none (it is the first)"}${field === "of" ? ', or "map"' : ""}.`);
+          }
         }
-      }
-      const checked = checkPanelAt(asked, laid.layout, own, `${where}.at`);
-      const placed = sharedPaneAt(panes, checked, own, laid.layout);
-      laid = { surfaces: [...laid.surfaces, standIn(own)], layout: withPanel(laid.layout, own, placed) };
-    } else {
+        const checked = checkPanelAt(placing, laid.layout, own, `${where}.at`);
+        const placed = sharedPaneAt(panes, checked, own, laid.layout);
+        laid = { surfaces: [...laid.surfaces, standIn(own)], layout: withPanel(laid.layout, own, placed) };
+        asked = placing;
+      });
+    } else if (own !== undefined) {
       const added = surfaceAdded(laid, standIn(own));
       laid = { surfaces: added.surfaces, layout: added.layout };
     }
-    const rests = checkBasis(basis, reads, where);
-    names.push(own);
-    return { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}), basis: rests };
+    const basisProblems: string[] = [];
+    const rests = checkBasis(basis, reads, where, basisProblems);
+    if (basisProblems.length > 0) unread = true;
+    problems.push(...basisProblems);
+    if (own !== undefined && !names.includes(own)) names.push(own);
+    // One with a problem is never returned: the plan is refused whole.
+    return own === undefined || typeof shows !== "string"
+      ? undefined
+      : { name: own, shows: shows.trim(), ...(asked ? { at: asked } : {}), basis: rests };
   });
+  if (problems.length > 0) throw planProblems(problems, reads, unread);
   return {
-    id, mapId, intent: intent.trim(), starters: questions, layout: describeLayout(laid.layout, quoted),
-    surfaces: planned.map((surface) => ({ ...surface, where: placeOf(laid.layout, surface.name, quoted) })),
+    id, mapId, intent: (intent as string).trim(), starters: questions, layout: describeLayout(laid.layout, quoted),
+    surfaces: planned.flatMap((surface) => surface ? [{ ...surface, where: placeOf(laid.layout, surface.name, quoted) }] : []),
   };
+}
+
+/** What a plan refused must fix, all of it, and, where a basis was wrong, the fields this conversation read. */
+function planProblems(problems: readonly string[], reads: readonly ValuesRead[], unread: boolean): Error {
+  const known = unread ? [`The fields read in this conversation: ${[...new Set(reads.map(readName))].join("; ") || "none"}.`] : [];
+  return new Error(problems.length === 1
+    ? [problems[0], ...known].join(" ")
+    : [`the plan has ${problems.length} problems; fix them all in the next plan:`, ...problems.map((problem) => `- ${problem}`), ...known].join("\n"));
 }
 
 /** The plan as the next turns read it: what the author was shown. */

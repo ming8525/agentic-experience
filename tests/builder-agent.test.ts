@@ -15,7 +15,7 @@ import { buildCard, UNDO_CHANGE_ACTION, type DraftParts } from "@agentic-workspa
 import { REWRITE_REQUEST } from "@agentic-workspace/builder/agent/builder-map-change.js";
 import { checkQuestions, questionsCard } from "@agentic-workspace/builder/agent/builder-ask.js";
 import { appCard, appCardUpdate, appSummary, type AppCardState } from "@agentic-workspace/builder/agent/builder-app-card.js";
-import { EDIT_PLAN_ACTION } from "@agentic-workspace/builder/agent/builder-plan.js";
+import { EDIT_PLAN_ACTION, MAX_PLAN_SHOWS } from "@agentic-workspace/builder/agent/builder-plan.js";
 import { createBuilderRunner } from "@agentic-workspace/builder/agent/builder-runner.js";
 import type { ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { watchRefusals, type Refusal } from "@agentic-workspace/core/model/refusals.js";
@@ -257,7 +257,7 @@ test("a new app is written only from the plan the author built: its surfaces the
     { calls: "writeApp", args: { ...PARTS, surfaces: [{ name: "类型", instructions: "各类型案件数" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "?" } },
     { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Primary_Ty" }] } },
-    { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: [{ name: "类型", shows: "x", at: { tabWith: "逮捕" }, basis: TYPES }, { name: "逮捕", shows: "y", basis: TYPES }], say: "?" } },
+    { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: [{ name: "类型", shows: "x", at: { tabWith: "逮捕" }, basis: TYPES }, { name: "逮捕", shows: "y".repeat(MAX_PLAN_SHOWS + 5), basis: TYPES }], say: "?" } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "?" } },
     { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Arrest" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "两个视图放一个面板组，可以吗？" } },
@@ -285,8 +285,9 @@ test("a new app is written only from the plan the author built: its surfaces the
   await runner.ask("做一个辖区案件的 app");
   assert.match(model.seen.join("\n"), /writeApp was not accepted[^]*a new app is written only from a plan the author built: propose one with proposePlan, and write it once they click Build this\./);
   assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*a plan is made from the map's data, and this conversation has not read it yet: call getFieldValues/);
-  assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*surfaces\[0\]\.at\.tabWith "逮捕" is not a surface before it in the plan: name one of none \(it is the first\)\./);
-  assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*surfaces\[1\]\.basis\[0\] \{"layer":"crimes","field":"Arrest"\} is not a field this conversation read with getFieldValues: read it first, or name one read\. The fields read in this conversation: Primary_Ty on layer "crimes"\./);
+  // Every problem of a plan in one refusal, each length with how far over it is.
+  assert.match(model.seen.join("\n"), new RegExp(`proposePlan was not accepted[^]*the plan has 2 problems; fix them all in the next plan:\\n- surfaces\\[0\\]\\.at\\.tabWith "逮捕" is not a surface before it in the plan: name one of none \\(it is the first\\)\\.\\n- surfaces\\[1\\]\\.shows is ${MAX_PLAN_SHOWS + 5} characters, 5 over ${MAX_PLAN_SHOWS}`));
+  assert.match(model.seen.join("\n"), /proposePlan was not accepted[^]*surfaces\[1\]\.basis\[0\] \{"layer":"crimes","field":"Arrest"\} is not a field this conversation read with getFieldValues: read it first, with any other missing in the same call, or name one read\. The fields read in this conversation: Primary_Ty on layer "crimes"\./);
   assert.deepEqual(onePartWrites(state), { title: "", intent: "", guidance: "", catalogs: [], starters: [] });
   const planCard = surfaces.length - 1;
   // A tile per surface: its name, what it shows, where it sits — each place read from the whole layout: the first is in
