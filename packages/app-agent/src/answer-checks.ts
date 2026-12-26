@@ -37,7 +37,7 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
     // What a filter's and a row's checkbox's clicks do, what the checkbox shows, what stands for no rows, and how a value
     // is drawn, and whose a row's picture is, are the app's.
     complete: (messages) => withPictures(withFieldFormats(
-      withNoRows(withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap)), store, catalog.catalog.componentRefMap,
+      withNoRows(withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap), catalog.catalog.componentRefMap), store, catalog.catalog.componentRefMap,
     ), store, catalog.catalog.componentRefMap),
   });
 }

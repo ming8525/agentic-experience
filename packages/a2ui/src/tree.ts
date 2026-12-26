@@ -124,6 +124,21 @@ export interface ItemReads {
   readonly bindings: readonly { readonly componentId: string; readonly name: string }[];
 }
 
+/** The components a component holds by id, not a template it repeats. */
+export function childIds(component: SurfaceComponent, refs: ComponentRefMap): string[] {
+  const own = refs[component.component];
+  if (!own) return [];
+  const ids: string[] = [];
+  for (const property of own.singleRefs) {
+    if (typeof component[property] === "string") ids.push(component[property] as string);
+  }
+  for (const property of own.listRefs) {
+    const value = component[property];
+    if (Array.isArray(value)) ids.push(...value.filter((id): id is string => typeof id === "string"));
+  }
+  return ids;
+}
+
 /**
  * The templates of a surface: the array each iterates, and the components it
  * draws for each item. A nested template's are its own, not its owner's, and
@@ -133,19 +148,6 @@ export interface ItemReads {
  */
 function templates(components: readonly SurfaceComponent[], refs: ComponentRefMap): { path: string; ids: string[] }[] {
   const byId = new Map(components.map((component) => [component.id, component]));
-  const childIds = (component: SurfaceComponent): string[] => {
-    const own = refs[component.component];
-    if (!own) return [];
-    const ids: string[] = [];
-    for (const property of own.singleRefs) {
-      if (typeof component[property] === "string") ids.push(component[property] as string);
-    }
-    for (const property of own.listRefs) {
-      const value = component[property];
-      if (Array.isArray(value)) ids.push(...value.filter((id): id is string => typeof id === "string"));
-    }
-    return ids;
-  };
   const found: { owner: string; path: string; ids: string[] }[] = [];
   for (const owner of components) {
     for (const property of refs[owner.component]?.listRefs ?? []) {
@@ -156,7 +158,7 @@ function templates(components: readonly SurfaceComponent[], refs: ComponentRefMa
         const component = byId.get(id);
         if (!component || ids.includes(id)) return;
         ids.push(id);
-        childIds(component).forEach(walk);
+        childIds(component, refs).forEach(walk);
       };
       walk(template.componentId);
       found.push({ owner: owner.id, path: template.path, ids });

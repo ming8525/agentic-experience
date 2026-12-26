@@ -50,6 +50,8 @@ export interface LayerInfo {
    * (`supportsOutFieldSQLExpression`). True only when the service says so.
    */
   readonly outFieldExpressions?: boolean;
+  /** Whether its service answers the first features of each group in one query (`supportsQueryTopFeatures`). */
+  readonly topFeatures?: true;
   /**
    * Which of the service's features the web map keeps in this layer — its
    * author's definition expression. The layer is these features: every query,
@@ -189,6 +191,11 @@ export interface PortQuery {
   readonly groupBy?: readonly string[];
   readonly statistics?: readonly StatisticSpec[];
   readonly spatial?: SpatialCondition;
+  /**
+   * The first `count` features of each group of `groupBy`, as its `orderBy` ranks them; the query's own orders them all.
+   * Asked only of a layer whose service answers it (`LayerInfo.topFeatures`).
+   */
+  readonly top?: { readonly groupBy: readonly string[]; readonly count: number; readonly orderBy: readonly string[] };
 }
 
 export type Row = Readonly<Record<string, unknown>>;

@@ -38,6 +38,7 @@ import {
 import { arcadeColumnsOf, withArcadeColumns } from "./arcade-columns.js";
 import { fieldLabel, whereWords } from "./conditions.js";
 import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
+import { askedTwiceIfTransient } from "./transient.js";
 
 type Calculated = NonNullable<PortQuery["calculated"]>[number];
 
@@ -764,7 +765,8 @@ function sameIds(left: readonly number[], right: readonly number[]): boolean {
 const VALUES_READ = new WeakMap<MapPort, Map<string, Promise<readonly Row[]>>>();
 
 function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set<Promise<unknown>>): MapPort {
-  const sending = <T>(sent: Record<string, unknown>, ask: () => Promise<T>): Promise<T> => ask().catch((error: unknown) => {
+  // A service failing for a moment is asked once more; what it refuses, or fails again, is the session's to say.
+  const sending = <T>(sent: Record<string, unknown>, ask: () => Promise<T>): Promise<T> => askedTwiceIfTransient(ask).catch((error: unknown) => {
     if (error && typeof error === "object") sentBy.set(error, sent);
     throw error;
   });
@@ -1138,7 +1140,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     };
   }
 
-  /** "The top N of each group", which some services answer natively and others do not, so the session does it. */
+  /** "The top N of each group": one query where the service answers it (`LayerInfo.topFeatures`), else the session asks each group. */
   function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number } | undefined {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
@@ -1580,6 +1582,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         rowConditions = rows.map((row) => ofRow.get(row)!);
         total = rows.length;
         shape = `One row per feature of "${areaLayer.title}" where ${areas.where} (${areas.rows.length}), aggregating the features that intersect it.`;
+      } else if (top && layer.topFeatures && calculated.length === 0) {
+        // One query where the service answers it, each group's in order of its values as the session's own would be.
+        const found = await port.query(layer.id, {
+          where, outFields, orderBy: [...top.groupBy, ...orderBy!], top: { ...top, orderBy: orderBy! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
+        });
+        if (found.length > MAX_RESULT_ROWS) {
+          throw new Refusal(`"top" makes more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
+        }
+        rows = found;
+        total = rows.length;
+        const groups = new Set(rows.map((row) => JSON.stringify(top.groupBy.map((name) => row[name])))).size;
+        shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups} group(s) of ${quoteList(top.groupBy)}.`;
       } else if (top) {
         const groups = await port.query(layer.id, {
           where,
@@ -2186,6 +2200,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     }
     const selecting = optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
     const target = await targetOf(args, false);
+    if (!target && args["objectIds"] === undefined && args["objectId"] === undefined) {
+      // A layer alone, as a layer list's row names it: what the map draws of it, the features its filter keeps or all of them.
+      const layer = layerNamed(requiredString(args, "layer"));
+      const filter = port.filterOf(layer.id);
+      const what = filter ? `the features of "${layer.title}" its filter keeps` : `"${layer.title}"`;
+      if (!stay) await port.goTo(layer.id, filter ?? { where: "1=1" });
+      return { text: [stay ? `${what}; the view stayed.` : `Zoomed to ${what}.`, "The selection was left as it was.", ...hiddenNote(layer)].join(" ") };
+    }
     if (!target) {
       const layer = layerNamed(requiredString(args, "layer"));
       const ids = objectIdsOf(args);
