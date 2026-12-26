@@ -43,7 +43,7 @@ web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed b
 definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
-map         port.ts the map interface; results.ts a result and the store, beside it result-inputs.ts (what an input is), handles.ts (r1, r1/3, d1), data-model.ts (/results, /inputs, /layers) and columns.ts (how a column is drawn, an answer read as asked); session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK, map-tools.ts the map's own Home button beside its zoom
+map         port.ts the map interface; results.ts a result and the store, beside it result-inputs.ts (what an input is), handles.ts (r1, r1/3, d1), data-model.ts (/results, /inputs, /layers) and columns.ts (how a column is drawn, an answer read as asked); session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK: arcgis-port.ts the port over a web map, layer-info.ts what each layer is read as, queries.ts what is asked of a service, map-tools.ts the map's own Home button beside its zoom
 app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), app-agent and app-prompt (the app agent, which answers),
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it)
@@ -55,7 +55,7 @@ builder     BuilderPage: the builder conversation on the left (an app written wh
 ```
 
 The layers the session asks are the map's feature layers and each subtype group's sublayers (`queriedLayers`,
-`map/src/arcgis/arcgis-port.ts`). A sublayer is its group's features of one subtype: asked of the group's service, its scope its
+`map/src/arcgis/layer-info.ts`). A sublayer is its group's features of one subtype: asked of the group's service, its scope its
 group's definition expression and its subtype (`TYPE = 3`), its codes' names its group's subtypes, selected and shown as a layer.
 Its filter goes into its group's definition expression, each filtered sublayer keeping `NOT (<its subtype>) OR (<its where>)`, as
 its group's layer view draws them all; that view's one place filter would keep every sublayer by it, so a filter on a sublayer is a

@@ -19,7 +19,7 @@
 - `rows` 的列由**查询参数**决定，不由服务返回决定（`session/query.ts`）：
     - 要素查询：`objectId` + `outFields` + 计算列的 `as`
     - 统计查询：`ref` + `groupBy` 字段 + 统计量的 `as`
-- 表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，ArcGIS port 按顺序改回请求的名字（`namedColumns`，`arcgis-port.ts`）。
+- 表达式分组（如 `EXTRACT(MONTH FROM Date)`）服务会叫它 `EXPR_1`、`EXPR_2`，ArcGIS port 按顺序改回请求的名字（`namedColumns`，`arcgis/queries.ts`）。
 - session 再按查询要的列读每个回答（`rowsAsAsked`，`columns.ts`）：先原名，再只差大小写的唯一一列；找不到或有歧义就拒绝，列出服务返回的列；行里只留这些列。
 - 再由 session 补全（`present`）：要素 id 改名为 `objectId`；统计行加 `ref`；空分组写成 `—`；日期变成不带时区的 UTC 字符串。
 
