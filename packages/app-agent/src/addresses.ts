@@ -8,7 +8,7 @@ import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { linkApi, webAddress } from "@agentic-workspace/a2ui/link.js";
 import { pictureApi } from "@agentic-workspace/a2ui/picture.js";
-import { componentsOf, itemArrays, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
+import { componentsOf, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { parseResultPath, resultPath, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
 
@@ -87,11 +87,5 @@ export function withPictures(messages: readonly AgentToRendererMessage[], store:
     const result = featureRowsOf(arrays.get(component.id), store);
     return result ? { ...component, layer: result.layerId, feature: { "@path": "objectId" } } : component;
   };
-  return messages.map((message) => {
-    const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
-    const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
-    if (!key) return message;
-    const body = record[key]!;
-    return { ...message, [key]: { ...body, components: body.components!.map(attached) } } as unknown as AgentToRendererMessage;
-  });
+  return withComponents(messages, (components) => components.map(attached));
 }

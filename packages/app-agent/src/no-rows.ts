@@ -10,7 +10,7 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import { chartDataPaths } from "@agentic-workspace/a2ui/chart.js";
 import { noRowsApi } from "@agentic-workspace/a2ui/row-state.js";
 import { tableApi, tableRowsPath } from "@agentic-workspace/a2ui/table.js";
-import { absolutePaths, childIds, itemArrays, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
+import { absolutePaths, childIds, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import { NO_ROWS, parseResultPath, resultPath } from "@agentic-workspace/map/results.js";
 
 /** The result whose rows, whole, a component draws: a List's template, a Table's rows, every data of a chart. */
@@ -70,14 +70,10 @@ type ComponentRefMap = Parameters<typeof childIds>[1];
 
 /** The surface with each part that draws a result's rows, or shows a row of one by its place, standing under a `NoRows`, which takes its id. */
 export function withNoRows(messages: readonly AgentToRendererMessage[], refs: ComponentRefMap): AgentToRendererMessage[] {
-  return messages.map((message) => {
-    const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
-    const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
-    if (!key) return message;
-    const body = record[key]!;
-    const ids = new Set(body.components!.map((component) => component.id));
-    const placed = rowsPlaced(body.components!, refs);
-    const components = body.components!.flatMap((component) => {
+  return withComponents(messages, (components) => {
+    const ids = new Set(components.map((component) => component.id));
+    const placed = rowsPlaced(components, refs);
+    return components.flatMap((component) => {
       const id = rowsDrawn(component) ?? placed.get(component.id);
       if (id === undefined) return [component];
       let own = `${component.id}_rows`;
@@ -85,6 +81,5 @@ export function withNoRows(messages: readonly AgentToRendererMessage[], refs: Co
       ids.add(own);
       return [{ id: component.id, component: noRowsApi.name, child: own, line: { "@path": resultPath(id, NO_ROWS) } }, { ...component, id: own }];
     });
-    return { ...message, [key]: { ...body, components } } as unknown as AgentToRendererMessage;
   });
 }

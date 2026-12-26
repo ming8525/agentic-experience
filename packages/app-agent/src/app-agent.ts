@@ -22,7 +22,7 @@
  * it was.
  */
 
-import type { AgentToRendererMessage, SendUi } from "@agentic-workspace/a2ui/express.js";
+import { expressOf, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import { replyScope, type KeptCondition, type MapResult, type ReadingQuestion } from "@agentic-workspace/map/results.js";
 import {
   EDGE_SIDES, MAP_CORNERS, MAX_PANEL_TITLE, WATCH, checkPanelKey, checkPanelTitle, checkWatch, type Watch, type SavedSurface, type SurfaceData,
@@ -343,9 +343,6 @@ interface Answered {
   readonly changed?: NonNullable<AppTurnOutcome["changed"]>;
 }
 
-/** The Express a call gives, as a string or under `ui`. */
-const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
-
 export function createAppAgent(options: AppAgentOptions): AppAgent {
   const { session } = options;
   const agent = createSurfaceTurn(options, "an app agent", { conversation: "app", agent: "app" });
@@ -393,7 +390,7 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         // A panel asked again on a change shows nothing that the change would not change.
         const unrefreshable = watchProblem(place?.watch, messages, session.results);
         if (unrefreshable) throw new Error(unrefreshable);
-        const ui = uiOf(args);
+        const ui = expressOf(args);
         const set = placed(place, messages);
         if (set.place && (set.place.watch !== undefined || drawsInputs(messages))) {
           stillHolds(panelProblems({ messages, shows: boundResults(messages) }, set.place.title, session));

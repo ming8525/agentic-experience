@@ -7,6 +7,7 @@
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
 import { Bar } from "./Bar.js";
+import { userLocale } from "./field-text.js";
 import { LinkedText } from "./LinkView.js";
 import { badgeApi, changeText, changeTone, detailsApi, fieldApi, headingApi, meterApi, meterShare, statApi, statChange } from "./display.js";
 import { toneOf } from "./tone.js";
@@ -26,7 +27,6 @@ export const field = createComponentImplementation(fieldApi, ({ props }) => (
   </div>
 )) as ReactCatalogComponent;
 
-const locale = () => (typeof navigator === "undefined" ? undefined : navigator.language);
 
 const CHANGE_ARROWS = { up: "▲", down: "▼", same: "–" } as const;
 
@@ -42,7 +42,7 @@ export const stat = createComponentImplementation(statApi, ({ props }) => {
       <span className="a2ui-stat-label">{shown(props.label)}</span>
       {change && (
         <span className={`a2ui-stat-change a2ui-tone-${changeTone(change.direction, props.rising)}`}>
-          <span aria-hidden="true">{CHANGE_ARROWS[change.direction]}</span> {changeText(props.now, props.before, props, locale())}
+          <span aria-hidden="true">{CHANGE_ARROWS[change.direction]}</span> {changeText(props.now, props.before, props, userLocale())}
         </span>
       )}
     </div>
@@ -52,7 +52,7 @@ export const stat = createComponentImplementation(statApi, ({ props }) => {
 /** The part's share of its whole as a bar, the share beside its label; a part over its whole fills the bar, and says so. */
 export const meter = createComponentImplementation(meterApi, ({ props }) => {
   const share = meterShare(props.value, props.max);
-  const text = share === undefined ? "" : new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(share);
+  const text = share === undefined ? "" : new Intl.NumberFormat(userLocale(), { style: "percent", maximumFractionDigits: 1 }).format(share);
   const label = shown(props.label);
   return (
     <div

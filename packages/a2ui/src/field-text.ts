@@ -88,7 +88,8 @@ export function decodedRows(rows: unknown, formats: Readonly<Record<string, unkn
     : row));
 }
 
-const locale = (): string | undefined => (typeof navigator === "undefined" ? undefined : navigator.language);
+/** The user's locale, as the browser says it; none outside one. */
+export const userLocale = (): string | undefined => (typeof navigator === "undefined" ? undefined : navigator.language);
 
 /** `fieldText(value, format)`: the Host's, for a value bound alone; never told to a model, which is refused it. */
 export const fieldTextFunction: FunctionImplementation = {
@@ -96,7 +97,7 @@ export const fieldTextFunction: FunctionImplementation = {
   returnType: "string" as const,
   description: "A value as the map shows its field.",
   schema: z.object({ value: z.any(), format: z.string() }).strict(),
-  execute: (args: Record<string, unknown>) => fieldText(args["value"], formatNamed(args["format"]), locale()),
+  execute: (args: Record<string, unknown>) => fieldText(args["value"], formatNamed(args["format"]), userLocale()),
 };
 
 /** `fieldRows(rows, formats)`: the Host's, for a chart's rows, their coded columns by what they mean. */

@@ -2,6 +2,7 @@
 
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
+import { userLocale } from "./field-text.js";
 import { countApi, countShown, noRowsApi } from "./row-state.js";
 
 export const noRows = createComponentImplementation(noRowsApi, ({ props, buildChild }) => (
@@ -12,7 +13,7 @@ export const noRows = createComponentImplementation(noRowsApi, ({ props, buildCh
 
 export const count = createComponentImplementation(countApi, ({ props }) => {
   if (!countShown(props.shown, props.total)) return null;
-  const locale = typeof navigator === "undefined" ? undefined : navigator.language;
+  const locale = userLocale();
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   return <span className="a2ui-count">{number.format(props.shown as number)} / {number.format(props.total as number)}</span>;
 }) as ReactCatalogComponent;
