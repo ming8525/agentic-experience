@@ -507,6 +507,14 @@ age 32.8 and household size 2.44 bound bare; a first try drew them in the pop-up
 be a publishing default), so places became the most decimals shown. Its 2007 population drew 203529, where 12-14's model
 had written 203,529: the pop-up's format turns grouping off (inferred: a number field with none is now grouped).
 
+Arcade columns (12-26, US Major Cities, bare map, the new core-2 `cities-rented-states`, one repeat). On `develop` at
+`0a96b55` (`tasks-2026-12-25T17-23-44-176Z`): New York, Vermont and Maine, DC left out as not a state (a reading the
+grader now takes), but 9 queries and 104 s (157k tokens in): the model divided the states' sums itself, and its panel
+listed the three by a where clause naming them, with no share, in alphabetical order. With `arcade`
+(`tasks-2026-12-25T17-32-07-124Z`): right, in 3 requests and 19 s (44k in), no check refused; the panel bound each
+state's share in order, 57.8%, 49.2%, 48.5%, asked as every state but DC (that it was an Arcade column, inferred: the
+record keeps no query, and a bound share has no other source).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

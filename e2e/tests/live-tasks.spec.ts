@@ -603,6 +603,29 @@ const CITIES: TaskMap = {
       },
       grade: ({ text }, { answer }) => gradeShare(text, answer["percent"] as number, { "all units": answer["allUnits"] as number, averaged: answer["averaged"] as number }),
     },
+    {
+      // A share per group, ranked: one sum over another per state, which a statistics query cannot order by.
+      id: "cities-rented-states", group: "core-2", ask: "In which three states are the largest shares of their cities' occupied homes rented?",
+      stored: { order: ["District of Columbia", "New York", "Vermont"], states: ["New York", "Vermont", "Maine"], percents: [59.24, 57.79, 49.22, 48.55] },
+      async expected(rest) {
+        const by = (await rest.query(CITY, { where: "1=1", groupByFieldsForStatistics: "ST", outStatistics: sums("RENTER_OCC", "OWNER_OCC") })).features
+          .map(({ attributes }) => ({ state: String(attributes["ST"]), renters: Number(attributes["sum_renter_occ"]), owners: Number(attributes["sum_owner_occ"]) }))
+          .filter(({ renters, owners }) => renters + owners > 0)
+          .map((row) => ({ ...row, share: row.renters / (row.renters + row.owners) }))
+          .sort((a, b) => b.share - a.share);
+        // The District of Columbia and Puerto Rico are not states: an answer may leave them out.
+        const states = by.filter(({ state }) => state !== "DC" && state !== "PR");
+        const top = (rows: typeof by) => rows.slice(0, 3).map(({ state }) => STATES[state] ?? state);
+        return {
+          answer: { order: top(by), states: top(states), percents: by.slice(0, 4).map(({ renters, owners }) => percentOf(renters, renters + owners)) },
+          candidates: Object.entries(STATES).map(([code, state]) => ({ ...named(state), codes: [code] })),
+        };
+      },
+      grade({ text }, { answer, candidates }) {
+        const graded = gradeOrder(text, answer["order"] as string[], candidates ?? []);
+        return graded.grade === "wrong" ? { ...gradeOrder(text, answer["states"] as string[], candidates ?? []), reading: "states" } : graded;
+      },
+    },
   ],
 };
 

@@ -60,6 +60,13 @@ differing from it only in case; the row holds those columns and no other. A colu
 naming the columns the service answered with, before any row's condition or label is read from it. The ArcGIS port names only the groups
 it calculates (`EXPR_1`…); `groupByArea`'s label is added by the session after.
 
+A statistics query may add Arcade columns (`arcade`, `map/src/arcade-columns.ts`): each `{as, expression}` worked out on every row the
+service answered, `$feature` the row with the Arcade columns before it, for a value between its statistics that SQL cannot ask. The port
+compiles them with the SDK (`MapPort.compileArcade`, `map/src/arcgis/arcade.ts`, also the fake map's); the session checks what they read
+against the row's columns before asking, and after, refuses a list, a dictionary or a failure while the model asked, leaving the value
+blank when the app asks again. An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
+limit; per area, the session already sorts. They carry no column format, as a calculated column does not.
+
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
 
 One turn:

@@ -1071,6 +1071,55 @@ test("a value no field holds is an expression for the service — a statistic, a
   assert.match(String(await queryHosted.invoke({ layer: "states", description: "x", outFields: [share] })), /is an expression; name its column: "<expression> AS <name>"/);
 });
 
+test("a value between a statistics row's statistics, which no statistic is, is an Arcade column worked out on the rows the service answered: ordered by one, every group is asked and the session orders and cuts them; one a feature query asks, that does not compile, reaches for data, reads what the rows lack or fails is refused while the model can fix it, and asked again it is blank", async () => {
+  // Found live: asked which states' cities rent the most of their homes, the model divided 52 rows' sums itself and drew a
+  // table of the three it picked by name, with no share and in no order.
+  const { map, session, produced, call } = usa();
+  map.rows = [[{ state_name: "A", renters: 1, owners: 3 }, { state_name: "B", renters: 3, owners: 1 }, { state_name: "C", renters: 1, owners: 1 }]];
+  const sums = [{ type: "sum", field: "ss6.gdb.States.area", as: "renters" }, { type: "sum", field: "st_area(shape)", as: "owners" }];
+  const share = { as: "share", expression: "Round(100 * $feature.renters / ($feature.renters + $feature.owners), 1)" };
+  const asked = {
+    layer: "states", description: "x", groupBy: ["state_name"], statistics: sums,
+    arcade: [share, { as: "most", expression: "IIf($feature.share > 50, 'most', 'fewer')" }], orderBy: ["share DESC"], limit: 2,
+  };
+  const text = await call("queryFeatures", asked);
+  const sent = map.queries().at(-1)!;
+  assert.equal(sent.orderBy, undefined, "the service cannot order by it");
+  assert.equal(sent.num, MAX_RESULT_ROWS + 1);
+  assert.deepEqual(produced[0]!.rows, [
+    { ref: "r1/1", state_name: "B", renters: 3, owners: 1, share: 75, most: "most" },
+    { ref: "r1/2", state_name: "C", renters: 1, owners: 1, share: 50, most: "fewer" },
+  ]);
+  assert.deepEqual(produced[0]!.columns, ["ref", "state_name", "renters", "owners", "share", "most"]);
+  assert.equal(produced[0]!.total, 3);
+  assert.match(text, /3 groups, of which the first 2 are kept\./);
+  assert.equal(produced[0]!.rowConditions![0]!.condition.where, "state_name = 'B'", "a row's ref is still its group");
+  assert.deepEqual(session.askedOf("r1")!["arcade"], asked.arcade, "kept with the query, so asked again it is worked out again");
+
+  // Not ordered by one, the service orders and cuts as before.
+  await call("queryFeatures", { ...asked, orderBy: ["renters DESC"] });
+  assert.deepEqual(map.queries().at(-1)!.orderBy, ["renters DESC"]);
+  assert.equal(map.queries().at(-1)!.num, 2);
+
+  const refused = async (args: Record<string, unknown>, reason: RegExp) => {
+    const before = map.queries().length;
+    assert.match(await call("queryFeatures", { ...asked, ...args }), reason);
+    return map.queries().length - before;
+  };
+  assert.equal(await refused({ statistics: undefined, groupBy: undefined, orderBy: undefined }, /"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the service's/), 0);
+  assert.equal(await refused({ arcade: [{ as: "share", expression: "100 * $feature.renters /" }] }, /arcade "share" does not compile/), 0);
+  assert.equal(await refused({ arcade: [{ as: "n", expression: "Count(FeatureSetByName($map, 'x'))" }], orderBy: undefined }, /arcade "n" does not compile|arcade "n" reaches for data/), 0);
+  assert.equal(await refused({ arcade: [{ as: "share", expression: "$feature.renter / $feature.owners" }] },
+    /arcade "share" reads \$feature\.renter, which the rows lack; each has "state_name", "renters", "owners"/), 0);
+  assert.equal(await refused({ arcade: [{ as: "renters", expression: "1" }], orderBy: undefined }, /arcade "renters" is named as another column is/), 0);
+  assert.equal(await refused({ arcade: [{ as: "parts", expression: "[$feature.renters, $feature.owners]" }], orderBy: undefined }, /arcade "parts" gives a list; a column holds a number, a text, true or false, or a date/), 1);
+
+  // A row it cannot be worked out for, the app asking again, is blank: no model is there to fix it.
+  map.rows = [[{ state_name: "D", renters: 0, owners: 0 }]];
+  const again = await session.requery("r1");
+  assert.deepEqual(again.rows.map((row) => row["share"]), [null], "0 of 0 is no share");
+});
+
 test("a spatial source is a layer's features, counted first, refused when empty, and the reply says the relation", async () => {
   const { map, call } = usa();
   map.counts["state_name = 'Colorado'"] = 1;

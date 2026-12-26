@@ -158,9 +158,14 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      `formatField` as `ai-surface` does; each result's column formats are the Host's, beside its rows and never in the
      data model; a pop-up's places are the most decimals shown, none trailing; a number field the pop-up does not
      format is grouped from five digits, as a Table's cells were. Subtypes, date formats and a pop-up's Arcade wait for a
-     case.
+     case. Done 12-26 (#193).
    - Arcade columns (a value between a statistics row's statistics), only once a task asks what the service's SQL
-     cannot.
+     cannot. The task: core-2's `cities-rented-states`, the three states whose cities rent the largest share of their
+     occupied homes, a sum over a sum per state that no statistic is and nothing could order by. Decided 12-26: a
+     statistics query's `arcade` argument, worked out by the session and kept with the query, never on feature rows (the
+     service's SQL is theirs) and never in a surface; an order by one asks every group and the session cuts them; refused
+     while the model asked, blank when asked again. Dates are a column's text, codes its code: `DomainName` and typed
+     dates wait for a case.
    - Display components (a Table's bar, a feature's pop-up details first), each only once a task needs it.
    Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
    actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
