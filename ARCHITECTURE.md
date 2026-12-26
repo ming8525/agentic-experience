@@ -64,7 +64,10 @@ A statistics query may add Arcade columns (`arcade`, `map/src/arcade-columns.ts`
 service answered, `$feature` the row with the Arcade columns before it, for a value between its statistics that SQL cannot ask. The port
 compiles them with the SDK (`MapPort.compileArcade`, `map/src/arcgis/arcade.ts`, also the fake map's); the session checks what they read
 against the row's columns before asking, and after, refuses a list, a dictionary or a failure while the model asked, leaving the value
-blank when the app asks again. An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
+blank when the app asks again. A row is typed by the fields its columns hold (`ArcadeRun.run`'s `fields`): its groups' fields, with
+their codes, and a date field's `min` or `max` as a date, the port giving the row a stand-in layer of them, never loaded; a bare row's
+date is a number, so `Year` gives NaN, kept as nothing, and `DomainName` null. A statistic's column of a field's name stays untyped.
+An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
 limit; per area, the session already sorts. They carry no column format, as a calculated column does not.
 
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
@@ -86,8 +89,9 @@ Clicking a button in a surface:
   surface no answer draws, as the opening's starters, asks with no reply.
 - Any other action name is refused when the model submits the surface.
 
-A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`) may be
-`arcade("<expression>")`, an Arcade expression whose `$feature` is the row of the List template it is in. The SDK runs it
+A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`; a
+Table column's `tone`, named `columns.tone` where it is checked) may be `arcade("<expression>")`, an Arcade expression whose `$feature` is
+the row of the List template it is in, or of the Table, which resolves a column's tone against each of its rows, a cell with no value toned none. The SDK runs it
 (`map/src/arcgis/arcade.ts`); the page hands that engine to the catalog (`pageCatalog`, and the builder's surface agent), and where none is
 given an `arcade` value is refused. `send_ui` compiles each expression first (`SendUi.prepare`, as compiling is async), then runs it on
 the rows it will draw (`app-agent/src/arcade-check.ts`): it must give a tone name for every row, never a colour, read only columns the rows
@@ -121,7 +125,9 @@ text names; never the object id, and nothing where the SDK would make the pop-up
 layer, with what it is for: asked about a feature with nothing named of it, a model shows these. `Details` lists Fields one under
 another, each label beside its value, as a pop-up does, and holds Fields alone (`a2ui/src/display.ts`). A Table's column of a measure
 may draw bars (`bar`), each as long as its value against the column's greatest, a cell of their own before its numbers; none where a
-value is below 0 or the column is coded (`barFull`). A Stat with `before` shows its figure's change from it, an arrow and a
+value is below 0 or the column is coded (`barFull`). Its user sorts it by a heading, up, down, then back to the query's order, by number,
+a code by what it means, empty cells and a group of no value last (`sortedOrder`); the sort is the view's alone, never in the data model or what is saved, so a
+model still orders rows by the query. A Stat with `before` shows its figure's change from it, an arrow and a
 signed percent, with `amount` by how much first, drawn as its value's field is, in the tone `rising` gives a rise; a Meter a part against its whole as a bar and a percent. Both are worked out by
 the renderer from numbers bound from results, never written: a number typed in is one no query asked, and would stay as typed
 when the rest is asked again. A Stat's own number is its value bound alone, which the Host keeps as `now`, with its field's `format` (`field-formats.ts`).

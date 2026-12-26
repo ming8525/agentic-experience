@@ -195,8 +195,11 @@ export type Row = Readonly<Record<string, unknown>>;
 export interface ArcadeRun {
   readonly fieldsUsed: readonly string[];
   readonly isAsync: boolean;
-  /** Its value for one row; throws Arcade's message when it fails. */
-  run(row: Row): unknown;
+  /**
+   * Its value for one row; throws Arcade's message when it fails. `fields` type the row's columns that hold their values,
+   * so a date is a date and a code has its name (`DomainName`); a column of none is as it is, so a date is a number.
+   */
+  run(row: Row, fields?: readonly FieldInfo[]): unknown;
 }
 
 /** The current view, in WGS84, rounded for a prompt rather than for geometry. */

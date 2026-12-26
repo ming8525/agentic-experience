@@ -12,6 +12,13 @@
  * resolved here rather than by the binder, which resolves a property once,
  * against the component.
  *
+ * A column's `tone` may be given for each row, as `arcade(...)` or bound: like the action, it is resolved here against
+ * each row.
+ *
+ * The reader sorts the rows by a column, clicking its heading: up, down, then back to the order they came in, the
+ * query's. Only the rows the table has are sorted, and the sort is the reader's alone: never in the data model, a
+ * surface or what is saved, so a model orders rows by the query.
+ *
  * A column of a measure may draw a bar in each cell (`bar`), as long as its value against the column's greatest, so rows
  * compare at a glance; none where a value is below 0 or none is above it, or the column is coded.
  *
@@ -27,6 +34,7 @@ import { type ComponentContext } from "@a2ui/web_core/v1_0";
 import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
 import { fieldText, formatsProperty, type FieldFormat } from "./field-text.js";
+import { toneSchema } from "./tone.js";
 import { componentsOf, type ItemReads, type SurfaceComponent } from "./tree.js";
 
 export const tableApi = {
@@ -40,6 +48,7 @@ export const tableApi = {
       decimals: z.number().int().min(0).max(4).describe("A number shown with this many decimals. Numbers are grouped either way.").optional(),
       bar: z.boolean().describe("For a measure (a count, an amount, a share): a bar beside each number, as long as it is against the"
         + " column's greatest. Not for a code, a year or a rank.").optional(),
+      tone: toneSchema("Its cells' tone, for each row"),
     }).strict()).min(1).describe("The columns, in order."),
     action: CommonSchemas.Action.describe("Runs when a row is clicked; paths in its context are relative to that row.").optional(),
     selected: CommonSchemas.DynamicValue.describe("Set by the app; leave it out.").optional(),
@@ -53,6 +62,29 @@ export interface TableColumn {
   readonly align?: "start" | "end";
   readonly decimals?: number;
   readonly bar?: boolean;
+  readonly tone?: unknown;
+}
+
+/** A cell with no value: none, or a dash, a cell's nothing and the Host's for a group of features with no value (`NO_VALUE`). */
+export const emptyCell = (value: unknown): boolean => value === null || value === undefined || value === "" || value === "—";
+
+/** Which way the reader sorted a table's rows. */
+export type SortDirection = "ascending" | "descending";
+
+/**
+ * The order of rows sorted by a column, as their positions: by number where both are and the column is not coded
+ * (`byText`: a code sorts by what it means), else by their text as shown; empty cells last either way, and rows that tie
+ * in the order they came.
+ */
+export function sortedOrder(rows: readonly Record<string, unknown>[], key: string, direction: SortDirection, text: (row: Record<string, unknown>) => string, locale?: string, byText = false): number[] {
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  const sign = direction === "ascending" ? 1 : -1;
+  return rows.map((_, index) => index).sort((a, b) => {
+    const [x, y] = [rows[a]![key], rows[b]![key]];
+    if (emptyCell(x) || emptyCell(y)) return Number(emptyCell(x)) - Number(emptyCell(y)) || a - b;
+    const order = !byText && typeof x === "number" && typeof y === "number" ? x - y : collator.compare(text(rows[a]!), text(rows[b]!));
+    return sign * order || a - b;
+  });
 }
 
 /**
@@ -77,13 +109,16 @@ export function tableRowsPath(component: SurfaceComponent | Record<string, unkno
   return boundPath(component, "rows");
 }
 
+/** The column of its row a value bound relative to the row reads, if it is so bound. */
+function rowRead(value: unknown): string[] {
+  const path = (value as { "@path"?: unknown } | null)?.["@path"];
+  return typeof path === "string" && !path.startsWith("/") ? [path.split("/")[0]!] : [];
+}
+
 /** The relative paths an action's context reads from its row. */
 export function actionReads(action: unknown): string[] {
   const context = (action as { event?: { context?: Record<string, unknown> } } | undefined)?.event?.context ?? {};
-  return Object.values(context).flatMap((value) => {
-    const path = (value as { "@path"?: unknown } | null)?.["@path"];
-    return typeof path === "string" && !path.startsWith("/") ? [path.split("/")[0]!] : [];
-  });
+  return Object.values(context).flatMap(rowRead);
 }
 
 /** Rows written out are values typed by the model, and which rows show as selected is the app's. */
@@ -104,13 +139,16 @@ const boundRows: SurfaceCheck = (messages) => {
     : undefined;
 };
 
-/** The columns a table reads from each of its rows: its columns' keys and what its action's context binds. */
+/** The columns a table reads from each of its rows: its columns' keys and bound tones, and what its action's context binds. */
 function tableReads(component: SurfaceComponent): ItemReads[] {
   if (component.component !== tableApi.name) return [];
   const path = tableRowsPath(component);
   if (!path) return [];
-  const columns = Array.isArray(component["columns"]) ? component["columns"] as { key?: unknown }[] : [];
-  const names = [...columns.flatMap((column) => (typeof column.key === "string" ? [column.key] : [])), ...actionReads(component["action"])];
+  const columns = Array.isArray(component["columns"]) ? component["columns"] as { key?: unknown; tone?: unknown }[] : [];
+  const names = [
+    ...columns.flatMap((column) => [...(typeof column.key === "string" ? [column.key] : []), ...rowRead(column.tone)]),
+    ...actionReads(component["action"]),
+  ];
   return [{ path, bindings: [...new Set(names)].map((name) => ({ componentId: component.id, name })) }];
 }
 
@@ -157,5 +195,7 @@ export const TABLE: CatalogPart = {
     + " {key: \"<number column>\", label: \"<heading>\", align: \"end\", decimals: 1}], action=Event(...)). Its rows are bound with $;"
     + " each key is one of their columns. Its action runs when a row is clicked, with paths in its context relative to"
     + " that row. A column of a measure may draw bars, bar: true: a ranking compared by size is a Table ordered by its query with"
-    + " a bar on its measure. Use it to compare several values across many rows; a few items read better as a List.",
+    + " a bar on its measure. A column's tone colours its cells, for each row with tone: arcade(\"<expression>\"), $feature the row:"
+    + " where a value's meaning matters, as over a threshold. The reader sorts it by a column with its heading, so order its rows"
+    + " by the query. Use it to compare several values across many rows; a few items read better as a List.",
 };

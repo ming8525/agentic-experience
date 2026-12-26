@@ -8,7 +8,7 @@
  * then. Arcade reaches nothing but the row: an expression that would reach for data is refused.
  */
 
-import type { ArcadeRun, Row } from "./port.js";
+import type { ArcadeRun, FieldInfo, Row } from "./port.js";
 
 /** At most this many Arcade columns a query works out. */
 export const MAX_ARCADE_COLUMNS = 8;
@@ -72,17 +72,20 @@ function columnValue(value: unknown, date: (ms: number) => unknown): { value: un
 }
 
 /**
- * `rows`, each with its Arcade columns worked out in order. A value one cannot give is null, and what went wrong is in
- * `problems`, once a column: refused when the model asked, drawn blank when the app asks again.
+ * `rows`, each with its Arcade columns worked out in order, typed by `fields` (`ArcadeRun.run`). A value one cannot give
+ * is null, and what went wrong is in `problems`, once a column: refused when the model asked, drawn blank when the app
+ * asks again.
  */
-export function withArcadeColumns(rows: readonly Row[], columns: readonly ArcadeColumn[], date: (ms: number) => unknown): { rows: Row[]; problems: string[] } {
+export function withArcadeColumns(
+  rows: readonly Row[], columns: readonly ArcadeColumn[], date: (ms: number) => unknown, fields?: readonly FieldInfo[],
+): { rows: Row[]; problems: string[] } {
   const problems = new Map<string, string>();
   const worked = rows.map((row) => {
     const out: Record<string, unknown> = { ...row };
     for (const { as, run } of columns) {
       let value: { value: unknown } | undefined;
       try {
-        const given = run.run(out);
+        const given = run.run(out, fields);
         value = columnValue(given, date);
         if (!value && !problems.has(as)) {
           problems.set(as, `arcade "${as}" gives ${Array.isArray(given) ? "a list" : "a dictionary or a shape"}; a column holds a number, a text, true or false, or a date`);

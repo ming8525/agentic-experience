@@ -174,7 +174,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             description: "With statistics: columns worked out from each row once the service answers, for a value between its"
               + " statistics that no statistic is, e.g. one sum's share of another. Never for what a statistic can be (a share of"
               + " features is a statistic over an expression). Arcade, not SQL or JavaScript: $feature is the row, its columns as"
-              + " $feature.<column>, with the arcade columns before it.",
+              + " $feature.<column>, with the arcade columns before it. A date field's column is a date (Year, DateDiff), and"
+              + " DomainName($feature, \"<group field>\") names a group's code.",
             items: {
               type: "object",
               properties: {

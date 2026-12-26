@@ -1517,6 +1517,12 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...outFields.filter((name) => dateFields.has(name)),
       ...(statistics ?? []).filter((stat) => dateFields.has(stat.field) && (stat.type === "min" || stat.type === "max")).map((stat) => stat.as),
     ]);
+    // What types a row for its Arcade columns: the fields its groups hold, and a date field's least or greatest as a date;
+    // a statistic's column of another name is as it is, whatever field shares its name.
+    const arcadeFields: readonly FieldInfo[] = arcade.length === 0 ? [] : [
+      ...layer.fields.filter((field) => outFields.includes(field.name) && !statistics!.some((stat) => stat.as === field.name)),
+      ...statistics!.filter((stat) => dateColumns.has(stat.as)).map((stat): FieldInfo => ({ name: stat.as, type: "date" })),
+    ];
 
     // A statistic over the whole selection is one row, and a hosted service
     // refuses it outright ("Unable to perform query") when it also carries a
@@ -1540,7 +1546,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     /** Rows with their Arcade columns: one the model asked that cannot be worked out is refused; asked again, it is blank. */
     const worked = (found: readonly Row[]): Row[] => {
       if (arcade.length === 0) return [...found];
-      const done = withArcadeColumns(found, arcade, formatDate);
+      const done = withArcadeColumns(found, arcade, formatDate, arcadeFields);
       if (done.problems.length > 0 && !still) throw new Refusal(`${done.problems.join("; ")}. Each row's columns: ${quoteList(columns!)}.`);
       return done.rows;
     };

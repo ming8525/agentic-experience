@@ -20,14 +20,11 @@ import type { CatalogPart, SurfaceCheck } from "./catalog.js";
 import { CommonSchemas, z } from "./catalog.js";
 import { fieldText, formatNamed } from "./field-text.js";
 import { listItem, listItemApi } from "./list-item.js";
+import { tableApi } from "./table.js";
+import { TONE, TONES, toneSchema as tone } from "./tone.js";
 import { componentsOf } from "./tree.js";
 
-/** What a value's tone may be: the theme draws each, so a surface never names a colour. */
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
-
-/** A tone, as a property takes it: bound, or given for each row by an Arcade expression. */
-const tone = (what: string) => CommonSchemas.DynamicString
-  .describe(`${what}: one of ${TONES.join(", ")}; may be bound, or set per row with arcade(...). Anything else is neutral.`).optional();
+export { TONE, TONES };
 
 export const headingApi = {
   name: "Heading" as const,
@@ -179,25 +176,21 @@ const boundFigures: SurfaceCheck = (messages) => {
     : undefined;
 };
 
-/** A tone, as `arcade(...)` gives one. */
-export const TONE: ArcadeValue = {
-  sets: "a tone",
-  takes: `one of ${TONES.join(", ")}`,
-  example: `IIf($feature.<column> > <number>, '${TONES.at(-1)}', '${TONES[0]}')`,
-  accepts: (value) => (TONES as readonly unknown[]).includes(value),
-};
-
-/** The properties `arcade(...)` may set, by component, as a surface is once its macros are expanded, and what each takes. */
+/**
+ * The properties `arcade(...)` may set, by component, as a surface is once its macros are expanded, and what each takes.
+ * A property within a list is named by its path without the positions: a table column's tone is `columns.tone`.
+ */
 export const ARCADE_VALUES: Readonly<Record<string, Readonly<Record<string, ArcadeValue>>>> = {
   ...Object.fromEntries(DISPLAY_APIS.map((api) => [api.name, { tone: TONE }])),
+  [tableApi.name]: { "columns.tone": TONE },
 };
 
-/** Where `arcade(...)` stands, as the model writes it, for each value it gives: each component's property, and ListItem's tones. */
+/** Where `arcade(...)` stands, as the model writes it, for each value it gives: each component's property, a Table column's, and ListItem's tones. */
 export const ARCADE_PLACES: readonly { readonly value: ArcadeValue; readonly places: readonly string[] }[] = [TONE].map((value) => ({
   value,
   places: [
     ...Object.entries(ARCADE_VALUES).flatMap(([component, properties]) => Object.entries(properties)
-      .flatMap(([property, takes]) => (takes === value ? [`${component}'s ${property}`] : []))),
+      .flatMap(([property, takes]) => (takes === value ? [`${component}'s ${property.split(".").join("[].")}`] : []))),
     ...(value === TONE ? Object.keys(listItemApi.schema.shape).filter((key) => key.endsWith("Tone")).map((key) => `ListItem's ${key}`) : []),
   ],
 }));

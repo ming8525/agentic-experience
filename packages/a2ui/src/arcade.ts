@@ -112,14 +112,16 @@ export function arcadeFunction(engine: ArcadeEngine | undefined): FunctionImplem
 
 /**
  * Each `arcade` call a surface makes: the component, the property it is the
- * value of (none when nested deeper, or written inside a formatString
- * template, where its expression is not read), and its expression.
+ * value of (within a list or an object, its path without the positions, as
+ * `columns.tone`; none when it is an argument of another call, or written
+ * inside a formatString template, where its expression is not read), and its
+ * expression.
  */
 export function arcadeCalls(components: readonly SurfaceComponent[]): { componentId: string; property?: string; expression: string }[] {
   const calls: { componentId: string; property?: string; expression: string }[] = [];
-  const walk = (componentId: string, property: string | undefined, node: unknown, top: boolean): void => {
+  const walk = (componentId: string, property: string | undefined, node: unknown): void => {
     if (Array.isArray(node)) {
-      node.forEach((item) => walk(componentId, property, item, false));
+      node.forEach((item) => walk(componentId, property, item));
       return;
     }
     if (!node || typeof node !== "object") return;
@@ -129,14 +131,16 @@ export function arcadeCalls(components: readonly SurfaceComponent[]): { componen
     if (typeof template === "string" && templateCalls(template).includes(ARCADE)) calls.push({ componentId, expression: "" });
     if (name === ARCADE) {
       const expression = (record["args"] as { expression?: unknown } | undefined)?.expression;
-      calls.push({ componentId, ...(top ? { property: property! } : {}), expression: typeof expression === "string" ? expression : "" });
+      calls.push({ componentId, ...(property !== undefined ? { property } : {}), expression: typeof expression === "string" ? expression : "" });
       return;
     }
-    for (const value of Object.values(record)) walk(componentId, property, value, false);
+    for (const [key, value] of Object.entries(record)) {
+      walk(componentId, name === undefined && property !== undefined ? `${property}.${key}` : undefined, value);
+    }
   };
   for (const component of components) {
     for (const [property, value] of Object.entries(component)) {
-      if (property !== "id" && property !== "component") walk(component.id, property, value, true);
+      if (property !== "id" && property !== "component") walk(component.id, property, value);
     }
   }
   return calls;

@@ -8,12 +8,10 @@ import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui
 
 import { Bar } from "./Bar.js";
 import { LinkedText } from "./LinkView.js";
-import { TONES, badgeApi, changeText, changeTone, detailsApi, fieldApi, headingApi, meterApi, meterShare, statApi, statChange } from "./display.js";
+import { badgeApi, changeText, changeTone, detailsApi, fieldApi, headingApi, meterApi, meterShare, statApi, statChange } from "./display.js";
+import { toneOf } from "./tone.js";
 
 const shown = (value: unknown): string => (value == null ? "" : String(value));
-
-/** One of the theme's tones; anything else, or none, is neutral. */
-const toneOf = (value: unknown): string => ((TONES as readonly string[]).includes(String(value)) ? String(value) : "neutral");
 
 export const heading = createComponentImplementation(headingApi, ({ props }) => {
   const level = props.level ?? 1;

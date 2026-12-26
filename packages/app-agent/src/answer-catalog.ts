@@ -55,7 +55,7 @@ const SECTION = section((path) => {
   return read?.part === "rows" && read.row === undefined ? { shown: resultPath(read.id, "shown"), total: resultPath(read.id, "total") } : undefined;
 }, `$${resultPath("<id>", "rows")}`);
 
-const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a value for each row of a List template, from the row:"
+const ARCADE_INSTRUCTIONS = "arcade(\"<Arcade expression>\") sets a value for each row of a List template or a Table, from the row:"
   + ` $feature is the row, $feature.<column> its values. It stands only as ${ARCADE_USES}.`
   + " When(...) chooses among several. Strings in it take single quotes.";
 
