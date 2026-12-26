@@ -35,6 +35,7 @@ import {
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
 } from "./session-tools.js";
+import { arcadeColumnsOf, withArcadeColumns } from "./arcade-columns.js";
 import { fieldLabel, whereWords } from "./conditions.js";
 import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "./schema-index.js";
 
@@ -984,7 +985,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     let name: string;
     if (columns) {
       const column = columns.find((entry) => entry.toLowerCase() === asked.toLowerCase());
-      if (!column) throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic.`);
+      if (!column) {
+        throw new Refusal(`a statistics result orders by one of its columns: ${quoteList(columns)}. To rank by a calculated value, make it a statistic,`
+          + " or an arcade column for a value between statistics.");
+      }
       name = column;
     } else {
       name = calculated.find((entry) => entry.as.toLowerCase() === asked.toLowerCase())?.as ?? fieldOrExpression(layer, asked);
@@ -1478,11 +1482,21 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       throw new Refusal(`a statistic is named "${areas.labelField}", which is groupByArea's label column; name it otherwise`);
     }
     const features = !statistics;
+    if (features && args["arcade"] !== undefined) {
+      throw new Refusal('"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the'
+        + " service's: an outFields expression where the schema allows one, else a statistic over the expression");
+    }
+    const arcadeAsked = features ? undefined : await arcadeColumnsOf(args["arcade"], columns!, port.compileArcade);
+    if (arcadeAsked && "problems" in arcadeAsked) throw new Refusal(arcadeAsked.problems.join("; "));
+    const arcade = arcadeAsked?.columns ?? [];
+    const rowColumns = columns && [...columns, ...arcade.map((column) => column.as)];
     // The id travels as every row's `objectId`; asked for again it would be a
     // second column holding the same value, and a duplicate field in a query.
     const askedOut = features ? optionalStrings(args, "outFields") : undefined;
     const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: groups?.calculated ?? [] };
-    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, columns, calculated));
+    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, rowColumns, calculated));
+    // An order by an Arcade column is the session's: the service is asked for every group, which are then ordered and cut.
+    const arcadeOrder = arcade.length > 0 && groupBy !== undefined && !!orderBy?.some((term) => arcade.some((column) => column.as === splitOrderTerm(term).name));
     if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
     // What runs on the selection never changes it: it would be asked again on its own change.
     const selecting = still || options.still || ranOn ? "none" : optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
@@ -1523,6 +1537,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     // author is asked instead.
     const neighbouring = none || still ? Promise.resolve(NO_READINGS) : neighboursOf(layer, asked, where, spatial?.condition, groupBy).catch(() => NO_READINGS);
 
+    /** Rows with their Arcade columns: one the model asked that cannot be worked out is refused; asked again, it is blank. */
+    const worked = (found: readonly Row[]): Row[] => {
+      if (arcade.length === 0) return [...found];
+      const done = withArcadeColumns(found, arcade, formatDate);
+      if (done.problems.length > 0 && !still) throw new Refusal(`${done.problems.join("; ")}. Each row's columns: ${quoteList(columns!)}.`);
+      return done.rows;
+    };
+
     let rows: readonly Row[];
     let total: number;
     let shape = "";
@@ -1538,8 +1560,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           if (typeof objectId !== "number") return [];
           const condition: SpatialCondition = { source: { layerId: areaLayer.id, objectIds: [objectId] }, relation: "intersects" };
           const found = await port.query(layer.id, statisticsQuery(condition));
-          return found.map((row) => {
-            const labelled = { [areas.labelField]: area[areas.labelField], ...row };
+          return worked(found.map((row) => ({ [areas.labelField]: area[areas.labelField], ...row }))).map((labelled) => {
             ofRow.set(labelled, {
               condition: { where, spatial: condition }, label: String(area[areas.labelField]), place: `intersecting ${String(area[areas.labelField])} of "${areaLayer.title}"`,
             });
@@ -1580,9 +1601,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       } else {
         const portQuery: PortQuery = features
           ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
-          : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow ? { orderBy } : {}) };
-        rows = await port.query(layer.id, portQuery);
-        total = features ? await port.count(layer.id, where, spatial?.condition) : rows.length;
+          : { ...statisticsQuery(spatial?.condition), ...(orderBy && !oneRow && !arcadeOrder ? { orderBy } : {}), ...(arcadeOrder ? { num: MAX_RESULT_ROWS + 1 } : {}) };
+        const found = await port.query(layer.id, portQuery);
+        if (arcadeOrder && found.length > MAX_RESULT_ROWS) {
+          throw new Refusal(`an order by an Arcade column needs every group, and there are more than ${MAX_RESULT_ROWS}; narrow the where clause, or order by a statistic`);
+        }
+        const all = features ? found : worked(found);
+        rows = arcadeOrder ? sortRows(all, orderBy).slice(0, limit) : all;
+        total = features ? await port.count(layer.id, where, spatial?.condition) : all.length;
         if (!features) {
           rowConditions = rows.map((row) => {
             const group = groupBy && groupClause(layer, row, groupBy, calculated);
@@ -1658,7 +1684,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       ...(unheld.length > 0 ? { unheld } : {}),
       ...(readings.answered.length > 0 ? { answered: readings.answered } : again?.answered ? { answered: again.answered } : {}),
       ...(readings.ask.length > 0 ? { unasked: readings.ask } : {}),
-      columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...columns!],
+      columns: features ? ["objectId", ...outFields, ...calculated.map((entry) => entry.as)] : ["ref", ...rowColumns!],
       rows: presented,
       ...(Object.keys(formats).length > 0 ? { formats } : {}),
       ...(features ? { objectIdField: layer.objectIdField } : {}),

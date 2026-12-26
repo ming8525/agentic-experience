@@ -169,11 +169,27 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               + ' { field, part }: "per month" is { field: "<date field>", part: "month" }, a column named <field>_month (1–12);'
               + " add the year as a second entry to keep years apart.",
           },
+          arcade: {
+            type: "array",
+            description: "With statistics: columns worked out from each row once the service answers, for a value between its"
+              + " statistics that no statistic is, e.g. one sum's share of another. Never for what a statistic can be (a share of"
+              + " features is a statistic over an expression). Arcade, not SQL or JavaScript: $feature is the row, its columns as"
+              + " $feature.<column>, with the arcade columns before it.",
+            items: {
+              type: "object",
+              properties: {
+                as: { type: "string", description: "The column's name." },
+                expression: { type: "string", description: "e.g. Round(100 * $feature.<part> / $feature.<whole>, 1)" },
+              },
+              required: ["as", "expression"],
+            },
+          },
           orderBy: {
             type: "array",
             items: { type: "string" },
             description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With statistics,'
-              + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic and order by its name.',
+              + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic, or an arcade'
+              + " column, and order by its name.",
           },
           limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
           spatial: SPATIAL,

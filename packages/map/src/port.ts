@@ -179,6 +179,14 @@ export interface PortQuery {
 
 export type Row = Readonly<Record<string, unknown>>;
 
+/** An Arcade expression compiled, a row as `$feature`: the columns it reads (lower case), whether it reaches for data, a run. */
+export interface ArcadeRun {
+  readonly fieldsUsed: readonly string[];
+  readonly isAsync: boolean;
+  /** Its value for one row; throws Arcade's message when it fails. */
+  run(row: Row): unknown;
+}
+
 /** The current view, in WGS84, rounded for a prompt rather than for geometry. */
 export interface ViewState {
   readonly extent: readonly [xmin: number, ymin: number, xmax: number, ymax: number];
@@ -251,6 +259,8 @@ export interface MapPort {
    * Host's trial of a surface's Draw (`app-agent/surface-trial.ts`); undefined when the feature has no shape.
    */
   shapeAround(layerId: string, objectId: number): Promise<DrawnShape | undefined>;
+  /** Compiles an Arcade expression on a row, the SDK's; throws Arcade's message. Absent where nothing runs Arcade. */
+  readonly compileArcade?: (expression: string) => Promise<ArcadeRun>;
   /**
    * The map as it opened, for a new conversation: no filter, selection,
    * place mark or drawn shape, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.

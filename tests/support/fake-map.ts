@@ -7,6 +7,7 @@
  * can assert both what the session asked for and what it did with the answer.
  */
 
+import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import type { Condition, DrawnShape, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
@@ -202,6 +203,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       calls.push({ method: "shapeAround", args: [layerId, objectId] });
       return DRAWN_RECTANGLE;
     },
+    compileArcade,
     async reset() {
       calls.push({ method: "reset", args: [] });
       fake.filters.clear();

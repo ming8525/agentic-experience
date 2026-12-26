@@ -49,6 +49,7 @@ import type {
   Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, NumberFormat, PlaceCandidate, PlacePoint, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
+import { compileArcade } from "./arcade.js";
 import { legendOf } from "./legend.js";
 import { addMapTools } from "./map-tools.js";
 import { authorizePortal, type PortalCredential } from "./portal-request.js";
@@ -610,6 +611,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const across = acrossKm(around);
       return { tool: "rectangle", geometry: Polygon.fromExtent(around).toJSON() as DrawnShape["geometry"], ...(across !== undefined ? { acrossKm: across } : {}) };
     },
+    compileArcade,
     async reset() {
       dropDrawing();
       drawnLayer.removeAll();
