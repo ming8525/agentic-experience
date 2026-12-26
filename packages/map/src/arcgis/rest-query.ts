@@ -10,7 +10,8 @@
 
 import esriRequest from "@arcgis/core/request.js";
 
-import { layerEndpoint, queriedLayers, type OpenedMap } from "./arcgis-port.js";
+import type { OpenedMap } from "./arcgis-port.js";
+import { layerEndpoint, queriedLayers } from "./layer-info.js";
 
 export type RestParameters = Readonly<Record<string, string | number | boolean>>;
 

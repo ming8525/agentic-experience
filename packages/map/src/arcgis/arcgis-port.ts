@@ -17,36 +17,26 @@
  * subtype: asked of the group's service, scoped to its code, and filtered
  * through the group's definition expression, which its layer view draws.
  *
- * This is the one file that is checked only in a browser. Everything that
- * decides anything is in `session.ts` and `session/`, against the interface.
+ * This file, `layer-info.ts` and `queries.ts` are checked only in a browser.
+ * Everything that decides anything is in `session.ts` and `session/`, against
+ * the interface.
  */
 
 import esriConfig from "@arcgis/core/config.js";
 import EsriError from "@arcgis/core/core/Error.js";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
 import Extent from "@arcgis/core/geometry/Extent.js";
-import type Geometry from "@arcgis/core/geometry/Geometry.js";
 import Point from "@arcgis/core/geometry/Point.js";
 import Polygon from "@arcgis/core/geometry/Polygon.js";
-import SpatialReference from "@arcgis/core/geometry/SpatialReference.js";
-import * as geometryJson from "@arcgis/core/geometry/support/jsonUtils.js";
 import Graphic from "@arcgis/core/Graphic.js";
-import * as projectOperator from "@arcgis/core/geometry/operators/projectOperator.js";
-import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
 import type SubtypeGroupLayer from "@arcgis/core/layers/SubtypeGroupLayer.js";
-import type SubtypeSublayer from "@arcgis/core/layers/support/SubtypeSublayer.js";
 import type AttachmentInfo from "@arcgis/core/rest/query/support/AttachmentInfo.js";
 import esriRequest from "@arcgis/core/request.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
-import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
-import type Field from "@arcgis/core/layers/support/Field.js";
-import type Layer from "@arcgis/core/layers/Layer.js";
 import Query from "@arcgis/core/rest/support/Query.js";
-import StatisticDefinition from "@arcgis/core/rest/support/StatisticDefinition.js";
 import { executeForCount, executeQueryJSON, executeTopFeaturesQuery } from "@arcgis/core/rest/query.js";
-import TopFeaturesQuery from "@arcgis/core/rest/support/TopFeaturesQuery.js";
 import { addressToLocations } from "@arcgis/core/rest/locator.js";
 import PictureMarkerSymbol from "@arcgis/core/symbols/PictureMarkerSymbol.js";
 import MapView from "@arcgis/core/views/MapView.js";
@@ -56,13 +46,15 @@ import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
 import type {
-  Condition, DrawnShape, DrawTool, FieldInfo, FieldType, GeometrySource, LayerInfo, MapPort, NumberFormat, PlaceCandidate, PlacePoint, PopupInfo, PortQuery, Row, SpatialCondition, SpatialRelation, ViewExtent, WebMapBinding,
+  Condition, DrawnShape, DrawTool, MapPort, PlaceCandidate, PlacePoint, ViewExtent, WebMapBinding,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
 import { compileArcade } from "./arcade.js";
+import { layerEndpoint, layerInfo, queriedLayers, serviceOf, subtypeClause, type QueriedLayer } from "./layer-info.js";
 import { legendOf } from "./legend.js";
 import { addMapTools } from "./map-tools.js";
 import { authorizePortal, type PortalCredential } from "./portal-request.js";
+import { createQueries, namedColumns, within } from "./queries.js";
 
 export interface OpenedMap {
   readonly view: MapView;
@@ -71,23 +63,6 @@ export interface OpenedMap {
   readonly snippet?: string;
   destroy(): void;
 }
-
-/** A layer the session asks: a feature layer, or a subtype group's sublayer. */
-export type QueriedLayer = FeatureLayer | SubtypeSublayer;
-
-/** The layer holding a layer's service, definition expression and layer view: itself, or a sublayer's group. */
-function serviceOf(layer: QueriedLayer): FeatureLayer | SubtypeGroupLayer {
-  return layer.type === "subtype-sublayer" ? layer.parent! : layer;
-}
-
-/** The map's layers the session asks, in the map's order, a subtype group's sublayers in its place; none loaded yet. */
-export function queriedLayers(layers: readonly Layer[]): QueriedLayer[] {
-  return layers.flatMap((layer): QueriedLayer[] => layer.type === "feature" ? [layer as FeatureLayer]
-    : layer.type === "subtype-group" ? (layer as SubtypeGroupLayer).sublayers.toArray() : []);
-}
-
-/** The condition keeping a sublayer's features in its group's: its subtype. */
-const subtypeClause = (layer: SubtypeSublayer) => `${layer.parent!.subtypeField} = ${layer.subtypeCode}`;
 
 /** Candidates a geocode asks for: enough to tell a clear match from an ambiguous name. */
 const PLACE_CANDIDATES = 3;
@@ -117,230 +92,6 @@ const AROUND_LEAST = { degrees: 0.0005, units: 50 };
 
 /** Margin around features zoomed to, so the outermost are not on the view's edge. */
 const FIT_MARGIN = 1.3;
-
-/**
- * The service's word for each relation. The service reads a relation from the
- * query geometry's side, so a feature *inside* the source is one the source
- * *contains*.
- */
-const SERVICE_RELATION: Record<SpatialRelation, Query["spatialRelationship"]> = {
-  intersects: "intersects",
-  inside: "contains",
-  contains: "within",
-  touches: "touches",
-};
-
-function fieldType(field: Field): FieldType {
-  switch (field.type) {
-    case "oid":
-      return "oid";
-    case "string":
-    case "guid":
-    case "global-id":
-      return "string";
-    case "integer":
-    case "small-integer":
-    case "big-integer":
-      return "integer";
-    case "double":
-    case "single":
-      return "double";
-    case "date":
-    case "date-only":
-    case "timestamp-offset":
-      return "date";
-    default:
-      return "other";
-  }
-}
-
-/** Past this a field's description is cut: it says what the field is, not a document. */
-const DESCRIPTION_CHARACTERS = 200;
-
-/**
- * A field's description as the service gives it: ArcGIS Online stores the one
- * an author writes as JSON (`{"value": …, "fieldValueType": …}`), others as text.
- */
-function descriptionOf(field: Field): string | undefined {
-  const raw = field.description?.trim();
-  if (!raw) return undefined;
-  let text = raw;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") text = String((parsed as { value?: unknown }).value ?? "").trim();
-  } catch { /* plain text */ }
-  if (!text) return undefined;
-  return text.length > DESCRIPTION_CHARACTERS ? `${text.slice(0, DESCRIPTION_CHARACTERS - 1)}…` : text;
-}
-
-const sameName = (a: string | null | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
-
-/**
- * What a field's codes stand for: its coded-value domain, as the layer has it (a sublayer's, for its subtype), else the
- * layer's subtypes or types where the field holds their codes.
- */
-function codesOf(layer: QueriedLayer, field: Field): FieldInfo["codes"] {
-  const domain = layer.getFieldDomain(field.name) ?? field.domain;
-  if (domain?.type === "coded-value") return domain.codedValues.map((entry) => ({ code: entry.code, name: entry.name }));
-  const service = serviceOf(layer);
-  if (sameName(service.subtypeField, field.name) && service.subtypes?.length) return service.subtypes.map((subtype) => ({ code: subtype.code, name: subtype.name }));
-  if (layer.type === "feature" && sameName(layer.typeIdField, field.name) && layer.types?.length) return layer.types.map((type) => ({ code: type.id, name: type.name }));
-  return undefined;
-}
-
-/** `popup`: the web map's pop-up fields, by name: a label, and a number's format. */
-function fieldInfo(layer: QueriedLayer, field: Field, popup: ReadonlyMap<string, PopupField>): FieldInfo {
-  const codes = codesOf(layer, field);
-  const alias = field.alias && field.alias !== field.name ? field.alias : undefined;
-  const label = popup.get(field.name)?.label?.trim();
-  const description = descriptionOf(field);
-  const type = fieldType(field);
-  const dateKind = field.type === "date-only" || field.type === "timestamp-offset" ? field.type : undefined;
-  const format = type === "integer" || type === "double" ? numberFormat(popup.get(field.name)?.format) : undefined;
-  return {
-    name: field.name,
-    ...(alias ? { alias } : {}),
-    ...(label && label !== field.name && label !== alias ? { label } : {}),
-    ...(description && description !== alias && description !== label ? { description } : {}),
-    type,
-    ...(dateKind ? { dateKind } : {}),
-    ...(codes ? { codes } : {}),
-    ...(format ? { format } : {}),
-  };
-}
-
-interface PopupField {
-  readonly label?: string | null;
-  readonly format?: { readonly places?: number | null; readonly digitSeparator?: boolean | null } | null;
-}
-
-/** A pop-up's number format, as far as it says one. */
-function numberFormat(format: PopupField["format"]): NumberFormat | undefined {
-  const places = typeof format?.places === "number" && Number.isInteger(format.places) && format.places >= 0 ? format.places : undefined;
-  const grouping = typeof format?.digitSeparator === "boolean" ? format.digitSeparator : undefined;
-  return places === undefined && grouping === undefined ? undefined : { ...(places !== undefined ? { places } : {}), ...(grouping !== undefined ? { grouping } : {}) };
-}
-
-/** At most this many fields a layer's pop-up is said to show. */
-const POPUP_FIELDS = 24;
-
-/** The `{field}`s of a pop-up's text, by name; null where one is an expression's or not a field. */
-function namedFields(text: string, fields: ReadonlySet<string>): string[] | null {
-  const named = [...text.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]!.trim());
-  return named.every((name) => fields.has(name)) ? named : null;
-}
-
-/**
- * What a layer's pop-up shows of a feature: its title and fields, read from its template as the map's author set it.
- * Its fields are those its fields elements list, shown, and those its text names, in order; none where it is made by a
- * function or none was set, as the SDK's default lists every field.
- */
-function popupOf(layer: QueriedLayer): PopupInfo | undefined {
-  const template = layer.popupTemplate;
-  if (!template || layer.popupEnabled === false) return undefined;
-  // The object id identifies a feature to the service; no answer shows it as a detail.
-  const fields = new Set((layer.fields ?? []).flatMap((field) => (field.type === "oid" ? [] : [field.name])));
-  type Element = { readonly type?: string; readonly text?: string | null; readonly fieldInfos?: readonly { readonly fieldName?: string | null; readonly visible?: boolean | null }[] | null };
-  const content = template.content as unknown;
-  const elements: readonly Element[] = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content as Element[] : [];
-  const shown = (infos: Element["fieldInfos"]) => (infos ?? []).flatMap((info) => (info.fieldName && info.visible !== false && fields.has(info.fieldName) ? [info.fieldName] : []));
-  const listed = elements.flatMap((element) => element.type === "fields"
-    ? shown(element.fieldInfos?.length ? element.fieldInfos : template.fieldInfos)
-    : element.type === "text" && element.text ? namedFields(element.text, fields) ?? [] : []);
-  const title = typeof template.title === "string" && template.title.trim() && namedFields(template.title, fields) ? template.title.trim() : undefined;
-  const ordered = [...new Set(listed)].slice(0, POPUP_FIELDS);
-  return ordered.length > 0 || title ? { ...(title ? { title } : {}), fields: ordered } : undefined;
-}
-
-/** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
-function advertises(layer: QueriedLayer, name: string): boolean {
-  const capabilities = (serviceOf(layer).sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
-  return Object.entries(capabilities).some(([key, value]) => key.toLowerCase() === name.toLowerCase() && value === true);
-}
-
-function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
-  // What the map's author named each field in its pop-up, and how it shows a number; whether the pop-up shows it does not
-  // decide what the model may use.
-  const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
-  const shows = popupOf(layer);
-  return {
-    id: layer.id,
-    title: layer.title ?? layer.id,
-    geometryType: layer.geometryType ?? "none",
-    objectIdField: layer.objectIdField,
-    fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(layer, field, popup)),
-    ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
-    ...(layer.capabilities?.operations?.supportsQueryTopFeatures ? { topFeatures: true as const } : {}),
-    ...(scope ? { scope } : {}),
-    ...(layer.parent && "type" in layer.parent && (layer.parent.type === "group" || layer.parent.type === "subtype-group") ? { group: layer.parent.title ?? layer.parent.id } : {}),
-    // Its group's layer view draws one place filter for all its sublayers alike.
-    ...(layer.type === "subtype-sublayer" ? { placeFilters: false as const } : {}),
-    ...(shows ? { popup: shows } : {}),
-    ...(layer.capabilities?.data?.supportsAttachment ? { attachments: true as const } : {}),
-  };
-}
-
-/** A where clause within a scope: both hold. */
-function within(scope: string, where: string): string {
-  const own = where.trim();
-  if (!scope) return own;
-  return !own || own === "1=1" ? scope : `(${scope}) AND (${own})`;
-}
-
-/**
- * Each field once, whatever its case. Found live: a MapServer given
- * `objectid,objectid` returns neither, and every locate button in the answer
- * then carried no id.
- */
-function uniqueFields(names: readonly string[]): string[] {
-  const seen = new Set<string>();
-  return names.filter((name) => {
-    const key = name.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/**
- * A service orders by a plain field's statistic by its output name, but refuses
- * the name of anything over an expression — a statistic or a calculated
- * column; it takes the expression itself: `MAX(<expression>) DESC`.
- */
-function serviceOrderTerm(layer: QueriedLayer, term: string, spec: PortQuery): string {
-  const match = /^(.*?)(\s+(?:ASC|DESC))?$/i.exec(term.trim())!;
-  const direction = match[2] ?? "";
-  const column = spec.calculated?.find((entry) => entry.as === match[1]);
-  if (column) return `${column.expression}${direction}`;
-  const stat = spec.statistics?.find((entry) => entry.as === match[1]);
-  if (!stat || (layer.fields ?? []).some((field) => field.name.toLowerCase() === stat.field.toLowerCase())) return term;
-  return `${stat.type.toUpperCase()}(${stat.field})${direction}`;
-}
-
-const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find((entry) => entry.as === name);
-
-/**
- * The row under the names the query gave the groups it calculates: a service names a group over an expression `EXPR_1`,
- * `EXPR_2`… in the order the expressions were grouped by. A column answered in another case (found live: a service asked
- * for `school_count` answered `SCHOOL_COUNT`) is read by the session, for every port (`rowsAsAsked`).
- */
-function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row {
-  if (spec.statistics && spec.groupBy) {
-    spec.groupBy.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
-      const serviceName = `EXPR_${index + 1}`;
-      if (!(serviceName in attributes)) return;
-      attributes[name] = attributes[serviceName];
-      delete attributes[serviceName];
-    });
-  }
-  return attributes;
-}
-
-/** The layer's REST endpoint, which `rest/query` addresses directly: a sublayer's group's. */
-export function layerEndpoint(layer: QueriedLayer): string {
-  const service = serviceOf(layer);
-  return service.layerId === undefined || service.layerId === null ? service.url! : `${service.url}/${service.layerId}`;
-}
 
 export interface OpenMapOptions {
   readonly readCredential: () => PortalCredential;
@@ -546,119 +297,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return data instanceof Blob && data.type.toLowerCase().startsWith("image/") ? data : undefined;
   }
 
-  /** Source shapes, by source: a conversation asks about the same state or road more than once. */
-  const shapes = new Map<string, Promise<Geometry>>();
-
-  type FeaturesSource = Extract<GeometrySource, { layerId: string }>;
-
-  const shapeKey = (source: FeaturesSource) => "objectIds" in source
-    ? `${source.layerId}#${source.objectIds.join(",")}` : JSON.stringify(source);
-
-  function keepShape(key: string, shape: Promise<Geometry>): Promise<Geometry> {
-    shape.catch(() => shapes.delete(key));
-    shapes.set(key, shape);
-    return shape;
-  }
-
-  async function fetchShape(source: FeaturesSource): Promise<Geometry> {
-    const layer = layerOf(source.layerId);
-    const query = new Query({ returnGeometry: true, outSpatialReference: view.spatialReference });
-    if ("objectIds" in source) query.objectIds = [...source.objectIds];
-    else query.where = scoped(layer, source.where);
-    const { features } = await executeQueryJSON(layerEndpoint(layer), query);
-    const geometries = features.map((feature) => feature.geometry).filter((geometry): geometry is NonNullable<typeof geometry> => !!geometry);
-    if (geometries.length === 0) throw new Error(`no feature of "${layer.title}" with a shape matches the spatial source`);
-    const combined = geometries.length === 1 ? geometries[0] : unionOperator.unionExecuteMany(geometries);
-    if (!combined) throw new Error(`the shapes of "${layer.title}" could not be combined`);
-    return combined as Geometry;
-  }
-
-  /** One geometry for a source, in the view's spatial reference: its features' shapes combined. */
-  function shapeOf(source: GeometrySource): Promise<Geometry> {
-    if ("extent" in source) return Promise.resolve(Extent.fromJSON(source.extent));
-    if ("point" in source) return Promise.resolve(Point.fromJSON(source.point));
-    if ("drawn" in source) return Promise.resolve(geometryJson.fromJSON(source.drawn.geometry) as Geometry);
-    const key = shapeKey(source);
-    return shapes.get(key) ?? keepShape(key, fetchShape(source));
-  }
-
-  /**
-   * A filter's place is drawn by the layer view (a FeatureFilter, as the SDK's
-   * own feature effects do); its where clause, within the scope, is the
-   * layer's definitionExpression.
-   */
-  async function placeFilter(spatial: SpatialCondition): Promise<FeatureFilter> {
-    return new FeatureFilter({
-      geometry: await shapeOf(spatial.source) as FeatureFilter["geometry"],
-      spatialRelationship: SERVICE_RELATION[spatial.relation] as FeatureFilter["spatialRelationship"],
-      ...(spatial.distance ? { distance: spatial.distance.value, units: spatial.distance.units } : {}),
-    });
-  }
-
-  async function applySpatial<Q extends Query | TopFeaturesQuery>(query: Q, spatial: SpatialCondition | undefined): Promise<Q> {
-    if (!spatial) return query;
-    query.geometry = await shapeOf(spatial.source) as Query["geometry"];
-    query.spatialRelationship = SERVICE_RELATION[spatial.relation];
-    if (spatial.distance) {
-      query.distance = spatial.distance.value;
-      query.units = spatial.distance.units;
-      // A hosted layer stored in feet measures a distance 3.28 times too far
-      // unless the query names an output spatial reference that is not: 1 km
-      // around a point counted the parks within 3,281 m. Degrees measure right.
-      query.outSpatialReference = SpatialReference.WGS84;
-    }
-    return query;
-  }
-
-  async function buildQuery(layer: QueriedLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
-    const query = new Query({
-      where: scoped(layer, spec.where),
-      outFields: spec.statistics ? undefined : [
-        ...uniqueFields([layer.objectIdField, ...spec.outFields]),
-        ...(spec.calculated ?? []).map((column) => `${column.expression} AS ${column.as}`),
-      ],
-      returnGeometry: false,
-    });
-    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
-    if (num !== undefined) query.num = num;
-    if (spec.statistics) {
-      query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({
-        statisticType: stat.type,
-        onStatisticField: stat.field,
-        outStatisticFieldName: stat.as,
-      }));
-      if (spec.groupBy) query.groupByFieldsForStatistics = spec.groupBy.map((name) => calculatedNamed(spec, name)?.expression ?? name);
-    }
-    return applySpatial(query, spec.spatial);
-  }
-
-  /** The first features of each group, in one query the service answers (`queryTopFeatures`). */
-  async function buildTopQuery(layer: QueriedLayer, spec: PortQuery & Required<Pick<PortQuery, "top">>, num: number | undefined): Promise<TopFeaturesQuery> {
-    const query = new TopFeaturesQuery({
-      where: scoped(layer, spec.where),
-      outFields: uniqueFields([layer.objectIdField, ...spec.outFields]),
-      topFilter: { groupByFields: [...spec.top.groupBy], topCount: spec.top.count, orderByFields: spec.top.orderBy.map((term) => serviceOrderTerm(layer, term, spec)) },
-      returnGeometry: false,
-    });
-    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
-    if (num !== undefined) query.num = num;
-    return applySpatial(query, spec.spatial);
-  }
-
-  /**
-   * The features' extent in the view's spatial reference. The service answers
-   * in the layer's own, which `goTo` would project but a measurement against
-   * the view's extent must not: a MapServer in degrees made five cities look a
-   * few metres wide, and the view zoomed all the way in.
-   */
-  async function extentOf(layer: QueriedLayer, query: Query): Promise<Extent | null> {
-    query.outSpatialReference = view.spatialReference;
-    const { extent } = await serviceOf(layer).queryExtent(query);
-    if (!extent) return null;
-    if (extent.spatialReference.equals(view.spatialReference)) return extent;
-    if (!projectOperator.projectIsLoaded()) await projectOperator.projectLoad();
-    return (projectOperator.projectExecute(extent, view.spatialReference) as Extent | null) ?? null;
-  }
+  const { shapeOf, placeFilter, applySpatial, buildQuery, buildTopQuery, extentOf } = createQueries(view, layerOf, scoped);
 
   const geocoder = geocoderOf(map);
   // The SDK's own search pin, as its goToAddress draws: a found place must not
