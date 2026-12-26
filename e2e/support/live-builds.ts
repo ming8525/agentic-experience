@@ -295,16 +295,35 @@ export async function buildApp(page: Page, request: BuildRequest, progress: { st
   const mapTitle = (await mapButton.innerText()).replace(/^Map:\s*/, "").replace(/\s*▾$/, "");
 
   const started = Date.now();
-  /** Each turn, by the step that started it, with how long it took and its model requests (agent, ms), in order. */
-  const turns: { step: string; ms: number; requests: { agent: string; ms: number }[] }[] = [];
+  /**
+   * Each turn, by the step that started it, with how long it took, its model requests (agent, the tools each called, ms) in
+   * order, what the checks refused in it, and each surface made in it with its flags and those its surface agent was told
+   * and sent again on (`advised`).
+   */
+  const turns: {
+    step: string; ms: number; requests: { agent: string; calls: readonly string[]; ms: number }[]; refused: Refused[];
+    made: { key: string; flags: readonly string[]; advised?: readonly string[] }[];
+  }[] = [];
+  const madeLog = () => page.evaluate(() => {
+    const log = (window as unknown as { modelUsage?: { measures?: Measured[] } }).modelUsage;
+    return (log?.measures ?? []).map(({ key, flags, advised }) => ({ key, flags, ...(advised ? { advised } : {}) }));
+  });
   /** Waits for the turn a click or a send started: busy, then idle. */
   const turn = async (start: () => Promise<void>) => {
     const from = Date.now();
     const before = (await usage(page)).length;
+    const refusedBefore = (await refusals(page)).refused.length;
+    const madeBefore = (await madeLog()).length;
     await start();
     await expect(mapButton).toBeDisabled({ timeout: 15_000 }).catch(() => undefined);
     await expect(mapButton).toBeEnabled({ timeout: TURN_MS });
-    turns.push({ step: progress.step, ms: Date.now() - from, requests: (await usage(page)).slice(before).map(({ agent, ms }) => ({ agent, ms })) });
+    turns.push({
+      step: progress.step,
+      ms: Date.now() - from,
+      requests: (await usage(page)).slice(before).map(({ agent, calls, ms }) => ({ agent, calls: calls ?? [], ms })),
+      refused: (await refusals(page)).refused.slice(refusedBefore),
+      made: (await madeLog()).slice(madeBefore),
+    });
   };
   const send = (text: string) => turn(async () => {
     const box = builder.getByRole("textbox", { name: "Ask the builder" });

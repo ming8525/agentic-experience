@@ -277,17 +277,22 @@ test("the rows kept are capped, and the reply says how many of how many; the res
   assert.match(map.filterOf("crimes")!.where, /^FID IN \(1, 2, .*, 200\)$/);
 });
 
-test("getFieldValues lists exact values, most common first, across the whole layer", async () => {
+test("getFieldValues lists exact values, most common first, across the whole layer, of every field one call names, or of none when one is not there", async () => {
   const { map, call } = setup();
   map.filters.set("crimes", { where: "Year = 2015" });
-  map.values = { Arrest: [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }] };
-  const text = await call("getFieldValues", { layer: "crimes", field: "arrest" });
+  map.values = { Arrest: [{ Arrest: "FALSE", count: 105 }, { Arrest: "TRUE", count: 29 }], Primary_Ty: [{ Primary_Ty: "THEFT", count: 80 }] };
+  const text = await call("getFieldValues", { fields: [{ layer: "crimes", field: "arrest" }, { layer: "crimes", field: "Primary_Ty" }, { layer: "crimes", field: "Arrest" }] });
 
-  const [read] = map.calls.filter((entry) => entry.method === "values").map((entry) => entry.args[1] as { where: string; groupBy: string[] });
-  assert.equal(read!.where, "1=1", "values are the layer's, not the filter's");
-  assert.deepEqual(read!.groupBy, ["Arrest"]);
+  const reads = map.calls.filter((entry) => entry.method === "values").map((entry) => entry.args[1] as { where: string; groupBy: string[] });
+  assert.equal(reads[0]!.where, "1=1", "values are the layer's, not the filter's");
+  assert.deepEqual(reads.map((read) => read.groupBy), [["Arrest"], ["Primary_Ty"]], "a field named twice is read once");
   assert.match(text, /Arrest on layer "crimes" has 2 distinct value\(s\)/);
   assert.match(text, /"FALSE" \(105\)\n {2}"TRUE" \(29\)/);
+  assert.match(text, /Primary_Ty on layer "crimes" has 1 distinct value\(s\)[^]*"THEFT" \(80\)/);
+
+  const refused = await call("getFieldValues", { fields: [{ layer: "crimes", field: "Arrest" }, { layer: "crimes", field: "Nope" }] });
+  assert.match(refused, /layer "crimes" has no field "Nope"/);
+  assert.equal(map.calls.filter((entry) => entry.method === "values").length, 2, "a call naming a field not there reads none");
 });
 
 test("a model's clause comparing a string field with a value no feature of the layer holds is refused before it is asked, naming those it does, as is its filter, and a negated one says it would exclude nothing; a held value matching nothing in its scope is a result of none; asked again with no model, a clause that matches nothing is told which compared values the layer does not hold; a model's that the field's other values holding one compared as a whole word would also match in its own scope, never those it holds, is not answered: the Host asks the user which they mean, once a conversation; a field search finding several fields tied says so", async () => {
@@ -1082,7 +1087,7 @@ test("every reply from a wide layer of long text stays short: fewer rows and val
   assert.match(two, new RegExp(`A value longer than ${SAMPLE_CELL_CHARACTERS} characters is cut here at "…"; its path holds it whole\\.`));
   // A field's values, never one cut: fewer named, and how many left out.
   map.values = { note_1: Array.from({ length: 100 }, (_, index) => ({ note_1: long(`value ${index}`, 400), count: 100 - index })) };
-  const values = await reply("getFieldValues", { layer: "notes", field: "note_1" });
+  const values = await reply("getFieldValues", { fields: [{ layer: "notes", field: "note_1" }] });
   assert.match(values, /has 100 or more distinct value\(s\) across the whole layer, most common first; the values are long, so (\d+) are named here and \d+ left out:/);
   assert.ok(values.includes(JSON.stringify(long("value 0", 400))), "a value is named whole");
   // A where clause matching nothing names the values held, as many as fit.
