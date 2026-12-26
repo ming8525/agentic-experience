@@ -6,7 +6,8 @@
 
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
-import { TONES, badgeApi, detailsApi, fieldApi, headingApi, statApi } from "./display.js";
+import { Bar } from "./Bar.js";
+import { TONES, badgeApi, changeText, changeTone, detailsApi, fieldApi, headingApi, meterApi, meterShare, statApi, statChange } from "./display.js";
 
 const shown = (value: unknown): string => (value == null ? "" : String(value));
 
@@ -26,12 +27,47 @@ export const field = createComponentImplementation(fieldApi, ({ props }) => (
   </div>
 )) as ReactCatalogComponent;
 
-export const stat = createComponentImplementation(statApi, ({ props }) => (
-  <div className="a2ui-stat">
-    <span className={`a2ui-stat-value a2ui-tone-${toneOf(props.tone)}`}>{shown(props.value)}</span>
-    <span className="a2ui-stat-label">{shown(props.label)}</span>
-  </div>
-)) as ReactCatalogComponent;
+const locale = () => (typeof navigator === "undefined" ? undefined : navigator.language);
+
+const CHANGE_ARROWS = { up: "▲", down: "▼", same: "–" } as const;
+
+/**
+ * A figure, what it is under it, and under that its change from before: an arrow, by how much where `amount` asks, its
+ * share as a signed percent, and since when, in the tone of a rise or fall as `rising` says (`changeText`).
+ */
+export const stat = createComponentImplementation(statApi, ({ props }) => {
+  const change = props.before === undefined ? undefined : statChange(props.now, props.before);
+  return (
+    <div className="a2ui-stat">
+      <span className={`a2ui-stat-value a2ui-tone-${toneOf(props.tone)}`}>{shown(props.value)}</span>
+      <span className="a2ui-stat-label">{shown(props.label)}</span>
+      {change && (
+        <span className={`a2ui-stat-change a2ui-tone-${changeTone(change.direction, props.rising)}`}>
+          <span aria-hidden="true">{CHANGE_ARROWS[change.direction]}</span> {changeText(props.now, props.before, props, locale())}
+        </span>
+      )}
+    </div>
+  );
+}) as ReactCatalogComponent;
+
+/** The part's share of its whole as a bar, the share beside its label; a part over its whole fills the bar, and says so. */
+export const meter = createComponentImplementation(meterApi, ({ props }) => {
+  const share = meterShare(props.value, props.max);
+  const text = share === undefined ? "" : new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(share);
+  const label = shown(props.label);
+  return (
+    <div
+      className={`a2ui-meter a2ui-tone-${toneOf(props.tone)}`}
+      {...share === undefined ? {} : { role: "meter", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 1, "aria-valuenow": Math.min(share, 1), "aria-valuetext": text }}
+    >
+      <div className="a2ui-meter-head">
+        <span className="a2ui-meter-label">{label}</span>
+        <span className="a2ui-meter-text">{text}</span>
+      </div>
+      <Bar share={share ?? 0} />
+    </div>
+  );
+}) as ReactCatalogComponent;
 
 export const badge = createComponentImplementation(badgeApi, ({ props }) => {
   return <span className={`a2ui-badge a2ui-badge-${toneOf(props.tone)}`}>{shown(props.text)}</span>;
@@ -50,4 +86,4 @@ export const details = createComponentImplementation(detailsApi, ({ props, build
   );
 }) as ReactCatalogComponent;
 
-export const DISPLAY_COMPONENTS = [heading, field, stat, badge, details];
+export const DISPLAY_COMPONENTS = [heading, field, stat, badge, meter, details];

@@ -42,6 +42,15 @@ root = Column([Section("<what the first are>", rows=$/results/r1/rows, item=feat
     express: `root = Column([Heading("<what is counted>"), Row([Stat($/results/r3/rows/0/count, "<first>"), Stat($/results/r3/rows/1/count, "<second>")]), Text("<what the figures mean>", "caption")])`,
   },
   {
+    when: "A figure against an earlier one: a Stat of it, before bound to the earlier, since saying when that was, amount where"
+      + " how much it changed by is asked, rising where a rise is good or bad.",
+    express: `root = Column([Heading("<what changed>"), Row([Stat($/results/r5/rows/0/later, "<what the figure is>", before=$/results/r5/rows/0/earlier, since="<since when>", amount=true)])])`,
+  },
+  {
+    when: "A share of a whole: a Meter of the part against the whole, both bound, a caption of what the whole is.",
+    express: `root = Column([Heading("<what share of what>"), Meter("<the part>", $/results/r6/rows/0/count, $/results/r7/rows/0/count), Text("<what the whole is>", "caption")])`,
+  },
+  {
     when: "One feature in detail: a heading, its state as a badge if it has one, locate beside it; a line of what it is"
       + " under it, with a Glyph before a value only where one fits; then its values as Fields: a few, three or so to a Row;"
       + " more, in Details, each label beside its value. Where the question names none, those its layer's pop-up shows, in its order.",

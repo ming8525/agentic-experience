@@ -12,6 +12,7 @@
 import { createComponentImplementation } from "@a2ui/react";
 import { Fragment, useEffect, useRef } from "react";
 
+import { Bar } from "./Bar.js";
 import { filledHeight, watchFill } from "./fill.js";
 import { columnFormat } from "./field-text.js";
 import { barFull, cellText, clickRow, selectedRows, tableApi, type TableColumn } from "./table.js";
@@ -27,15 +28,6 @@ function titleIfCut(event: { readonly currentTarget: HTMLElement }) {
 function numberColumns(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[], formats: unknown): Set<string> {
   return new Set(columns.filter((column) => !columnFormat(formats, column.key)?.codes && rows.some((row) => typeof row[column.key] === "number")
     && rows.every((row) => row[column.key] === null || row[column.key] === undefined || typeof row[column.key] === "number")).map((column) => column.key));
-}
-
-/** A bar as long as `share` of its track, in the theme's colour. */
-function Bar({ share }: { readonly share: number }) {
-  return (
-    <span className="a2ui-bar-track" aria-hidden="true">
-      {share > 0 && <span className="a2ui-bar" style={{ width: `${Math.min(share, 1) * 100}%` }} />}
-    </span>
-  );
 }
 
 /** The least height a table filling a region scrolls within: its header and a few rows. */

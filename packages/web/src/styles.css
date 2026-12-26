@@ -792,15 +792,27 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--a2ui-color-secondary, #eef3f6); }
 .a2ui-stat-value { font-size: 22px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
 .a2ui-stat-label { font-size: 11px; color: var(--a2ui-text-caption-color); }
+.a2ui-stat-change { font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--a2ui-text-caption-color); }
+/* Meter: its label and share on one line, the bar under them; meters in a Row share it evenly. */
+.a2ui-meter { display: flex; flex-direction: column; gap: 4px; flex: 1 1 0; min-width: 0; padding: 4px 0; }
+.a2ui-meter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.a2ui-meter-label { min-width: 0; overflow-wrap: break-word; font-size: 12px; color: var(--a2ui-text-caption-color); }
+.a2ui-meter-text { flex: none; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--a2ui-color-on-surface); }
+.a2ui-meter .a2ui-bar-track { height: 8px; border-radius: 4px; }
+.a2ui-meter .a2ui-bar { border-radius: 4px; }
 .a2ui-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 18px; white-space: nowrap; background: #eef3f6; color: #3d5368; }
 .a2ui-badge-info { background: #e6f0fa; color: var(--a2ui-tone-info); }
 .a2ui-badge-success { background: #e4f4ec; color: var(--a2ui-tone-success); }
 .a2ui-badge-warning { background: #fbf0dc; color: var(--a2ui-tone-warning); }
 .a2ui-badge-danger { background: #fbe9e9; color: var(--a2ui-tone-danger); }
-.a2ui-heading.a2ui-tone-info, .a2ui-field-value.a2ui-tone-info, .a2ui-stat-value.a2ui-tone-info { color: var(--a2ui-tone-info); }
-.a2ui-heading.a2ui-tone-success, .a2ui-field-value.a2ui-tone-success, .a2ui-stat-value.a2ui-tone-success { color: var(--a2ui-tone-success); }
-.a2ui-heading.a2ui-tone-warning, .a2ui-field-value.a2ui-tone-warning, .a2ui-stat-value.a2ui-tone-warning { color: var(--a2ui-tone-warning); }
-.a2ui-heading.a2ui-tone-danger, .a2ui-field-value.a2ui-tone-danger, .a2ui-stat-value.a2ui-tone-danger { color: var(--a2ui-tone-danger); }
+.a2ui-heading.a2ui-tone-info, .a2ui-field-value.a2ui-tone-info, .a2ui-stat-value.a2ui-tone-info, .a2ui-stat-change.a2ui-tone-info, .a2ui-meter.a2ui-tone-info .a2ui-meter-text { color: var(--a2ui-tone-info); }
+.a2ui-meter.a2ui-tone-info .a2ui-bar { background: var(--a2ui-tone-info); }
+.a2ui-heading.a2ui-tone-success, .a2ui-field-value.a2ui-tone-success, .a2ui-stat-value.a2ui-tone-success, .a2ui-stat-change.a2ui-tone-success, .a2ui-meter.a2ui-tone-success .a2ui-meter-text { color: var(--a2ui-tone-success); }
+.a2ui-meter.a2ui-tone-success .a2ui-bar { background: var(--a2ui-tone-success); }
+.a2ui-heading.a2ui-tone-warning, .a2ui-field-value.a2ui-tone-warning, .a2ui-stat-value.a2ui-tone-warning, .a2ui-stat-change.a2ui-tone-warning, .a2ui-meter.a2ui-tone-warning .a2ui-meter-text { color: var(--a2ui-tone-warning); }
+.a2ui-meter.a2ui-tone-warning .a2ui-bar { background: var(--a2ui-tone-warning); }
+.a2ui-heading.a2ui-tone-danger, .a2ui-field-value.a2ui-tone-danger, .a2ui-stat-value.a2ui-tone-danger, .a2ui-stat-change.a2ui-tone-danger, .a2ui-meter.a2ui-tone-danger .a2ui-meter-text { color: var(--a2ui-tone-danger); }
+.a2ui-meter.a2ui-tone-danger .a2ui-bar { background: var(--a2ui-tone-danger); }
 /* Check (packages/a2ui): a row's checkbox, checked while its feature is selected. */
 .a2ui-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .a2ui-check input { margin: 0; width: 14px; height: 14px; accent-color: var(--a2ui-color-primary); cursor: pointer; }

@@ -5,7 +5,9 @@
  *
  * Where a property shows one column's value, bound alone or as a formatString's `${...}`, it becomes `fieldText`; a
  * Table, Choice or Filter over a result's rows is given `formats`, by column; a chart's rows have their codes by what
- * they mean. A value the model formats itself (formatNumber, formatDate) is its own and left as written.
+ * they mean. A value the model formats itself (formatNumber, formatDate) is its own and left as written. A Stat's change
+ * is worked out from its figure as it is, so a Stat with `before` keeps its value's binding as `now`, and its format, by which
+ * the change's amount is drawn.
  */
 
 import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
@@ -85,7 +87,10 @@ export function withFieldFormats(messages: readonly AgentToRendererMessage[], st
     const properties = SHOWN[component.component];
     if (!properties) return component;
     const array = arrays.get(component.id);
-    return { ...component, ...Object.fromEntries(properties.filter((name) => component[name] !== undefined).map((name) => [name, shown(component[name], array)])) };
+    const value = component["value"] as { "@path"?: unknown } | undefined;
+    const format = typeof value?.["@path"] === "string" ? keyAt(value["@path"], array) : undefined;
+    const now = component.component === "Stat" && component["before"] !== undefined ? { now: value, ...format ? { format } : {} } : {};
+    return { ...component, ...now, ...Object.fromEntries(properties.filter((name) => component[name] !== undefined).map((name) => [name, shown(component[name], array)])) };
   };
 
   return messages.map((message) => {

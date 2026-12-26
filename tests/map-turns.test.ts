@@ -36,6 +36,7 @@ import { followsSelection } from "@agentic-workspace/a2ui/check.js";
 import { countShown } from "@agentic-workspace/a2ui/row-state.js";
 import { columnFormat, decodedRows } from "@agentic-workspace/a2ui/field-text.js";
 import { cellText } from "@agentic-workspace/a2ui/table.js";
+import { changeText, changeTone, meterShare, statChange } from "@agentic-workspace/a2ui/display.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
@@ -402,7 +403,7 @@ test("a macro is expanded to primitives before the checks and the renderer see i
   assert.deepEqual(surfaces[0]!.actions.at(-1)!.context, { layer: "crimes", objectId: 9 });
 });
 
-test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph, a rule never first, and Details holds only Fields", () => {
+test("every shape the prompt shows compiles against the catalog that brings it, so the prompt never teaches a refused surface; Icon is drawn only from a Glyph, a rule never first, Details holds only Fields, and the numbers of a change or a share are bound", () => {
   const every = answerCatalog(APP_CATALOGS);
   const sendUi = createSendUi(every.catalog, every);
   assert.ok(every.examples.length > 0);
@@ -419,6 +420,12 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
   assert.throws(() => sendUi.parse('root = NoRows(child="t", line="Nothing yet.")\nt = Text("x")', "shape"));
   // Details lines up a label beside each value, so it holds Fields alone.
   assert.throws(() => sendUi.parse('root = Details([Field("a", "1"), Text("b")])', "shape"), /Details "root" holds "root_children_1", which is not a Field/);
+  // A change or a share is worked out from a result's numbers, bound, never typed in; a Stat's own number is the Host's.
+  assert.throws(() => sendUi.parse('root = Meter("m", $/results/r1/rows/0/a, 500)', "shape"), /Meter "root"'s max is written, not bound from a result/);
+  assert.throws(() => sendUi.parse('root = Stat(formatNumber($/results/r1/rows/0/a), "s", before=$/results/r1/rows/0/b)', "shape"),
+    /Stat "root" has before, but its value is not bound alone/);
+  assert.throws(() => sendUi.parse('root = Stat($/results/r1/rows/0/a, "s", before=12)', "shape"), /Stat "root"'s before is written/);
+  assert.throws(() => sendUi.parse('root = Stat($/results/r1/rows/0/a, "s", now=3, format="x")', "shape"), /Stat "root" sets now and format, which the app sets/);
 });
 
 test("under every answer the Host draws what its queries counted, in its own words: what a surface binds, or a text answer's every query; and what it keeps of an earlier question's condition, by a query or a filter, which one binding only a fresh result does not", async () => {
@@ -1683,7 +1690,7 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   viewDesign.dispose();
 });
 
-test("a value is drawn as the map shows its field, with no model: a code by what it means, a number in its pop-up's format, a count grouped and an average with decimals; the rows keep the value itself, and one the model formats is its own; a model writing what draws them is refused", async () => {
+test("a value is drawn as the map shows its field, with no model: a code by what it means, a number in its pop-up's format, a count grouped and an average with decimals; the rows keep the value itself, and one the model formats is its own; a Stat's change and a Meter's share are worked out from the numbers as they are; a model writing what draws them is refused", async () => {
   const CODED: LayerInfo = {
     ...CRIMES,
     fields: [
@@ -1702,7 +1709,8 @@ test("a value is drawn as the map shows its field, with no model: a code by what
       ROW,
       "group = Row([Text($Arrest), Text($count), Text($mean)])",
       "root = Column([List(_template($/results/r1/rows, row)), Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"A\"}, {key: \"Area\", label: \"B\", decimals: 2}]),"
-        + " List(_template($/results/r2/rows, group)), Stat(formatNumber($/results/r2/rows/0/count, 1), \"n\")])",
+        + " List(_template($/results/r2/rows, group)), Stat(formatNumber($/results/r2/rows/0/count, 1), \"n\"),"
+        + " Stat($/results/r2/rows/0/count, \"c\", before=$/results/r2/rows/0/mean, since=\"since then\", rising=\"bad\", amount=true), Meter(\"m\", $/results/r2/rows/0/mean, $/results/r2/rows/0/count)])",
     ].join("\n")),
   ], CONNECTION, catalog, undefined, undefined, [CODED]);
   map.rows = [[{ FID: 4, Arrest: "true", Area: 12345.678, Year: 2015 }], [{ Arrest: "false", count: 12345, mean: 3.14159 }]];
@@ -1718,7 +1726,18 @@ test("a value is drawn as the map shows its field, with no model: a code by what
   // The row's code, in a formatString beside the model's own formatNumber, the pop-up's decimals, a number the pop-up does
   // not format grouped from five digits, so a year whole; the group's code, its count grouped, its average in at most its
   // field's decimals; a count the model formats itself.
-  assert.deepEqual(shown, ["Arrested", "Arrested · 12,346", "12,345.7", "2015", "Not arrested", "12,345", "3.1", "12,345.0"]);
+  assert.deepEqual(shown, ["Arrested", "Arrested · 12,346", "12,345.7", "2015", "Not arrested", "12,345", "3.1", "12,345.0", "12,345"]);
+  // A change and a share are worked out from the numbers as they are: a Stat's own, kept by the Host, never the model.
+  const changed = nodes.filter((node) => node["type"] === "Stat").at(-1)!;
+  const meter = nodes.find((node) => node["type"] === "Meter")!;
+  assert.deepEqual([changed["now"], changed["before"], meter["value"], meter["max"]], [12345, 3.14159, 3.14159, 12345]);
+  assert.deepEqual(statChange(changed["now"], changed["before"]), { direction: "up", share: (12345 - 3.14159) / 3.14159 });
+  assert.equal(changeTone("up", changed["rising"]), "danger");
+  assert.deepEqual([statChange(5, 0), statChange("5", 4), meterShare(3, 0), meterShare(-1, 4)], [{ direction: "up" }, undefined, undefined, 0]);
+  // By how much, where amount asks, drawn as the figure's field is: a count grouped, with no decimals.
+  assert.equal(changeText(changed["now"], changed["before"], changed, "en-US"), "+12,342 (+392,853.9%) since then");
+  assert.deepEqual([changeText(203529, 185787, { amount: true }, "en-US"), changeText(5, 0, { amount: true }), changeText(3, 4, { since: "since x" }, "en-US"), changeText(3, "4", {})],
+    ["+17,742 (+9.5%)", "+5", "-25% since x", ""]);
   const table = nodes.find((node) => node["type"] === "Table")!;
   const cell = (value: unknown, key: string, decimals?: number) => cellText(value, decimals === undefined ? {} : { decimals }, "en-US", columnFormat(table["formats"], key));
   assert.deepEqual([cell("true", "Arrest"), cell(12345.678, "Area"), cell(12345.678, "Area", 2)], ["Arrested", "12,345.7", "12,345.68"],
