@@ -1837,7 +1837,7 @@ test("a tone is set for each row of a List or a Table by an Arcade expression, r
   assert.equal(await refusal(table(`arcade("${LATER}")`)), "accepted");
   assert.equal(await refusal(table("\"danger\"")), "accepted");
   assert.match(await refusal(table("arcade(\"IIf($feature.objectId > 5, 'red', 'neutral')\")")),
-    /component "root"'s Arcade expression gives "red" for row 1 of \/results\/r1\/rows, but its columns\.tone takes one of neutral/);
+    /component "root"'s Arcade expression gives "red" for row 1 of \/results\/r1\/rows, but its columns\[\]\.tone takes one of neutral/);
   assert.match(await refusal(table("$Tone")), /component "root" reads "Tone" from each row of \/results\/r1\/rows, which its rows do not have/);
   // Where nothing can run it, it is refused rather than drawn as nothing.
   const plain = answerSendUi(answerCatalog(), session);

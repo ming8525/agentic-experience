@@ -112,8 +112,8 @@ export function arcadeFunction(engine: ArcadeEngine | undefined): FunctionImplem
 
 /**
  * Each `arcade` call a surface makes: the component, the property it is the
- * value of (within a list or an object, its path without the positions, as
- * `columns.tone`; none when it is an argument of another call, or written
+ * value of (within a list or an object, its path, a list's items as `[]`, as
+ * `columns[].tone`; none when it is an argument of another call, or written
  * inside a formatString template, where its expression is not read), and its
  * expression.
  */
@@ -121,7 +121,7 @@ export function arcadeCalls(components: readonly SurfaceComponent[]): { componen
   const calls: { componentId: string; property?: string; expression: string }[] = [];
   const walk = (componentId: string, property: string | undefined, node: unknown): void => {
     if (Array.isArray(node)) {
-      node.forEach((item) => walk(componentId, property, item));
+      node.forEach((item) => walk(componentId, property === undefined ? undefined : `${property}[]`, item));
       return;
     }
     if (!node || typeof node !== "object") return;

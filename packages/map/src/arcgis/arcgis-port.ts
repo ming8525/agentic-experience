@@ -158,6 +158,7 @@ function fieldInfo(field: Field, popup: ReadonlyMap<string, PopupField>): FieldI
   const label = popup.get(field.name)?.label?.trim();
   const description = descriptionOf(field);
   const type = fieldType(field);
+  const dateKind = field.type === "date-only" || field.type === "timestamp-offset" ? field.type : undefined;
   const format = type === "integer" || type === "double" ? numberFormat(popup.get(field.name)?.format) : undefined;
   return {
     name: field.name,
@@ -165,6 +166,7 @@ function fieldInfo(field: Field, popup: ReadonlyMap<string, PopupField>): FieldI
     ...(label && label !== field.name && label !== alias ? { label } : {}),
     ...(description && description !== alias && description !== label ? { description } : {}),
     type,
+    ...(dateKind ? { dateKind } : {}),
     ...(codes ? { codes } : {}),
     ...(format ? { format } : {}),
   };

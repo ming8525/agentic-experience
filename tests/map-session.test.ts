@@ -1124,22 +1124,28 @@ test("a value between a statistics row's statistics, which no statistic is, is a
   assert.deepEqual(again.rows.map((row) => row["share"]), [null], "0 of 0 is no share");
 
   // A row is typed by the fields its columns hold: a date field's least and greatest are dates, so Year and DateDiff work
-  // rather than giving nothing, and a group's code has its name; a statistic named as a field is as it is.
-  const coded = createFakeMap([{ ...CRIMES, fields: CRIMES.fields.map((field) => (field.name === "Arrest" ? { ...field, codes: [{ code: "Y", name: "Arrested" }] } : field)) }]);
+  // rather than giving nothing, a day alone as one too, held as a string, and a group's code has its name; a statistic named
+  // as a field is as it is.
+  const coded = createFakeMap([{ ...CRIMES, fields: [
+    ...CRIMES.fields.map((field) => (field.name === "Arrest" ? { ...field, codes: [{ code: "Y", name: "Arrested" }] } : field)),
+    { name: "Reported", type: "date", dateKind: "date-only" },
+  ] }]);
   const typed = createMapSession(coded);
   const query = Object.fromEntries(typed.tools({}).map((tool) => [tool.name, tool]))["queryFeatures"]!;
-  coded.rows = [[{ Arrest: "Y", first: Date.UTC(2015, 2, 1), last: Date.UTC(2015, 5, 30), Year: 4 }]];
+  coded.rows = [[{ Arrest: "Y", first: Date.UTC(2015, 2, 1), last: Date.UTC(2015, 5, 30), Year: 4, reported: "2016-01-31" }]];
   const reply = String(await query.invoke({
     layer: "crimes", description: "x", groupBy: ["Arrest"],
-    statistics: [{ type: "min", field: "Date", as: "first" }, { type: "max", field: "Date", as: "last" }, { type: "count", field: "Date", as: "Year" }],
+    statistics: [{ type: "min", field: "Date", as: "first" }, { type: "max", field: "Date", as: "last" }, { type: "count", field: "Date", as: "Year" },
+      { type: "min", field: "Reported", as: "reported" }],
     arcade: [
       { as: "since", expression: "Year($feature.first)" }, { as: "days", expression: "DateDiff($feature.last, $feature.first, 'days')" },
       { as: "status", expression: "DomainName($feature, 'Arrest')" }, { as: "twice", expression: "$feature.Year * 2" },
+      { as: "reportedIn", expression: "Year($feature.reported)" },
     ],
   }));
   assert.match(reply, /since/);
   const [worked] = (await typed.requery("r1")).rows;
-  assert.deepEqual([worked!["since"], worked!["days"], worked!["status"], worked!["twice"]], [2015, 121, "Arrested", 8]);
+  assert.deepEqual([worked!["since"], worked!["days"], worked!["status"], worked!["twice"], worked!["reportedIn"]], [2015, 121, "Arrested", 8, 2016]);
 });
 
 test("a spatial source is a layer's features, counted first, refused when empty, and the reply says the relation", async () => {

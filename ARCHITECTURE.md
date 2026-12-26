@@ -65,7 +65,8 @@ service answered, `$feature` the row with the Arcade columns before it, for a va
 compiles them with the SDK (`MapPort.compileArcade`, `map/src/arcgis/arcade.ts`, also the fake map's); the session checks what they read
 against the row's columns before asking, and after, refuses a list, a dictionary or a failure while the model asked, leaving the value
 blank when the app asks again. A row is typed by the fields its columns hold (`ArcadeRun.run`'s `fields`): its groups' fields, with
-their codes, and a date field's `min` or `max` as a date, the port giving the row a stand-in layer of them, never loaded; a bare row's
+their codes, and a date field's `min` or `max` as a date, of its kind (`FieldInfo.dateKind`: a day alone or a moment with its offset is
+a string, which typed as a plain date fails the whole row), the port giving the row a stand-in layer of them, never loaded; a bare row's
 date is a number, so `Year` gives NaN, kept as nothing, and `DomainName` null. A statistic's column of a field's name stays untyped.
 An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
 limit; per area, the session already sorts. They carry no column format, as a calculated column does not.
@@ -90,7 +91,7 @@ Clicking a button in a surface:
 - Any other action name is refused when the model submits the surface.
 
 A value set per row (`a2ui/src/arcade.ts`): a tone (Badge, Heading, Field, Stat; ListItem's `titleTone`, `valueTone`, `badgeTone`; a
-Table column's `tone`, named `columns.tone` where it is checked) may be `arcade("<expression>")`, an Arcade expression whose `$feature` is
+Table column's `tone`, named `columns[].tone` where it is checked) may be `arcade("<expression>")`, an Arcade expression whose `$feature` is
 the row of the List template it is in, or of the Table, which resolves a column's tone against each of its rows, a cell with no value toned none. The SDK runs it
 (`map/src/arcgis/arcade.ts`); the page hands that engine to the catalog (`pageCatalog`, and the builder's surface agent), and where none is
 given an `arcade` value is refused. `send_ui` compiles each expression first (`SendUi.prepare`, as compiling is async), then runs it on

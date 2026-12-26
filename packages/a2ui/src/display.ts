@@ -178,11 +178,11 @@ const boundFigures: SurfaceCheck = (messages) => {
 
 /**
  * The properties `arcade(...)` may set, by component, as a surface is once its macros are expanded, and what each takes.
- * A property within a list is named by its path without the positions: a table column's tone is `columns.tone`.
+ * A property within a list is named by its path, a list's items as `[]`: a table column's tone is `columns[].tone`.
  */
 export const ARCADE_VALUES: Readonly<Record<string, Readonly<Record<string, ArcadeValue>>>> = {
   ...Object.fromEntries(DISPLAY_APIS.map((api) => [api.name, { tone: TONE }])),
-  [tableApi.name]: { "columns.tone": TONE },
+  [tableApi.name]: { "columns[].tone": TONE },
 };
 
 /** Where `arcade(...)` stands, as the model writes it, for each value it gives: each component's property, a Table column's, and ListItem's tones. */
@@ -190,7 +190,7 @@ export const ARCADE_PLACES: readonly { readonly value: ArcadeValue; readonly pla
   value,
   places: [
     ...Object.entries(ARCADE_VALUES).flatMap(([component, properties]) => Object.entries(properties)
-      .flatMap(([property, takes]) => (takes === value ? [`${component}'s ${property.split(".").join("[].")}`] : []))),
+      .flatMap(([property, takes]) => (takes === value ? [`${component}'s ${property}`] : []))),
     ...(value === TONE ? Object.keys(listItemApi.schema.shape).filter((key) => key.endsWith("Tone")).map((key) => `ListItem's ${key}`) : []),
   ],
 }));

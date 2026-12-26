@@ -19,6 +19,11 @@ const FIELD_TYPES: Readonly<Record<FieldInfo["type"], string | undefined>> = {
   oid: "esriFieldTypeOID", string: "esriFieldTypeString", integer: "esriFieldTypeInteger", double: "esriFieldTypeDouble", date: "esriFieldTypeDate", other: undefined,
 };
 
+/** A date field's type where its value is a string, which as a date Arcade would refuse, failing every expression on the row. */
+const DATE_KINDS: Readonly<Record<NonNullable<FieldInfo["dateKind"]>, string>> = {
+  "date-only": "esriFieldTypeDateOnly", "timestamp-offset": "esriFieldTypeTimestampOffset",
+};
+
 /** A field's stand-in for its row's objectId, which a layer must name; no row has a column of it. */
 const STAND_IN_ID = "__arcade_oid";
 
@@ -29,7 +34,7 @@ function typedBy(fields: readonly FieldInfo[]): FeatureLayer {
   let layer = layers.get(fields);
   if (!layer) {
     const typed = fields.flatMap((field) => {
-      const type = field.type === "oid" ? undefined : FIELD_TYPES[field.type];
+      const type = field.type === "oid" ? undefined : field.dateKind ? DATE_KINDS[field.dateKind] : FIELD_TYPES[field.type];
       if (!type) return [];
       const domain = field.codes ? { domain: { type: "codedValue", name: field.name, codedValues: field.codes.map(({ code, name }) => ({ code, name })) } } : {};
       return [Field.fromJSON({ name: field.name, alias: field.name, type, ...domain })];

@@ -1521,7 +1521,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     // a statistic's column of another name is as it is, whatever field shares its name.
     const arcadeFields: readonly FieldInfo[] = arcade.length === 0 ? [] : [
       ...layer.fields.filter((field) => outFields.includes(field.name) && !statistics!.some((stat) => stat.as === field.name)),
-      ...statistics!.filter((stat) => dateColumns.has(stat.as)).map((stat): FieldInfo => ({ name: stat.as, type: "date" })),
+      ...statistics!.filter((stat) => dateColumns.has(stat.as)).map((stat): FieldInfo => {
+        const dateKind = layer.fields.find((field) => field.name === stat.field)?.dateKind;
+        return { name: stat.as, type: "date", ...(dateKind ? { dateKind } : {}) };
+      }),
     ];
 
     // A statistic over the whole selection is one row, and a hosted service
