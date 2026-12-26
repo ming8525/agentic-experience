@@ -283,7 +283,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   async function putOptions(key: string): Promise<void> {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     if (!panel) return;
-    const picked = [...inputsOf(panel)].filter(([, { input }]) => input.form === "place" || (input.form === "field" && picksValues(input.operator)));
+    const picked = [...inputsOf(panel)].filter(([, { input }]) => picksValues(input));
     await Promise.all(picked.map(async ([name, { id }]) => {
       const options = await session.inputOptions(id, name).catch(() => []);
       const now = workspace?.getState().panels.find((each) => each.key === key);

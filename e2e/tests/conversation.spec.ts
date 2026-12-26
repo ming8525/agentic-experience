@@ -997,14 +997,18 @@ test("a panel's AttributeInput and Run ask its query again with the value the us
         call: "queryFeatures",
         args: {
           layer: LAYER_ID, description: "Cases of the type picked, by the number typed", outFields: ["Case_Numbe"], zoom: false, select: "none",
-          inputs: { type: { field: "Primary_Ty", operator: "is", initial: "ROBBERY" }, number: { field: "Case_Numbe", operator: "startsWith" } },
+          inputs: {
+            type: { field: "Primary_Ty", operator: "is", initial: "ROBBERY" }, number: { field: "Case_Numbe", operator: "startsWith" },
+            days: { field: "Date", operator: "isBetween" },
+          },
         },
       },
       {
         call: "send_ui",
         args: {
           ui: 'pick = AttributeInput(name="type", label="Type", none="All types")\nnumber = AttributeInput(name="number", label="Case number", none="Any number")'
-            + "\nrow = Text($Case_Numbe)\nroot = Column([pick, number, List(_template($/results/r9/rows, row))])",
+            + '\ndays = AttributeInput(name="days", label="Dates", none="Any day")'
+            + "\nrow = Text($Case_Numbe)\nroot = Column([pick, number, days, List(_template($/results/r9/rows, row))])",
           say: "Pick a type to see its cases.", place: { key: "at-once", title: "Cases as picked" },
         },
       },
@@ -1130,6 +1134,16 @@ test("a panel's AttributeInput and Run ask its query again with the value the us
   await startsAt.focus();
   await expect(atOnce.locator(".workspace-note")).toHaveText("Primary_Ty is “BATTERY”; Case_Numbe starts with “hy”");
   expect(stubs.queries.map((params) => params.get("where"))).toContain("(Primary_Ty = 'BATTERY') AND (UPPER(Case_Numbe) LIKE 'HY%')");
+  // Days from and to, picked as days: one alone asks nothing; both ask, the moments bounding them, in the Host's words.
+  const days = atOnce.getByRole("group", { name: "Dates" });
+  const beforeDays = stubs.queries.length;
+  await days.getByLabel("From").fill("2015-01-01");
+  await days.getByLabel("From").blur();
+  expect(stubs.queries.length, "one bound alone asks nothing").toBe(beforeDays);
+  await days.getByLabel("To").fill("2015-01-31");
+  await expect(atOnce.locator(".workspace-note")).toHaveText("Primary_Ty is “BATTERY”; Case_Numbe starts with “hy”; Date is between 2015-01-01 and 2015-01-31");
+  expect(stubs.queries.map((params) => params.get("where")))
+    .toContain("((Primary_Ty = 'BATTERY') AND (UPPER(Case_Numbe) LIKE 'HY%')) AND (Date >= TIMESTAMP '2015-01-01 00:00:00' AND Date < TIMESTAMP '2015-02-01 00:00:00')");
   expect(stubs.modelRequests, "nor is a value picked or left").toHaveLength(7);
 });
 

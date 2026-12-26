@@ -955,6 +955,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .a2ui-draw-distance > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-text-box > input { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 10px; font: inherit; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
 .a2ui-text-box > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
+.a2ui-attribute-range { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 0; border: 0; }
+.a2ui-attribute-range > legend { width: 100%; padding: 0 0 4px; }
+.a2ui-attribute-typed { display: flex; flex: 1 1 8em; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--a2ui-color-on-surface); }
+.a2ui-attribute-typed > input { box-sizing: border-box; flex: 1 1 auto; min-width: 0; height: 2rem; padding: 0 10px; font: inherit; font-size: 13px; color: var(--a2ui-color-on-input, var(--a2ui-color-on-surface)); background: var(--a2ui-color-input, var(--a2ui-color-surface)); border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); }
+.a2ui-attribute-typed > input:focus-visible { outline: 2px solid var(--a2ui-color-primary); outline-offset: 1px; }
 .a2ui-run { align-self: flex-start; padding: var(--a2ui-button-padding, 6px 14px); font: inherit; font-weight: 500; color: var(--a2ui-color-on-primary, #fff); background: var(--a2ui-color-primary); border: 0; border-radius: var(--a2ui-button-border-radius, var(--a2ui-border-radius)); cursor: pointer; }
 /* Drawn as the icon the model named, the label its tooltip: as tall as an input beside it, as a Draw's tools are. */
 .a2ui-run[data-icon] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; padding: 0; border-radius: var(--a2ui-border-radius); }

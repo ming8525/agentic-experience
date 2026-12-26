@@ -19,7 +19,7 @@ import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { attributeInputApi, drawApi, RUN } from "@agentic-workspace/a2ui/inputs.js";
 import { componentsOf, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
-import { inputPath, picksValues, type MapResult, type ResultInput, type ResultStore } from "@agentic-workspace/map/results.js";
+import { inputPath, type InputEditor, type MapResult, type ResultInput, type ResultStore } from "@agentic-workspace/map/results.js";
 import type { UserInputs } from "@agentic-workspace/map/session.js";
 import { boundResults } from "./result-bindings.js";
 
@@ -63,7 +63,7 @@ const controlOf = (input: ResultInput): string => (input.form === "drawn" ? draw
 /** How an input is followed, as two queries following one name must agree. */
 function formOf(input: ResultInput): string {
   const starts = input.form !== "drawn" && input.initial ? `, starting at ${input.initial.map((value) => JSON.stringify(value)).join(", ")}` : "";
-  if (input.form === "field") return `a value of ${input.field}, ${input.operator}${starts}`;
+  if (input.form === "field") return `a value of ${input.field}, ${input.operator}${input.unit ? ` ${input.unit}` : ""}${starts}`;
   if (input.form === "place") return `a value of ${input.field} of layer "${input.layerId}" as its place${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}${starts}`;
   return `a shape drawn${input.distance ? `, within ${input.distance.value} ${input.distance.units}` : ""}`;
 }
@@ -126,12 +126,16 @@ export function inputChecks(store: ResultStore): SurfaceCheck {
   };
 }
 
-/** How an AttributeInput is set, as its queries compare its field: one value picked, several, or a text typed. */
-function kindOf(input: ResultInput): "pick" | "picks" | "text" {
-  if (input.form === "place") return "pick";
-  if (input.form === "field") return input.operator === "isAnyOf" ? "picks" : picksValues(input.operator) ? "pick" : "text";
-  return "text";
+/** How an AttributeInput is set, as its queries compare its field (`InputEditor`): a place's value is picked. */
+function kindOf(input: ResultInput): InputEditor {
+  return input.form === "field" ? input.editor : "pick";
 }
+
+/** Editors typed in, where Enter sends what Run does. */
+const TYPED: readonly InputEditor[] = ["text", "number", "numbers", "count"];
+
+/** Editors set with two values, from and to. */
+const RANGES: readonly InputEditor[] = ["numbers", "dates"];
 
 /**
  * The surface as a panel draws it: each AttributeInput keeps what is set at `/inputs/<name>/value`, offering the Host's
@@ -171,13 +175,15 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
       component["kind"] = kind;
       component["value"] = { "@path": inputPath(name, "value") };
       const values = input.values ?? [];
-      starts.push([inputPath(name, "value"), kind === "picks" ? values : kind === "text" ? String(values[0] ?? "") : values[0] ?? ""]);
+      starts.push([inputPath(name, "value"), kind === "picks" ? values : RANGES.includes(kind) ? [String(values[0] ?? ""), String(values[1] ?? "")]
+        : kind === "pick" ? values[0] ?? "" : String(values[0] ?? "")]);
       if (atOnce) component["atOnce"] = true;
+      if (input.form === "field" && input.unit) component["unit"] = input.unit;
       if (kind === "text") {
         component["suggestions"] = { "@path": inputPath(name, "suggested") };
         component["suggest"] = { event: { name: SUGGEST_ACTION, context: { name, typed: { "@path": inputPath(name, "value") } } } };
         starts.push([inputPath(name, "suggested"), []]);
-      } else {
+      } else if (kind === "pick" || kind === "picks") {
         component["options"] = { "@path": inputPath(name, "options") };
         starts.push([inputPath(name, "options"), []]);
       }
@@ -189,7 +195,7 @@ export function withInputs(messages: readonly AgentToRendererMessage[], store: R
     const name = nameOf(component);
     if (atOnce && name !== undefined && name in sent && (component.component === attributeInputApi.name || component["distance"] !== undefined)) {
       component["run"] = { event: { name: RUN_ACTION, context: { [name]: sent[name] } } };
-    } else if (component.component === RUN || (component.component === attributeInputApi.name && component["kind"] === "text")) {
+    } else if (component.component === RUN || (component.component === attributeInputApi.name && TYPED.includes(component["kind"] as InputEditor))) {
       component["run"] = { event: { name: RUN_ACTION, context: sent } };
     }
   }

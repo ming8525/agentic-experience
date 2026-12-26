@@ -212,10 +212,13 @@ common tasks without typing, with the chat taking them further? Evidence first; 
    - Lost: a pick of groups by a date period, two fields or a calculated group; a breakdown row that narrows another
      panel goes through the selection or `ask` (EXB's `setInput` row action waits for a case).
    - Slices: (1) named inputs for the three forms, string and coded operators, Choice and TextBox removed, Run still
-     required (12-26, #201); (2) Run optional and `initial` (12-26): `initial` went on the query's input, not the control,
+     required (12-26, #201); (2) Run optional and `initial` (12-26, #202): `initial` went on the query's input, not the control,
      so the query is asked with it at once, its condition counted as any, and the held check is the session's; with no
-     Run each control asks with its own input alone; (3) number and date operators with their editors (number `is`,
-     `atLeast`, `atMost`, `between`; date `before`, `after`, `between`, `inTheLast`). One basic live case after each.
+     Run each control asks with its own input alone; (3) number and date operators with their editors (12-26),
+     named and written as EXB's `jimu-core` SQL clauses (number `is`, `isAtLeast`, `isAtMost`, `isBetween`; date
+     `isBefore`, `isAfter`, `isBetween`, `isInTheLast` with a unit), `isInTheLast`'s moment worked out by the session as
+     it is asked rather than EXB's hosted/unhosted `CURRENT_TIMESTAMP` forms; days are UTC, as the session reads dates,
+     not the layer's `dateFieldsTimeReference` EXB applies. One basic live case after each.
 
 Decided with it: the drawer opens as decided 12-09; no note under a chat answer that it is a snapshot yet, and `kept`
 keeps its meaning; the app agent already prefers a live panel for what follows the map. Asked first: keeping or

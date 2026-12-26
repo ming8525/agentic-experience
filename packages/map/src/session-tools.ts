@@ -6,7 +6,7 @@
  */
 
 import { type DistanceUnit, type SpatialRelation, type StatisticType } from "./port.js";
-import { INPUT_OPERATORS, MAX_RESULT_ROWS } from "./results.js";
+import { CODE_OPERATORS, DATE_OPERATORS, INPUT_OPERATORS, MAX_RESULT_ROWS, NUMBER_OPERATORS, STRING_OPERATORS, TIME_UNITS } from "./results.js";
 
 export const STATISTIC_TYPES: readonly StatisticType[] = ["count", "sum", "avg", "min", "max", "stddev", "var"];
 export const SPATIAL_RELATIONS: readonly SpatialRelation[] = ["intersects", "inside", "contains", "touches"];
@@ -220,8 +220,10 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             description: "What a panel's user sets to narrow the query, by a name of yours (\"state\"), with one control for it in the panel;"
               + " queries naming one are narrowed together, and until it is set they run without it, or with its initial (a value the field holds,"
               + " several for isAnyOf, or a text) where the panel should start at one."
-              + ` Each is { field, operator }, a value of one of this layer's fields: a string field takes ${INPUT_OPERATORS.join(", ")} (is and isAnyOf picked`
-              + " from its values, contains and startsWith typed), a field holding codes is and isAnyOf; with AttributeInput(name). Or { spatial: { drawn: true,"
+              + ` Each is { field, operator }, a value of one of this layer's fields: a string field takes ${STRING_OPERATORS.join(", ")} (is and isAnyOf picked`
+              + ` from its values, contains and startsWith typed), a field holding codes ${CODE_OPERATORS.join(", ")}, a number field ${NUMBER_OPERATORS.join(", ")}`
+              + ` (isBetween from and to), a date field ${DATE_OPERATORS.join(", ")} (days; isInTheLast with a unit, ${TIME_UNITS.join(", ")}, its user setting`
+              + " how many); with AttributeInput(name). Or { spatial: { drawn: true,"
               + " relation?, distance?, units? } }, a shape they draw on the map, with Draw(name); or { spatial: { layer, field, relation?, distance?, units? } },"
               + " a value they pick of another layer's field, those features the place, with AttributeInput(name). At most one place, and then no spatial.",
             additionalProperties: {
@@ -229,7 +231,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               properties: {
                 field: { type: "string" },
                 operator: { type: "string", enum: [...INPUT_OPERATORS] },
-                initial: { description: "What it is set to until its user sets it: a value of the field, several for isAnyOf; not for a shape drawn." },
+                unit: { type: "string", enum: [...TIME_UNITS], description: "isInTheLast's unit, counted back from when the query is asked." },
+                initial: { description: "What it is set to until its user sets it: a value of the field, several for isAnyOf, from and to for isBetween, how many for isInTheLast; not for a shape drawn." },
                 spatial: {
                   type: "object",
                   properties: {

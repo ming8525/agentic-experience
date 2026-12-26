@@ -27,15 +27,35 @@ export interface RowCondition {
 }
 
 /** How an input compares a field with the values its user sets: one of them, any of several, held in it, its start. */
-export const INPUT_OPERATORS = ["is", "isAnyOf", "contains", "startsWith"] as const;
+export const INPUT_OPERATORS = ["is", "isAnyOf", "contains", "startsWith", "isAtLeast", "isAtMost", "isBetween", "isBefore", "isAfter", "isInTheLast"] as const;
 export type InputOperator = (typeof INPUT_OPERATORS)[number];
 
-/** Whether an input's user picks values the Host offers, rather than typing a text. */
-export function picksValues(operator: InputOperator): boolean {
-  return operator === "is" || operator === "isAnyOf";
+/**
+ * The operators a field takes as an input, by what it holds, named as Experience Builder's SQL clauses are: a string's
+ * value picked or typed, a code picked by what it means, a number compared, a day compared or a span back from now.
+ */
+export const STRING_OPERATORS = ["is", "isAnyOf", "contains", "startsWith"] as const satisfies readonly InputOperator[];
+export const CODE_OPERATORS = ["is", "isAnyOf"] as const satisfies readonly InputOperator[];
+export const NUMBER_OPERATORS = ["is", "isAtLeast", "isAtMost", "isBetween"] as const satisfies readonly InputOperator[];
+export const DATE_OPERATORS = ["isBefore", "isAfter", "isBetween", "isInTheLast"] as const satisfies readonly InputOperator[];
+
+/** The spans `isInTheLast` counts back in, from the moment the query is asked. */
+export const TIME_UNITS = ["days", "weeks", "months", "years"] as const;
+export type TimeUnit = (typeof TIME_UNITS)[number];
+
+/**
+ * How a user sets an input's value, as its field and operator say: one picked of those offered, several, a text typed, a
+ * number or two (from and to), a day or two, or how many of a unit back from now.
+ */
+export const INPUT_EDITORS = ["pick", "picks", "text", "number", "numbers", "date", "dates", "count"] as const;
+export type InputEditor = (typeof INPUT_EDITORS)[number];
+
+/** Whether an input's user picks values the Host offers: a place, or a string's or code's value. */
+export function picksValues(input: ResultInput): boolean {
+  return input.form === "place" || (input.form === "field" && (input.editor === "pick" || input.editor === "picks"));
 }
 
-/** A value of a field a user sets, as the field holds it: a string, or a code. */
+/** A value of a field a user sets, as the field holds it: a string, a code or a number, a day as `YYYY-MM-DD`, or a count of units. */
 export type InputValue = string | number;
 
 /**
@@ -50,8 +70,10 @@ export type ResultInput = {
   readonly text?: string;
 } & (
   | {
-    readonly form: "field"; readonly field: string; readonly operator: InputOperator; readonly values?: readonly InputValue[];
-    readonly initial?: readonly InputValue[];
+    readonly form: "field"; readonly field: string; readonly operator: InputOperator; readonly editor: InputEditor;
+    /** What `isInTheLast` counts, as its query names it. */
+    readonly unit?: TimeUnit;
+    readonly values?: readonly InputValue[]; readonly initial?: readonly InputValue[];
   }
   | { readonly form: "drawn"; readonly shape?: DrawnShape; readonly distance?: { readonly value: number; readonly units: DistanceUnit } }
   | {

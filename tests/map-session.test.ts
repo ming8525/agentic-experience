@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import { MAX_RESULT_ROWS, parseHandle, renamedHandles, renamedResultsIn, resultDataModel } from "@agentic-workspace/map/results.js";
 import { createMapSession, NO_VALUE, type MapSession, type MapSessionHooks } from "@agentic-workspace/map/session.js";
@@ -587,14 +587,14 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   const unset = await call("queryFeatures", { layer: "crimes", description: "所选类型的案件", inputs: { type: { field: "primary_ty", operator: "is" } }, zoom: false, select: "none" });
   assert.match(unset, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\)\); none is set now, so it ran without it/);
   assert.equal(map.queries().at(-1)!.where, "Year = 2015", "nothing set adds nothing: inside the layer's filter");
-  assert.deepEqual([session.results.get("r1")!.inputs, session.askedOf("r1")!["inputs"]], [[{ name: "type", form: "field", field: "Primary_Ty", operator: "is" }], { type: { field: "primary_ty", operator: "is" } }]);
+  assert.deepEqual([session.results.get("r1")!.inputs, session.askedOf("r1")!["inputs"]], [[{ name: "type", form: "field", field: "Primary_Ty", operator: "is", editor: "pick" }], { type: { field: "primary_ty", operator: "is" } }]);
 
   // Set: the value is added to the query's own where, a quoted value, so it stays inside the layer's filter.
   map.calls.length = 0;
   const theft = await session.askWith("r1", new Map([["type", { values: ["O'THEFT"] }]]));
   assert.deepEqual(methods(map), ["query", "count"], "the map stays as it was, and with no model no other readings are read");
   assert.equal(map.queries()[0]!.where, "(Year = 2015) AND (Primary_Ty = 'O''THEFT')");
-  assert.deepEqual([theft.inputs, theft.layerFilter], [[{ name: "type", form: "field", field: "Primary_Ty", operator: "is", values: ["O'THEFT"], text: "Primary_Ty is “O'THEFT”" }], "Year = 2015"]);
+  assert.deepEqual([theft.inputs, theft.layerFilter], [[{ name: "type", form: "field", field: "Primary_Ty", operator: "is", editor: "pick", values: ["O'THEFT"], text: "Primary_Ty is “O'THEFT”" }], "Year = 2015"]);
   // A new filter asks it again with the same value; null lets it go.
   map.counts["Year = 2016"] = 70;
   await session.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
@@ -631,7 +631,7 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   assert.equal(coded.queries().at(-1)!.where, "District IN (12)");
   await assert.rejects(codedSession.askWith("r1", new Map([["districts", { values: ["Central"] }]])), /inputs\.districts: District holds numbers, not "Central"/);
   assert.match(await codedCall({ inputs: { district: { field: "District", operator: "contains" } } }), /inputs\.district\.operator: District takes is, isAnyOf, as it holds codes/);
-  assert.match(await codedCall({ inputs: { year: { field: "Year", operator: "is" } } }), /inputs\.year: Year is a integer field; an input sets a value of a string field or of one holding codes\. Of "crimes" these are: Primary_Ty, Location_D, Arrest, District/);
+  assert.match(await codedCall({ inputs: { year: { field: "Year", operator: "contains" } } }), /inputs\.year\.operator: Year takes is, isAtLeast, isAtMost, isBetween/);
 
   // A value of another layer's field, its features the place: none picked, no place; picked, those features.
   const { map: usaMap, session: usaSession, call: usaCall } = usa();
@@ -714,6 +714,39 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
     ["(Year = 2015) AND (UPPER(Primary_Ty) LIKE 'TH%')", ["Primary_Ty"], ["count DESC", "Primary_Ty ASC"], 8]);
   await assert.rejects(typed.suggest(starting, "other", "th"), /follows no input "other" a user types/);
 
+  // A number compared, a day compared or a span back from now, as Experience Builder writes its clauses: a moment's day by the
+  // TIMESTAMPs bounding it, a date-only field's as a DATE, from and to in either order, a span worked out as it is asked.
+  const { map: ranging, session: ranged, call: rangeCall } = setup();
+  ranging.rows = [[{ FID: 1 }]];
+  await rangeCall("queryFeatures", { layer: "crimes", description: "x", inputs: { years: { field: "Year", operator: "isBetween" }, day: { field: "Date", operator: "isAfter" } }, zoom: false, select: "none" });
+  assert.deepEqual(ranged.results.get("r1")!.inputs!.map((input) => input.form === "field" && input.editor), ["numbers", "date"]);
+  const spanned = await ranged.askWith("r1", new Map([["years", { values: ["2016", 2010] }], ["day", { values: ["2015-03-31"] }]]));
+  assert.equal(ranging.queries().at(-1)!.where, "(Year BETWEEN 2010 AND 2016) AND (Date >= TIMESTAMP '2015-04-01 00:00:00')");
+  assert.deepEqual(spanned.inputs!.map((input) => input.text), ["Year is between 2010 and 2016", "Date is after 2015-03-31"]);
+  await assert.rejects(ranged.askWith("r1", new Map([["years", { values: ["2010"] }]])), /inputs\.years takes two values, from and to, as isBetween compares it/);
+  await assert.rejects(ranged.askWith("r1", new Map([["day", { values: ["2015-02-30"] }]])), /inputs\.day: Date is compared with a day, as YYYY-MM-DD, not "2015-02-30"/);
+  await rangeCall("queryFeatures", { layer: "crimes", description: "x", inputs: { recent: { field: "Date", operator: "isInTheLast", unit: "months" }, least: { field: "Year", operator: "isAtLeast", initial: 2012 } }, zoom: false, select: "none" });
+  assert.equal(ranging.queries().at(-1)!.where, "Year >= 2012", "a number's initial is not checked against the values held");
+  const recentId = `r${ranged.results.list().length}`;
+  const nowMs = Date.parse("2026-03-31T12:00:00Z");
+  mock.timers.enable({ apis: ["Date"], now: nowMs });
+  try {
+    const recent = await ranged.askWith(recentId, new Map([["recent", { values: ["1"] }]]));
+    assert.equal(ranging.queries().at(-1)!.where, "(Date BETWEEN TIMESTAMP '2026-02-28 12:00:00' AND TIMESTAMP '2026-03-31 12:00:00') AND (Year >= 2012)", "a month back by the calendar, within it");
+    assert.equal(recent.inputs![0]!.text, "Date is in the last 1 month");
+  } finally {
+    mock.timers.reset();
+  }
+  assert.match(await rangeCall("queryFeatures", { layer: "crimes", description: "x", inputs: { recent: { field: "Date", operator: "isInTheLast" } } }), /inputs\.recent\.unit: isInTheLast counts back in one of days, weeks, months, years/);
+  assert.match(await rangeCall("queryFeatures", { layer: "crimes", description: "x", inputs: { day: { field: "Date", operator: "is" } } }), /inputs\.day\.operator: Date takes isBefore, isAfter, isBetween, isInTheLast/);
+  const daysOnly = createFakeMap([{ ...CRIMES, fields: [...CRIMES.fields, { name: "Day", type: "date" as const, dateKind: "date-only" as const }] }]);
+  const daySession = createMapSession(daysOnly);
+  const dayTools = Object.fromEntries(daySession.tools({}).map((tool) => [tool.name, tool]));
+  daysOnly.rows = [[{ FID: 1 }]];
+  await dayTools["queryFeatures"]!.invoke({ layer: "crimes", description: "x", inputs: { days: { field: "Day", operator: "isBetween" } }, zoom: false, select: "none" });
+  await daySession.askWith("r1", new Map([["days", { values: ["2015-01-01", "2015-01-31"] }]]));
+  assert.equal(daysOnly.queries().at(-1)!.where, "Day BETWEEN DATE '2015-01-01' AND DATE '2015-01-31'");
+
   // An initial starts it: held where its user picks, it is asked with it, kept asked again, until the user sets another or none.
   const { map: opening, session: opened, call: openCall } = setup();
   opening.filters.set("crimes", { where: "Year = 2015" });
@@ -721,7 +754,7 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   const begun = await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "is", initial: "THEFT" } }, zoom: false, select: "none" });
   assert.match(begun, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\)\); it starts at its initial, so it ran with Primary_Ty is “THEFT”, until its user sets another or none\./);
   assert.deepEqual(opening.queries().map((query) => query.where), ["((Year = 2015) AND (Primary_Ty IN ('THEFT'))) AND (Primary_Ty IS NOT NULL)", "(Year = 2015) AND (Primary_Ty = 'THEFT')"]);
-  assert.deepEqual(opened.results.get("r1")!.inputs, [{ name: "type", form: "field", field: "Primary_Ty", operator: "is", values: ["THEFT"], text: "Primary_Ty is “THEFT”", initial: ["THEFT"] }]);
+  assert.deepEqual(opened.results.get("r1")!.inputs, [{ name: "type", form: "field", field: "Primary_Ty", operator: "is", editor: "pick", values: ["THEFT"], text: "Primary_Ty is “THEFT”", initial: ["THEFT"] }]);
   opening.counts["Year = 2016"] = 70;
   await opened.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
   const kept = await opened.requery("r1");
