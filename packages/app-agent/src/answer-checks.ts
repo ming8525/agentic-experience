@@ -21,6 +21,7 @@ import { withNoRows } from "./no-rows.js";
 import { rowCheckChecks, withRowChecks } from "./row-check.js";
 import { inputChecks } from "./surface-inputs.js";
 import { boundResults, resultBindingChecks } from "./result-bindings.js";
+import { addressChecks, withPictures } from "./addresses.js";
 
 /** The send tool's compiler, with every check a map app's surface is held to. */
 export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick<MapSession, "results" | "port">): SendUi {
@@ -29,15 +30,15 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
     macros: catalog.macros,
     writes: catalog.writes,
     checks: [
-      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions,
+      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, ...addressChecks(store, catalog.catalog.componentRefMap, session.port.layers), filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions,
       arcadeCheck(store, catalog, catalog.arcade),
     ],
     prepare: (messages) => compileArcade(messages, catalog.arcade),
     // What a filter's and a row's checkbox's clicks do, what the checkbox shows, what stands for no rows, and how a value
-    // is drawn, are the app's.
-    complete: (messages) => withFieldFormats(
+    // is drawn, and whose a row's picture is, are the app's.
+    complete: (messages) => withPictures(withFieldFormats(
       withNoRows(withRowChecks(withFilterActions(messages, store), store, catalog.catalog.componentRefMap)), store, catalog.catalog.componentRefMap,
-    ),
+    ), store, catalog.catalog.componentRefMap),
   });
 }
 

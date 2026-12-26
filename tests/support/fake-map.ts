@@ -149,6 +149,10 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       shownOrHidden();
     },
     legend: (layerId) => fake.legends.get(layerId) ?? [],
+    async attachedImage(layerId, objectId) {
+      calls.push({ method: "attachedImage", args: [layerId, objectId] });
+      return undefined;
+    },
     onVisibilityChange(listener) {
       visibilityListeners.add(listener);
       return () => visibilityListeners.delete(listener);

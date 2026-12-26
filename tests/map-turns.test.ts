@@ -15,7 +15,7 @@ import test from "node:test";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
-import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
+import { createSchemaIndex, describeLayer } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { asksWith } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
@@ -37,6 +37,7 @@ import { countShown } from "@agentic-workspace/a2ui/row-state.js";
 import { columnFormat, decodedRows } from "@agentic-workspace/a2ui/field-text.js";
 import { cellText } from "@agentic-workspace/a2ui/table.js";
 import { changeText, changeTone, meterShare, statChange } from "@agentic-workspace/a2ui/display.js";
+import { webAddress } from "@agentic-workspace/a2ui/link.js";
 import { captureSavedSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
 import { DataModel } from "@a2ui/web_core/state";
@@ -426,6 +427,13 @@ test("every shape the prompt shows compiles against the catalog that brings it, 
     /Stat "root" has before, but its value is not bound alone/);
   assert.throws(() => sendUi.parse('root = Stat($/results/r1/rows/0/a, "s", before=12)', "shape"), /Stat "root"'s before is written/);
   assert.throws(() => sendUi.parse('root = Stat($/results/r1/rows/0/a, "s", now=3, format="x")', "shape"), /Stat "root" sets now and format, which the app sets/);
+  // A link goes to a web address, and a picture shows one, or the row's attachment, whose feature is the Host's to name.
+  assert.throws(() => sendUi.parse('root = Link("Report", "javascript:alert(1)")', "shape"), /Link "root" goes to "javascript:alert\(1\)", which is no web address/);
+  assert.throws(() => sendUi.parse('root = Picture(url="https://example.org/a.png", attachment=true)', "shape"), /Picture "root" has both url and attachment/);
+  assert.throws(() => sendUi.parse('root = Picture(size="small")', "shape"), /Picture "root" has neither url nor attachment/);
+  assert.throws(() => sendUi.parse('root = Picture(attachment=true, layer="x", feature=4)', "shape"), /Picture "root" sets layer and feature, which the app sets/);
+  assert.deepEqual(["https://example.org/a?b=1#c", " http://example.org ", "https://example.org/a b", "see https://example.org", "ftp://example.org", "https://u:p@example.org", 4]
+    .map(webAddress), ["https://example.org/a?b=1#c", "http://example.org/", undefined, undefined, undefined, undefined, undefined]);
 });
 
 test("under every answer the Host draws what its queries counted, in its own words: what a surface binds, or a text answer's every query; and what it keeps of an earlier question's condition, by a query or a filter, which one binding only a fresh result does not", async () => {
@@ -1744,6 +1752,36 @@ test("a value is drawn as the map shows its field, with no model: a code by what
     "a table's cells too, a column's own decimals before the field's");
   assert.deepEqual(decodedRows([{ Arrest: "true", count: 2 }], { Arrest: (table["formats"] as Record<string, string>)["Arrest"]! }), [{ Arrest: "Arrested", count: 2 }],
     "a chart's rows by what their codes mean, its numbers numbers");
+});
+
+test("a link goes where a result's column says and a picture is a row's own attachment, its feature put in by the Host, with no model: one bound to a column holding no address, an attachment outside a template over feature rows or of a layer holding none is refused; a layer holding attachments says so", async () => {
+  const ATTACHED: LayerInfo = { ...CRIMES, attachments: true, fields: [...CRIMES.fields, { name: "Site", type: "string" }] };
+  const ui = (written: string) => ({ calls: "send_ui", args: { ui: written } }) as ScriptStep;
+  const { runner, model, surfaces, map } = setup([
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件", where: "Year = 2015", outFields: ["Primary_Ty", "Site"] } },
+    ui("root = Picture(attachment=true)"),
+    ui("item = Link(\"x\", $Primary_Ty)\nroot = List(_template($/results/r1/rows, item))"),
+    ui("item = Row([Picture(attachment=true, size=\"small\"), Link($Primary_Ty, $Site), Field(\"Site\", $Site)])\nroot = List(_template($/results/r1/rows, item))"),
+  ], CONNECTION, catalog, undefined, undefined, [ATTACHED]);
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", Site: "https://example.org/4" }, { FID: 9, Primary_Ty: "ROBBERY", Site: null }]];
+  await runner.ask("2015 年的案件");
+  assert.match(describeLayer(ATTACHED), /such as photos: it holds attachments/, "the schema says the layer holds attachments");
+  assert.doesNotMatch(describeLayer(CRIMES), /attach/);
+  assert.match(model.seen[2]!, /Picture "root" shows an attachment outside a List template over a result's feature rows/);
+  assert.match(model.seen[3]!, /Link "item" binds its url to Primary_Ty, which holds no web address/);
+  const nodes = surfaces.at(-1)!.nodes();
+  const pictures = nodes.filter((node) => node["type"] === "Picture");
+  assert.deepEqual(pictures.map((node) => [node["layer"], node["feature"], node["size"]]), [["crimes", 4, "small"], ["crimes", 9, "small"]],
+    "each row's picture is its own feature's, put in by the Host");
+  assert.deepEqual(nodes.filter((node) => node["type"] === "Link").map((node) => node["url"]), ["https://example.org/4", null], "a row with none draws no link");
+
+  // A layer holding no attachments has no picture of a row's.
+  const plain = setup([
+    { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件", where: "Year = 2015", outFields: ["Primary_Ty"] } },
+    ui("item = Picture(attachment=true)\nroot = List(_template($/results/r1/rows, item))"),
+  ]);
+  await plain.runner.ask("2015 年的案件");
+  assert.match(plain.model.seen[2]!, /Picture "item" shows an attachment of "ChicagoCr", which holds none[\s\S]*none of the map's does/);
 });
 
 test("a tone is set for each row by an Arcade expression, run on the rows it is drawn with, again as a row changes; one that gives no tone, reads what the rows lack, does not compile, reaches for data or stands anywhere but a tone in a row is refused with what to do; its threshold is the author's, not a number seen", async () => {

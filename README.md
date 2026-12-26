@@ -1110,6 +1110,15 @@ and the parks and stations with `spatial: { selection }` within one mile, and bo
 selected it showed 1 school, 12 parks and 1 station, as the branch runs above did. Neither refusal was met, so this run
 shows the rule at work, not the refusals' advice.
 
+### Hydrants Map — 84 hydrants, 7 with a photo attached, `access: public`
+
+Link and Picture (12-26, `feat/next-slice` on `d392715`, uncommitted, the dev server's default model (not recorded), one
+turn read by a scratch script): "Show the Eddy hydrants with their photos" filtered the layer to Eddy, queried its three
+hydrants and placed a panel of them, each with `Picture(attachment=true)`: 3 requests, 28 s, 15k tokens in each. The one
+with a photo (2851) drew it large from an object URL, the other two nothing; one `queryAttachments` asked for all three,
+and one image was fetched. In an earlier run of the same turn the model drew small thumbnails, read 3 s after the turn
+ended, before the image (994 px wide) had arrived, so all three still showed a thumbnail's place.
+
 ## Dependencies
 
 The agent harness is LangChain's `createAgent` (`langchain`), which bundles for a browser with no

@@ -142,6 +142,52 @@ test("a feature query is sent to the service, the turn shows its steps as they r
   expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toContain(STUB_TOKEN);
 });
 
+test("a row's picture is its feature's first image attached, fetched with the token in its header alone and drawn from an object URL, a thumbnail's place kept where it has none; a link and a value that is a web address open their page in a new tab", async ({ page }) => {
+  const attachments = {
+    2: [{ id: 10, name: "a.png", contentType: "image/png" }],
+    4: [{ id: 11, name: "notes.txt", contentType: "text/plain" }, { id: 12, name: "b.jpg", contentType: "image/jpeg" }],
+  };
+  const ui = [
+    'item = Row([Picture(attachment=true, size="small", description=$Case_Numbe), Column([Text($Case_Numbe), Field("Report", formatString("https://example.org/cases/${Case_Numbe}"))])])',
+    'root = Column([List(_template($/results/r1/rows, item)), Link("Crime data", "https://example.org/crimes")])',
+  ].join("\n");
+  const stubs = await openMap(page, {
+    privateLayers: true,
+    attachments,
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in 2015", where: "Year = 2015", outFields: ["Case_Numbe"] } },
+      { call: "send_ui", args: { ui, say: "Here are the cases." } },
+    ],
+  });
+  await ask(page, "Show the cases of 2015 with their photos");
+  const surface = page.locator(`[data-surface="${SURFACE_ID}"]`);
+  await expect(surface.getByText("HY229982", { exact: true })).toBeVisible();
+  // The model was told the layer holds attachments; it named no feature or layer for a picture.
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("it holds attachments");
+
+  const pictures = surface.locator(".a2ui-picture img");
+  await expect(pictures).toHaveCount(2);
+  expect(await pictures.evaluateAll((images) => images.map((image) => [(image as HTMLImageElement).alt, (image as HTMLImageElement).src.slice(0, 5)])))
+    .toEqual([["HY288269", "blob:"], ["HY253087", "blob:"]]);
+  await expect(pictures.first()).toHaveJSProperty("complete", true);
+  expect(await pictures.first().evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
+  // Each row with no image keeps a thumbnail's place.
+  await expect(surface.locator(".a2ui-picture-none")).toHaveCount(4);
+  const files = stubs.requests.filter((request) => /\/attachments\/\d+$/.test(new URL(request.url).pathname));
+  expect(files.map((request) => new URL(request.url).pathname.split("/").slice(-3).join("/")).sort()).toEqual(["2/attachments/10", "4/attachments/12"]);
+  for (const request of files) expect(request.headers["x-esri-authorization"]).toBe(`Bearer ${STUB_TOKEN}`);
+
+  const link = surface.getByRole("link", { name: "Crime data" });
+  await expect(link).toHaveAttribute("href", "https://example.org/crimes");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(surface.getByRole("link", { name: "https://example.org/cases/HY290547" })).toHaveAttribute("href", "https://example.org/cases/HY290547");
+
+  expect(stubs.aborted, "nothing went unanswered").toEqual([]);
+  for (const request of stubs.requests) expect(request.url).not.toContain(STUB_TOKEN);
+  expect(JSON.stringify(stubs.modelRequests.map((request) => request.body.input))).not.toMatch(/attachments\/\d|blob:/);
+});
+
 test("replying to an older answer locates its three features after another result became what \"these\" refers to; a follow-up button in it replies to it too", async ({ page }) => {
   const first = "List three records.", second = "Now show five.";
   const list = (limit: number): Step => ({ call: "queryFeatures", args: {

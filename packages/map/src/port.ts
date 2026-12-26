@@ -58,6 +58,8 @@ export interface LayerInfo {
   readonly group?: string;
   /** What the web map's pop-up shows of a feature, when it has one the map's author set. */
   readonly popup?: PopupInfo;
+  /** Whether its features may hold files attached to them (`supportsAttachment`), such as photos. */
+  readonly attachments?: true;
 }
 
 /** A layer's pop-up, as far as it is fields: what a map's user sees of a feature, as its author chose. */
@@ -269,6 +271,11 @@ export interface MapPort {
    * Host's trial of a surface's Draw (`app-agent/surface-trial.ts`); undefined when the feature has no shape.
    */
   shapeAround(layerId: string, objectId: number): Promise<DrawnShape | undefined>;
+  /**
+   * A feature's first image attached to it, as the service sends it; undefined where it has none. Asked of a layer that holds
+   * attachments, through the map's own requests, so the credential goes only as they send it; never an address to draw.
+   */
+  attachedImage(layerId: string, objectId: number): Promise<Blob | undefined>;
   /** Compiles an Arcade expression on a row, the SDK's; throws Arcade's message. Absent where nothing runs Arcade. */
   readonly compileArcade?: (expression: string) => Promise<ArcadeRun>;
   /**

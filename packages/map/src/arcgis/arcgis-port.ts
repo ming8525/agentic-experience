@@ -31,6 +31,8 @@ import * as projectOperator from "@arcgis/core/geometry/operators/projectOperato
 import * as unionOperator from "@arcgis/core/geometry/operators/unionOperator.js";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils.js";
 import type FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+import type AttachmentInfo from "@arcgis/core/rest/query/support/AttachmentInfo.js";
+import esriRequest from "@arcgis/core/request.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
@@ -232,6 +234,7 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
     ...(scope ? { scope } : {}),
     ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),
     ...(shows ? { popup: shows } : {}),
+    ...(layer.capabilities?.data?.supportsAttachment ? { attachments: true as const } : {}),
   };
 }
 
@@ -466,6 +469,29 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     return layer;
   }
 
+  /** The attachments asked of each layer in one turn of the page's work: a list draws its rows' pictures together, asked at once. */
+  const attachmentsAsked = new Map<string, { readonly ids: Set<number>; readonly infos: Promise<Record<string, AttachmentInfo[]>> }>();
+
+  /** A feature's first attached image, asked with the others drawn with it, then fetched through the map's requests. */
+  async function attachedImage(layerId: string, objectId: number): Promise<Blob | undefined> {
+    const layer = layerOf(layerId);
+    let batch = attachmentsAsked.get(layerId);
+    if (!batch) {
+      const ids = new Set<number>();
+      const infos = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+        attachmentsAsked.delete(layerId);
+        return layer.queryAttachments({ objectIds: [...ids] });
+      });
+      batch = { ids, infos };
+      attachmentsAsked.set(layerId, batch);
+    }
+    batch.ids.add(objectId);
+    const image = (await batch.infos)[String(objectId)]?.find((info) => info.contentType?.toLowerCase().startsWith("image/"));
+    if (!image?.url) return undefined;
+    const { data } = await esriRequest(image.url, { responseType: "blob" });
+    return data instanceof Blob && data.type.toLowerCase().startsWith("image/") ? data : undefined;
+  }
+
   /** Source shapes, by source: a conversation asks about the same state or road more than once. */
   const shapes = new Map<string, Promise<Geometry>>();
 
@@ -693,6 +719,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       return () => clickListeners.delete(listener);
     },
     legend: (layerId) => legends.get(layerId) ?? [],
+    attachedImage,
     isVisible(layerId) {
       // Hidden itself, or in a group the user hid.
       for (let at: { visible?: boolean; parent?: unknown } | undefined = layerOf(layerId); at; at = at.parent as typeof at) {
