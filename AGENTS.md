@@ -34,8 +34,8 @@ Each names its check; `(no check yet)` marks one without.
 
 ### Boundaries (`tests/boundaries.test.ts`)
 
-- Only `packages/map/src/arcgis/` imports `@arcgis/core`; decisions live in `map/src/session.ts`,
-  tested against `tests/support/fake-map.ts`.
+- Only `packages/map/src/arcgis/` imports `@arcgis/core`; decisions live in `map/src/session.ts` and its modules
+  (`map/src/session/`), tested against `tests/support/fake-map.ts`.
 - Only `packages/a2ui` imports `@a2ui/*`.
 - `packages/app-agent` holds the app agent (`app-agent.ts`, which answers), the surface agent that builds on
   the same code (`surface-agent.ts`, which makes saved surfaces), their prompts, the surface kernel, checks and

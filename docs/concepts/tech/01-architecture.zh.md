@@ -6,7 +6,7 @@ Host（我们的代码）持有数据、状态和规则；模型只决定调哪�
 
 | 包 | 职责 |
 |---|---|
-| `map` | 地图能力：`port.ts` 地图接口；`session.ts` 工具、点击动作、结果库、每轮的地图状态；`conditions.ts` 把 where 写成人话；`arcgis/` 是唯一使用 SDK 的地方 |
+| `map` | 地图能力：`port.ts` 地图接口；`session.ts` 工具、点击动作、结果库、每轮的地图状态，由 `session/` 的各模块组成；`conditions.ts` 把 where 写成人话；`arcgis/` 是唯一使用 SDK 的地方 |
 | `a2ui` | 官方 A2UI v1.0 的唯一入口：catalog、`send_ui`（Express 编译与检查）、surface、图表、Table、Filter |
 | `app-agent` | app agent（`app-agent.ts`）和建在同一份代码上的 surface agent（`surface-agent.ts`）、提示词、共享 harness `surface-turn.ts`、surface kernel `surface-kernel.ts`、检查；试 surface 输入的 `surface-trial.ts`，读 surfaces 让用户做什么的 `surface-interactions.ts`；没有页面 |
 | `runtime` | 运行中的 app：`chat-runner`、`surface-panels`、`saved-surfaces`、`design-view`、工作区 |

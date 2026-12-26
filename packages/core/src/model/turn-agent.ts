@@ -4,7 +4,7 @@
  * A turn is LangChain's agent loop with only the tools it is given, ended as
  * soon as a tool has drawn its answer, and reporting each round to the person
  * waiting. A tool's reply reaches the model whole: replies are bounded where
- * they are written (`map/src/schema-index.ts`, `map/src/session.ts`). A tool that submits
+ * they are written (`map/src/schema-index.ts`, `map/src/session/replies.ts`). A tool that submits
  * something the Host checks — a surface, an app written whole — is refused with what to
  * fix, a limited number of times per turn, in the same words in both.
  */

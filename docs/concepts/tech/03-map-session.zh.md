@@ -40,7 +40,7 @@
 
 当前代码中行句柄从 1 开始（`r1/3` 是第 3 行），路径从 0 开始，这是已知的差一错位；已决定改成 `r1/rows/<n>`（见[已决定的设计](../decided-design.zh.md)）。
 
-### 句柄 → 条件（`handleOf` → `keptBy`，`session.ts`）
+### 句柄 → 条件（`handleOf` → `keptBy`，`session/named.ts`）
 
 | 句柄 | 代表 | 条件 |
 |---|---|---|
