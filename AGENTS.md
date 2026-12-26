@@ -84,12 +84,13 @@ Checked by `tests/map-turns.test.ts` unless named.
   and the Host's `/inputs/<name>/options` and `/inputs/<name>/suggested`, the values to pick or suggested for a text); a surface that writes it, binds a result the conversation lacks or reads what the
   layers or a legend lack is refused (also `tests/app-agent.test.ts`).
 - A surface's input is its queries': a query follows an input by name (`inputs: { <name>: ... }`, `queryFeatures` alone), the
-  surface places one control for each name, and its panel's Run asks the queries following them again with what is set, with
-  no model, its note saying in the Host's words what that is; until then, and as a saved surface opens, they are asked without
-  it. An input is a value of the query's field (`{ field, operator }`: a string field's `is`, `isAnyOf`, `contains` or
+  surface places one control for each name, and in its panel each asks the queries following it again as it is set, with no
+  model, or, where it has a Run, all at its press, its note saying in the Host's words what that is; until then, and as a saved
+  surface opens, they are asked without it, or with its `initial`, a value the model names that, asked by a model, must be held
+  where its user picks, refused otherwise naming those held. An input is a value of the query's field (`{ field, operator }`: a string field's `is`, `isAnyOf`, `contains` or
   `startsWith`, a coded field's `is` or `isAnyOf`), with an AttributeInput: picked from the values the Host offers, its field's
   inside the query's own where and the filter it ran in, each with its count, read with no model; or typed, the Host offering as
-  typing pauses the field's values matching it, there too, one picked or Enter sending what Run does. The Host writes its
+  typing pauses the field's values matching it, there too, one picked or Enter sending what Run does, and with no Run, leaving it. The Host writes its
   condition, the value only ever quoted, a text matched case aside. Or a value the user picks of another layer's field, those
   features its place (`{ spatial: { layer, field } }`), with an AttributeInput; or the shape a user draws on the map
   (`{ spatial: { drawn: true } }`), with a Draw: the Host keeps the shape per panel and input and draws it on the map, and
@@ -98,8 +99,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   the Draw starts at it and its user may set another, in that unit; it is asked with theirs and saved with its own. Run alone asks again, as they are at the press, the queries within the view or on the selection, once either has changed,
   the panel saying so until then, except in Design, where no button answers. Run is drawn as its label, or as an icon the model
   names from the Host's set (`RUN_ICONS`), refused otherwise, the label then its tooltip. A control for a name no query it
-  shows follows, a name followed with no control or the wrong one, or two ways, any control without Run, or any in the chat,
-  is refused; the model writes none of what is set or drawn, nor what Run sends
+  shows follows, a name followed with no control or the wrong one, or two ways, or any in the chat, is refused; the model
+  writes none of what is set or drawn but an initial, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - Where a result's rows would be while it has none, the Host says why, never a model: each List, Table or chart drawing one
   result's rows, and each part showing a row of one by its place, draws instead "Select features of “<layer>”." while it was asked on a selection holding nothing, else "No

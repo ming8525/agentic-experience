@@ -20,12 +20,13 @@
  * way the panel then shows that answer, as it was answered.
  *
  * A panel with inputs (`surface-inputs.ts`) keeps what its user set, offers the
- * values to pick and suggests those for a text, read with no model, and a press
- * of its Run asks again, with no model, each result it shows whose query follows
- * an input, with what is set; its note says what that is. A panel with a Draw has
- * the shape its user draws drawn on the map, kept here under its key and the
- * input's name until it is cleared, drawn again or the panel is given another
- * view; Run asks the results whose query follows it within that shape. Run also asks again
+ * values to pick and suggests those for a text, read with no model, and asks
+ * again, with no model, each result it shows whose query follows an input, with
+ * what is set: as each is set, or at a press of its Run where it has one; its note
+ * says what that is. A panel with a Draw has the shape its user draws drawn on the
+ * map, kept here under its key and the input's name until it is cleared, drawn
+ * again or the panel is given another view; the results whose query follows it are
+ * asked within that shape, once it is drawn or at Run. Run also asks again
  * the results that took the view or the selection, if either has changed since,
  * as they are at the press: a panel not watching them says when they have.
  */
@@ -192,8 +193,10 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
   const running = new Set<string>();
   const queued = new Set<string>();
-  /** Per panel, what its Run last sent for each input by name (null for nothing set), until a refresh asks with it. */
+  /** Per panel, what its Run or its inputs last sent for each input by name (null for nothing set), until a refresh asks with it. */
   const pressed = new Map<string, UserInputs>();
+  /** Per panel and input, the distance from its shape its user last asked with (null: the queries' own), for a shape drawn after. */
+  const distances = new Map<string, number | null>();
   /** Per panel and input, the shape its user drew, drawn on the map under that key (`drawKey`). */
   const drawnShapes = new Map<string, DrawnShape>();
   /** Where the shape drawn for a panel's input is kept and drawn: its key and the input's name. */
@@ -262,6 +265,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
 
   /** Lets go of what a panel's user drew, for each of its inputs: the map no longer draws it, and no Run asks within it. */
   function forgetDrawn(key: string, name?: string): void {
+    if (name === undefined) for (const at of [...distances.keys()].filter((each) => each.startsWith(`${key}#`))) distances.delete(at);
     for (const at of [...drawnShapes.keys()].filter((each) => (name === undefined ? each.startsWith(`${key}#`) : each === drawKey(key, name)))) {
       drawnShapes.delete(at);
       session.port.undraw(at);
@@ -319,6 +323,20 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     if (shape) drawnShapes.set(at, shape);
     const held = shape ?? before;
     putDrawn(panel, name, held ? capitalized(shapeWords(held)) : "");
+    if (shape) askedDrawn(panel, name);
+  }
+
+  /** With no Run, a shape drawn or cleared for input `name` asks at once, at the distance its user last asked with. */
+  function askedDrawn(panel: Panel<S>, name: string): void {
+    if (runsIn(panel.from)) return;
+    const at = drawKey(panel.key, name);
+    ask(panel.key, new Map([[name, { shape: drawnShapes.get(at) ?? null, distance: distances.get(at) ?? null }]]));
+  }
+
+  /** Asks a panel's results following `given`'s inputs again with them, with what it was already to ask with. */
+  function ask(key: string, given: UserInputs): void {
+    pressed.set(key, new Map([...pressed.get(key) ?? [], ...given]));
+    refresh(key);
   }
 
   /** What the Host says on a panel showing `shows` of `surface`: what was chosen, drawn or typed, and what they keep by handle. */
@@ -456,14 +474,15 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
         if (input.form === "drawn") {
           // A distance not a positive number is none: the queries' own.
           const far = Number(value);
-          given.set(name, { shape: drawnShapes.get(drawKey(panel.key, name)) ?? null, distance: typeof value === "string" && value.trim() !== "" && Number.isFinite(far) && far > 0 ? far : null });
+          const distance = typeof value === "string" && value.trim() !== "" && Number.isFinite(far) && far > 0 ? far : null;
+          distances.set(drawKey(panel.key, name), distance);
+          given.set(name, { shape: drawnShapes.get(drawKey(panel.key, name)) ?? null, distance });
           continue;
         }
         const values = (Array.isArray(value) ? value : [value]).filter((each): each is string | number => (typeof each === "string" && each.trim() !== "") || typeof each === "number");
         given.set(name, values.length > 0 ? { values } : null);
       }
-      pressed.set(panel.key, given);
-      refresh(panel.key);
+      ask(panel.key, given);
       return true;
     },
     draw(surfaceId, name, tool) {
@@ -472,6 +491,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       if (tool === "") {
         forgetDrawn(panel.key, name);
         putDrawn(panel, name, "");
+        askedDrawn(panel, name);
       } else {
         void drawFor(panel, name, tool as DrawTool);
       }

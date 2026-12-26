@@ -2,7 +2,7 @@
  * The browser half of `inputs.ts`: an AttributeInput as the app says it is set, a dropdown of the values offered, the
  * option for none first, each with how many hold it; a list of them to tick several; or a search box, Enter pressing
  * Run, the values the app suggests offered under it as typing pauses, one picked pressing Run too; each writing what is
- * set where the app keeps it. A Draw as a button per tool, one to clear, what is drawn, as the app words it, and, where
+ * set where the app keeps it, and, where the app asks as it is set, asking as a value is picked or a text is left. A Draw as a button per tool, one to clear, what is drawn, as the app words it, and, where
  * the app keeps one, a number for how far from it, writing it there; Run as a button, its label or the icon named, the
  * label then its tooltip. Each draws nothing where the app has not given it what it does.
  */
@@ -33,6 +33,8 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
   const listId = useId();
   // A text is its own while typed, so the caret stays put, and written through to where the app keeps it.
   const [text, setText] = useState(typeof props.value === "string" ? props.value : "");
+  // What a text last asked, so leaving it unchanged asks nothing.
+  const asked = useRef(text);
   const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(waiting.current), []);
   // Kept nowhere until the app says where: an answer drawn once has nothing to keep it in.
@@ -44,7 +46,10 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
     return (
       <div className="a2ui-attribute-input">
         {label}
-        <select id={id} value={typeof props.value === "string" ? props.value : ""} onChange={(event) => props.setValue?.(event.target.value)}>
+        <select id={id} value={typeof props.value === "string" || typeof props.value === "number" ? String(props.value) : ""} onChange={(event) => {
+          props.setValue?.(event.target.value);
+          if (props.run) void pressInput(context, "run");
+        }}>
           <option value="">{props.none}</option>
           {offeredOf(props.options).map((option) => <option key={String(option.value)} value={String(option.value)}>{counted(option)}</option>)}
         </select>
@@ -64,6 +69,7 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
               const next = new Set(picked);
               if (event.target.checked) next.add(String(option.value)); else next.delete(String(option.value));
               props.setValue?.(options.map((each) => String(each.value)).filter((value) => next.has(value)));
+              if (props.run) void pressInput(context, "run");
             }} />
             {counted(option)}
           </label>
@@ -71,6 +77,11 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
       </fieldset>
     );
   }
+  const ask = (typed: string) => {
+    clearTimeout(waiting.current);
+    asked.current = typed;
+    void pressInput(context, "run");
+  };
   const suggestions = Array.isArray(props.suggestions) ? props.suggestions.filter((value): value is string => typeof value === "string") : [];
   return (
     <div className="a2ui-attribute-input a2ui-text-box">
@@ -90,11 +101,12 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
           // A value picked from the suggestions is sent as Enter would; what is typed asks for them once typing pauses.
           const native = event.nativeEvent;
           if (!(native instanceof InputEvent) || native.inputType === "insertReplacementText") {
-            if (props.run && suggestions.includes(event.target.value)) { void pressInput(context, "run"); return; }
+            if (props.run && suggestions.includes(event.target.value)) { ask(event.target.value); return; }
           }
           if (props.suggest) waiting.current = setTimeout(() => void pressInput(context, "suggest"), SUGGEST_AFTER_MS);
         }}
-        onKeyDown={(event) => { if (event.key === "Enter" && props.run) { clearTimeout(waiting.current); void pressInput(context, "run"); } }}
+        onKeyDown={(event) => { if (event.key === "Enter" && props.run) ask(text); }}
+        onBlur={() => { if (props.atOnce && props.run && text !== asked.current) ask(text); }}
       />
       {props.suggest ? <datalist id={listId}>{suggestions.map((value) => <option key={value} value={value} />)}</datalist> : null}
     </div>
@@ -125,20 +137,29 @@ export const draw = createComponentImplementation(drawApi, ({ props, context }) 
         {props.drawn ? <button type="button" className="a2ui-draw-clear" onClick={() => void pressInput(context, "draw", { tool: "" })}>Clear</button> : null}
       </div>
       <span className="a2ui-draw-drawn" aria-live="polite">{props.drawn || props.none}</span>
-      {typeof props.distance === "string" && props.units ? <DrawDistance distance={props.distance} units={props.units} set={props.setDistance} /> : null}
+      {typeof props.distance === "string" && props.units
+        ? <DrawDistance distance={props.distance} units={props.units} set={props.setDistance} ask={props.run ? () => void pressInput(context, "run") : undefined} />
+        : null}
     </div>
   );
 });
 
-/** How far from the shape drawn its queries ask, as a number the user may change; its own while typed, so the caret stays put. */
-function DrawDistance(props: { readonly distance: string; readonly units: string; readonly set: ((value: string) => void) | undefined }) {
+/**
+ * How far from the shape drawn its queries ask, as a number the user may change; its own while typed, so the caret stays
+ * put. Where the app asks as it is set, leaving it or Enter asks.
+ */
+function DrawDistance(props: { readonly distance: string; readonly units: string; readonly set: ((value: string) => void) | undefined; readonly ask: (() => void) | undefined }) {
   const id = useId();
   const [text, setText] = useState(props.distance);
+  // What it last asked with, so leaving it unchanged asks nothing.
+  const asked = useRef(props.distance);
+  const ask = () => { if (props.ask && text !== asked.current) { asked.current = text; props.ask(); } };
   return (
     <div className="a2ui-draw-distance">
       <label htmlFor={id}>Within</label>
       <input id={id} type="number" min="0" step="any" inputMode="decimal" value={text}
-        onChange={(event) => { setText(event.target.value); props.set?.(event.target.value); }} />
+        onChange={(event) => { setText(event.target.value); props.set?.(event.target.value); }}
+        onBlur={ask} onKeyDown={(event) => { if (event.key === "Enter") ask(); }} />
       <span>{props.units} of it</span>
     </div>
   );

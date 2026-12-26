@@ -52,16 +52,18 @@ export const surfaceRules = (id: (n: number) => string) => ({
     + " a template over $legend inside one over the layers draws a legend, Swatch($symbol) beside $label; it may stand alone or"
     + " under each layer of a layer list. A layer whose legend is empty draws none.",
   inputs: "A panel may let the user set what it is asked with, without you: a query follows an input by a name of yours,"
-    + " inputs: { <name>: ... }, and the panel places one control for that name beside Run; queries naming the same input are narrowed"
-    + " together, and until the user sets it and presses Run they are asked without it, so word them for what they show then."
-    + " For a value of one of the layer's fields, { field, operator } and AttributeInput(name): is or isAnyOf to pick from the values the"
-    + " app offers (a category, a state, a type), contains or startsWith for a name or words typed. For a place picked of another layer"
-    + " (a state, a district), its features the place, { spatial: { layer, field } } and AttributeInput(name). For a place the user marks"
-    + " by hand (an area they draw, a point to search around), { spatial: { drawn: true } }, and a distance for a point, and Draw(name);"
-    + " with a distance, the Draw lets the user set another, in its units, so word its title and labels without the number. Run alone,"
-    + " with no watch, asks again the queries within the view (spatial { view: true }) or on the selection as they are when it is pressed,"
-    + " for a user who moves the map or selects first and asks when ready, rather than following each change. Use them when the user, or"
-    + " the app's intent, wants to pick, mark or search and look again, rather than for one answer.",
+    + " inputs: { <name>: ... }, and the panel places one control for that name; queries naming the same input are narrowed together,"
+    + " and each control asks them again as the user sets it. Until then they are asked without it, so word them for what they show"
+    + " then, or with its initial, a value the field holds (several for isAnyOf), where the panel should start at one, as the user or the"
+    + " app's intent names it. For a value of one of the layer's fields, { field, operator } and AttributeInput(name): is or isAnyOf to pick"
+    + " from the values the app offers (a category, a state, a type), contains or startsWith for a name or words typed. For a place picked"
+    + " of another layer (a state, a district), its features the place, { spatial: { layer, field } } and AttributeInput(name). For a place"
+    + " the user marks by hand (an area they draw, a point to search around), { spatial: { drawn: true } }, and a distance for a point, and"
+    + " Draw(name); with a distance, the Draw lets the user set another, in its units, so word its title and labels without the number."
+    + " Add Run only where the user sets several before asking: it holds them all until pressed. Run alone, with no watch, asks again the"
+    + " queries within the view (spatial { view: true }) or on the selection as they are when it is pressed, for a user who moves the map"
+    + " or selects first and asks when ready, rather than following each change. Use them when the user, or the app's intent, wants to"
+    + " pick, mark or search and look again, rather than for one answer.",
   bound: "Values come from results and are bound, never typed: what is bound is what the query returned. The words about them"
     + " are yours — titles, labels, what a column means, a short reading of what the numbers show. To compose text from"
     + ` values, use formatString("\${${resultPath(id(1), "total")}} cases"). This app's data model is written by the app, not by you:`

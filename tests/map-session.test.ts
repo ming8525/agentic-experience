@@ -585,7 +585,7 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ FID: 1 }]];
   const unset = await call("queryFeatures", { layer: "crimes", description: "所选类型的案件", inputs: { type: { field: "primary_ty", operator: "is" } }, zoom: false, select: "none" });
-  assert.match(unset, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\) and Run\); none is set now, so it ran without it/);
+  assert.match(unset, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\)\); none is set now, so it ran without it/);
   assert.equal(map.queries().at(-1)!.where, "Year = 2015", "nothing set adds nothing: inside the layer's filter");
   assert.deepEqual([session.results.get("r1")!.inputs, session.askedOf("r1")!["inputs"]], [[{ name: "type", form: "field", field: "Primary_Ty", operator: "is" }], { type: { field: "primary_ty", operator: "is" } }]);
 
@@ -652,7 +652,7 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   const { map: drawing, session: drawn, call: drawCall } = setup();
   drawing.rows = [[{ FID: 1 }]];
   const undrawn = await drawCall("queryFeatures", { layer: "crimes", description: "画出范围内的案件", inputs: { area: { spatial: { drawn: true, distance: 1, units: "kilometers" } } }, zoom: false, select: "none" });
-  assert.match(undrawn, /inputs\.area is a shape a panel's user draws on the map \(Draw\(name="area"\) and Run\); none is set now, so it ran without it/);
+  assert.match(undrawn, /inputs\.area is a shape a panel's user draws on the map \(Draw\(name="area"\)\); none is set now, so it ran without it/);
   assert.match(undrawn, /Its distance, 1 kilometers, is where the user starts: the Draw lets them set another, in kilometers\./);
   assert.equal(drawing.queries().at(-1)!.spatial, undefined, "nothing drawn: no place");
   const own = { value: 1, units: "kilometers" };
@@ -713,6 +713,39 @@ test("a query follows inputs by name: a value of its field picked or typed, a va
   assert.deepEqual([suggested.where, suggested.groupBy, suggested.orderBy, suggested.num],
     ["(Year = 2015) AND (UPPER(Primary_Ty) LIKE 'TH%')", ["Primary_Ty"], ["count DESC", "Primary_Ty ASC"], 8]);
   await assert.rejects(typed.suggest(starting, "other", "th"), /follows no input "other" a user types/);
+
+  // An initial starts it: held where its user picks, it is asked with it, kept asked again, until the user sets another or none.
+  const { map: opening, session: opened, call: openCall } = setup();
+  opening.filters.set("crimes", { where: "Year = 2015" });
+  opening.rows = [[{ Primary_Ty: "THEFT", count: 40 }], [{ FID: 1 }]];
+  const begun = await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "is", initial: "THEFT" } }, zoom: false, select: "none" });
+  assert.match(begun, /inputs\.type is a value of Primary_Ty a panel's user picks \(AttributeInput\(name="type"\)\); it starts at its initial, so it ran with Primary_Ty is “THEFT”, until its user sets another or none\./);
+  assert.deepEqual(opening.queries().map((query) => query.where), ["((Year = 2015) AND (Primary_Ty IN ('THEFT'))) AND (Primary_Ty IS NOT NULL)", "(Year = 2015) AND (Primary_Ty = 'THEFT')"]);
+  assert.deepEqual(opened.results.get("r1")!.inputs, [{ name: "type", form: "field", field: "Primary_Ty", operator: "is", values: ["THEFT"], text: "Primary_Ty is “THEFT”", initial: ["THEFT"] }]);
+  opening.counts["Year = 2016"] = 70;
+  await opened.act("setLayerFilter", { layer: "crimes", where: "Year = 2016" });
+  const kept = await opened.requery("r1");
+  assert.equal(opening.queries().at(-1)!.where, "(Year = 2016) AND (Primary_Ty = 'THEFT')");
+  await opened.askWith(kept.id, new Map([["type", null]]));
+  assert.equal(opening.queries().at(-1)!.where, "Year = 2016", "let go, it is the user's");
+  // Opened with no model it starts so, unchecked; a model's that no feature holds there is refused, naming those held.
+  opening.calls.length = 0;
+  await opened.replay({ layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "is", initial: "ARSON" } } });
+  assert.deepEqual(opening.queries().map((query) => query.where), ["(Year = 2016) AND (Primary_Ty = 'ARSON')"]);
+  opening.rows = [[], [{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "ROBBERY", count: 59 }]];
+  assert.match(await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "isAnyOf", initial: ["Theft"] } } }),
+    /inputs\.type\.initial: no feature where its user picks holds "Theft"; values are exact\. There is "THEFT"\. Its most common values there: "ROBBERY", "THEFT"\./);
+  assert.match(await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "is", initial: ["A", "B"] } } }), /inputs\.type\.initial takes one value, as is compares it/);
+  assert.match(await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { type: { field: "Primary_Ty", operator: "is", initial: " " } } }), /inputs\.type\.initial names no value/);
+  assert.match(await openCall("queryFeatures", { layer: "crimes", description: "x", inputs: { area: { spatial: { drawn: true }, initial: "x" } } }), /inputs\.area: a shape drawn starts with none/);
+  // Another layer's, held inside that layer's filter, its features the place.
+  const { map: placing, session: placed, call: placeCall } = usa();
+  placing.rows = [[{ state_name: "Nevada", count: 1 }], [{ objectid: 7, areaname: "Reno" }]];
+  placing.counts["state_name = 'Nevada'"] = 1;
+  await placeCall("queryFeatures", { layer: "cities", description: "x", inputs: { state: { spatial: { layer: "states", field: "state_name" }, initial: "Nevada" } }, zoom: false, select: "none" });
+  assert.deepEqual(placing.calls.filter((call) => call.method === "query").map((call) => call.args[0]), ["states", "cities"], "held among the states' first");
+  assert.deepEqual(placing.queries().at(-1)!.spatial, { source: { layerId: "states", where: "state_name = 'Nevada'" }, relation: "intersects" });
+  assert.equal(placed.results.get("r1")!.inputs![0]!.text, "state_name is “Nevada” of “USA - States”");
 });
 
 test("a click runs a map action directly, taking an id the way a data model holds it", async () => {

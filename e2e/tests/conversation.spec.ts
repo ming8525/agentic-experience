@@ -962,7 +962,7 @@ test("a filter control in the workspace draws the group chosen, or all, without 
   expect(stubs.modelRequests).toHaveLength(3);
 });
 
-test("a panel's AttributeInput and Run ask its query again with the value the user picked of those the Host offers, without the model, and say what was set; a pick alone asks nothing; folded in a launcher, the chat's note opens it; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and an AttributeInput type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
+test("a panel's AttributeInput and Run ask its query again with the value the user picked of those the Host offers, without the model, and say what was set; with Run, a pick alone asks nothing, and with none it asks at once, starting at the query's initial; folded in a launcher, the chat's note opens it; a Draw lets the user draw a shape on the map, which Run asks within, as far from it as the user sets, and an AttributeInput type a text, offered the field's values for it, which Enter or a value picked asks with", async ({ page }) => {
   const CHOOSING_UI = [
     'pick = AttributeInput(name="type", label="Type", none="All types")',
     'go = Run(label="Show cases")',
@@ -990,6 +990,22 @@ test("a panel's AttributeInput and Run ask its query again with the value the us
           ui: 'area = Draw(name="area", label="Area", none="No area drawn")\nnumber = AttributeInput(name="number", label="Case number", none="Any number")'
             + '\ngo = Run(label="Show cases here")\nrow = Text($Case_Numbe)\nroot = Column([area, number, go, List(_template($/results/r4/rows, row))])',
           say: "Draw an area, then show its cases.", place: { key: "area", title: "Cases in an area" },
+        },
+      },
+      // With no Run: each input asks as it is set; the query's initial starts it.
+      {
+        call: "queryFeatures",
+        args: {
+          layer: LAYER_ID, description: "Cases of the type picked, by the number typed", outFields: ["Case_Numbe"], zoom: false, select: "none",
+          inputs: { type: { field: "Primary_Ty", operator: "is", initial: "ROBBERY" }, number: { field: "Case_Numbe", operator: "startsWith" } },
+        },
+      },
+      {
+        call: "send_ui",
+        args: {
+          ui: 'pick = AttributeInput(name="type", label="Type", none="All types")\nnumber = AttributeInput(name="number", label="Case number", none="Any number")'
+            + "\nrow = Text($Case_Numbe)\nroot = Column([pick, number, List(_template($/results/r9/rows, row))])",
+          say: "Pick a type to see its cases.", place: { key: "at-once", title: "Cases as picked" },
         },
       },
     ],
@@ -1099,6 +1115,22 @@ test("a panel's AttributeInput and Run ask its query again with the value the us
   await expect(area.locator(".workspace-note")).toHaveText("Case_Numbe holds “hy'28”");
   await expect(number).toHaveValue("hy'28");
   expect(stubs.modelRequests, "neither drawing, typing nor a press is a turn").toHaveLength(5);
+
+  // With no Run, each input asks as it is set: a value picked at once, a text as the user leaves it. The query's initial starts it.
+  await ask(page, "Let me pick a type and see its cases at once.");
+  const atOnce = page.locator('.workspace-panel[data-panel="at-once"]');
+  const startsAt = atOnce.getByRole("combobox", { name: "Type" });
+  await expect(startsAt).toHaveValue("ROBBERY");
+  await expect(atOnce.locator(".workspace-note")).toHaveText("Primary_Ty is “ROBBERY”");
+  expect(stubs.queries.map((params) => params.get("where"))).toContain("Primary_Ty = 'ROBBERY'");
+  await startsAt.selectOption({ label: "BATTERY (2)" });
+  await expect(atOnce.locator(".workspace-note")).toHaveText("Primary_Ty is “BATTERY”");
+  const startingWith = atOnce.getByRole("combobox", { name: "Case number" });
+  await startingWith.fill("hy");
+  await startsAt.focus();
+  await expect(atOnce.locator(".workspace-note")).toHaveText("Primary_Ty is “BATTERY”; Case_Numbe starts with “hy”");
+  expect(stubs.queries.map((params) => params.get("where"))).toContain("(Primary_Ty = 'BATTERY') AND (UPPER(Case_Numbe) LIKE 'HY%')");
+  expect(stubs.modelRequests, "nor is a value picked or left").toHaveLength(7);
 });
 
 test("a layer list the model composes, each layer's legend under it as the map draws it, shows and hides layers without the model, and follows whoever does: a tool, an answer's button; the next turn is told; Home brings the map back to where it opened, without the model", async ({ page }) => {
