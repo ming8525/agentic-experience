@@ -17,7 +17,7 @@ import { Fragment, useEffect, useReducer, useRef, useState } from "react";
 
 import { Bar } from "./Bar.js";
 import { filledHeight, watchFill } from "./fill.js";
-import { columnFormat } from "./field-text.js";
+import { columnFormat, userLocale } from "./field-text.js";
 import { LinkedText } from "./LinkView.js";
 import { barFull, boundPath, cellText, clickRow, emptyCell, selectedRows, sortedOrder, tableApi, type SortDirection, type TableColumn } from "./table.js";
 import { toneOf } from "./tone.js";
@@ -98,7 +98,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
   const columns = props.columns as readonly TableColumn[];
   const clickable = props.action !== undefined;
   const numbers = numberColumns(columns, rows, props.formats);
-  const locale = typeof navigator === "undefined" ? undefined : navigator.language;
+  const locale = userLocale();
   // What each column's full bar stands for; none where it draws none, as a coded column does not.
   const fulls = columns.map((column) => (column.bar && !columnFormat(props.formats, column.key)?.codes ? barFull(rows, column.key) : undefined));
   const toneAt = useRowTones(context, columns, rows.length);

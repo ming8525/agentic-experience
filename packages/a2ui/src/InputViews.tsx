@@ -10,6 +10,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
+import { userLocale } from "./field-text.js";
 import type { IconSet } from "./icon-button.js";
 import { attributeInputApi, DRAW_TOOLS, drawApi, pressInput, runApi } from "./inputs.js";
 
@@ -39,7 +40,7 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
   useEffect(() => () => clearTimeout(waiting.current), []);
   // Kept nowhere until the app says where: an answer drawn once has nothing to keep it in.
   if (!props.kind || props.value === undefined) return null;
-  const locale = typeof navigator === "undefined" ? undefined : navigator.language;
+  const locale = userLocale();
   const counted = (option: Offered) => `${option.label} (${new Intl.NumberFormat(locale).format(option.count)})`;
   const label = props.label ? <label htmlFor={id}>{props.label}</label> : null;
   if (props.kind === "pick") {

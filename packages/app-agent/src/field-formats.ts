@@ -14,7 +14,7 @@ import { vegaChartApi } from "@agentic-workspace/a2ui/chart.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { FIELD_ROWS, FIELD_TEXT, formatKey } from "@agentic-workspace/a2ui/field-text.js";
 import { boundPath } from "@agentic-workspace/a2ui/table.js";
-import { componentsOf, itemArrays, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
+import { componentsOf, itemArrays, withComponents, type SurfaceComponent } from "@agentic-workspace/a2ui/tree.js";
 import { parseResultPath, type ResultStore } from "@agentic-workspace/map/results.js";
 
 type ComponentRefMap = Parameters<typeof itemArrays>[1];
@@ -93,13 +93,7 @@ export function withFieldFormats(messages: readonly AgentToRendererMessage[], st
     return { ...component, ...now, ...Object.fromEntries(properties.filter((name) => component[name] !== undefined).map((name) => [name, shown(component[name], array)])) };
   };
 
-  return messages.map((message) => {
-    const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
-    const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
-    if (!key) return message;
-    const body = record[key]!;
-    return { ...message, [key]: { ...body, components: body.components!.map(formatted) } } as unknown as AgentToRendererMessage;
-  });
+  return withComponents(messages, (components) => components.map(formatted));
 }
 
 /**

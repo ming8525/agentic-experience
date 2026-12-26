@@ -19,7 +19,7 @@
  * (`core/model/surface-measures.ts`).
  */
 
-import { SEND_UI_TOOL, SurfaceRefusal, type SendUi } from "@agentic-workspace/a2ui/express.js";
+import { expressOf, SEND_UI_TOOL, SurfaceRefusal, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import {
   MAX_PANEL_TITLE, MAX_SURFACE_PURPOSE, MAX_SURFACE_DATA, WATCH, SURFACE_ICONS, checkIcon, checkPanelKey, checkPanelTitle, checkPurpose, checkWatch, type SavedSurface,
 } from "@agentic-workspace/definition/app-definition.js";
@@ -100,9 +100,6 @@ function namedOf(args: unknown): Pick<SavedSurface, "key" | "title" | "purpose" 
     ...(on ? { watch: on } : {}), ...(drawn ? { icon: drawn } : {}),
   };
 }
-
-/** The Express a call gives, as a string or under `ui`. */
-const uiOf = (args: unknown): unknown => typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
 
 export type SurfaceAgentOptions = SurfaceTurnOptions;
 
@@ -196,7 +193,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
           const ours = (text: string) => text.replace(/\br\d+\b/g, (id) => named.get(id) ?? id);
           try {
             const { watch, ...meta } = namedOf(args);
-            const ui = uiOf(args);
+            const ui = expressOf(args);
             const drawn = await openSurface({ data: dataOf(args), ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" }, {
               session, sendUi, surfaceId: request.surfaceId,
               ask: async (query, replacing) => {

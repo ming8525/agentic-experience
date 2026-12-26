@@ -8,7 +8,7 @@
 import { createComponentImplementation } from "@a2ui/react";
 
 import { clickAll, filterApi } from "./filter.js";
-import { columnFormat } from "./field-text.js";
+import { columnFormat, userLocale } from "./field-text.js";
 import { cellText, clickRow, selectedRows } from "./table.js";
 
 export const filter = createComponentImplementation(filterApi, ({ props, context }) => {
@@ -16,7 +16,7 @@ export const filter = createComponentImplementation(filterApi, ({ props, context
   const selected = selectedRows(props.selected);
   // The Host gives the map's state only where it follows it, a panel.
   const marked = props.selected !== undefined || props.unfiltered !== undefined;
-  const locale = typeof navigator === "undefined" ? undefined : navigator.language;
+  const locale = userLocale();
   return (
     <div className="a2ui-filter" role="group">
       <button type="button" className="a2ui-filter-option" aria-pressed={marked ? props.unfiltered === true : undefined} onClick={() => void clickAll(context)}>

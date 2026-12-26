@@ -55,8 +55,13 @@ export function sentenceOf(args: unknown): string | undefined {
 }
 
 /** The Express text of a call, whether it came as `{ ui }` or as the string itself. */
+/** The Express a call gives, as a string or under `ui`. */
+export function expressOf(args: unknown): unknown {
+  return typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+}
+
 function readExpress(args: unknown): string {
-  const raw = typeof args === "string" ? args : (args as { ui?: unknown } | null)?.ui;
+  const raw = expressOf(args);
   if (typeof raw !== "string" || !raw.trim()) {
     throw new Error('the call has no "ui" argument; send { ui: "<the surface in A2UI Express>" }');
   }

@@ -246,20 +246,27 @@ function drawnFirst(components: readonly SurfaceComponent[]): { readonly first: 
   return undefined;
 }
 
-/** The messages without component `id`, and `from` without it as a child. */
-function withoutChild(messages: readonly AgentToRendererMessage[], id: string, from: string): AgentToRendererMessage[] {
+/** The messages with each message's components, where it has them, as `change` gives them; the others as they were. */
+export function withComponents(
+  messages: readonly AgentToRendererMessage[],
+  change: (components: readonly SurfaceComponent[]) => SurfaceComponent[],
+): AgentToRendererMessage[] {
   return messages.map((message) => {
     const record = message as unknown as Record<string, { components?: SurfaceComponent[] } | undefined>;
     const key = record["createSurface"]?.components ? "createSurface" : record["updateComponents"]?.components ? "updateComponents" : undefined;
     if (!key) return message;
     const body = record[key]!;
-    const components = body.components!.flatMap((component) => {
-      if (component.id === id) return [];
-      if (component.id !== from) return [component];
-      return [{ ...component, children: (component["children"] as string[]).filter((child) => child !== id) }];
-    });
-    return { ...message, [key]: { ...body, components } } as unknown as AgentToRendererMessage;
+    return { ...message, [key]: { ...body, components: change(body.components!) } } as unknown as AgentToRendererMessage;
   });
+}
+
+/** The messages without component `id`, and `from` without it as a child. */
+function withoutChild(messages: readonly AgentToRendererMessage[], id: string, from: string): AgentToRendererMessage[] {
+  return withComponents(messages, (components) => components.flatMap((component) => {
+    if (component.id === id) return [];
+    if (component.id !== from) return [component];
+    return [{ ...component, children: (component["children"] as string[]).filter((child) => child !== id) }];
+  }));
 }
 
 /**
