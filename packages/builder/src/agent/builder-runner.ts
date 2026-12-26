@@ -52,7 +52,8 @@ import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js"
 import type { ActionPayload } from "@agentic-workspace/a2ui/surface.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
-import { heldWritten, type BuilderAgent, type BuilderDraft, type BuilderTurn } from "./builder-agent.js";
+import type { BuilderAgent, BuilderDraft, BuilderTurn } from "./builder-agent.js";
+import { heldWritten } from "./builder-surfaces.js";
 import { readingOptions } from "@agentic-workspace/map/conditions.js";
 import type { AnsweredReading } from "@agentic-workspace/map/results.js";
 import { reportReadingQuestion } from "@agentic-workspace/core/model/surface-measures.js";
