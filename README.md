@@ -813,9 +813,16 @@ things as users know them, its first plan asked about "AUSTIN 社区" and named 
 (12-26, `refactor/session-split`, one run) The session split into `map/src/session/`. "How many robberies are there? Filter
 the map to them": `queryFeatures` with `Primary_Ty = 'ROBBERY'` (1,367), `setLayerFilter` on Crimes with the same clause, then
 the answer, its Counted block saying “Crimes”: Primary type is “ROBBERY”; three requests, no refusal (29.6 s; 30.4 s again once
-each piece of the session's state was its module's, 29.9 s once `results.ts` was split, `refactor/results-split`). Once `arcgis-port.ts` was split (`refactor/arcgis-split`), the
-same in 70.0 s and 66.4 s, as slow as develop's code that hour (71.2 s, four requests, a `getFieldValues` first): the model's
-requests took 42–58 s of each.
+each piece of the session's state was its module's, 29.9 s once `results.ts` was split, `refactor/results-split`). Once
+`arcgis-port.ts` was split (`refactor/arcgis-split`), the same in 70.0 s and 66.4 s, as slow as develop's code that hour
+(71.2 s, four requests, a `getFieldValues` first): the model's requests took 42–58 s of each.
+
+(12-26, `refactor/builder-split`, one run) The builder agent split into its tools, surfaces, writing whole and turn context.
+"Plan an app for residents to see how many robberies there are in each police district": three `getFieldValues`, a plan refused
+once for a surface's `shows` over 160 characters and sent again (48.8 s); Build this wrote the app with two surfaces, a bar chart
+of robbery reports per recorded district and a list of the latest reports with a district picker (10 / 1,367), the first flagged
+for many words, changed in the builder's one round and marked Fixed on the change's card (331 s); 26 requests, none failed, Save
+enabled.
 
 ### Chicago Public Schools, Transit and Parks — 655 schools of 72 fields, 144 CTA stations, 605 parks in State Plane feet
 

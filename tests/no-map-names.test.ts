@@ -16,7 +16,7 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_IDEAS_PROMPT } from "@agentic-workspace/builder/agent/builder-ideas.js";
 import { ASK_AUTHOR_SCHEMA } from "@agentic-workspace/builder/agent/builder-ask.js";
 import { buildBuilderSystemPrompt } from "@agentic-workspace/builder/agent/builder-prompt.js";
-import { coverageAdvice } from "@agentic-workspace/builder/agent/builder-agent.js";
+import { coverageAdvice } from "@agentic-workspace/builder/agent/builder-surfaces.js";
 import { coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, SIGNAL_WORDS } from "@agentic-workspace/app-agent/surface-interactions.js";
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";

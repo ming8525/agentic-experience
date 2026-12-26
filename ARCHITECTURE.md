@@ -51,7 +51,8 @@ runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage 
             saved-surfaces (the layout opened, reopened), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
             surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
-            Takes only the app's page from runtime
+            Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
+            whole builder-write.ts, what they share over a turn builder-context.ts. Takes only the app's page from runtime
 ```
 
 The layers the session asks are the map's feature layers and each subtype group's sublayers (`queriedLayers`,
