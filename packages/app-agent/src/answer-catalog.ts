@@ -18,6 +18,8 @@ import { CHECK } from "@agentic-workspace/a2ui/check.js";
 import { FIELD_ROWS, FIELD_TEXT, fieldRowsFunction, fieldTextFunction } from "@agentic-workspace/a2ui/field-text.js";
 import { inputs } from "@agentic-workspace/a2ui/inputs.js";
 import { SWATCH } from "@agentic-workspace/a2ui/swatch.js";
+import { LINK } from "@agentic-workspace/a2ui/link.js";
+import { PICTURE } from "@agentic-workspace/a2ui/picture.js";
 import { ARCADE_USES, DISPLAY } from "@agentic-workspace/a2ui/display.js";
 import { glyph } from "@agentic-workspace/a2ui/glyph.js";
 import { countApi, noRowsApi } from "@agentic-workspace/a2ui/row-state.js";
@@ -72,6 +74,8 @@ export function answerCatalog<T extends ComponentApi = ComponentApi>(
     FILTER,
     CHECK,
     SWATCH,
+    LINK,
+    PICTURE,
     inputs(RUN_ICONS),
     { components: [iconButtonApi(MAP_ICONS)], instructions: MAP_ICON_INSTRUCTIONS },
     // Icon is drawn but only Glyph writes it; the model is not told it (`createSendUi`).

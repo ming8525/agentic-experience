@@ -93,6 +93,8 @@ export interface StubOptions {
   readonly popupInfo?: unknown;
   /** How long the model takes to answer, so a running turn can be seen. */
   readonly modelDelayMs?: number;
+  /** Files attached to the layer's features, by object id: the layer then holds attachments, and each is a small PNG. */
+  readonly attachments?: Readonly<Record<number, readonly { readonly id: number; readonly name: string; readonly contentType: string }[]>>;
 }
 
 export interface Stubs {
@@ -268,7 +270,22 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
       && request.headers()["x-esri-authorization"] !== `Bearer ${STUB_TOKEN}`) {
       return json(route, { error: { code: 499, message: "Token Required" } });
     }
-    if (address === LAYER_URL) return json(route, options.layer ? options.layer(structuredClone(LAYER)) : LAYER);
+    if (address === LAYER_URL) {
+      const layer = options.attachments ? { ...structuredClone(LAYER), hasAttachments: true } : structuredClone(LAYER);
+      return json(route, options.layer ? options.layer(layer) : layer);
+    }
+    const attachments = options.attachments ?? {};
+    if (address === `${LAYER_URL}/queryAttachments`) {
+      const ids = (paramsOf(url, request.postData()).get("objectIds") ?? "").split(",").map(Number);
+      return json(route, { attachmentGroups: ids.filter((id) => attachments[id]?.length).map((id) => ({ parentObjectId: id, attachmentInfos: attachments[id] })) });
+    }
+    const listed = /^\/(\d+)\/attachments$/.exec(address.slice(LAYER_URL.length));
+    if (address.startsWith(LAYER_URL) && listed) return json(route, { attachmentInfos: attachments[Number(listed[1])] ?? [] });
+    const file = /^\/(\d+)\/attachments\/(\d+)$/.exec(address.slice(LAYER_URL.length));
+    if (address.startsWith(LAYER_URL) && file) {
+      const info = attachments[Number(file[1])]?.find((each) => each.id === Number(file[2]));
+      return info ? route.fulfill({ status: 200, headers: { ...CORS, "content-type": info.contentType }, body: THUMBNAIL }) : route.fulfill({ status: 404, headers: CORS });
+    }
     if (address === `${portal}/content/items/${OTHER_ITEM_ID}`) return json(route, OTHER_ITEM);
     if (address === `${portal}/content/items/${OTHER_ITEM_ID}/data`) return json(route, OTHER_ITEM_DATA);
     if (address === OTHER_LAYER_URL) return json(route, OTHER_LAYER);

@@ -36,7 +36,7 @@ import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
-import { pageCatalog } from "./ui/page-catalog.js";
+import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import { readingCard } from "./ui/reading-card.js";
 import { conditionsSurface, conditionsUpdate, type ConditionsBlock } from "./ui/conditions.js";
@@ -109,7 +109,7 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
 
 /** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
 function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean): PageRun {
-  const { catalog, drawn } = pageCatalog(definition.catalogs);
+  const { catalog, drawn } = pageCatalog(definition.catalogs, mapPictures(opened.port));
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
   const sendUi = answerSendUi(catalog, session);

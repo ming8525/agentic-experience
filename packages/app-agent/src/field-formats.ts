@@ -21,7 +21,7 @@ type ComponentRefMap = Parameters<typeof itemArrays>[1];
 
 /** The properties that show a value, by component: what a person reads, not a label the model words. */
 const SHOWN: Readonly<Record<string, readonly string[]>> = {
-  Text: ["text"], Heading: ["text"], Field: ["value"], Stat: ["value"], Badge: ["text"],
+  Text: ["text"], Heading: ["text"], Field: ["value"], Stat: ["value"], Badge: ["text"], Link: ["text"], Picture: ["description"],
 };
 
 /** The components that draw a result's rows and show columns of them, with the property they bind the rows at. */

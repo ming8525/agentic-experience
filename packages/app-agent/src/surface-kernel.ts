@@ -119,6 +119,9 @@ function statedFreely(number: string, before: string, held: ReadonlySet<string>)
  */
 const EXPRESSION_KEYS = new Set(["calculate", "filter", "expr", "labelExpr", "test", "signal", "format", "timeFormat"]);
 
+/** Where a surface holds an address or a layer's id, not words: "https://…/2024/report" states no number anyone reads. */
+const ADDRESS_KEYS = new Set(["url", "layer"]);
+
 /** The words a surface writes itself: literal strings, not names, bindings, expressions or what its buttons and filters send. */
 function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
   const words: string[] = [];
@@ -131,7 +134,7 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
       // An Arcade expression's threshold is the author's rule for a tone, not a number anyone sees.
       && (node as Record<string, unknown>)["@call"] !== ARCADE) {
       for (const [key, value] of Object.entries(node)) {
-        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key)) walk(value);
+        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key) && !ADDRESS_KEYS.has(key)) walk(value);
       }
     }
   };

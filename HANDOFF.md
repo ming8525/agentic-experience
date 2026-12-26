@@ -175,7 +175,12 @@ common tasks without typing, with the chat taking them further? Evidence first; 
      from numbers bound, refused written; a Stat's change from its value bound alone (`now`, the Host's), as a signed
      percent, and with `amount` by how much too, drawn as the value's field (`format`, the Host's); a Meter's text is
      its share, never the model's. In the chat a single figure stays a sentence (the
-     surface rules), so they show in panels. Link, Expandable and Picture wait for a task.
+     surface rules), so they show in panels. Then Link and Picture, on the Hydrants Map (7 of 84 hydrants with a photo
+     attached). Decided 12-26: `Link(text, url)`, http and https only, a new tab, and a value that is a web address whole
+     linked where a Field or a Table cell shows it; `Picture(url | attachment, size)`, an attachment only in a template
+     over feature rows of a layer holding attachments, its layer and feature the Host's, fetched through the map's
+     requests and drawn from an object URL. Not now: a pop-up's media images (each with its own link), a link inside
+     text, a picture's place where it is not a row's. Expandable waits for a task.
    Not taken: what EXB's other widgets do there (Choice, Filter and `groupByArea` removed; output data sources, data
    actions, the map view as a source), attribute operators on EXB's SQL runtime, an apply button (our Run), a 5xx retry.
 

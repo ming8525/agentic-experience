@@ -108,6 +108,12 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A symbol is the map's: a Swatch only binds a symbol of a layer's legend, drawn by the SDK from the layer's renderer as an
   inline image when the map opens; one it writes, or binds from anything else, is refused, and a value not held inline draws
   nothing (`a2ui/src/swatch.ts`, `app-agent/src/result-bindings.ts`; also `e2e/tests/conversation.spec.ts`).
+- A link and a picture go only to an http or https address, written or bound from a column holding one, refused otherwise;
+  a link opens in a new tab, telling nothing of the page. A feature's picture is its first image attached, named by the model
+  only as `attachment` in a template over a result's feature rows of a layer holding attachments: the Host puts in the
+  layer and the feature, the map fetches it through its own requests (so the credential goes only as above), and it is drawn
+  from an object URL; no attachment's address reaches a model or the data model (`a2ui/src/link.ts`, `a2ui/src/picture.ts`,
+  `app-agent/src/addresses.ts`; also `e2e/tests/conversation.spec.ts`).
 - The Host owns selection marks and Filter clicks: a model-written Filter click, choice or
   `unfiltered`, `Table.selected`, or a Check's `selected`, `select` or `unselect`, is refused (`a2ui/src/filter.ts`,
   `a2ui/src/table.ts`, `a2ui/src/check.ts`). Only a panel shows the choice; in the chat, which never changes, a Filter's

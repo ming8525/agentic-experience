@@ -15,6 +15,8 @@
     "./FilterView.js": "./src/FilterView.tsx",
     "./CheckView.js": "./src/CheckView.tsx",
     "./SwatchView.js": "./src/SwatchView.tsx",
+    "./LinkView.js": "./src/LinkView.tsx",
+    "./PictureView.js": "./src/PictureView.tsx",
     "./InputViews.js": "./src/InputViews.tsx",
     "./RowStateView.js": "./src/RowStateView.tsx",
     "./*.js": "./src/*.ts"

@@ -126,6 +126,16 @@ signed percent, with `amount` by how much first, drawn as its value's field is, 
 the renderer from numbers bound from results, never written: a number typed in is one no query asked, and would stay as typed
 when the rest is asked again. A Stat's own number is its value bound alone, which the Host keeps as `now`, with its field's `format` (`field-formats.ts`).
 
+A Link goes to a web page in a new tab; a Button acts. A value that is a web address whole, as a pop-up links a field
+holding one, is drawn as a link wherever a Field or a Table cell shows it (`LinkedText`). A Picture shows an address, or,
+with `attachment`, its row's feature's first image attached, small (a thumbnail, its place kept where a row has none) or
+large. The schema says which layers hold attachments. The model writes only where it stands; the Host puts in the rows'
+layer and each row's `objectId` once accepted (`withPictures`, `addresses.ts`), and the page asks the map
+(`MapPort.attachedImage`): the attachments of every row drawn together in one `queryAttachments`, each image fetched by
+`esriRequest`, so the service interceptor gives a portal-owned server the token as its header, drawn through an object URL
+kept while the map is open (`mapPictures`). A url bound to a column whose held values hold no address is refused, and the
+words checks read no number in an address.
+
 The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).

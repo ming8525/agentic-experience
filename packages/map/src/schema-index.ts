@@ -55,6 +55,7 @@ function layerHeader(layer: LayerInfo): string[] {
     ...(layer.scope ? [`    The map keeps only features where ${layer.scope}; every query, count and filter is within them. This is the layer as`
       + " the map defines it, not a filter: mention it only when it explains an answer."] : []),
     ...(layer.popup ? [popupLine(layer.popup)] : []),
+    ...(layer.attachments ? ["    Its features may have files attached, such as photos: it holds attachments."] : []),
   ];
 }
 

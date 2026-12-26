@@ -7,6 +7,7 @@
 import { createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 
 import { Bar } from "./Bar.js";
+import { LinkedText } from "./LinkView.js";
 import { TONES, badgeApi, changeText, changeTone, detailsApi, fieldApi, headingApi, meterApi, meterShare, statApi, statChange } from "./display.js";
 
 const shown = (value: unknown): string => (value == null ? "" : String(value));
@@ -23,7 +24,7 @@ export const heading = createComponentImplementation(headingApi, ({ props }) => 
 export const field = createComponentImplementation(fieldApi, ({ props }) => (
   <div className="a2ui-field">
     <span className="a2ui-field-label">{shown(props.label)}</span>
-    <span className={`a2ui-field-value a2ui-tone-${toneOf(props.tone)}`}>{shown(props.value)}</span>
+    <span className={`a2ui-field-value a2ui-tone-${toneOf(props.tone)}`}><LinkedText text={shown(props.value)} /></span>
   </div>
 )) as ReactCatalogComponent;
 

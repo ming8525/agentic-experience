@@ -15,6 +15,7 @@ import { Fragment, useEffect, useRef } from "react";
 import { Bar } from "./Bar.js";
 import { filledHeight, watchFill } from "./fill.js";
 import { columnFormat } from "./field-text.js";
+import { LinkedText } from "./LinkView.js";
 import { barFull, cellText, clickRow, selectedRows, tableApi, type TableColumn } from "./table.js";
 
 /** A cell cut short with "…" shows its whole value on hover; one shown whole needs no tip. */
@@ -80,7 +81,7 @@ export const table = createComponentImplementation(tableApi, ({ props, context }
             >
               {columns.map((column, at) => {
                 const value = row[column.key];
-                const cell = <td key={column.key} data-align={column.align} data-number={numbers.has(column.key) || undefined}><span className="a2ui-cell" onPointerEnter={titleIfCut}>{cellText(value, column, locale, columnFormat(props.formats, column.key))}</span></td>;
+                const cell = <td key={column.key} data-align={column.align} data-number={numbers.has(column.key) || undefined}><span className="a2ui-cell" onPointerEnter={titleIfCut}><LinkedText text={cellText(value, column, locale, columnFormat(props.formats, column.key))} /></span></td>;
                 const full = fulls[at];
                 if (full === undefined) return cell;
                 return <Fragment key={column.key}><td className="a2ui-bar-cell"><Bar share={typeof value === "number" && Number.isFinite(value) ? value / full : 0} /></td>{cell}</Fragment>;
