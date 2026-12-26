@@ -133,7 +133,7 @@ test("an app is first written whole: the builder asks with choices, then writes 
     { calls: "askAuthor", args: { questions: [1, 2, 3, 4].map((n) => ({ question: `问题${n}？`, recommended: { title: "是", means: "这样" }, others: [{ title: "否", means: "那样" }] })), say: "问几件事。" } },
     { calls: "askAuthor", args: { questions: [{ question: "谁会用这个 app？", recommended: { title: "给居民用", means: "首问围绕住处附近" }, others: [{ title: "给居民用", means: "同上" }] }], say: "谁会用？" } },
     { calls: "askAuthor", args: { questions: [{ question: "谁会用这个 app？", recommended: { title: "给社区民警用", means: "首问围绕辖区案件" }, others: [{ title: "给居民用", means: "首问围绕住处附近" }] }], say: "谁会用这个 app？" } },
-    { calls: "getFieldValues", args: { layer: "hydrants", field: "Status" } },
+    { calls: "getFieldValues", args: { fields: [{ layer: "hydrants", field: "Status" }] } },
     { calls: "proposePlan", args: { intent: "给社区民警看辖区消防栓的状态", starters: STARTERS, surfaces: [{ name: "状态", shows: "各状态消防栓数", basis: [{ layer: "hydrants", field: "Status" }] }], say: "先这样，可以吗？" } },
     { calls: "writeApp", args: { title: "芝加哥案件", intent: `  ${INTENT}\n`, catalogs: ["chart"], starters: STARTERS, surfaces: [{ name: "状态", instructions: "各状态消防栓数" }], say: "已写好，可在预览里试。" } },
     surfaceMade("hydrants", "Status", "status"),
@@ -256,10 +256,10 @@ test("a new app is written only from the plan the author built: its surfaces the
   const { runner, model, state, click, node, surfaces } = builderRunning([
     { calls: "writeApp", args: { ...PARTS, surfaces: [{ name: "类型", instructions: "各类型案件数" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "?" } },
-    { calls: "getFieldValues", args: { layer: "crimes", field: "Primary_Ty" } },
+    { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Primary_Ty" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: [{ name: "类型", shows: "x", at: { tabWith: "逮捕" }, basis: TYPES }, { name: "逮捕", shows: "y", basis: TYPES }], say: "?" } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "?" } },
-    { calls: "getFieldValues", args: { layer: "crimes", field: "Arrest" } },
+    { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Arrest" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型和逮捕", starters: STARTERS, surfaces: PLANNED, say: "两个视图放一个面板组，可以吗？" } },
     { calls: "writeApp", args: { ...PARTS, surfaces: [{ name: "类型", instructions: "各类型案件数" }, { name: "逮捕", instructions: "是否逮捕" }] } },
     { says: "请点 Build this。" },
@@ -364,7 +364,7 @@ test("the author edits the latest plan on its card with no model: each edit a ne
     { name: "地区", shows: "各地区案件数", at: { edge: "left", collapsed: true }, basis: TYPES },
   ];
   const { runner, model, click, node, texts, surfaces, state } = builderRunning([
-    { calls: "getFieldValues", args: { layer: "crimes", field: "Primary_Ty" } },
+    { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Primary_Ty" }] } },
     { calls: "proposePlan", args: { intent: "辖区案件的类型、逮捕和地区", starters: STARTERS, surfaces: PLANNED, say: "?" } },
     { says: "好。" },
     { calls: "writeApp", args: { title: "辖区案件", intent: INTENT, catalogs: ["chart"], starters: ["哪种案件最多？"], surfaces: [{ name: "逮捕", instructions: "是否逮捕" }, { name: "地区", instructions: "各地区案件数" }] } },
@@ -453,7 +453,7 @@ test("a value a starter names is read from the open map, with the map's own tool
   port.rows = [[{ Primary_Ty: "THEFT", count: 40 }, { Primary_Ty: "BATTERY", count: 25 }]];
   port.values = { Primary_Ty: port.rows[0]! };
   const { runner, model } = builderRunning([
-    { calls: "getFieldValues", args: { layer: "crimes", field: "primary_ty" } },
+    { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "primary_ty" }] } },
     { says: "最多的是盗窃。" },
   ], { port });
   await runner.ask("首问里可以写哪些案件类型？");

@@ -19,6 +19,8 @@ export const MAX_GROUPS = 60;
 export const DATE_PARTS = ["year", "month", "day", "hour"] as const;
 /** Features a layer's selection holds at most — one service page; past it, the view still moves to them. */
 export const MAX_SELECTED = 1000;
+/** Fields one `getFieldValues` call reads at most: a model names every field it needs at once, as each call is a round. */
+export const MAX_FIELDS_READ = 8;
 
 /** How the selection changes: these features become it, join it or leave it; or it is emptied. */
 export const SELECT_HOW = ["replace", "add", "remove", "clear"] as const;
@@ -249,8 +251,18 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     ),
     contract(
       "getFieldValues",
-      "The distinct values of one field across the whole layer, with how many features have each.",
-      { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
+      "The distinct values of fields across the whole layer, each with how many features have each. Name every field you"
+      + ` need in one call, up to ${MAX_FIELDS_READ}, from any layers.`,
+      {
+        type: "object",
+        properties: {
+          fields: {
+            type: "array", minItems: 1, maxItems: MAX_FIELDS_READ,
+            items: { type: "object", properties: { layer: LAYER, field: { type: "string" } }, required: ["layer", "field"] },
+          },
+        },
+        required: ["fields"],
+      },
     ),
     contract(
       "setLayerFilter",

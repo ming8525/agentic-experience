@@ -534,6 +534,18 @@ two years, no Stat's change. With a change's amount as an option (`tasks-2026-12
 right, 3 requests, 23 s, 46k tokens in; one Stat of the 2007 population with its change, "▲ +17742 (+9.5%) 2000", ungrouped
 as the pop-up's format says, its since written "2000" rather than "since 2000".
 
+Several fields read in one `getFieldValues` (12-26, `feat/field-values-batch` on `5cc380a`, crime and schools, app route, one
+repeat; a build's record now keeps each request's tools, what was refused and each surface's flags and advice). Before
+(`tasks-2026-12-26T14-19-24-366Z`): every task right; the crime build 18 requests and 144 s, its plan's turn 4
+`getFieldValues` then the plan (48 s); the schools build 27 and 196 s, its plan's turn 10 reads, one field each, and 3
+plans (132 s), two refused (an intent over 400 characters, a basis on a field not read). One call naming up to 8 fields
+(`tasks-2026-12-26T14-48-17-565Z`): each plan read once, the crime build 18 requests and 116 s (plan 25 s), the schools 12
+and 138 s (plan 41 s), though it asked the author once; two of three plans still refused, one on a field the read left
+out. The crime build's surface agent sent `send_ui` 11 times for three surfaces: each was told it was wordy and sent
+again, and three were refused for stating 2020. Answers: 17 of 18 right; `crime-arrest-rate` wrong, showing both
+readings as the right runs before it did, District 6 by count first rather than the share (inferred: the order, not the
+read).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

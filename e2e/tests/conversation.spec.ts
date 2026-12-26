@@ -2030,7 +2030,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const surfaces = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
   const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
     { call: "offerAppIdeas", args: { ideas: [direction], question: "Which direction?" } },
-    { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } },
+    { call: "getFieldValues", args: { fields: [{ layer: LAYER_ID, field: "Primary_Ty" }] } },
     planned(two, "Two views, one below the other."),
     planned(three, "Arrests added, in a corner of the map."),
     // Built, its one round on what the app's surfaces let its users do is done without; built again, it is not advised again.
@@ -2128,7 +2128,7 @@ test("a draft is planned, then written whole when the author builds the plan, an
   const stubs = await stub(page, {
     statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }],
     model: [
-      { call: "getFieldValues", args: { layer: LAYER_ID, field: "Primary_Ty" } }, plan,
+      { call: "getFieldValues", args: { fields: [{ layer: LAYER_ID, field: "Primary_Ty" }] } }, plan,
       // Each conversation's one round on what the app's surfaces let its users do, done without.
       write(longPurpose, "Here is a draft."), typesMade(), doneWithout,
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Arrest = 'TRUE'" } },

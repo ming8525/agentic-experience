@@ -5,7 +5,8 @@
 
 import type { FieldInfo, LayerInfo, MapPort, Row } from "../port.js";
 import type { MapSessionHooks } from "../session.js";
-import { quoteList, Refusal, requiredString } from "./args.js";
+import { MAX_FIELDS_READ } from "../session-tools.js";
+import { quoteList, record, Refusal, requiredString } from "./args.js";
 import type { Named } from "./named.js";
 import { commonValues, fitting, formatDate, VALUES_CHARACTERS } from "./replies.js";
 import type { SessionContext } from "./context.js";
@@ -14,6 +15,9 @@ import { comparedValues } from "./where.js";
 
 /** Distinct values a field is read for at most, most common first. */
 const MAX_DISTINCT_VALUES = 100;
+
+/** The characters one `getFieldValues` reply names values in, shared by the fields it read, each given at most `VALUES_CHARACTERS`. */
+const READ_CHARACTERS = 12_000;
 
 /** Fields of a where clause checked when it matched nothing, and the values named for each. */
 export const MAX_CHECKED_FIELDS = 3;
@@ -146,10 +150,28 @@ export function createValues(s: SessionContext, page: MapPort, named: Named) {
       + ` Its most common values: ${commonValues(rows.slice(0, NAMED_VALUES).map((row) => `${JSON.stringify(row[field.name])} (${String(row["count"])})`))}.`;
   }
 
+  /** `getFieldValues`: each field's values, read together, all or none, named in one reply within `READ_CHARACTERS`. */
   async function fieldValues(args: Record<string, unknown>, hooks: MapSessionHooks): Promise<string> {
-    const layer = layerNamed(requiredString(args, "layer"));
-    const field = fieldNamed(layer, requiredString(args, "field"));
-    const rows = await distinctValues(layer, field);
+    const asked = args["fields"];
+    if (!Array.isArray(asked) || asked.length === 0 || asked.length > MAX_FIELDS_READ) {
+      throw new Refusal(`"fields" must list 1 to ${MAX_FIELDS_READ} fields, each {layer, field}`);
+    }
+    const fields = [...new Map(asked.map((each) => {
+      const entry = record(each);
+      const layer = layerNamed(requiredString(entry, "layer"));
+      const field = fieldNamed(layer, requiredString(entry, "field"));
+      return [`${layer.id}\u0000${field.name}`, { layer, field }] as const;
+    })).values()];
+    const read = await Promise.all(fields.map(({ layer, field }) => distinctValues(layer, field)));
+    const characters = Math.min(VALUES_CHARACTERS, Math.floor(READ_CHARACTERS / fields.length));
+    return [
+      ...fields.map(({ layer, field }, index) => valuesText(layer, field, read[index]!, characters, hooks)),
+      "Use these exact values, quoted as shown, in a where clause.",
+    ].join("\n\n");
+  }
+
+  /** One field's values as `getFieldValues` names them, in `characters`, told to the Host as read (`onValues`). */
+  function valuesText(layer: LayerInfo, field: FieldInfo, rows: readonly Row[], characters: number, hooks: MapSessionHooks): string {
     hooks.onValues?.({
       layer: { id: layer.id, title: layer.title }, field: { name: field.name, label: field.label ?? field.alias ?? field.name },
       values: rows.map((row) => {
@@ -162,12 +184,11 @@ export function createValues(s: SessionContext, page: MapPort, named: Named) {
       const value = field.type === "date" ? formatDate(row[field.name]) : row[field.name];
       return `  ${JSON.stringify(value)} (${String(row["count"])})`;
     });
-    const shown = fitting(values, VALUES_CHARACTERS);
+    const shown = fitting(values, characters);
     return [
       `${field.name} on layer "${layer.id}" has ${rows.length}${rows.length === MAX_DISTINCT_VALUES ? " or more" : ""} distinct value(s) across the whole layer, most common first`
       + (shown < values.length ? `; the values are long, so ${shown} are named here and ${values.length - shown} left out:` : ":"),
       ...values.slice(0, shown),
-      "Use these exact values, quoted as shown, in a where clause.",
     ].join("\n");
   }
 

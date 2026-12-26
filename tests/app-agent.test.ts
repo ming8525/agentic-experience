@@ -107,7 +107,7 @@ test("repair attempts are capped, the cap is stated, and the turn fails rather t
 });
 
 test("a turn that keeps calling tools is stopped at the step limit, and fails saying so", async () => {
-  const query: ScriptStep = { calls: "getFieldValues", args: { layer: "crimes", field: "Nope" } };
+  const query: ScriptStep = { calls: "getFieldValues", args: { fields: [{ layer: "crimes", field: "Nope" }] } };
   const { agent, model } = agentRunning(Array.from({ length: 200 }, () => query));
   await assert.rejects(agent.generate(TURN), (error: unknown) => {
     assert.ok(error instanceof TurnError);
