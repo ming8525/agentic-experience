@@ -24,7 +24,8 @@ export const CLICKABLE_ACTIONS: readonly ClickableAction[] = [...MAP_ACTIONS, AS
 /** What a button's `Event(name, {context})` carries for each action, in Express. */
 export const BUTTON_CONTEXTS: Readonly<Record<ClickableAction, string>> = {
   zoomTo: "{layer: \"<layer>\", objectId: $objectId} for a feature row, or {ref: $ref} for a statistics row, which stands for"
-    + " the features the row counted; {result: \"<id>\"} stands for a whole result; {place: \"<id>\"} moves to a place findPlace found",
+    + " the features the row counted; {result: \"<id>\"} stands for a whole result; {layer: $layer} in a row of the map's layers moves to"
+    + " what the map draws of it; {place: \"<id>\"} moves to a place findPlace found",
   selectFeatures: "{how: \"add\" or \"remove\" (or \"replace\"), layer: \"<layer>\", objectId: $objectId} for a feature row, or the same {ref} or"
     + " {result}: it changes the map's selection and moves no view. A row's Check() already does this, with no button",
   setLayerFilter: "the same {ref} or {result}, or {layer, where}",

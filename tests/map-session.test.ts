@@ -112,6 +112,13 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.deepEqual(JSON.parse(rejected[0]!.rejected!), { call: "query", layerId: "crimes", ...map.queries().at(-1) });
   assert.equal(JSON.parse(rejected[0]!.rejected!).where, "Arrest = FALSE");
   assert.match(failed, /The where clause it was sent: Arrest = FALSE$/);
+  assert.equal(map.queries().length, 1, "a service's refusal is not asked again");
+
+  // A service failing for a moment is asked once more, and its answer is the result.
+  map.failNext = Object.assign(new Error("Unable to complete operation."), { details: { httpStatus: 500 } });
+  const before = map.queries().length;
+  assert.doesNotMatch(await call("queryFeatures", { layer: "crimes", description: "x", where: "Year > 2010" }), /refused/);
+  assert.equal(map.queries().length - before, 2);
 
   // What a service refuses with only "'where' parameter is invalid" is refused first, saying where it belongs; quoted, it is a value.
   const asked = map.queries().length;
@@ -1200,7 +1207,7 @@ test("a spatial source is one of layer, earlier result, statistics row or view, 
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", spatial: { ref: "r4/9" } }), /spatial\.ref "r4\/9" is not a row of a statistics result/);
 });
 
-test("the top of each group is one query per group, written by the session, not the model", async () => {
+test("the top of each group is one query where the service answers it, else one per group, written by the session, not the model", async () => {
   const { map, call } = usa();
   map.rows = [
     [{ st: "AK", count: 3 }, { st: "O'X", count: 1 }],
@@ -1223,6 +1230,21 @@ test("the top of each group is one query per group, written by the session, not 
   assert.deepEqual(map.calls.find((entry) => entry.method === "select")?.args, [[["cities", [11, 12]]]]);
 
   assert.match(await call("queryFeatures", { layer: "cities", description: "x", top: { groupBy: ["st"] } }), /"top" needs "orderBy"/);
+
+  // Where the service answers it, one query, each group's in order of its values.
+  const native = createFakeMap([STATES, { ...CITIES, topFeatures: true }]);
+  native.rows = [[
+    { objectid: 11, areaname: "Anchorage", st: "AK", pop2000: 260283 }, { objectid: 13, areaname: "Juneau", st: "AK", pop2000: 30711 },
+    { objectid: 12, areaname: "Somewhere", st: "O'X", pop2000: 5 },
+  ]];
+  const tools = Object.fromEntries(createMapSession(native).tools({ onResult: () => {} }).map((tool) => [tool.name, tool]));
+  const answered = String(await tools["queryFeatures"]!.invoke({
+    layer: "cities", description: "每州人口最多的两个城市", outFields: ["areaname", "pop2000"], top: { groupBy: ["st"], count: 2 }, orderBy: ["pop2000 DESC"],
+  }));
+  assert.deepEqual(native.queries().map((query) => [query.top, query.orderBy, query.outFields]), [
+    [{ groupBy: ["st"], count: 2, orderBy: ["pop2000 DESC"] }, ["st", "pop2000 DESC"], ["areaname", "pop2000", "st"]],
+  ]);
+  assert.match(answered, /3 features\.\nThe top 2 by pop2000 DESC in each of 2 group\(s\) of st\./);
 });
 
 test("a statistic per area is one query per area feature, their shapes fetched together, labelled, and sorted by the session; a row's ref is its area", async () => {

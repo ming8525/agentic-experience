@@ -97,7 +97,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   what is chosen, drawn or typed, nor what Run sends
   (`a2ui/inputs.ts`, `app-agent/surface-inputs.ts`; also `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - Where a result's rows would be while it has none, the Host says why, never a model: each List, Table or chart drawing one
-  result's rows draws instead "Select features of “<layer>”." while it was asked on a selection holding nothing, else "No
+  result's rows, and each part showing a row of one by its place, draws instead "Select features of “<layer>”." while it was asked on a selection holding nothing, else "No
   results.", and a Section's count shows only where it shows fewer than matched. Both read the data model, so a panel asked
   again says what holds then; neither is told to a model, nor may one bind the line (`app-agent/src/no-rows.ts`,
   `a2ui/src/row-state.ts`; also `e2e/tests/conversation.spec.ts`).
@@ -323,7 +323,8 @@ A reply must let the model repair a mistake and never let it believe something f
   naming each (`neighboursOf`, `bestFields`; `tests/map-session.test.ts`).
 - Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
   values or where clauses.
-- What a model would do by hand, the session does (`top`, `groupByArea`): no paging.
+- What a model would do by hand, the session does (`top`, `groupByArea`): no paging. `top` is the service's one query where it
+  answers it (`LayerInfo.topFeatures`).
 - A value between a statistics row's statistics, which no statistic is (one sum's share of another), is an Arcade column
   (`arcade`), worked out by the session on the rows the service answered and kept with the query, so asked again it is
   worked out again; ordered by one, every group is asked and the session orders and cuts them. Its row is typed by the

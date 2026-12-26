@@ -38,7 +38,8 @@ import FeatureFilter from "@arcgis/core/layers/support/FeatureFilter.js";
 import type Field from "@arcgis/core/layers/support/Field.js";
 import Query from "@arcgis/core/rest/support/Query.js";
 import StatisticDefinition from "@arcgis/core/rest/support/StatisticDefinition.js";
-import { executeForCount, executeQueryJSON } from "@arcgis/core/rest/query.js";
+import { executeForCount, executeQueryJSON, executeTopFeaturesQuery } from "@arcgis/core/rest/query.js";
+import TopFeaturesQuery from "@arcgis/core/rest/support/TopFeaturesQuery.js";
 import { addressToLocations } from "@arcgis/core/rest/locator.js";
 import PictureMarkerSymbol from "@arcgis/core/symbols/PictureMarkerSymbol.js";
 import MapView from "@arcgis/core/views/MapView.js";
@@ -233,6 +234,7 @@ function layerInfo(layer: FeatureLayer, scope: string): LayerInfo {
     objectIdField: layer.objectIdField,
     fields: (layer.fields ?? []).filter((field) => field.type !== "geometry").map((field) => fieldInfo(field, popup)),
     ...(advertises(layer, "supportsOutFieldSQLExpression") ? { outFieldExpressions: true } : {}),
+    ...(layer.capabilities?.operations?.supportsQueryTopFeatures ? { topFeatures: true as const } : {}),
     ...(scope ? { scope } : {}),
     ...(layer.parent && "type" in layer.parent && layer.parent.type === "group" ? { group: layer.parent.title ?? layer.parent.id } : {}),
     ...(shows ? { popup: shows } : {}),
@@ -559,7 +561,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     });
   }
 
-  async function applySpatial(query: Query, spatial: SpatialCondition | undefined): Promise<Query> {
+  async function applySpatial<Q extends Query | TopFeaturesQuery>(query: Q, spatial: SpatialCondition | undefined): Promise<Q> {
     if (!spatial) return query;
     query.geometry = await shapeOf(spatial.source) as Query["geometry"];
     query.spatialRelationship = SERVICE_RELATION[spatial.relation];
@@ -593,6 +595,19 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       }));
       if (spec.groupBy) query.groupByFieldsForStatistics = spec.groupBy.map((name) => calculatedNamed(spec, name)?.expression ?? name);
     }
+    return applySpatial(query, spec.spatial);
+  }
+
+  /** The first features of each group, in one query the service answers (`queryTopFeatures`). */
+  async function buildTopQuery(layer: FeatureLayer, spec: PortQuery & Required<Pick<PortQuery, "top">>, num: number | undefined): Promise<TopFeaturesQuery> {
+    const query = new TopFeaturesQuery({
+      where: scoped(layer, spec.where),
+      outFields: uniqueFields([layer.objectIdField, ...spec.outFields]),
+      topFilter: { groupByFields: [...spec.top.groupBy], topCount: spec.top.count, orderByFields: spec.top.orderBy.map((term) => serviceOrderTerm(layer, term, spec)) },
+      returnGeometry: false,
+    });
+    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
+    if (num !== undefined) query.num = num;
     return applySpatial(query, spec.spatial);
   }
 
@@ -685,8 +700,11 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
+      const { top } = spec;
       const rows = await fetchUpTo(spec.num, async (num) => {
-        const result = await executeQueryJSON(layerEndpoint(layer), await buildQuery(layer, spec, num));
+        const result = top
+          ? await buildTopQuery(layer, { ...spec, top }, num).then((query) => executeTopFeaturesQuery(layerEndpoint(layer), query, query.outSpatialReference ?? view.spatialReference))
+          : await executeQueryJSON(layerEndpoint(layer), await buildQuery(layer, spec, num));
         return {
           rows: result.features.map((feature) => namedColumns(spec, { ...feature.attributes })),
           exceededTransferLimit: result.exceededTransferLimit === true,

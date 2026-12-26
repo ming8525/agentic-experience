@@ -294,7 +294,7 @@ test("a binding into a result that names nothing it has is refused at submission
     { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的抢劫案", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", select: "none" } },
     { calls: "queryFeatures", args: { layer: "crimes", description: "选中的", selection: true } },
     iconListSurface("locate", "FID"),
-    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count), Text($/results/r2/rows/0/Date)])" } },
+    { calls: "send_ui", args: { ui: "root = Column([Text($/results/r1/rows/5/Date), Text($/results/r1/rows/0/Dates), Text($/results/r1/count), Text($/results/r2/rows/0/Date), Text($/results/r2/rows/1/Date)])" } },
     iconListSurface(),
   ]);
   map.rows = [map.rows[0]!, []];
@@ -305,8 +305,10 @@ test("a binding into a result that names nothing it has is refused at submission
   assert.match(model.seen[4]!, /\/results\/r1\/rows\/5\/Date names row "5", but r1 kept rows 0 to 1;/);
   assert.match(model.seen[4]!, /\/results\/r1\/rows\/0\/Dates names "Dates", which r1's rows do not have/);
   assert.match(model.seen[4]!, /\/results\/r1\/count names "count", which a result does not have \(it has: description, total, shown, rows, filter\)/);
-  // One asked on a selection that held nothing has its rows once the user selects: bound through a template, not by index.
-  assert.match(model.seen[4]!, /\/results\/r2\/rows\/0\/Date names row "0", but r2 kept rows 0 to -1: it was asked on the selection, and nothing was selected\. .*bind them through a template, \$\/results\/r2\/rows in a List, not by index/);
+  // One asked on a selection that held nothing has its rows once the user selects: bound through a template, or its first
+  // alone, where the Host says what to select until it comes.
+  assert.match(model.seen[4]!, /\/results\/r2\/rows\/1\/Date names row "1", but r2 kept rows 0 to -1: it was asked on the selection, and nothing was selected\. .*bind them through a template, \$\/results\/r2\/rows in a List, or the first alone at \$\/results\/r2\/rows\/0/);
+  assert.doesNotMatch(model.seen[4]!, /r2\/rows\/0\/Date names/);
   assert.equal(surfaces.length, 1, "only the repaired surface is drawn");
   const buttons = surfaces[0]!.nodes().filter((node) => node.componentId === "zoom");
   assert.deepEqual(buttons.map((node) => [node["type"], node["icon"], node["label"]]), [
@@ -870,10 +872,11 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "the panel shows the click; the chat is not told it");
 });
 
-test("the map's layers are a source: a layer list's Check shows and hides its layer with no model, and follows whoever shows or hides one; one reading what the layers lack is refused; saved, it asks no query", async () => {
+test("the map's layers are a source: a layer list's Check shows and hides its layer with no model, and follows whoever shows or hides one, and a row's zoom moves to its layer; one reading what the layers lack is refused; saved, it asks no query", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const SCHOOLS: LayerInfo = { ...CRIMES, id: "schools", title: "Schools", group: "Places" };
-  const ui = (title: string) => `item = ListItem(leading=Check(), title=${title}, subtitle=$group)\nroot = List(_template($/layers/rows, item))`;
+  const ui = (title: string) => `item = ListItem(leading=Check(), title=${title}, subtitle=$group, trailing=zoom)`
+    + `\nzoom = IconButton("locate", "Zoom to ${title}", Event("zoomTo", {layer: $layer}))\nroot = List(_template($/layers/rows, item))`;
   const listed = (title: string): ScriptStep => ({ calls: "send_ui", args: { ui: ui(title), place: { key: "layers", title: "图层" } } });
   const { runner, map, model, session, surfaces } = setup([listed("$name"), listed("$title")], CONNECTION, catalog, undefined, { workspace }, [CRIMES, SCHOOLS]);
   await runner.ask("列出图层");
@@ -904,6 +907,12 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   assert.deepEqual(checked(), [false, false]);
   assert.deepEqual(await click(1), ["setLayerVisibility", { layers: ["schools"], visible: true }]);
   assert.deepEqual(checked(), [false, true]);
+  // Its zoom moves to the layer as the map draws it, selecting nothing.
+  await panel.click("zoom", "/layers/rows/1");
+  const zoom = panel.actions.at(-1)!;
+  map.calls.length = 0;
+  await runner.click(zoom.name, zoom.context, zoom.surfaceId);
+  assert.deepEqual(map.calls.map((call) => [call.method, ...call.args]), [["goTo", "schools", { where: "1=1" }]]);
   assert.equal(model.calls, calls, "a click is not a turn");
 
   // Saved, it asks nothing: the layers are the map's, read as it opens. A surface binding neither data nor layers shows nothing.
@@ -944,12 +953,13 @@ test("the map's layers are a source: a layer list's Check shows and hides its la
   assert.equal(drawn.map.queries().length, 0);
 });
 
-test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own Check too, narrowing it; its own zoom leaving it as it was; one showing a result not on it is refused", async () => {
+test("a panel of what is selected watches the selection: asked again whenever it changes, whoever changed it, its own Check too, narrowing it; its own zoom leaving it as it was; one showing a result not on it is refused; what shows its rows, whole or one by its place, says what they wait on", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
-  const detail = (result: string, extra = ""): ScriptStep => ({
+  const detail = (result: string): ScriptStep => ({
     calls: "send_ui",
     args: {
-      ui: `root = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))${extra}`,
+      ui: `root = Column([t, h, d])\nt = Table(rows=$/results/${result}/rows, columns=[{key: "Primary_Ty", label: "类型"}], action=Event("zoomTo", {layer: "crimes", objectId: $objectId}))`
+        + `\nh = Heading("第一件")\nd = Details([f])\nf = Field("类型", $/results/${result}/rows/0/Primary_Ty)`,
       place: { key: "picked", title: "选中的案件", watch: ["selection"] },
     },
   });
@@ -968,9 +978,12 @@ test("a panel of what is selected watches the selection: asked again whenever it
   assert.match(model.seen[4]!, /place\.watch: r1 did not run on the map's selection/);
   const picked = surfaces.at(-1)!;
   const rows = () => (picked.nodes().find((node) => node["type"] === "Table")!["rows"] as { objectId: number }[]).map((row) => row.objectId);
-  // Where its rows would be the Host says what they wait on, and says nothing once they come.
-  const line = () => picked.nodes().find((node) => node["type"] === "NoRows")!["line"];
-  assert.deepEqual([rows(), line()], [[], "Select features of “ChicagoCr”."], "nothing is selected yet");
+  // Where its rows would be the Host says what they wait on, and says nothing once they come: in place of the table, and
+  // of the details of its first row, under their heading.
+  const lines = () => picked.nodes().filter((node) => node["type"] === "NoRows").map((node) => node["line"]);
+  const line = () => lines()[0];
+  assert.deepEqual([rows(), lines()], [[], ["Select features of “ChicagoCr”.", "Select features of “ChicagoCr”."]], "nothing is selected yet");
+  assert.ok(picked.nodes().some((node) => node["type"] === "Heading" && node["text"] === "第一件"));
 
   // A row's Check in the other panel selects its feature: the panel of what is selected is asked again, with no model.
   // Drawn in order: the first answer in the chat, then in its panel.
@@ -981,11 +994,11 @@ test("a panel of what is selected watches the selection: asked again whenever it
   const selecting = list.actions.at(-1)!;
   await runner.click(selecting.name, selecting.context, selecting.surfaceId);
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual([rows(), map.queries().at(-1)!.where, line()], [[4], "FID IN (4)", ""]);
+  assert.deepEqual([rows(), map.queries().at(-1)!.where, lines()], [[4], "FID IN (4)", ["", ""]]);
   assert.deepEqual(workspace.getState().panels.find((panel) => panel.key === "picked")!.shows, ["r3"]);
 
   // Its own zoom moves the view and leaves the selection, or it would be asked again on it.
-  await picked.clickRow("root_rows", 0);
+  await picked.clickRow("t_rows", 0);
   const zoom = picked.actions.at(-1)!;
   map.calls.length = 0;
   await runner.click(zoom.name, zoom.context, zoom.surfaceId);

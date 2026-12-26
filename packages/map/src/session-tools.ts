@@ -277,6 +277,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
       "zoomTo",
       "Move the view to some features and select them: by layer and objectIds, or the features of a statistics"
       + ` row (ref) or of an earlier result (result). Past ${MAX_SELECTED} features the view moves and the selection stays.`
+      + " A layer alone moves to what the map draws of it, selecting nothing."
       + (geocode ? " Or move to a place findPlace found (place), and mark it." : ""),
       {
         type: "object",

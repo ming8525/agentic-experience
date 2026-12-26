@@ -142,9 +142,11 @@ export function resultBindingChecks(store: ResultStore, composed: ComposedCatalo
       const parts = Object.keys(resultDataModel(result)).filter((part) => part !== NO_ROWS);
       if (!parts.includes(named.part)) {
         problems.push(`${path} names "${named.part}", which a result does not have (it has: ${parts.join(", ")})`);
-      } else if (named.part === "rows" && named.row !== undefined && !(/^\d+$/.test(named.row) && Number(named.row) < result.rows.length)) {
-        problems.push(`${path} names row "${named.row}", but ${result.id} kept rows 0 to ${result.rows.length - 1}${result.selection?.objectIds.length === 0
-          ? `: it was asked on the selection, and nothing was selected. Its rows come once the user selects: bind them through a template, $${resultPath(result.id, "rows")} in a List, not by index`
+      } else if (named.part === "rows" && named.row !== undefined && !(/^\d+$/.test(named.row) && Number(named.row) < result.rows.length)
+        // The first row of a result waiting on the selection: until it comes, the Host says what to select in place of what shows it.
+        && !(named.row === "0" && result.waitingOn !== undefined)) {
+        problems.push(`${path} names row "${named.row}", but ${result.id} kept rows 0 to ${result.rows.length - 1}${result.waitingOn !== undefined
+          ? `: it was asked on the selection, and nothing was selected. Its rows come once the user selects: bind them through a template, $${resultPath(result.id, "rows")} in a List, or the first alone at $${resultPath(result.id, "rows")}/0`
           : ""}`);
       } else if (named.part === "rows" && named.column !== undefined && !result.columns.includes(named.column)) {
         problems.push(`${path} names "${named.column}", which ${result.id}'s rows do not have (${noSuchColumn(result, named.column)})`);

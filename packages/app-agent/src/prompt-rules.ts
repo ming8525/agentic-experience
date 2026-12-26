@@ -47,7 +47,8 @@ export const surfaceRules = (id: (n: number) => string) => ({
   layers: `The map's layers are at $${layersPath("rows")}, bound as a result's rows are but asked by no query: a row each, with`
     + ` ${LAYER_COLUMNS.join(", ")} (its id, its title, the group layer holding it or "", whether it is drawn, its legend). A list of them with`
     + " Check() in its template is a layer list: the Check shows and hides its layer, with no action to write, and the list keeps"
-    + ` up with the map by itself, without watch. A layer's legend is a list of its symbols, each with ${LEGEND_COLUMNS.join(", ")}:`
+    + " up with the map by itself, without watch; Event(\"zoomTo\", {layer: $layer}) in it moves to the layer."
+    + ` A layer's legend is a list of its symbols, each with ${LEGEND_COLUMNS.join(", ")}:`
     + " a template over $legend inside one over the layers draws a legend, Swatch($symbol) beside $label; it may stand alone or"
     + " under each layer of a layer list. A layer whose legend is empty draws none.",
   inputs: "A panel may let the user choose before it is asked, without you: query the groups to choose from as a breakdown"

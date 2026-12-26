@@ -58,7 +58,12 @@ What a service answers is read under the names the query asked by, at every `por
 its fields, groups, statistics and calculated columns, and a feature query's object id. Each column is found by its own name or the one name
 differing from it only in case; the row holds those columns and no other. A column no row holds, or one two names could be, is refused,
 naming the columns the service answered with, before any row's condition or label is read from it. The ArcGIS port names only the groups
-it calculates (`EXPR_1`…); `groupByArea`'s label is added by the session after.
+it calculates (`EXPR_1`…); `groupByArea`'s label is added by the session after. A service failing for a moment (a 5xx, 408 or 429, a
+timeout, no answer) is asked once more after half a second, at the same place (`map/src/transient.ts`); what it refuses is not.
+
+`top` is one query where the layer's service answers the first features of each group (`LayerInfo.topFeatures`,
+`supportsQueryTopFeatures`; the port's `queryTopFeatures`), each group's in order of its values; elsewhere the session asks the groups,
+then each group's features.
 
 A statistics query may add Arcade columns (`arcade`, `map/src/arcade-columns.ts`): each `{as, expression}` worked out on every row the
 service answered, `$feature` the row with the Arcade columns before it, for a value between its statistics that SQL cannot ask. The port
@@ -105,8 +110,10 @@ with a rule, which `send_ui` drops where nothing is drawn above it (`withoutLead
 repeating its title.
 
 Once a surface passes the checks, each List, Table or chart that draws one result's rows stands under a `NoRows` the Host puts in
-(`app-agent/src/no-rows.ts`): while the result has no rows it draws, in their place, the line the result holds beside them
-(`/results/<id>/none`, `noRowsLine`): what to select while it was asked on a selection holding nothing, else "No results.". Neither it nor
+(`app-agent/src/no-rows.ts`), and so does each part that shows a row of one by its place (the highest binding that result alone, so,
+and holding no Heading: a Details of the feature selected, a Stat): while the result has no rows it draws, in their place, the line the
+result holds beside them (`/results/<id>/none`, `noRowsLine`): what to select while it was asked on a selection holding nothing, else
+"No results.". So a surface may bind the first row of a result waiting on the selection, refused for any other row it lacks. Neither it nor
 `Count` is told to a model (`CatalogPart.writes`), and no model may bind that line.
 
 A value is drawn as the map shows its field, also put in once a surface is accepted (`app-agent/src/field-formats.ts`,
@@ -152,7 +159,8 @@ A layer list is composed, never a component: the map's layers sit in the data mo
 writes a List over them with `Check()` in its template; once accepted, the Host gives that Check the layers shown and
 `setLayerVisibility` clicks (`row-check.ts`), as it gives one over feature rows the selection. A panel binding them is given them again
 whenever a layer or a group is shown or hidden, whoever did it (`MapPort.onVisibilityChange`, `surface-panels.ts`); a surface drawn once,
-as in the chat, is given the rows without which are shown, so its checks draw no box.
+as in the chat, is given the rows without which are shown, so its checks draw no box. A row's `zoomTo {layer: $layer}` moves to what the
+map draws of its layer, the features its filter keeps or all of them, and selects nothing.
 
 A legend is composed the same way: each layer's row holds its `legend`, an entry per class of its renderer with its `label` and its
 `symbol`, an image the SDK draws when the map opens (`arcgis/legend.ts`, `MapPort.legend`), never asked again, as no tool changes a
