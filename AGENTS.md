@@ -87,11 +87,14 @@ Checked by `tests/map-turns.test.ts` unless named.
   surface places one control for each name, and in its panel each asks the queries following it again as it is set, with no
   model, or, where it has a Run, all at its press, its note saying in the Host's words what that is; until then, and as a saved
   surface opens, they are asked without it, or with its `initial`, a value the model names that, asked by a model, must be held
-  where its user picks, refused otherwise naming those held. An input is a value of the query's field (`{ field, operator }`: a string field's `is`, `isAnyOf`, `contains` or
-  `startsWith`, a coded field's `is` or `isAnyOf`), with an AttributeInput: picked from the values the Host offers, its field's
-  inside the query's own where and the filter it ran in, each with its count, read with no model; or typed, the Host offering as
-  typing pauses the field's values matching it, there too, one picked or Enter sending what Run does, and with no Run, leaving it. The Host writes its
-  condition, the value only ever quoted, a text matched case aside. Or a value the user picks of another layer's field, those
+  where its user picks, refused otherwise naming those held. An input is a value of the query's field (`{ field, operator }`, operators named as Experience Builder's SQL clauses are: a
+  string field's `is`, `isAnyOf`, `contains` or `startsWith`, a coded field's `is` or `isAnyOf`, a number field's `is`,
+  `isAtLeast`, `isAtMost` or `isBetween`, a date field's `isBefore`, `isAfter`, `isBetween` or `isInTheLast` with a unit), with
+  an AttributeInput: picked from the values the Host offers, its field's inside the query's own where and the filter it ran in,
+  each with its count, read with no model; or typed, the Host offering as typing pauses the field's values matching it, there
+  too, one picked or Enter sending what Run does, and with no Run, leaving it; or a number, a day, from and to, or how many of
+  the unit, in an editor of its kind. The Host writes its condition, the value only ever quoted or checked as a number or a
+  day, a text matched case aside, a day by the moments bounding it, a span back from when it is asked. Or a value the user picks of another layer's field, those
   features its place (`{ spatial: { layer, field } }`), with an AttributeInput; or the shape a user draws on the map
   (`{ spatial: { drawn: true } }`), with a Draw: the Host keeps the shape per panel and input and draws it on the map, and
   `/inputs/<name>/drawn` holds only its words; a drawing selects nothing, and a view drawn afresh starts with none. A query
@@ -276,7 +279,7 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   question answered is asked no more in the conversation, nor one an answer referenced from Live rests on, with its user's
   reply (`SurfaceStart.readings`). A turn that holds one gives no round on what the app lets its users do.
 - Once the surface agent's call ends, the Host tries the saved surface's inputs once (`trySurface`), on a still session of
-  its own with samples it picks from the map (a value its AttributeInput offers, or the most common one typed, a rectangle
+  its own with samples it picks from the map (a value its AttributeInput offers, the most common one typed, or its field's least and greatest compared, a rectangle
   for its Draw, a feature for a query on the selection), never in the brief, the draft or what is saved; a still session's
   starting selection never reaches `port.select` (`tests/map-session.test.ts`). It refuses nothing and adds no round,
   and no model is told what it found: what failed, or matched nothing where its sample should, is a line on the surface's

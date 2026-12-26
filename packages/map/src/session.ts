@@ -29,8 +29,8 @@ import {
   type SpatialCondition, type SpatialRelation, type StatisticSpec, type StatisticType,
 } from "./port.js";
 import {
-  INPUT_NAME, INPUT_OPERATORS, MAX_RESULT_ROWS, NO_FILTER, SAMPLE_ROWS, askedColumns, columnFormats, createResultStore, layersDataModel, parseHandle, picksValues, resultOf, resultPath, rowsAsAsked, shapeWords,
-  type InputOperator, type InputValue, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultInput, type ResultStore, type RowCondition,
+  CODE_OPERATORS, DATE_OPERATORS, INPUT_NAME, MAX_RESULT_ROWS, NUMBER_OPERATORS, STRING_OPERATORS, TIME_UNITS, NO_FILTER, SAMPLE_ROWS, askedColumns, columnFormats, createResultStore, layersDataModel, parseHandle, picksValues, resultOf, resultPath, rowsAsAsked, shapeWords,
+  type InputEditor, type InputOperator, type InputValue, type TimeUnit, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing, type ReplyScope, type ResultInput, type ResultStore, type RowCondition,
 } from "./results.js";
 import {
   DATE_PARTS, DISTANCE_UNITS, MAX_AREAS, MAX_GROUPS, MAX_SELECTED, SPATIAL_RELATIONS, STATISTIC_TYPES, OFFERED_STILL, SELECT_FOUND, SELECT_HOW, toolContracts, type MapToolName, type SelectHow,
@@ -303,25 +303,69 @@ function sqlValue(value: InputValue): string {
 }
 
 /**
- * Where a field holds what a user set for an input: one of its values, any of several, or, case aside, a text held in it
- * or at its start, the text a quoted value whose LIKE wildcards stand for themselves.
+ * Where a field holds what a user set for an input, written as Experience Builder writes its SQL clauses: one of its
+ * values, any of several, or, case aside, a text held in it or at its start, the text a quoted value whose LIKE wildcards
+ * stand for themselves; a number compared; a day compared, a date-only field's as a `DATE`, a moment's as the `TIMESTAMP`s
+ * bounding that day; or the span back from `now` to it, worked out here so one form serves every service.
  */
-function inputCondition(field: string, operator: InputOperator, values: readonly InputValue[]): string {
-  if (operator === "is") return `${field} = ${sqlValue(values[0]!)}`;
-  if (operator === "isAnyOf") return `${field} IN (${values.map(sqlValue).join(", ")})`;
+function inputCondition(field: FieldInfo, operator: InputOperator, values: readonly InputValue[], unit?: TimeUnit, now = Date.now()): string {
+  const name = field.name;
+  if (field.type === "date") {
+    const dayOnly = field.dateKind === "date-only";
+    const day = (value: InputValue) => (dayOnly ? `DATE '${String(value)}'` : `TIMESTAMP '${String(value)} 00:00:00'`);
+    const after = (value: InputValue) => day(nextDay(String(value)));
+    if (operator === "isBefore") return `${name} < ${day(values[0]!)}`;
+    if (operator === "isAfter") return dayOnly ? `${name} > ${day(values[0]!)}` : `${name} >= ${after(values[0]!)}`;
+    if (operator === "isBetween") return dayOnly ? `${name} BETWEEN ${day(values[0]!)} AND ${day(values[1]!)}` : `${name} >= ${day(values[0]!)} AND ${name} < ${after(values[1]!)}`;
+    // In the last: from as far back as it counts to now.
+    const from = countedBack(now, Number(values[0]), unit ?? "days");
+    return dayOnly ? `${name} BETWEEN DATE '${isoDay(from)}' AND DATE '${isoDay(now)}'` : `${name} BETWEEN ${isoTimestamp(from)} AND ${isoTimestamp(now)}`;
+  }
+  if (operator === "isAtLeast") return `${name} >= ${sqlValue(values[0]!)}`;
+  if (operator === "isAtMost") return `${name} <= ${sqlValue(values[0]!)}`;
+  if (operator === "isBetween") return `${name} BETWEEN ${sqlValue(values[0]!)} AND ${sqlValue(values[1]!)}`;
+  if (operator === "is") return `${name} = ${sqlValue(values[0]!)}`;
+  if (operator === "isAnyOf") return `${name} IN (${values.map(sqlValue).join(", ")})`;
   const upper = String(values[0]).toUpperCase().replaceAll("'", "''");
   const wild = /[\\%_]/.test(upper);
   const literal = wild ? upper.replace(/[\\%_]/g, (character) => `\\${character}`) : upper;
-  return `UPPER(${field}) LIKE '${operator === "contains" ? "%" : ""}${literal}%'${wild ? " ESCAPE '\\'" : ""}`;
+  return `UPPER(${name}) LIKE '${operator === "contains" ? "%" : ""}${literal}%'${wild ? " ESCAPE '\\'" : ""}`;
+}
+
+/** A day as `YYYY-MM-DD`, in UTC as the session reads dates (`formatDate`). */
+function isoDay(moment: number): string {
+  return new Date(moment).toISOString().slice(0, 10);
+}
+
+function isoTimestamp(moment: number): string {
+  return `TIMESTAMP '${new Date(moment).toISOString().slice(0, 19).replace("T", " ")}'`;
+}
+
+function nextDay(day: string): string {
+  return isoDay(Date.parse(`${day}T00:00:00Z`) + 86_400_000);
+}
+
+/** The moment `count` of `unit` before `now`, a month and a year by the calendar, its day kept within the month (31 March less a month is 28 February). */
+function countedBack(now: number, count: number, unit: TimeUnit): number {
+  const date = new Date(now);
+  if (unit === "days" || unit === "weeks") return now - count * (unit === "weeks" ? 7 : 1) * 86_400_000;
+  const months = date.getUTCFullYear() * 12 + date.getUTCMonth() - count * (unit === "years" ? 12 : 1);
+  const [year, month] = [Math.floor(months / 12), ((months % 12) + 12) % 12];
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return Date.UTC(year, month, Math.min(date.getUTCDate(), last), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds());
 }
 
 /** How the Host words an input's operator. */
-const OPERATOR_WORDS: Record<InputOperator, string> = { is: "is", isAnyOf: "is any of", contains: "holds", startsWith: "starts with" };
+const OPERATOR_WORDS: Record<InputOperator, string> = {
+  is: "is", isAnyOf: "is any of", contains: "holds", startsWith: "starts with", isAtLeast: "is at least", isAtMost: "is at most",
+  isBetween: "is between", isBefore: "is before", isAfter: "is after", isInTheLast: "is in the last",
+};
 
-/** The Host's words for what a user set for a field: “Manufacturer is Eddy”, a code by what it means. */
-function valueWords(field: FieldInfo, operator: InputOperator, values: readonly InputValue[]): string {
-  const shown = values.map((value) => field.codes?.find((code) => code.code === value)?.name ?? `“${String(value)}”`);
-  return `${fieldLabel(field)} ${OPERATOR_WORDS[operator]} ${shown.join(", ")}`;
+/** The Host's words for what a user set for a field: “Manufacturer is Eddy”, a code by what it means, a text quoted. */
+function valueWords(field: FieldInfo, operator: InputOperator, values: readonly InputValue[], unit?: TimeUnit): string {
+  const shown = values.map((value) => field.codes?.find((code) => code.code === value)?.name ?? (field.type === "string" ? `“${String(value)}”` : String(value)));
+  const what = operator === "isInTheLast" ? `${shown[0]} ${Number(values[0]) === 1 ? unit?.replace(/s$/, "") : unit}` : operator === "isBetween" ? shown.join(" and ") : shown.join(", ");
+  return `${fieldLabel(field)} ${OPERATOR_WORDS[operator]} ${what}`;
 }
 
 /** One of `choices`, or undefined when not given. */
@@ -1332,19 +1376,34 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     + ' a shape they draw on the map; or { spatial: { layer, field, relation?, distance?, units? } }, a value they pick of another layer\'s field,'
     + " those features the place";
 
-  /** The operators a field takes as an input, by what it holds: a code is picked by what it means, a text typed or picked. */
+  /**
+   * The operators a field takes as an input, by what it holds: a code is picked by what it means, a text typed or picked,
+   * a number compared, a day compared or counted back to; a moment held with its offset takes none.
+   */
   function operatorsOf(field: FieldInfo): readonly InputOperator[] {
-    if (field.codes) return ["is", "isAnyOf"];
-    return field.type === "string" ? INPUT_OPERATORS : [];
+    if (field.codes) return CODE_OPERATORS;
+    if (field.type === "string") return STRING_OPERATORS;
+    if (field.type === "integer" || field.type === "double") return NUMBER_OPERATORS;
+    return field.type === "date" && field.dateKind !== "timestamp-offset" ? DATE_OPERATORS : [];
   }
 
-  /** A field an input sets a value of, checked to take one: a string field, or one holding codes. */
+  /** How a user sets a value of `field` as `operator` compares it (`InputEditor`). */
+  function editorOf(field: FieldInfo, operator: InputOperator): InputEditor {
+    if (operator === "isAnyOf") return "picks";
+    if (operator === "contains" || operator === "startsWith") return "text";
+    if (operator === "isInTheLast") return "count";
+    if (field.type === "date") return operator === "isBetween" ? "dates" : "date";
+    if (field.codes || field.type === "string") return "pick";
+    return operator === "isBetween" ? "numbers" : "number";
+  }
+
+  /** A field an input sets a value of, checked to take one: a string, number or date field, or one holding codes. */
   function inputField(layer: LayerInfo, named: unknown, at: string): FieldInfo {
     if (typeof named !== "string") throw new Refusal(`${at}.field must be one of the fields of "${layer.id}"`);
     const field = fieldNamed(layer, named);
     if (operatorsOf(field).length === 0) {
       const takes = layer.fields.filter((each) => operatorsOf(each).length > 0).map((each) => each.name);
-      throw new Refusal(`${at}: ${field.name} is a ${field.type} field; an input sets a value of a string field or of one holding codes.`
+      throw new Refusal(`${at}: ${field.name} is a ${field.dateKind ?? field.type} field; an input sets a value of a string, number or date field, or of one holding codes.`
         + ` Of "${layer.id}" these are: ${takes.length > 0 ? quoteList(takes) : "none"}`);
     }
     return field;
@@ -1363,7 +1422,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return { relation, distance: { value, units: units as DistanceUnit } };
   }
 
-  /** What a user set of a field, checked: one value, a text, or several, as `operator` takes; none for nothing set. */
+  /**
+   * What a user set of a field, checked: one value, a text, several, or from and to, as `operator` takes; none for nothing
+   * set. A day is `YYYY-MM-DD`; `isInTheLast` takes how many of its unit, more than none.
+   */
   function valuesSet(set: InputSet | null, field: FieldInfo, operator: InputOperator, at: string): readonly InputValue[] | undefined {
     if (set === null) return undefined;
     if (!("values" in set)) throw new Refusal(`${at} is a value of ${field.name}, not a shape`);
@@ -1372,12 +1434,27 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const words = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : value;
       if (words === "") return [];
       if (typeof words === "string" && words.length > MAX_TYPED_CHARACTERS) throw new Refusal(`what was set for ${at} is longer than ${MAX_TYPED_CHARACTERS} characters`);
+      if (operator === "isInTheLast") {
+        const count = Number(words);
+        if (!(Number.isFinite(count) && count > 0)) throw new Refusal(`${at} counts back a number of units more than none, not "${String(words)}"`);
+        return [count];
+      }
+      if (field.type === "date") {
+        const day = String(words);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || isoDay(Date.parse(`${day}T00:00:00Z`) || 0) !== day) throw new Refusal(`${at}: ${field.name} is compared with a day, as YYYY-MM-DD, not "${day}"`);
+        return [day];
+      }
       if (field.type === "string") return [String(words)];
       const number = Number(words);
       if (!Number.isFinite(number)) throw new Refusal(`${at}: ${field.name} holds numbers, not "${String(words)}"`);
       return [number];
     });
     if (values.length === 0) return undefined;
+    if (operator === "isBetween") {
+      if (values.length !== 2) throw new Refusal(`${at} takes two values, from and to, as isBetween compares it`);
+      // From the lesser to the greater, as BETWEEN asks.
+      return values[0]! > values[1]! ? [values[1]!, values[0]!] : values;
+    }
     if (operator !== "isAnyOf" && values.length > 1) throw new Refusal(`${at} takes one value, as ${operator} compares it`);
     return [...new Set(values)];
   }
@@ -1401,7 +1478,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     for (const [name, spec] of Object.entries(value as Record<string, unknown>)) {
       const at = `inputs.${name}`;
       if (!INPUT_NAME.test(name)) throw new Refusal(`${at}: an input is named by a word of letters and digits that starts lowercase, such as "region"`);
-      const { field: named, operator, spatial, initial, ...rest } = record(spec);
+      const { field: named, operator, spatial, initial, unit, ...rest } = record(spec);
       // What its user set, else what it starts at.
       const setFor = (start: readonly InputValue[] | undefined): InputSet | null => (given.has(name) ? given.get(name) ?? null : start ? { values: start } : null);
       if (spatial === undefined) {
@@ -1412,17 +1489,23 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
           throw new Refusal(`${at}.operator: ${field.name} takes ${quoteList(takes)}${field.codes ? ", as it holds codes, picked by what they mean" : ""}`);
         }
         const compared = operator as InputOperator;
+        if (compared === "isInTheLast" ? !(TIME_UNITS as readonly unknown[]).includes(unit) : unit !== undefined) {
+          throw new Refusal(compared === "isInTheLast" ? `${at}.unit: isInTheLast counts back in one of ${quoteList(TIME_UNITS)}, its user setting how many` : `${at}.unit is isInTheLast's alone`);
+        }
+        const counted = compared === "isInTheLast" ? unit as TimeUnit : undefined;
         const start = initialOf(initial, field, compared, at);
         const set = setFor(start);
         const values = valuesSet(set, field, compared, at);
+        const editor = editorOf(field, compared);
         inputs.push({
-          name, form: "field", field: field.name, operator: compared, ...(values ? { values, text: valueWords(field, compared, values) } : {}), ...(start ? { initial: start } : {}),
+          name, form: "field", field: field.name, operator: compared, editor, ...(counted ? { unit: counted } : {}),
+          ...(values ? { values, text: valueWords(field, compared, values, counted) } : {}), ...(start ? { initial: start } : {}),
         });
-        if (start && picksValues(compared) && !given.has(name)) starts.push({ name, layer, field, values: start, own: true });
-        if (values) where.push(inputCondition(field.name, compared, values));
+        if (start && (editor === "pick" || editor === "picks") && !given.has(name)) starts.push({ name, layer, field, values: start, own: true });
+        if (values) where.push(inputCondition(field, compared, values, counted));
         continue;
       }
-      if (named !== undefined || operator !== undefined || Object.keys(rest).length > 0) throw new Refusal(`${at} is one of ${INPUT_FORMS}`);
+      if (named !== undefined || operator !== undefined || unit !== undefined || Object.keys(rest).length > 0) throw new Refusal(`${at} is one of ${INPUT_FORMS}`);
       if (placing) throw new Refusal(`${at} and inputs.${placing} are each a place: a query is asked within one`);
       placing = name;
       const { drawn, layer: source, field: sourceField, relation: _relation, distance: _distance, units: _units, ...other } = record(spatial);
@@ -1450,6 +1533,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (typeof source !== "string") throw new Refusal(`${at}.spatial.layer must be a layer whose features are the place`);
       const sourceLayer = layerNamed(source);
       const field = inputField(sourceLayer, sourceField, `${at}.spatial`);
+      if (!(operatorsOf(field) as readonly string[]).includes("is")) {
+        throw new Refusal(`${at}.spatial.field: a place is picked by a value of a string, number or coded field; ${field.name} holds dates`);
+      }
       const start = initialOf(initial, field, "is", at);
       const values = valuesSet(setFor(start), field, "is", at);
       inputs.push({
@@ -1458,7 +1544,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       });
       if (start && !given.has(name)) starts.push({ name, layer: sourceLayer, field, values: start, own: false });
       if (values) {
-        place = await spatialOf({ layer: sourceLayer.id, where: inputCondition(field.name, "is", values), relation, ...(own ? { distance: own.value, units: own.units } : {}) });
+        place = await spatialOf({ layer: sourceLayer.id, where: inputCondition(field, "is", values), relation, ...(own ? { distance: own.value, units: own.units } : {}) });
       }
     }
     return { inputs, where, place, placing, starts };
@@ -1506,7 +1592,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     for (const start of starts) {
       const filter = !start.own || filtered ? port.filterOf(start.layer.id) : null;
       const scope = [filter?.where ?? "1=1", start.own ? own?.trim() || "1=1" : "1=1"].reduce(and);
-      const held = await optionsIn(start.layer, start.field, and(scope, inputCondition(start.field.name, "isAnyOf", start.values)), filter?.spatial);
+      const held = await optionsIn(start.layer, start.field, and(scope, inputCondition(start.field, "isAnyOf", start.values)), filter?.spatial);
       const missing = start.values.filter((value) => !held.some((option) => option.value === value));
       if (missing.length === 0) continue;
       const offered = [...await optionsIn(start.layer, start.field, scope, filter?.spatial)].sort((left, right) => right.count - left.count);
@@ -1529,12 +1615,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     return `the shape a user drew (${shapeWords(shape)})`;
   }
 
+  /** How a reply says a user sets an input's value, by its editor. */
+  const EDITOR_WORDS: Record<InputEditor, string> = {
+    pick: "picks", picks: "picks several of", text: "types", number: "types as a number", numbers: "types from and to, as numbers",
+    date: "picks as a day", dates: "picks from and to, as days", count: "types as how many",
+  };
+
   /** What a reply says of a query's inputs: what each ran with, or that it ran without it, and how its user sets it. */
   function inputsReply(inputs: readonly ResultInput[]): string[] {
     return inputs.map((input) => {
       const starting = input.form !== "drawn" && input.initial !== undefined;
       if (input.text !== undefined && !starting) return `inputs.${input.name}: it ran with what a user set, ${input.text}.`;
-      const how = input.form === "field" ? `a value of ${input.field} a panel's user ${picksValues(input.operator) ? "picks" : "types"} (AttributeInput(name="${input.name}"))`
+      const how = input.form === "field" ? `a value of ${input.field} a panel's user ${EDITOR_WORDS[input.editor]}${input.unit ? ` of ${input.unit} back from when it is asked` : ""} (AttributeInput(name="${input.name}"))`
         : input.form === "place" ? `a value of ${input.field} of "${layerNamed(input.layerId).title}" a panel's user picks, its features the place (AttributeInput(name="${input.name}"))`
         : `a shape a panel's user draws on the map (Draw(name="${input.name}"))`;
       const far = input.form !== "field" && input.distance ? ` Its distance, ${input.distance.value} ${input.distance.units}, is where the user starts${input.form === "drawn" ? `: the Draw lets them set another, in ${input.distance.units}` : ""}.` : "";
@@ -2523,13 +2615,13 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const result = results.get(id);
       const args = askedWith.get(id);
       const input = result?.inputs?.find((each) => each.name === name);
-      if (!result || !args || input?.form !== "field" || picksValues(input.operator)) throw new Error(`${id} follows no input "${name}" a user types, so nothing is suggested for it`);
+      if (!result || !args || input?.form !== "field" || input.editor !== "text") throw new Error(`${id} follows no input "${name}" a user types, so nothing is suggested for it`);
       const words = text.replace(/\s+/g, " ").trim().slice(0, MAX_TYPED_CHARACTERS);
       if (words.length < LEAST_SUGGESTED) return [];
       const filter = result.layerFilter !== undefined ? port.filterOf(result.layerId) : null;
       const own = optionalWhere(args)?.trim() || "1=1";
-      const where = [filter?.where ?? "1=1", own, inputCondition(input.field, input.operator, [words])].reduce(and);
       const layer = layerNamed(result.layerId);
+      const where = [filter?.where ?? "1=1", own, inputCondition(fieldNamed(layer, input.field), input.operator, [words])].reduce(and);
       const rows = await port.query(layer.id, {
         where,
         outFields: [input.field],
@@ -2544,7 +2636,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const result = results.get(id);
       const args = askedWith.get(id);
       const input = result?.inputs?.find((each) => each.name === name);
-      if (!result || !args || !input || input.form === "drawn" || (input.form === "field" && !picksValues(input.operator))) {
+      if (!result || !args || !input || input.form === "drawn" || !picksValues(input)) {
         throw new Error(`${id} follows no input "${name}" whose values a user picks`);
       }
       // Its own layer's within its own where and the filter it ran inside; another layer's inside that layer's filter.

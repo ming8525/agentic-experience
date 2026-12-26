@@ -178,7 +178,8 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
         const draw = components.find((component) => component.component === drawApi.name && component["name"] === name);
         if (draw) trials.push(tryDrawn(name, draw, result));
       } else if (controlled(name, attributeInputApi.name)) {
-        trials.push(input.form === "field" && !picksValues(input.operator) ? tryTyped(name, input.field, result) : tryPicked(name, input, result));
+        trials.push(input.form !== "field" || picksValues(input) ? tryPicked(name, input, result)
+          : input.editor === "text" ? tryTyped(name, input.field, result) : tryRanged(name, input, result));
       }
     }
 
@@ -230,6 +231,35 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
         input: "suggested", sample, data: dataOf(result.id), outcome: held ? "matched" : "nothing", total: suggested.value.length, problem: sure && !held,
         ...(sure && !held ? { line: suggested.value.length === 0 ? `${words}: suggested nothing` : `${words}: did not suggest "${value}"` } : {}),
       });
+    }
+
+    /**
+     * A number or a day compared, or a span back from now: set from the field's least and greatest in the query's scope, so
+     * each should match (at least the least, at most the greatest, between them, before the day after the greatest, after
+     * the day before the least, back as far as the least).
+     */
+    async function tryRanged(name: string, input: Extract<ResultInput, { form: "field" }>, result: MapResult): Promise<void> {
+      const layer = layerOf(result.layerId)!;
+      const query = queryOf(result.id);
+      const scope = scopeOf(query, layer, { place: false });
+      const read = await within(() => port.query(layer.id, {
+        where: and(scope.where, `${input.field} IS NOT NULL`), outFields: [],
+        statistics: [{ type: "min", field: input.field, as: "least" }, { type: "max", field: input.field, as: "most" }],
+      })).catch((error: unknown) => ({ not: failure(error) }));
+      const [least, most] = "value" in read ? [read.value[0]?.["least"], read.value[0]?.["most"]] : [];
+      const sample = "the field's least and greatest";
+      if (least === undefined || least === null || most === undefined || most === null) {
+        tried.push({ input: "ranged", sample, data: dataOf(result.id), outcome: "notTried", reason: "not" in read ? read.not : "the field holds no value", problem: false });
+        return;
+      }
+      const day = (value: unknown, by = 0) => new Date((typeof value === "number" ? value : Date.parse(`${String(value).slice(0, 10)}T00:00:00Z`)) + by * 86_400_000).toISOString().slice(0, 10);
+      const DAY_COUNTS: Record<string, number> = { days: 1, weeks: 7, months: 31, years: 366 };
+      const back = Math.ceil((Date.now() - Date.parse(`${day(least)}T00:00:00Z`)) / 86_400_000 / (DAY_COUNTS[input.unit ?? "days"] ?? 1)) + 1;
+      const values = input.editor === "count" ? [Math.max(back, 1)]
+        : input.editor === "dates" ? [day(least), day(most)] : input.editor === "date" ? [input.operator === "isBefore" ? day(most, 1) : day(least, -1)]
+        : input.operator === "isBetween" ? [Number(least), Number(most)] : [input.operator === "isAtMost" ? Number(most) : Number(least)];
+      const sure = (each: MapResult) => each.id === result.id && plain(query, "none") && !scope.placed;
+      await askAgain("ranged", sample, new Map([[name, { values }]]), sure, `Tried ${input.field} ${input.operator} ${values.join(" and ")}${input.unit ? ` ${input.unit}` : ""}`);
     }
 
     async function tryDrawn(name: string, component: SurfaceComponent, result: MapResult): Promise<void> {

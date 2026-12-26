@@ -7,7 +7,8 @@
  * What each does is the app's, not the model's: the model names the input and words it, or the tools a shape is drawn
  * with, and the app gives an AttributeInput how it is set (`kind`: one value picked, several, or a text typed), where
  * what is set is kept (`value`, the surface's data model at `/inputs/<name>/value`, which only the user's hand writes),
- * the values to pick (`options`) or those it suggests for a text and what asks for them (`suggestions`, `suggest`), and
+ * the values to pick (`options`) or those it suggests for a text and what asks for them (`suggestions`, `suggest`), the
+ * unit a count is of (`unit`), and
  * what asking sends (`run`: Enter, and with no Run, `atOnce`, a value picked or a text left); a Draw what drawing sends (`draw`), where
  * the app words the shape drawn (`drawn`) and, where its queries name a distance from it, where the user's distance is
  * kept and its units (`distance`, `units`), and with no Run what a distance set sends (`run`); Run what a
@@ -26,8 +27,11 @@ const SET_BY_THE_APP = "Set by the app; leave it out.";
 
 const NAME = z.string().describe("The input it sets: a name the queries it narrows give in their inputs.");
 
-/** How an AttributeInput is set, as its queries compare its field: one value picked, several, or a text typed. */
-export const ATTRIBUTE_KINDS = ["pick", "picks", "text"] as const;
+/**
+ * How an AttributeInput is set, as its queries compare its field: one value picked, several, a text typed, a number or two
+ * (from and to), a day or two, or how many of a unit back from now.
+ */
+export const ATTRIBUTE_KINDS = ["pick", "picks", "text", "number", "numbers", "date", "dates", "count"] as const;
 
 export const attributeInputApi = {
   name: "AttributeInput" as const,
@@ -42,6 +46,7 @@ export const attributeInputApi = {
     suggest: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
     run: CommonSchemas.Action.describe(SET_BY_THE_APP).optional(),
     atOnce: z.boolean().describe(SET_BY_THE_APP).optional(),
+    unit: z.string().describe(SET_BY_THE_APP).optional(),
   }).strict().describe("Lets the user pick or type a value of the field its queries compare, which they are asked with at once, or when Run is pressed where the surface has one."),
 };
 
@@ -87,7 +92,7 @@ export function runApi(icons: IconSet) {
 
 /** The properties the app gives each input; a model that writes one is told to leave it out. */
 const APP_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
-  [attributeInputApi.name]: ["kind", "value", "options", "suggestions", "suggest", "run", "atOnce"], [drawApi.name]: ["drawn", "draw", "distance", "units", "run"], [RUN]: ["run"],
+  [attributeInputApi.name]: ["kind", "value", "options", "suggestions", "suggest", "run", "atOnce", "unit"], [drawApi.name]: ["drawn", "draw", "distance", "units", "run"], [RUN]: ["run"],
 };
 
 /** What is set, what is offered and what a press sends are the app's. */

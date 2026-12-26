@@ -236,7 +236,8 @@ The turn's build card (`builder-changes.ts`) is drawn as the first surface start
 fixed, still flagged or not made; once the turn ends, it takes the change's parts and Undo. A row of a surface that opens shows it in Design (`Workspace.show`).
 Once the surface agent's call ends, the Host tries the saved surface's inputs, if it has any (`app-agent/surface-trial.ts`): it opens it again on a still session of its
 own, with a feature selected there where a query is on the selection (`MapSessionOptions.selected`, never the map's), and asks again what Run would, with
-the first and last values its AttributeInput offers, the most common value of the field it types in (and its first letters for the values suggested) and a rectangle
+the first and last values its AttributeInput offers, the most common value of the field it types in (and its first letters for the values suggested), its field's least and greatest
+for a number or a day compared (each set to match), and a rectangle
 around a feature for its Draw (`MapPort.shapeAround`), within `MAX_TRIAL_QUERIES` and `TRIAL_MS`. Only where the sample is sure to match (on the query's own
 where and filter, adding nothing) does matching nothing count as a problem, and failures and those are the row's lines alone, which no turn reads;
 everything tried is development's record (`.trials`), which the task evaluation keeps per app.
@@ -350,10 +351,17 @@ gives it no choice, and its options are plain buttons with no pressed state. It 
 A surface with a Filter or `setLayerFilter` cannot use `watch: ["layerFilter"]`, or one click would refresh it down to a single option.
 A panel may let its user set what it is asked with, with no model, as a form would (Experience Builder's Query widget asks for values the
 same way): a query follows an input by a name of the model's, `inputs: { <name>: ... }`, and the surface places one control for each name
-(`a2ui/inputs.ts`). An input is a value of the query's own field, `{ field, operator }` (`is`, `isAnyOf`, `contains`, `startsWith` on a
-string field; `is`, `isAnyOf` on a coded one), whose condition the session adds to the query's own where, so it stays inside the
-layer's filter: one value or several compared as they are, a text upper-cased and matched in `UPPER(<field>)` with quotes doubled and a
-LIKE's wildcards escaped, so it is only ever a value. Or a value the user picks of another layer's field, `{ spatial: { layer, field } }`,
+(`a2ui/inputs.ts`). An input is a value of the query's own field, `{ field, operator }`, its operators named as Experience Builder's SQL
+clauses are and its conditions written as `jimu-core`'s `sql-utils` writes them (`is`, `isAnyOf`, `contains`, `startsWith` on a string
+field; `is`, `isAnyOf` on a coded one; `is`, `isAtLeast`, `isAtMost`, `isBetween` on a number; `isBefore`, `isAfter`, `isBetween`,
+`isInTheLast` on a date, a moment with its offset taking none), whose condition the session adds to the query's own where, so it stays
+inside the layer's filter: one value or several compared as they are, a text upper-cased and matched in `UPPER(<field>)` with quotes
+doubled and a LIKE's wildcards escaped, so it is only ever a value; a number checked as one, from and to in order; a day checked as
+`YYYY-MM-DD`, a date-only field's compared as a `DATE`, a moment's by the `TIMESTAMP`s bounding the day in UTC, as the session reads dates.
+`isInTheLast` takes its `unit` from the query (days, weeks, months, years) and its count from the user, and the session works out the
+moment back from when it is asked, a month by the calendar, rather than EXB's `CURRENT_TIMESTAMP` arithmetic, which a hosted service and
+another write differently (`inputCondition`). How a user sets each is the result's (`ResultInput.editor`: `pick`, `picks`, `text`,
+`number`, `numbers`, `date`, `dates`, `count`), so the panel draws its editor and the trial samples it. Or a value the user picks of another layer's field, `{ spatial: { layer, field } }`,
 those features the query's place, as a spatial source by layer and where would be; or the shape the user draws, `{ spatial: { drawn:
 true } }`. A query has one place, its `spatial` or one such input. With nothing set it is asked without it, as the model's own call and a
 saved surface opening are, or with the value it starts at (`initial`), which a model's call refuses where no feature holds it there
@@ -364,10 +372,11 @@ starting at what the result ran with, and Run an event whose context binds every
 (`withInputs`, `app-agent/surface-inputs.ts`). With no Run, each control is given an event binding its own input alone (`atOnce`):
 a value picked or ticked sends it, a box left changed, a Draw's distance set, and the panel asks once a shape is drawn or cleared
 (`askedDrawn`, at the distance last asked with), so the queries following the others are left as they are. An AttributeInput is
-set as its queries compare the field (`kind`): a dropdown of the values to pick, or a list to tick several, which the panel puts at
+set as its queries compare the field (`kind`, the input's editor): a dropdown of the values to pick, or a list to tick several, which the panel puts at
 `/inputs/<name>/options` as it is set out and asked again (`MapSession.inputOptions`: the field's in the query's own where and the
 filter it ran inside, at most `MAX_OPTIONS`, each with its count, in order of their words; another layer's inside that layer's
-filter); or a box to type in, Enter in it sending what Run does. The Host runs it as it runs a refresh, the panel's note saying what is
+filter); or a box to type in, Enter in it sending what Run does; or a number box, a day, both from and to, or a count with its unit,
+Enter sending what Run does, and with no Run a range asking once both bounds or neither are set. The Host runs it as it runs a refresh, the panel's note saying what is
 set in the Host's words (`ResultInput.text`), and nothing until something is. With a Run, a pick alone asks nothing: what is drawn is
 always what was asked, and the note says with what. The chat's copy is given neither and draws neither. Every name a shown query follows needs
 its one control, of its kind, every control a name some query follows, and one name is followed one way, its initial too

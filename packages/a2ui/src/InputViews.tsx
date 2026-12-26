@@ -77,6 +77,30 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
       </fieldset>
     );
   }
+  if (props.kind === "number" || props.kind === "count" || props.kind === "date") {
+    return (
+      <div className={`a2ui-attribute-input a2ui-attribute-${props.kind}`}>
+        {label}
+        <Typed id={id} kind={props.kind} value={typeof props.value === "string" ? props.value : ""} none={props.none} unit={props.unit}
+          set={(value) => props.setValue?.(value)} ask={props.run ? () => void pressInput(context, "run") : undefined} atOnce={!!props.atOnce} />
+      </div>
+    );
+  }
+  if (props.kind === "numbers" || props.kind === "dates") {
+    const range = Array.isArray(props.value) ? props.value.map((each) => (typeof each === "string" ? each : String(each ?? ""))) : ["", ""];
+    const kind = props.kind === "numbers" ? "number" : "date";
+    // Both bounds or neither: one alone asks nothing at once, as it compares nothing yet.
+    const set = (at: number) => (value: string) => { range[at] = value; props.setValue?.([range[0] ?? "", range[1] ?? ""]); };
+    const ready = () => (range[0] === "") === (range[1] === "");
+    const ask = props.run ? () => { if (!props.atOnce || ready()) void pressInput(context, "run"); } : undefined;
+    return (
+      <fieldset className={`a2ui-attribute-input a2ui-attribute-range`}>
+        {props.label ? <legend>{props.label}</legend> : null}
+        <Typed kind={kind} value={range[0] ?? ""} none={props.none} name="From" set={set(0)} ask={ask} atOnce={!!props.atOnce} />
+        <Typed kind={kind} value={range[1] ?? ""} none="" name="To" set={set(1)} ask={ask} atOnce={!!props.atOnce} />
+      </fieldset>
+    );
+  }
   const ask = (typed: string) => {
     clearTimeout(waiting.current);
     asked.current = typed;
@@ -112,6 +136,42 @@ export const attributeInput = createComponentImplementation(attributeInputApi, (
     </div>
   );
 });
+
+/**
+ * A number, a count of a unit or a day, its own while typed, so the caret stays put, written through to where the app
+ * keeps it. Enter asks, and, where the app asks as it is set, so does leaving it changed, or a day picked.
+ */
+function Typed(props: {
+  readonly id?: string; readonly kind: "number" | "count" | "date"; readonly value: string; readonly none: string | undefined; readonly name?: string;
+  readonly unit?: string | undefined; readonly set: (value: string) => void; readonly ask: (() => void) | undefined; readonly atOnce: boolean;
+}) {
+  const own = useId();
+  const [text, setText] = useState(props.value);
+  const asked = useRef(props.value);
+  const ask = (now = text) => { if (props.ask) { asked.current = now; props.ask(); } };
+  return (
+    <span className="a2ui-attribute-typed">
+      {props.name ? <label htmlFor={props.id ?? own}>{props.name}</label> : null}
+      <input
+        id={props.id ?? own}
+        type={props.kind === "date" ? "date" : "number"}
+        inputMode={props.kind === "date" ? undefined : "decimal"}
+        min={props.kind === "count" ? "1" : undefined}
+        step={props.kind === "date" ? undefined : "any"}
+        value={text}
+        placeholder={props.none}
+        onChange={(event) => {
+          setText(event.target.value);
+          props.set(event.target.value);
+          if (props.kind === "date" && props.atOnce && event.target.value !== asked.current) ask(event.target.value);
+        }}
+        onKeyDown={(event) => { if (event.key === "Enter") ask(); }}
+        onBlur={() => { if (props.atOnce && text !== asked.current) ask(); }}
+      />
+      {props.unit ? <span className="a2ui-attribute-unit">{props.unit}</span> : null}
+    </span>
+  );
+}
 
 /** Each tool's glyph, drawn as the shape it makes. */
 const TOOL_GLYPHS: Record<(typeof DRAW_TOOLS)[number], ReactNode> = {
