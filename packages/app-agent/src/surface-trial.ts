@@ -203,8 +203,8 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       const query = queryOf(result.id);
       const scope = scopeOf(query, layer, { place: false });
       const read = await within(() => port.query(layer.id, {
-        where: and(scope.where, `${field} IS NOT NULL`), outFields: [field], groupBy: [field],
-        statistics: [{ type: "count", field: layer.objectIdField, as: "count" }], orderBy: ["count DESC"], num: 1,
+        where: and(scope.where, `${field} IS NOT NULL`), outFields: [field], groupByFieldsForStatistics: [field],
+        outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }], orderByFields: ["count DESC"], num: 1,
       })).catch((error: unknown) => ({ not: failure(error) }));
       const value = "value" in read ? textOf(read.value[0]?.[field]) : undefined;
       if (value === undefined) {
@@ -245,7 +245,7 @@ export async function trySurface(saved: SavedSurface, { port, describeFirst, cat
       const scope = scopeOf(query, layer, { place: false });
       const read = await within(() => port.query(layer.id, {
         where: and(scope.where, `${input.field} IS NOT NULL`), outFields: [],
-        statistics: [{ type: "min", field: input.field, as: "least" }, { type: "max", field: input.field, as: "most" }],
+        outStatistics: [{ statisticType: "min", onStatisticField: input.field, outStatisticFieldName: "least" }, { statisticType: "max", onStatisticField: input.field, outStatisticFieldName: "most" }],
       })).catch((error: unknown) => ({ not: failure(error) }));
       const [least, most] = "value" in read ? [read.value[0]?.["least"], read.value[0]?.["most"]] : [];
       const sample = "the field's least and greatest";

@@ -99,7 +99,7 @@ export function createNeighbours(s: SessionContext, values: Values) {
         const inList = `${field.name} IN (${fresh.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`;
         const rows = await port.query(layer.id, {
           where: [...rest, inList].map((part) => `(${part})`).join(" AND "),
-          outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+          outFields: [field.name], groupByFieldsForStatistics: [field.name], outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
           ...(spatial ? { spatial } : {}),
         });
         counts = new Map(rows.map((row) => [String(row[field.name]), Number(row["count"])]));

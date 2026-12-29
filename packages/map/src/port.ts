@@ -88,12 +88,13 @@ export interface LegendEntry {
 
 export type StatisticType = "count" | "sum" | "avg" | "min" | "max" | "stddev" | "var";
 
+/** One statistic, named as the SDK's `StatisticDefinition`. */
 export interface StatisticSpec {
-  readonly type: StatisticType;
+  readonly statisticType: StatisticType;
   /** A field, or a SQL expression over fields when the layer evaluates them. */
-  readonly field: string;
+  readonly onStatisticField: string;
   /** The output column's name. */
-  readonly as: string;
+  readonly outStatisticFieldName: string;
 }
 
 /**
@@ -182,25 +183,25 @@ export interface Condition {
   readonly spatial?: SpatialCondition;
 }
 
-/** One query, already validated against the layer's fields. */
+/** One query, already validated against the layer's fields, named as the SDK's `Query`. */
 export interface PortQuery {
   readonly where: string;
   readonly outFields: readonly string[];
   /**
    * Columns the service calculates: per feature in a feature query; in a
-   * statistics query, groups that `groupBy` names. An order may name one.
+   * statistics query, groups that `groupByFieldsForStatistics` names. An order may name one.
    */
   readonly calculated?: readonly { readonly expression: string; readonly as: string }[];
-  readonly orderBy?: readonly string[];
+  readonly orderByFields?: readonly string[];
   readonly num?: number;
-  readonly groupBy?: readonly string[];
-  readonly statistics?: readonly StatisticSpec[];
+  readonly groupByFieldsForStatistics?: readonly string[];
+  readonly outStatistics?: readonly StatisticSpec[];
   readonly spatial?: SpatialCondition;
   /**
-   * The first `count` features of each group of `groupBy`, as its `orderBy` ranks them; the query's own orders them all.
-   * Asked only of a layer whose service answers it (`LayerInfo.topFeatures`).
+   * The first `topCount` features of each group of `groupByFields`, as its `orderByFields` rank them; the query's own
+   * orders them all. Asked only of a layer whose service answers it (`LayerInfo.topFeatures`).
    */
-  readonly top?: { readonly groupBy: readonly string[]; readonly count: number; readonly orderBy: readonly string[] };
+  readonly topFilter?: { readonly groupByFields: readonly string[]; readonly topCount: number; readonly orderByFields: readonly string[] };
 }
 
 export type Row = Readonly<Record<string, unknown>>;

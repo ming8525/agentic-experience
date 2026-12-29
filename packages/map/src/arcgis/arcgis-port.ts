@@ -373,10 +373,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     layers: layers.map((layer) => layerInfo(layer, scopes.get(layer.id) ?? "")),
     async query(layerId, spec) {
       const layer = layerOf(layerId);
-      const { top } = spec;
+      const { topFilter } = spec;
       const rows = await fetchUpTo(spec.num, async (num) => {
-        const result = top
-          ? await buildTopQuery(layer, { ...spec, top }, num).then((query) => executeTopFeaturesQuery(layerEndpoint(layer), query, query.outSpatialReference ?? view.spatialReference))
+        const result = topFilter
+          ? await buildTopQuery(layer, { ...spec, topFilter }, num).then((query) => executeTopFeaturesQuery(layerEndpoint(layer), query, query.outSpatialReference ?? view.spatialReference))
           : await executeQueryJSON(layerEndpoint(layer), await buildQuery(layer, spec, num));
         return {
           rows: result.features.map((feature) => namedColumns(spec, { ...feature.attributes })),

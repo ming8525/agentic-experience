@@ -133,7 +133,7 @@ export function createQuery(
     const none = ranOn !== undefined && ranOn.objectIds.length === 0;
     const where = none ? "1=0" : onSelection ? and(scope.where, `${layer.objectIdField} IN (${ranOn!.objectIds.join(", ")})`) : scope.where;
     const spatial = none ? undefined : scope.place;
-    const columns = statistics && [...(groupBy ?? []), ...statistics.map((stat) => stat.as)];
+    const columns = statistics && [...(groupBy ?? []), ...statistics.map((stat) => stat.outStatisticFieldName)];
     const features = !statistics;
     if (features && args["arcade"] !== undefined) {
       throw new Refusal('"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the'
@@ -151,7 +151,7 @@ export function createQuery(
     // An order by an Arcade column is the session's: the service is asked for every group, which are then ordered and cut.
     const arcadeOrder = arcade.length > 0 && groupBy !== undefined && !!orderBy?.some((term) => arcade.some((column) => column.as === splitOrderTerm(term).name));
     // What ranks within each group; the query's own order is its rows', group by group unless given.
-    const ranked = top?.orderBy.map((term) => orderTerm(layer, term, undefined, calculated));
+    const ranked = top?.orderByFields.map((term) => orderTerm(layer, term, undefined, calculated));
     // What runs on the selection never changes it: it would be asked again on its own change.
     const selecting = still || options.still || ranOn ? "none" : optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
     const zoom = !still && !options.still && (optionalBoolean(args, "zoom") ?? true);
@@ -163,21 +163,21 @@ export function createQuery(
     const filtered = !ignoreFilter && filter !== null;
 
     const outFields = features
-      ? [...new Set([...(askedFields?.filter((name) => name !== layer.objectIdField) ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupBy ?? [])])]
+      ? [...new Set([...(askedFields?.filter((name) => name !== layer.objectIdField) ?? layer.fields.filter((field) => field.type !== "oid").map((field) => field.name)), ...(top?.groupByFields ?? [])])]
       : [...(groupBy ?? [])].filter((name) => !calculated.some((entry) => entry.as === name));
     const withCalculated = calculated.length > 0 ? { calculated } : {};
     const dateFields = new Set(layer.fields.filter((field) => field.type === "date").map((field) => field.name));
     const dateColumns = new Set([
       ...outFields.filter((name) => dateFields.has(name)),
-      ...(statistics ?? []).filter((stat) => dateFields.has(stat.field) && (stat.type === "min" || stat.type === "max")).map((stat) => stat.as),
+      ...(statistics ?? []).filter((stat) => dateFields.has(stat.onStatisticField) && (stat.statisticType === "min" || stat.statisticType === "max")).map((stat) => stat.outStatisticFieldName),
     ]);
     // What types a row for its Arcade columns: the fields its groups hold, and a date field's least or greatest as a date;
     // a statistic's column of another name is as it is, whatever field shares its name.
     const arcadeFields: readonly FieldInfo[] = arcade.length === 0 ? [] : [
-      ...layer.fields.filter((field) => outFields.includes(field.name) && !statistics!.some((stat) => stat.as === field.name)),
-      ...statistics!.filter((stat) => dateColumns.has(stat.as)).map((stat): FieldInfo => {
-        const dateKind = layer.fields.find((field) => field.name === stat.field)?.dateKind;
-        return { name: stat.as, type: "date", ...(dateKind ? { dateKind } : {}) };
+      ...layer.fields.filter((field) => outFields.includes(field.name) && !statistics!.some((stat) => stat.outStatisticFieldName === field.name)),
+      ...statistics!.filter((stat) => dateColumns.has(stat.outStatisticFieldName)).map((stat): FieldInfo => {
+        const dateKind = layer.fields.find((field) => field.name === stat.onStatisticField)?.dateKind;
+        return { name: stat.outStatisticFieldName, type: "date", ...(dateKind ? { dateKind } : {}) };
       }),
     ];
 
@@ -189,9 +189,9 @@ export function createQuery(
       where,
       outFields,
       // One more than it keeps, to know whether it was cut.
-      ...(groupBy ? { groupBy, num: limit + 1 } : {}),
+      ...(groupBy ? { groupByFieldsForStatistics: groupBy, num: limit + 1 } : {}),
       ...withCalculated,
-      ...(statistics ? { statistics } : {}),
+      ...(statistics ? { outStatistics: statistics } : {}),
       ...(spatial ? { spatial: spatial.condition } : {}),
     };
 
@@ -219,7 +219,7 @@ export function createQuery(
       if (top && layer.topFeatures && calculated.length === 0) {
         // One query where the service answers it, each group's in order of its values as the session's own would be.
         const found = await port.query(layer.id, {
-          where, outFields, orderBy: orderBy ?? [...top.groupBy, ...ranked!], top: { ...top, orderBy: ranked! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
+          where, outFields, orderByFields: orderBy ?? [...top.groupByFields, ...ranked!], topFilter: { ...top, orderByFields: ranked! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
         });
         if (found.length > MAX_RESULT_ROWS) {
           throw new Refusal(`"topFilter" makes more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
@@ -227,40 +227,40 @@ export function createQuery(
         rows = found;
         total = rows.length;
         if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
-        const groups = new Set(rows.map((row) => JSON.stringify(top.groupBy.map((name) => row[name])))).size;
-        shape = `The top ${top.count} by ${quoteList(ranked!)} in each of ${groups} group(s) of ${quoteList(top.groupBy)}.`;
+        const groups = new Set(rows.map((row) => JSON.stringify(top.groupByFields.map((name) => row[name])))).size;
+        shape = `The top ${top.topCount} by ${quoteList(ranked!)} in each of ${groups} group(s) of ${quoteList(top.groupByFields)}.`;
       } else if (top) {
         const groups = await port.query(layer.id, {
           where,
-          outFields: top.groupBy,
-          groupBy: top.groupBy,
-          statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
-          orderBy: top.groupBy,
+          outFields: top.groupByFields,
+          groupByFieldsForStatistics: top.groupByFields,
+          outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
+          orderByFields: top.groupByFields,
           num: MAX_GROUPS + 1,
           ...(spatial ? { spatial: spatial.condition } : {}),
         });
         if (groups.length > MAX_GROUPS) {
-          throw new Refusal(`"topFilter" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupBy)}; narrow the where clause`);
+          throw new Refusal(`"topFilter" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupByFields)}; narrow the where clause`);
         }
-        if (groups.length * top.count > MAX_RESULT_ROWS) {
-          throw new Refusal(`${groups.length} groups of ${top.count} is more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
+        if (groups.length * top.topCount > MAX_RESULT_ROWS) {
+          throw new Refusal(`${groups.length} groups of ${top.topCount} is more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
         }
         const perGroup = await eachLimited(groups, (group) => port.query(layer.id, {
-          where: `(${where}) AND (${groupClause(layer, group, top.groupBy)})`,
+          where: `(${where}) AND (${groupClause(layer, group, top.groupByFields)})`,
           outFields,
           ...withCalculated,
-          orderBy: ranked!,
-          num: top.count,
+          orderByFields: ranked!,
+          num: top.topCount,
           ...(spatial ? { spatial: spatial.condition } : {}),
         }));
         rows = sortRows(perGroup.flat(), orderBy);
         total = rows.length;
         if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
-        shape = `The top ${top.count} by ${quoteList(ranked!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
+        shape = `The top ${top.topCount} by ${quoteList(ranked!)} in each of ${groups.length} group(s) of ${quoteList(top.groupByFields)}.`;
       } else {
         const portQuery: PortQuery = features
-          ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
-          : { ...statisticsQuery, ...(orderBy && !oneRow && !arcadeOrder ? { orderBy } : {}), ...(arcadeOrder ? { num: MAX_RESULT_ROWS + 1 } : {}) };
+          ? { where, outFields, ...withCalculated, ...(orderBy ? { orderByFields: orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
+          : { ...statisticsQuery, ...(orderBy && !oneRow && !arcadeOrder ? { orderByFields: orderBy } : {}), ...(arcadeOrder ? { num: MAX_RESULT_ROWS + 1 } : {}) };
         const found = await port.query(layer.id, portQuery);
         if (arcadeOrder && found.length > MAX_RESULT_ROWS) {
           throw new Refusal(`an order by an Arcade column needs every group, and there are more than ${MAX_RESULT_ROWS}; narrow the where clause, or order by a statistic`);
@@ -317,7 +317,7 @@ export function createQuery(
       : askedPlace?.words;
     const ownWords = whereWords(asked, layer);
     const cutSaid = cut !== "query" ? undefined
-      : top ? cutWords(layer, top.count, ranked, top.groupBy)
+      : top ? cutWords(layer, top.topCount, ranked, top.groupByFields)
       : cutWords(layer, limitValue as number, orderBy, undefined, features ? "" : "groups");
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),
@@ -326,7 +326,7 @@ export function createQuery(
       ...(placeSaid ? { place: placeSaid } : {}),
       ...(cutSaid ? { cut: cutSaid } : {}),
     };
-    const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupBy } : {}), ...(statistics ? { statistics } : {}), calculated });
+    const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupByFieldsForStatistics: groupBy } : {}), ...(statistics ? { outStatistics: statistics } : {}), calculated });
     const result = results.add({
       layerId: layer.id,
       description,
