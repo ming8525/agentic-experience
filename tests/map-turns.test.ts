@@ -189,6 +189,17 @@ test("a turn may answer in words alone, and each turn carries the schema and the
   assert.ok(answer.kind === "assistant" && !answer.surface);
 });
 
+test("what an answer drew is what \"these\" refers to next, not a query it asked on the way", async () => {
+  const { runner, model } = setup([
+    ROBBERIES, { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件数", where: "Year = 2015", statistics: [{ type: "count", as: "count" }] } },
+    listSurface("r1", "zoomTo", "找到 2 起。"),
+    { says: "好的。" },
+  ]);
+  await runner.ask("2015 年的抢劫案");
+  await runner.ask("其中有多少被逮捕");
+  assert.match(model.seen.at(-1)!, /What "these" and "of them" refer to: r1 — 2015 年的抢劫案\. A query about them copies its definition below\./);
+});
+
 test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said and, in the Host's words, what each answer drew, a surface alone too, its results listed with their columns, after a switch of model too", async () => {
   const connection = { ...CONNECTION };
   const { runner, surfaces, model, ingested, built } = setup([
@@ -208,7 +219,7 @@ test("every answer keeps its own surface, a later one binds an earlier result wi
   assert.ok(surfaces[0]!.nodes().length > 0, "the first answer still renders");
   const secondTurn = model.seen[2]!;
   assert.match(secondTurn, /User: 2015 年的抢劫案\nYou: \[Host: this answer drew r1 "2015 年的抢劫案"\]\n找到 2 起。\n/);
-  assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features, where [^\n]*; columns: objectId, [^\n]+/, "the earlier result is listed in the map state, with its columns");
+  assert.match(secondTurn, /r1 — 2015 年的抢劫案: 2 features; columns: objectId, [^\n]+; asked as \{"layer":"crimes"[^\n]*\}/, "the earlier result is listed in the map state, with its columns");
   // An answer that is a surface alone is in the history by what it drew.
   await runner.ask("好");
   assert.match(model.seen[3]!, /User: 再列一次\nYou: \[Host: this answer drew r1 "2015 年的抢劫案"\]\n\n/);
@@ -596,14 +607,14 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
   await runner.ask("按类型看看案件");
   // A result that ignored the filter cannot follow it, which is refused with what to do.
-  assert.match(model.seen[3]!, /place\.watch: r2 ran within a base or ignoring the layer's filter/);
+  assert.match(model.seen[3]!, /place\.watch: r2 ran ignoring the layer's filter/);
   // Asked again with no model, it would still say what it saw, and a row's condition by handle would keep r1's filter.
   assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 10 \(in “前 10 类”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/r1\/shown for how many it shows, and \/results\/r1\/total for how many matched\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
   // Nothing of what it counted is drawn under it, its title says it; the filter it ran inside is said once over the map.
-  assert.deepEqual([workspace.getState().panels[0]!.note, workspace.getState().panels[0]!.kept], [undefined, undefined]);
+  assert.equal(workspace.getState().panels[0]!.note, undefined);
   assert.deepEqual(session.filters(), [{ layerId: "crimes", title: "ChicagoCr", words: "Year is 2015" }]);
 
   // A click sets the filter: no model, and the panel shows what the map draws now, as a new result.
@@ -619,12 +630,16 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   // Over the map, in the Host's words, never the description the click carried.
   assert.deepEqual({ shows: now!.shows, filters: session.filters() }, { shows: ["r3"], filters: [{ layerId: "crimes", title: "ChicagoCr", words: "Year is 2016" }] });
 
-  // Its buttons act on what it shows now, the whole result's as the row's: the features of r3, under the new filter.
-  for (const [id, dataPath] of [["all", undefined], ["pick", panel!.nodes().find((node) => node.componentId === "pick")!["dataPath"] as string]] as const) {
+  // Its buttons act on what it shows now, the whole result's as the row's: the features of r3, all it matched, and its
+  // row's, under the new filter.
+  for (const [id, dataPath, where] of [
+    ["all", undefined, "Year = 2016"],
+    ["pick", panel!.nodes().find((node) => node.componentId === "pick")!["dataPath"] as string, "(Year = 2016) AND (Primary_Ty = 'THEFT')"],
+  ] as const) {
     await panel!.click(id, dataPath);
     const action = panel!.actions.at(-1)!;
     await runner.click(action.name, action.context, action.surfaceId);
-    assert.deepEqual(map.calls.filter((entry) => entry.method === "count").at(-1)!.args.slice(0, 2), ["crimes", "(Year = 2016) AND (Primary_Ty = 'THEFT')"], id);
+    assert.deepEqual(map.calls.filter((entry) => entry.method === "count").at(-1)!.args.slice(0, 2), ["crimes", where], id);
   }
   // A follow-up replies to the panel by its title, not the question it was first asked with, and with what it shows now.
   await panel!.click("more");
@@ -685,7 +700,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   // Refused in the handles the model wrote, naming what the panel has.
   assert.match(model.seen[3]!, /panel "types" was not changed: it changes r9, which the surface has no data for: its data is r1/);
   // A change keeps what the panel watches, and says so.
-  assert.match(model.seen[4]!, /panel "types" was not changed: watch: r1 ran within a base or ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the surface watches; to show this without it, draw a new surface\./);
+  assert.match(model.seen[4]!, /panel "types" was not changed: watch: r1 ran ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the surface watches; to show this without it, draw a new surface\./);
   assert.doesNotMatch(model.seen[4]!, /leave watch out/);
   // r2 is the result the refused attempt just made, which neither this change nor the panel makes.
   assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the surface makes: bind r1/);
@@ -745,7 +760,7 @@ test("what an answer keeps is only an earlier question's, named as that question
     }),
     { calls: "send_ui", args: { ui: "root = Column([Text($/results/r4/description), List(_template($/results/r4/rows, Text($count)))])", change: { panel: "types" } } },
     change("types", { data: [{ id: "r4", query: { ...ARRESTED, description: "2015 年有逮捕的各类型案件数", where: "Arrest = 'true' AND Year = 2015" } }] }),
-    { calls: "queryFeatures", args: { layer: "crimes", description: "其中有多少", base: "r2/1", statistics: [COUNT] } }, { says: "共 3 起。" },
+    { calls: "setLayerFilter", args: { ref: "r2/1" } }, { says: "已筛选。" },
   ], CONNECTION, catalog, undefined, { workspace: room, saved: { surfaces: [types, arrests], layout } });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 3 }]];
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -763,8 +778,8 @@ test("what an answer keeps is only an earlier question's, named as that question
   assert.deepEqual(caveats(), ["Kept from an earlier question: “ChicagoCr” where Arrest is “true”"]);
   await runner.ask("只看 2015 年");
   assert.deepEqual(caveats(), ["Kept from an earlier question: “ChicagoCr” where Arrest is “true”"]);
-  // Named by handle, what the app showed is still kept: said as the app's, not as a question.
-  await runner.ask("那些有逮捕的里有多少");
+  // Named by handle, by an action, what the app showed is still kept: said as the app's, not as a question.
+  await runner.ask("地图上只显示那些有逮捕的");
   assert.deepEqual(caveats(), ["Kept from what the app showed: “ChicagoCr” where Arrest is “true”"]);
 });
 
@@ -1488,7 +1503,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
     { calls: "send_ui", args: { ...(listSurface("r2") as { readonly args: object }).args, place: { key: "types", title: "抢劫案" } } },
     { says: "这是抢劫案。" },
     { calls: "send_ui", args: { saved: "types" } },
-    { calls: "queryFeatures", args: { layer: "crimes", description: "第一类的案件", base: "r3/1" } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "第一类的案件", where: "Primary_Ty = 'ROBBERY'" } },
     { calls: "send_ui", args: { ...(listSurface("r4") as { readonly args: object }).args, place: { key: "robberies", title: "第一类" } } },
     { calls: "send_ui", args: { reopen: "nope" } },
     { calls: "send_ui", args: { saved: "robberies" } },
@@ -1535,8 +1550,8 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.match(model.seen[asked]!, /When one answers what the user asks, open it/);
   assert.deepEqual(panel(), [{ key: "types", from: "turn-4", title: "案件类型" }]);
 
-  // A panel within a row of another result by handle, closed with the saved surface's: the turn is told how to open each
-  // again, and a key in the wrong one, or ui too, is refused naming the other.
+  // A panel of a row of another result, its condition copied, closed with the saved surface's: the turn is told how to open
+  // each again, and a key in the wrong one, or ui too, is refused naming the other.
   await runner.ask("只看第一类");
   room.close("robberies");
   room.close("types");
@@ -1548,14 +1563,11 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.match(refusals, /reopen "nope" is not a panel the user closed: "types", "robberies"; the app's saved surfaces open with saved: "types"/);
   assert.match(refusals, /saved "robberies" is not one of the app's saved surfaces: "types"; a panel the user closed opens again with reopen: "types", "robberies"/);
   assert.match(refusals, /give either ui, to draw a surface, or reopen, to open a closed panel again as it was made, not both/);
-  // Made anew from how it was made, the result its row is of asked again too, where the model asked; its note says what it keeps by handle.
+  // Made anew from how it was made, its query standing alone, where the model asked; nothing of what it counts is under it.
   const reopened = room.getState().panels.find((each) => each.key === "robberies")!;
-  assert.deepEqual({ from: reopened.from, title: reopened.title, shows: reopened.shows }, { from: "turn-6", title: "第一类", shows: ["r6"] });
-  assert.match(session.results.get("r6")!.description, /第一类的案件/);
-  // Under it, whose row its query keeps, by its group as it is now; nothing else of what it counts.
-  assert.deepEqual({ note: reopened.note, kept: reopened.kept }, {
-    note: undefined, kept: { heading: "Kept from what the app showed", lines: ["“ChicagoCr” where Primary_Ty is “ROBBERY”"] },
-  });
+  assert.deepEqual({ from: reopened.from, title: reopened.title, shows: reopened.shows }, { from: "turn-6", title: "第一类", shows: ["r5"] });
+  assert.match(session.results.get("r5")!.description, /第一类的案件/);
+  assert.equal(reopened.note, undefined);
   assert.match(describeLayout(room.getState().layout), /^row\("robberies" \d+%, map/);
   assert.equal(runner.placedAs("turn-6")?.key, "robberies");
 
@@ -1578,7 +1590,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   assert.deepEqual(panel().find((each) => each.key === "robberies"), { key: "robberies", from: "surface-2", title: "第一类" });
   release();
   await turn;
-  assert.match(model.seen.at(-2)!, /You: \[Host: this answer drew r6 "第一类的案件"; placed as panel "robberies"\]\n又打开了。/);
+  assert.match(model.seen.at(-2)!, /You: \[Host: this answer drew r5 "第一类的案件"; placed as panel "robberies"\]\n又打开了。/);
   assert.deepEqual(panel().map(({ key, from }) => [key, from]), [["types", "surface-1"], ["robberies", "surface-2"]]);
   // Placed with nothing to ask it again, its words were never held to its queries: opened again on the map as it is then,
   // words stating a number it showed are refused, by the model's reopen and by the note alike.

@@ -19,7 +19,7 @@
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { bindsLayers } from "@agentic-workspace/map/data-model.js";
-import { dataId, handlesOf, parseDataId, resultsBoundIn } from "@agentic-workspace/map/handles.js";
+import { dataId, parseDataId, resultsBoundIn } from "@agentic-workspace/map/handles.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -80,8 +80,8 @@ export interface LayoutSplit { readonly split: "row" | "column"; readonly parts:
 /**
  * A surface: how to make what an answer, a panel or an app shows, never what it showed — the data it binds and its
  * Express, needing nothing outside itself. Its data is numbered d1…dn in the order it is asked, its own ids, never the
- * session's results (r1, r2…) it stands for while drawn; a query may name an earlier one by its `base` or
- * `spatial.result`, and the Express binds them. Whether a query or the surface still holds is checked each time it is made, against the map as it is then, by
+ * session's results (r1, r2…) it stands for while drawn; each query stands alone, naming no other, and the Express
+ * binds them. Whether a query or the surface still holds is checked each time it is made, against the map as it is then, by
  * the checks a turn's own are held to.
  *
  * A `slice` is drawn once, in the chat; a `live` one is drawn in the workspace and made again on what it watches.
@@ -294,9 +294,10 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     const id = dataId(index + 1);
     if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
     if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
-    // By the data each names: itself, or a row's ref.
-    const later = handlesOf(entry["query"]).find((handle) => (parseDataId(handle) ?? Infinity) > index);
-    if (later) throw new AppDefinitionError(`${at}.data[${index}] names ${later}, which is not an earlier query.`);
+    const spatial = isRecord(entry["query"]["spatial"]) ? entry["query"]["spatial"] : {};
+    if (entry["query"]["base"] !== undefined || spatial["result"] !== undefined || spatial["ref"] !== undefined) {
+      throw new AppDefinitionError(`${at}.data[${index}].query names another result (base, spatial.result or spatial.ref): a query is asked by its own conditions alone.`);
+    }
     return { id, query: entry["query"] };
   });
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);

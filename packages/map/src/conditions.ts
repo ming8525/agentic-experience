@@ -251,6 +251,32 @@ export function whereWords(where: string | undefined, layer: LayerInfo): string 
   return words(node, false);
 }
 
+/** An order as a person reads it: "Population, highest first", a field by its label and its direction by its type. */
+export function orderWords(layer: LayerInfo, terms: readonly string[]): string {
+  return terms.map((term) => {
+    const match = /^\s*(.*?)(?:\s+(ASC|DESC))?\s*$/i.exec(term)!;
+    const name = match[1]!;
+    const descending = match[2]?.toUpperCase() === "DESC";
+    const field = layer.fields.find((each) => each.name.toLowerCase() === name.toLowerCase());
+    const way = field?.type === "date" ? (descending ? "latest first" : "earliest first")
+      : field?.type === "string" ? (descending ? "Z to A" : "A to Z")
+      : descending ? "highest first" : "lowest first";
+    return `${field ? fieldLabel(field) : name}, ${way}`;
+  }).join(", then ");
+}
+
+/**
+ * What a query's own count or top per group kept, as one says it: "the first 10 by Population, highest first", "the first 3
+ * by Population, highest first, in each State".
+ */
+export function cutWords(layer: LayerInfo, count: number, order: readonly string[] | undefined, groups?: readonly string[], what = ""): string {
+  const by = order && order.length > 0 ? ` by ${orderWords(layer, order)}` : "";
+  const each = groups && groups.length > 0
+    ? `, in each ${groups.map((name) => { const field = layer.fields.find((one) => one.name === name); return field ? fieldLabel(field) : name; }).join(" and ")}`
+    : "";
+  return `the first ${count}${what ? ` ${what}` : ""}${by}${each}`;
+}
+
 /** Results a block names one by one; past it, how many more. */
 export const COUNTED_LINES = 4;
 
@@ -259,10 +285,10 @@ export const COUNTED_LINES = 4;
  * filter: …`, and what a breakdown counted each group by: `“Schools”: every feature, counted per Is_High_School`.
  */
 export function countedLine(result: MapResult, layer: LayerInfo): string {
-  const { where, by, place, filter } = result.counted ?? {};
+  const { where, by, place, filter, cut } = result.counted ?? {};
   const own = [where, place].filter(Boolean).join(", ");
   const said = [own, filter && `inside the map's filter: ${filter}`].filter(Boolean).join("; ");
-  return `“${layer.title}”: ${said || "every feature"}${by ? `, counted per ${by}` : ""}`;
+  return `“${layer.title}”: ${said || "every feature"}${by ? `, counted per ${by}` : ""}${cut ? `; ${cut}` : ""}`;
 }
 
 /**
@@ -302,7 +328,11 @@ export function keptLine(entry: KeptCondition, results: { get(id: string): MapRe
   const from = entry.opened ? "Kept from what the app showed" : "Kept from an earlier question";
   const result = results.get(resultOf(entry.from));
   const layer = result && layers.find((each) => each.id === result.layerId);
-  if (entry.where && layer) return `${from}: “${layer.title}” where ${(whereWords(entry.where, layer) ?? entry.where).replace(/^where /, "")}`;
+  if (entry.where && layer) {
+    // Copied from a result its own count cut: the condition, never the rows it kept.
+    const not = result.cut === "query" ? `, not its ${result.rows.length} ${result.kind === "features" ? "features" : "groups"}` : "";
+    return `${from}: “${layer.title}” where ${(whereWords(entry.where, layer) ?? entry.where).replace(/^where /, "")}${not}`;
+  }
   // Not a result's: a place found then, by the geocoder's name for it.
   return `${from}: ${handleWords(entry.from, results, layers) ?? entry.description}`;
 }

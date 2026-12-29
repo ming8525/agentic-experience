@@ -75,13 +75,12 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
   const SPATIAL = {
     type: "object",
     description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
-      + " filter does not apply), an earlier feature result, the features a statistics row counted, those selected on the map, or the"
-      + " current view. For questions of in, through, near, bordering, or in view.",
+      + " filter does not apply), those selected on the map, or the current view. For questions of in, through, near, bordering,"
+      + " or in view. Near what an earlier question found: its layer and where, copied from its definition; near what a count"
+      + " kept, or the user picked: the selection.",
     properties: {
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
-      result: { type: "string", description: "Source: an earlier feature result's id, e.g. r2." },
-      ref: { type: "string", description: "Source: a statistics row's ref, copied from its ref column — the features it counted, e.g. one area of a breakdown by area." },
       selection: { type: "string", description: "Source: a layer id — its features selected on the map now, whoever selected them." },
       view: { type: "boolean", description: "Source: the current map view." },
       ...(geocode ? { place: { type: "string", description: "Source: a place findPlace found, e.g. p1 — a point, so give a distance." } } : {}),
@@ -198,12 +197,6 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               + " orderBy. Do not page through statistics to do this yourself.",
             properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
             required: ["groupBy"],
-          },
-          base: {
-            type: "string",
-            description: "Query within the features of an earlier result (its id) or of a statistics row (its ref) — for"
-              + ' "these", "of them" — instead of within the layer\'s filter. where and spatial narrow it further. Omit to'
-              + " query the whole layer.",
           },
           inputs: {
             type: "object",

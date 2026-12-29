@@ -39,7 +39,8 @@ export interface FoundPlace {
 
 /**
  * What "these" refers to next: the result or row the last query produced or
- * the last action by ref or result aimed at. A query's `base` names it.
+ * the last action by ref or result aimed at, or what the last answer drew
+ * (`MapSession.drew`).
  */
 export interface Referent {
   /** A result id or a row's ref. */

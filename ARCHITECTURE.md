@@ -277,8 +277,8 @@ answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen
 places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
 a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every chat answer the Host
 draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`), the answer that placed a panel
-too. A panel draws none, its title and labels saying what it shows: only what its queries keep of a result by handle, a row by what it stands
-for now, under a heading saying whose (`keptByHandle`). A model's query or filter comparing a value that has other readings in its scope
+too. A panel draws none, its title and labels saying what it shows: its queries name no earlier result, so nothing of one is kept by
+handle. A model's query or filter comparing a value that has other readings in its scope
 (`neighboursOf`) makes no result: the session hands the question to the turn (`onQuestion`), which ends, and the runner draws the Host's
 card in its place (`ui/reading-card.ts`); a choice is the user's next message in the Host's words, marked so (`chosenWords`). Asked again
 with no model (`requery`, `choose`, `replay`), a query asks no one; on a still session it records the question on its result
@@ -311,16 +311,16 @@ comes back to the chat, closed or replaced. Each turn the model is told which pa
 the layout as text (`describeLayout`: `row(map 60%, tabs("a", "b") 40%)`), and which panels the user's hand put where they are; that lasts the conversation, until the model moves one.
 A turn may change an open panel instead of drawing it again: it is told each panel's data and Express by the handles it shows (`capturePanel`, from what
 the panel shows now), and `send_ui`'s `change {panel, data?, title?}` gives new queries by those handles (`data: [{id: handle, query}]`), new `ui` binding
-them, or both. The kernel maps the handles to the surface (`deriveSurface` with `held`), refuses in the model's handles (a handle the panel lacks, a base outside the panel, ui binding
+them, or both. The kernel maps the handles to the surface (`deriveSurface` with `held`), refuses in the model's handles (a handle the panel lacks, ui binding
 any other result, checked before anything is asked, so it is never taken for a result just made), asks each changed query through the turn's own
-`queryFeatures`, asks again what names a changed one, keeps the results of the rest, and opens the surface through every check, the panel's `watch`
+`queryFeatures`, keeps the results of the rest, and opens the surface through every check, the panel's `watch`
 kept (a change that breaks it is refused). What the new answer's results keep is said under it. The result is a new answer on the panel's key, with its own
 surface and data model; the earlier one goes back to the chat as it was. Preferring a change for a variation is a preference in the system prompt, not a rule.
 A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. It draws it
 less a top Heading that only repeats the title its header shows (`withoutTitle`, `a2ui/src/tree.ts`), and a rule that leaves first; the answer, what is captured and saved, keeps it. A change that kept the
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
 A panel asked again with no model, one that watches or has a Run, is refused by `send_ui` what it would get wrong once it is (`panelProblems`): words
-stating a number its queries do not ask, and a `base`, `spatial.ref` or button naming a row (`rN/k`) or a features result, whose condition keeps the filter
+stating a number its queries do not ask, and a button naming a row (`rN/k`) or features by handle or id, whose condition keeps the filter
 and place that result was asked under; a change is held to the same, and to the numbers alone where it keeps Express written for other results. A fixed
 date and a found place hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
 from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did
@@ -329,7 +329,7 @@ saved surface, unless another of its arguments asks the same number, and the ref
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
 While the map has a filter, the Host says it once, over the map at its top center, not on each panel: a layer each, in its own words (`MapSession.filters`: the where clause by field labels and values, and its place), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model (`MapFilters`, `AppPage.tsx`); a top launcher starts below it. A panel may bind `/results/<id>/filter`, which names the filter as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (`RowCondition.label`), else its where clause (`MapResult.layerFilterWords`), and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter
-(no base, no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
+(no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
 A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
@@ -451,7 +451,7 @@ grouping actions by widget, and a manifest-driven renderer.
 
 ## 5. Known weak points
 
-- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. Only a question is a source: a query the app ran opening a saved surface, or asking it again, is not (named by handle it is still said, as what the app showed), and a change's query keeps its surface's own conditions, said only when an earlier question gave them. A condition the user asks for again in the same words is said as kept, since the session cannot tell it from one carried over; one written differently (e.g. another date) is not detected.
+- **Carried-over context.** An ambiguous follow-up may keep the previous turn's conditions (e.g. "where needs the most attention" keeping a 30-day range). Code cannot tell whether the user meant to keep them, so it does not refuse; it only ensures nothing is kept silently: kept conditions are written under the answer. Only a question is a source: a query the app ran opening a saved surface, or asking it again, is not (named by an action's handle it is still said, as what the app showed), and a change's query keeps its surface's own conditions, said only when an earlier question gave them. A condition the user asks for again in the same words is said as kept, since the session cannot tell it from one carried over; one written differently (e.g. another date) is not detected.
 - **Apps live only in this browser** (`localStorage`); another browser, or sharing, cannot open them. Needs Portal item storage.
 - **Private layers only on the Portal's own or federated servers.** Private services elsewhere (needing another sign-in or a subscription) still do not open.
 - **The sign-in renews only until the refresh token expires** (an hour on devext); then it returns to the sign-in page, and the conversation on the page is lost.

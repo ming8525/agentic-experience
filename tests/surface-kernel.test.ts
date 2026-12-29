@@ -81,14 +81,19 @@ test("an answer the author refers to starts a surface as its data and Express, r
   const { map, session, sendUi } = await answered();
   const ui = LIST.replace("d1", "r3");
   assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
-  // Within one row of that answer, by its position: its query, not asked again, and what it asked, in words.
+  // Within one row of that answer, its definition copied with the row's values: a query of its own, starting the surface alone.
   map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }]];
-  await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "其中的案件", base: "r3/1", outFields: ["Primary_Ty"] });
+  const copied = { layer: "crimes", description: "其中的案件", where: "Primary_Ty = 'ROBBERY'", outFields: ["Primary_Ty"] };
+  await session.tools().find((tool) => tool.name === "queryFeatures")!.invoke(copied);
   const within = "row = Text($Primary_Ty)\nroot = List(_template($/results/r4/rows, row))";
-  const start = surfaceStart({ ui: within, shows: ["r4"], messages: sendUi.parse({ ui: within }, "turn-2") }, session);
+  assert.deepEqual(surfaceStart({ ui: within, shows: ["r4"], messages: sendUi.parse({ ui: within }, "turn-2") }, session),
+    { data: [{ id: "d1", query: copied }], ui: within.replace("r4", "d1") });
+  // A button naming a row of that answer by its position holds what only its conversation had: it starts in words, saying why.
+  const pinned = `${within.replace("root = ", "rows = ")}\nzoom = Button(Text("Zoom"), action=Event("zoomTo", {ref: "r3/1"}))\nroot = Column([rows, zoom])`;
+  const start = surfaceStart({ ui: pinned, shows: ["r4"], messages: sendUi.parse({ ui: pinned }, "turn-3") }, session);
   assert.ok("problems" in start, JSON.stringify(start));
-  assert.deepEqual(start.asked, ["其中的案件", "各类型的案件数"]);
-  assert.match(start.problems.join(" "), /"其中的案件" is within one row \(r3\/1\) of an earlier answer, chosen by its position/);
+  assert.deepEqual(start.asked, ["其中的案件"]);
+  assert.match(start.problems.join(" "), /a "zoomTo" button names row r3\/1 by its position/);
 });
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {

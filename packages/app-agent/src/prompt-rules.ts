@@ -27,7 +27,7 @@ export const RULES = {
   spatial: "A question that relates features by place — in, through, near, bordering, in view — is answered with queryFeatures'"
     + " spatial, unless a field already holds the answer. Counts per area group by the field naming the area; where it holds"
     + " a number or a code, the area's layer gives the names, said as its users know them.",
-  summary: "A summary of results counts rather than re-lists: a statistics query (with base, for these) whose rows say how many,"
+  summary: "A summary of results counts rather than re-lists: a statistics query (for these, copying their definition) whose rows say how many,"
     + " how much and of what.",
 } as const;
 

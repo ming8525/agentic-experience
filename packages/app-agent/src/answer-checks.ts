@@ -53,7 +53,7 @@ export function watchProblem(
   const bound = boundResults(messages).map((id) => store.get(id));
   const fixed = watch?.includes("layerFilter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
   if (fixed.length > 0) {
-    return `${field}: ${fixed.map((result) => result!.id).join(", ")} ran within a base or ignoring the layer's filter, so a new filter cannot`
+    return `${field}: ${fixed.map((result) => result!.id).join(", ")} ran ignoring the layer's filter, so a new filter cannot`
       + ` ask it again. Bind results queried inside the layer's filter${kept ? `. ${kept}` : `, or leave ${field} out.`}`;
   }
   // Its own click would ask it again, and it would show only what was chosen.

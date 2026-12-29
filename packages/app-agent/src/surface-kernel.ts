@@ -17,7 +17,7 @@
  *   date, features or a row chosen by id, a place found in that
  *   conversation; and what a panel asked again
  *   with no model may not (`panelProblems`): the same numbers, and a
- *   condition or features kept by handle or id, which keep the filter and
+ *   button's row or features named by handle or id, which keep the filter and
  *   place their result was asked under;
  * - **start**: what a surface made for the app starts from when its author
  *   refers to an answer (`surfaceStart`): the answer's data and Express as a
@@ -43,9 +43,8 @@ import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
 import { resultPath } from "@agentic-workspace/map/data-model.js";
-import { dataId, handlesOf, parseHandle, renamedHandles, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
+import { dataId, parseHandle, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
-import { handleWords } from "@agentic-workspace/map/conditions.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
@@ -148,23 +147,16 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
 const describedAs = (asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string) => String(asked.get(id)?.["description"] ?? id);
 
 /**
- * How a surface that keeps an earlier result's condition by handle is told: where it is saved, the conversation's
- * results are not there when it opens; in a panel asked again, the condition keeps the filter and place that result was
+ * How a surface whose button names an earlier result's row or features is told: where it is saved, the conversation's
+ * results are not there when it opens; in a panel asked again, the row keeps the filter and place that result was
  * asked under.
  */
 interface KeptWords {
-  readonly row: (query: string, handle: string) => string;
-  readonly features: (query: string, handle: string) => string;
-  readonly ref: (query: string, handle: string) => string;
   readonly buttonRow: (button: string, handle: string) => string;
   readonly buttonIds: (button: string) => string;
 }
 
 const SAVED_KEPT: KeptWords = {
-  row: (query, handle) => `"${query}" is within one row (${handle}) of an earlier answer, chosen by its position. Ask with that row's condition in the where clause.`,
-  features: (query, handle) => `"${query}" is within the features ${handle} found, fixed by their ids. Ask with that condition in the where clause.`,
-  ref: (query, handle) => `"${query}" is within the features one row (${handle}) of an earlier answer counted, chosen by its position.`
-    + " Ask within them by spatial { layer, where } with that row's condition.",
   buttonRow: (button, handle) => `a "${button}" button names row ${handle} by its position. Bind it to the row ($ref inside the row's template).`,
   buttonIds: (button) => `a "${button}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`,
 };
@@ -174,28 +166,14 @@ const keepsAsAsked = (handle: string) => `which keeps the filter and place ${res
   + " it is asked again on";
 
 const LIVE_KEPT: KeptWords = {
-  row: (query, handle) => `"${query}" is within ${handle}, ${keepsAsAsked(handle)}; put that row's condition in the where clause.`,
-  features: (query, handle) => `"${query}" is within the features ${handle} found, ${keepsAsAsked(handle)}; put that condition in the where clause.`,
-  ref: (query, handle) => `"${query}" is within the features ${handle} counted, ${keepsAsAsked(handle)}; ask within them by spatial { layer, where }`
-    + " with that row's condition.",
   buttonRow: (button, handle) => `a "${button}" button names ${handle}, ${keepsAsAsked(handle)}; bind it to the row ($ref inside the row's template).`,
   buttonIds: (button) => `a "${button}" button names features by their ids, which this panel, asked again, may no longer show; bind it to the row`
     + " ($objectId inside the row's template).",
 };
 
-/** What in a surface keeps an earlier result's condition, or features, by handle or id rather than asking it: a row, a features result, ids. */
-function keptProblems(
-  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession, words: KeptWords,
-): string[] {
+/** What in a surface's buttons keeps an earlier result's row, or features, by handle or id rather than its own row's. */
+function keptProblems(surface: Pick<DrawnSurface, "messages">, words: KeptWords): string[] {
   const problems: string[] = [];
-  for (const [id, args] of asked) {
-    const description = describedAs(asked, id);
-    const base = typeof args["base"] === "string" ? args["base"].trim() : undefined;
-    if (base && parseHandle(base)?.row !== undefined) problems.push(words.row(description, base));
-    else if (base && session.results.get(base)?.kind === "features") problems.push(words.features(description, base));
-    const ref = (args["spatial"] as { ref?: unknown } | undefined)?.ref;
-    if (typeof ref === "string" && parseHandle(ref)?.row !== undefined) problems.push(words.ref(description, ref.trim()));
-  }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
       if (typeof value === "string" && parseHandle(value)?.row !== undefined) problems.push(words.buttonRow(name, value.trim()));
@@ -223,10 +201,8 @@ function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyM
 }
 
 /** What in a surface only its conversation had, a place it found, its results' features or rows by id or position, each with what to do instead. */
-function conversationProblems(
-  surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession,
-): string[] {
-  return [...placeProblems(surface, asked), ...keptProblems(surface, asked, session, SAVED_KEPT)];
+function conversationProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>): string[] {
+  return [...placeProblems(surface, asked), ...keptProblems(surface, SAVED_KEPT)];
 }
 
 /** What in a surface compares a date to a fixed day. */
@@ -301,36 +277,30 @@ function frozenProblems(
 ): string[] {
   const { seen, capped } = statedNumbers(surface, said, asked, session, purpose);
   return [
-    ...conversationProblems(surface, asked, session), ...dateProblems(asked, session),
+    ...conversationProblems(surface, asked), ...dateProblems(asked, session),
     ...seen ? [`${seen}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
     ...capped ? [`${capped}.`] : [],
   ];
 }
 
-/** The queries behind what a surface binds, by the session's ids, with the ones those name; and those that cannot be asked again. */
+/** The queries behind what a surface binds, by the session's ids, each standing alone; and those that cannot be asked again. */
 function askedBehind(shows: readonly string[], session: MapSession): { readonly asked: Map<string, Readonly<Record<string, unknown>>>; readonly problems: string[] } {
   const problems: string[] = [];
   const asked = new Map<string, Readonly<Record<string, unknown>>>();
-  const visit = (id: string): void => {
-    if (asked.has(id)) return;
+  for (const id of shows) {
     const args = session.askedOf(id);
-    if (!args) {
-      problems.push(`${id} was not made by a query, so it cannot be made again.`);
-      return;
-    }
-    asked.set(id, args);
-    handlesOf(args).map(resultOf).forEach(visit);
-  };
-  shows.forEach(visit);
+    if (args) asked.set(id, args);
+    else problems.push(`${id} was not made by a query, so it cannot be made again.`);
+  }
   return { asked, problems };
 }
 
-/** The queries renumbered d1, d2… in the order they ran, so one names only those before it, and the Express with them; and the session's id of each. */
+/** The queries renumbered d1, d2… in the order they ran, and the Express with them; and the session's id of each. */
 function renumbered(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, ui: string): Pick<Surface, "data" | "ui"> & Pick<HeldSurface, "held"> {
   const order = [...asked.keys()].sort((a, b) => parseHandle(a)!.n - parseHandle(b)!.n);
   const to = new Map(order.map((id, index) => [id, dataId(index + 1)]));
   return {
-    data: order.map((id) => ({ id: to.get(id)!, query: renamedHandles(asked.get(id)!, to) })), ui: renamedResultsIn(ui, to),
+    data: order.map((id) => ({ id: to.get(id)!, query: structuredClone(asked.get(id)!) as Record<string, unknown> })), ui: renamedResultsIn(ui, to),
     held: new Map(order.map((id) => [to.get(id)!, id])),
   };
 }
@@ -359,31 +329,10 @@ export function capturePanel(
   return captureSurface({ ui, shows: now }, session, { mode: "live", ...(watch ? { watch } : {}) });
 }
 
-/**
- * The earlier results the queries behind `shows` keep a condition of by handle, as a base or a spatial source, in the
- * Host's words, under a heading saying whose, the app's or an earlier answer's: what each stands for now, a row by its
- * group as it is now. Undefined when they keep none.
- */
-export function keptByHandle(shows: readonly string[], session: MapSession): { readonly heading: string; readonly lines: readonly string[] } | undefined {
-  const kept = new Map<string, { readonly from: string; readonly words: string }>();
-  for (const handle of shows.flatMap((id) => handlesOf(session.askedOf(id) ?? {}))) {
-    const result = session.results.get(resultOf(handle));
-    const words = handleWords(handle, session.results, session.port.layers);
-    const from = result?.opened ? "what the app showed" : "an earlier answer";
-    if (result && words) kept.set(`${from}\n${words}`, { from, words });
-  }
-  const all = [...kept.values()];
-  if (all.length === 0) return undefined;
-  const froms = new Set(all.map((each) => each.from));
-  return froms.size === 1
-    ? { heading: `Kept from ${all[0]!.from}`, lines: all.map((each) => each.words) }
-    : { heading: "Kept", lines: all.map(({ from, words }) => `From ${from}: ${words}`) };
-}
-
 /** A held surface's data and Express as the session calls its results: the handles a turn sees. */
 export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "data" | "ui"> {
   return {
-    data: surface.data.map(({ id, query }) => ({ id: held.get(id) ?? id, query: renamedHandles(query, held) })),
+    data: surface.data.map(({ id, query }) => ({ id: held.get(id) ?? id, query })),
     ui: renamedResultsIn(surface.ui, held),
   };
 }
@@ -416,11 +365,9 @@ export function panelProblems(
   drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession, { wordsOnly = false } = {},
 ): string[] {
   const { asked } = askedBehind(drawn.shows, session);
-  // Only the queries it shows are asked again; what they name is kept as it is.
-  const own = new Map([...asked].filter(([id]) => drawn.shows.includes(id)));
   const { seen: stated, capped } = statedNumbers(drawn, [title], asked, session);
   return [
-    ...wordsOnly ? [] : keptProblems(drawn, own, session, LIVE_KEPT),
+    ...wordsOnly ? [] : keptProblems(drawn, LIVE_KEPT),
     ...capped ? [`${capped}.`] : [],
     ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`
       + " If the words should follow the results, bind the value from a result."
@@ -444,7 +391,7 @@ export type SurfaceStart = (
 
 export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession): SurfaceStart {
   const { asked, problems } = askedBehind(drawn.shows, session);
-  const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session)])];
+  const held = [...new Set([...problems, ...conversationProblems(drawn, asked)])];
   if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held };
   const { data, ui } = renumbered(asked, drawn.ui);
   return { data, ui };
@@ -482,7 +429,7 @@ export async function openSurface(surface: Surface, { session, sendUi, surfaceId
   const to = new Map<string, string>();
   for (const { id, query } of surface.data) {
     try {
-      to.set(id, (await ask(renamedHandles(query, to))).id);
+      to.set(id, (await ask(query)).id);
     } catch (error) {
       throw new Error(`"${String(query["description"] ?? id)}" could not be asked: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -508,18 +455,16 @@ export interface DeriveOptions extends OpenOptions {
   /**
    * The results the surface stands for (`HeldSurface.held`). The change and its
    * refusals name the surface's data by them, and a query the change leaves
-   * alone, naming none it changes, keeps its result rather than being asked again.
+   * alone keeps its result rather than being asked again.
    */
   readonly held?: ReadonlyMap<string, string>;
 }
 
 /**
  * The surface `change` makes of `current`, opened as any surface is: the
- * queries it changes asked by `open.ask`, the ones naming them asked again as
- * a kept query is, its Express through every check. Refused with why, named as
- * the change names the data: one the surface has not, or changed twice, a
- * changed query naming another result than the surface's own before it,
- * Express binding a result neither makes, or a surface that no longer holds,
+ * queries it changes asked by `open.ask`, its Express through every check.
+ * Refused with why, named as the change names the data: one the surface has
+ * not, or changed twice, Express binding a result neither makes, or a surface that no longer holds,
  * such as columns the Express binds that a changed query no longer gives.
  */
 export async function deriveSurface(
@@ -536,31 +481,18 @@ export async function deriveSurface(
   if (twice) return { problems: [`it changes ${twice.id} more than once: give each of its data one new query`] };
   if (changes.length === 0 && change.ui === undefined) return { problems: ["it changes nothing: give a new query for its data, new ui, or both"] };
   const problems: string[] = [];
-  for (const { id: name, query } of changes) {
-    const before = named.slice(0, named.indexOf(name));
-    const outside = handlesOf(query).find((handle) => !before.includes(resultOf(handle)));
-    if (outside) {
-      problems.push(`the query for ${name} names ${outside}, which is not one of the surface's data before it (${before.join(", ") || "none"}):`
-        + " a change stays within the surface's own data");
-    }
-  }
   // Checked as the change names them, before any is asked: an id it binds is never taken for one just made.
   const unbound = change.ui === undefined ? undefined : resultsBoundIn(change.ui).find((id) => !idOf.has(id));
   if (unbound) problems.push(`the ui binds ${unbound}, which neither the change nor the surface makes: bind ${named.join(", ")}`);
   if (problems.length > 0) return { problems };
 
-  const changed = new Map(changes.map(({ id: name, query }) => [idOf.get(name)!, renamedHandles(query, idOf)]));
+  const changed = new Map(changes.map(({ id: name, query }) => [idOf.get(name)!, query]));
   const surface: Surface = {
     data: current.data.map((entry) => ({ id: entry.id, query: changed.get(entry.id) ?? entry.query })),
     ui: change.ui === undefined ? current.ui : renamedResultsIn(change.ui, idOf),
     ...(current.watch ? { watch: current.watch } : {}),
     mode: current.mode,
   };
-  // Asked again: what the change gives a new query, and what names one asked again.
-  const again = new Set<string>();
-  for (const { id, query } of surface.data) {
-    if (changed.has(id) || handlesOf(query).some((handle) => again.has(resultOf(handle)))) again.add(id);
-  }
   const replay = (args: Readonly<Record<string, unknown>>) => open.session.replay(args);
   /** The session's results, as the change names the data they are of. */
   const to = new Map<string, string>();
@@ -573,7 +505,7 @@ export async function deriveSurface(
       ask: async (args) => {
         const { id } = surface.data[next++]!;
         const held = open.held?.get(id);
-        const same = held !== undefined && !again.has(id) ? open.session.results.get(held) : undefined;
+        const same = held !== undefined && !changed.has(id) ? open.session.results.get(held) : undefined;
         // A changed query is asked with the one it replaces: what they share is the surface's own, not kept from another question.
         const where = current.data.find((entry) => entry.id === id)?.query["where"];
         const result = same ?? await (changed.has(id) && open.ask

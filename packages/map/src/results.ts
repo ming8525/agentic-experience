@@ -31,16 +31,16 @@ export interface RowCondition {
 
 /**
  * A condition a result keeps from an earlier turn's question: named by its
- * handle (a base, a spatial source, a place found then) or retyped from its
- * where clause. A follow-up may mean it, or may not; an answer that keeps one
- * is not let to keep it silently.
+ * handle (an action's target, a place found then) or copied from its where
+ * clause. A follow-up may mean it, or may not; an answer that keeps one is not
+ * let to keep it silently.
  */
 export interface KeptCondition {
   /** The earlier result's id or row's ref, or the place's id. */
   readonly from: string;
   /** What that was: the result's description, or the place's name. */
   readonly description: string;
-  /** The part of its where clause retyped, when it was retyped rather than named. */
+  /** The part of its where clause copied, when it was copied rather than named. */
   readonly where?: string;
   /** Named by handle from a result the app opened (`MapResult.opened`), which no one asked in the conversation. */
   readonly opened?: true;
@@ -59,7 +59,16 @@ export interface Counted {
   readonly filter?: string;
   /** Its place: near or inside what, or on what selection. */
   readonly place?: string;
+  /** What its query's own order and count kept (`MapResult.cut`): "the first 10 by Population, highest first". */
+  readonly cut?: string;
 }
+
+/**
+ * Why a result holds fewer rows than its definition matches: its query's own count or top per group (`query`), so its rows
+ * are not what copying its definition asks; or only the rows a result keeps (`cap`, `MAX_RESULT_ROWS`), so copying its
+ * definition asks every one it matched.
+ */
+export type Cut = "query" | "cap";
 
 /**
  * What the Host asks a user before a model's query or filter is answered: which values of a field they mean by those it
@@ -119,8 +128,8 @@ export interface MapResult {
   readonly rowConditions?: readonly RowCondition[];
   /**
    * The layer's filter it ran inside, as a reply says it, or `NO_FILTER`.
-   * Absent when it ran within a base or ignoring the filter: only a result
-   * with one can be queried again on a new filter (`MapSession.requery`).
+   * Absent when it ignored the filter: only a result with one can be queried
+   * again on a new filter (`MapSession.requery`).
    */
   readonly layerFilter?: string;
   /** That filter in words, for what a person reads: as the model described it, or the result or row it was set by. */
@@ -141,6 +150,8 @@ export interface MapResult {
   readonly inputs?: readonly ResultInput[];
   /** Everything that matched: features for a feature query, groups for statistics. */
   readonly total: number;
+  /** Absent when it holds every row its definition matches. */
+  readonly cut?: Cut;
   /** Matching nothing: each string value its where clause compared that no feature holds, with the values the layer does, as its reply says. */
   readonly unheld?: readonly string[];
   /**

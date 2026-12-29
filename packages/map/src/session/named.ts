@@ -1,7 +1,7 @@
 /**
- * What a model's call names, found or refused naming what there is: a layer, a place found, a result or a row by its
- * handle, a spatial source; and the scope a query is asked in, the layer's filter or a base, and what it keeps of
- * earlier questions.
+ * What a model's call names, found or refused naming what there is: a layer, a place found, an action's result or row by
+ * its handle, a spatial source; and the scope a query is asked in, the layer's filter, and what it keeps of earlier
+ * questions.
  */
 
 import { whereWords } from "../conditions.js";
@@ -73,7 +73,8 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
 
   /**
    * The shape a query is restricted by, named by the model as features — of a
-   * layer, of an earlier result, the map's selection, or the view — and counted
+   * layer by a where clause, the map's selection, or the view — never by an earlier result, whose definition it copies
+   * instead, so the query holds without it; counted
    * before it is used, so an empty or oversized source is refused with what to
    * do instead. `noneSelected`: a selection with nothing in it is a source that
    * matches nothing rather than a refusal, for a query that follows the selection.
@@ -82,10 +83,13 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   async function spatialOf(value: unknown, noneSelected = false, drawn?: DrawnShape): Promise<Place | undefined> {
     if (value === undefined || value === null) return undefined;
     const spec = record(value);
-    const given = ["layer", "result", "ref", "selection", "view", "place", "drawn"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
+    if (spec["result"] !== undefined || spec["ref"] !== undefined) {
+      throw new Refusal("a spatial source names no earlier result: copy its definition as spatial { layer, where } (a row's, with its group's"
+        + ' values in where), or, for the features a cut list kept or the user picked, spatial { selection: "<layer>" }');
+    }
+    const given = ["layer", "selection", "view", "place", "drawn"].filter((key) => spec[key] !== undefined && spec[key] !== null && spec[key] !== false);
     if (given.length !== 1) {
       throw new Refusal('"spatial" needs exactly one source: "layer" (with "where" choosing which of its features),'
-        + ' "result" (the id of an earlier feature result), "ref" (a statistics row: the features it counted),'
         + ' "selection" (a layer id: its features selected on the map), "place" (a place findPlace found, with a distance), or "view": true');
     }
     const relation = (optionalString(spec, "relation") ?? "intersects") as SpatialRelation;
@@ -106,15 +110,9 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
     let what: string;
     let words: string;
     let chosen: Place["selection"];
-    if (given[0] === "layer" || given[0] === "ref") {
-      // A row stands for the features it counted: a condition on its layer, as a layer and where would be.
-      const row = given[0] === "ref" ? handleOf({ ref: requiredString(spec, "ref") }, "spatial.ref") : undefined;
-      if (row?.condition.spatial) {
-        throw new Refusal(`${row.from} counted only features ${row.place ?? "in a place"}, so its shape is not one condition;`
-          + ` use spatial { layer: "${row.layer.id}", where } with that row's condition instead`);
-      }
-      const sourceLayer = row?.layer ?? layerNamed(requiredString(spec, "layer"));
-      const where = row?.condition.where ?? (optionalWhere(spec)?.trim() || "1=1");
+    if (given[0] === "layer") {
+      const sourceLayer = layerNamed(requiredString(spec, "layer"));
+      const where = optionalWhere(spec)?.trim() || "1=1";
       let matched: number;
       try {
         matched = await port.count(sourceLayer.id, where);
@@ -122,33 +120,16 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
         throw new Refusal(`spatial.where failed on layer "${sourceLayer.id}": ${error instanceof Error ? error.message : String(error)}`);
       }
       if (matched === 0) {
-        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches ${row ? `${row.from} now` : `spatial.where ${where}. Check the values with getFieldValues.`}`);
+        throw new Refusal(`no feature of layer "${sourceLayer.id}" matches spatial.where ${where}. Check the values with getFieldValues.`);
       }
       if (matched > MAX_SPATIAL_SOURCE) {
-        throw new Refusal(`${row ? `${row.from} counted` : "spatial.where matches"} ${matched} features of layer "${sourceLayer.id}"; a source can`
+        throw new Refusal(`spatial.where matches ${matched} features of layer "${sourceLayer.id}"; a source can`
           + ` combine at most ${MAX_SPATIAL_SOURCE}. Narrow it.`);
       }
       source = { layerId: sourceLayer.id, where };
-      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" ${row ? `that ${row.from} counted` : `where ${where}`}`;
+      what = `${matched} feature${matched === 1 ? "" : "s"} of "${sourceLayer.title}" where ${where}`;
       const which = whereWords(where, sourceLayer);
       words = `${matched} feature${matched === 1 ? "" : "s"} of “${sourceLayer.title}”${which ? ` where ${which.replace(/^where /, "")}` : ""}`;
-    } else if (given[0] === "result") {
-      const id = requiredString(spec, "result");
-      const result = results.get(id);
-      const featureResults = results.list().filter((entry) => entry.kind === "features").map((entry) => entry.id);
-      if (!result || result.kind !== "features") {
-        throw new Refusal(`"${id}" is not a feature result. Feature results so far: ${featureResults.length ? quoteList(featureResults) : "none"}`);
-      }
-      const ids = result.rows.map((row) => row["objectId"]).filter((objectId): objectId is number => typeof objectId === "number");
-      if (ids.length === 0) {
-        // Asked on a selection that held nothing, it has no shape now and would have one once something is selected.
-        throw new Refusal(`result ${id} has no features to take a shape from${result.selection?.objectIds.length === 0
-          ? `: it was asked on the selection, and nothing was selected. For what is near what the user selects, give spatial { selection: "${result.selection.layerId}" }, which follows the selection`
-          : ""}`);
-      }
-      source = { layerId: result.layerId, objectIds: ids };
-      what = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of result ${id} (${result.description})`;
-      words = `the ${ids.length} feature${ids.length === 1 ? "" : "s"} of “${layerNamed(result.layerId).title}” an earlier answer found`;
     } else if (given[0] === "place") {
       const place = placeNamed(requiredString(spec, "place"));
       // A geocoder gives a point and an extent to show it in, not a boundary:
@@ -212,28 +193,10 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   }
 
   /**
-   * The features of an earlier result or row, and the asked-for condition,
-   * together. The base already holds whatever filter the layer had when it
-   * was made, so the layer's filter now does not apply. A base with a place
-   * and a query with another would need two shapes intersected, which is
-   * refused as it is for a filter.
-   */
-  function onBase(base: Target, asked: string | undefined, place: Place | undefined): { where: string; place?: Place } {
-    const where = and(base.condition.where, asked?.trim() || "1=1");
-    if (base.condition.spatial && place) {
-      throw new Refusal(`${base.from} already keeps only features ${base.place ?? "in a place"}, and a query within it cannot add`
-        + " a second place. Drop base, or drop spatial.");
-    }
-    const kept = place ?? (base.condition.spatial ? { condition: base.condition.spatial, text: base.place ?? `in the place of ${base.from}` } : undefined);
-    return { where, ...(kept ? { place: kept } : {}) };
-  }
-
-  /**
-   * The conditions of earlier questions a query keeps: what its base and
-   * spatial source name, and kept themselves, and the parts of its where
-   * clause an earlier question's where clause already had. A result the app
-   * opened is no one's question: named by handle it is still kept, as the
-   * app's; retyped, its where clause is never the source. A change's query
+   * The conditions of earlier questions a query or filter keeps: what an action's target names, and kept itself, a place
+   * found then, and the parts of its where clause an earlier question's where clause already had, copied. A result the
+   * app opened is no one's question: named by handle it is still kept, as the app's; copied, its where clause is never
+   * the source. A change's query
    * (`replacing`) names only its surface's own data, and what it shares
    * with the query it replaces is the surface's own: kept from that query's
    * question if it was one, never matched to another.
@@ -250,8 +213,6 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
     };
     if (handle) named(handle);
     const spatial = record(args["spatial"]);
-    if (typeof spatial["result"] === "string") named(spatial["result"].trim());
-    if (typeof spatial["ref"] === "string") named(spatial["ref"].trim());
     const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
     if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
     const before = results.list().filter((result) => earlier.results.has(result.id) && !result.opened && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
@@ -269,7 +230,12 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   }
 
   function keptText(kept: readonly KeptCondition[], what: "query" | "filter"): string[] {
-    return kept.length === 0 ? [] : [`It keeps what earlier questions asked for — ${kept.map((entry) => `${entry.from} (${entry.description}${entry.opened ? ", which the app showed" : ""})${entry.where ? `: ${entry.where}` : ""}`).join("; ")}.`
+    // Copied from a result its own count cut: its condition, not the rows it kept.
+    const cut = (entry: KeptCondition) => {
+      const result = entry.where ? results.get(resultOf(entry.from)) : undefined;
+      return result?.cut === "query" ? `, its condition, not the ${result.rows.length} ${result.kind === "features" ? "features" : "groups"} it kept` : "";
+    };
+    return kept.length === 0 ? [] : [`It keeps what earlier questions asked for — ${kept.map((entry) => `${entry.from} (${entry.description}${entry.opened ? ", which the app showed" : ""})${entry.where ? `: ${entry.where}${cut(entry)}` : ""}`).join("; ")}.`
       + ` The user is shown this under the answer. If the question did not ask for it, ${what === "query" ? "query" : "set the filter"} again without it.`];
   }
 
@@ -311,14 +277,13 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   }
 
   /**
-   * The features a result stands for: the rows it kept, not everything its
-   * query matched — "the top 5" is five. A feature result is its rows' ids
-   * unless it kept them all; a statistics result is its rows' conditions,
-   * in its one place.
+   * The features an action on a result is aimed at: what its query matched, unless its own count cut it (`MapResult.cut`)
+   * — "the top 5" is five: a feature result is then its rows' ids, a statistics result its rows' conditions, in its one
+   * place. Cut only to the rows a result keeps, it is everything it matched.
    */
   function keptBy(layer: LayerInfo, result: MapResult): Condition {
+    if (result.cut !== "query") return result.condition;
     if (result.kind === "features") {
-      if (result.rows.length >= result.total) return result.condition;
       const ids = result.rows.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
       return placed(`${layer.objectIdField} IN (${ids.join(", ")})`, undefined);
     }
@@ -346,7 +311,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       return { layer, condition: placed(where || "1=1", place), ...(place ? { place: place.text, ...(place.words ? { placeWords: place.words } : {}) } : {}) };
     }
     if (ref !== undefined && resultId !== undefined) throw new Refusal('give "ref" or "result", not both');
-    const target = handleOf(ref !== undefined ? { ref } : { result: resultId! }, ref !== undefined ? "ref" : "result");
+    const target = handleOf(ref !== undefined ? { ref } : { result: resultId! });
     const layerId = optionalString(args, "layer");
     if (layerId !== undefined && layerId !== target.layer.id) {
       throw new Refusal(`${target.from} is on layer "${target.layer.id}", not "${layerId}"`);
@@ -355,8 +320,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   }
 
   /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its referent. */
-  function handleOf(named: { readonly ref: string } | { readonly result: string }, key: string): Target {
-    const said = key === "base" || key === "spatial.ref" ? `${key} ` : "";
+  function handleOf(named: { readonly ref: string } | { readonly result: string }): Target {
     const ref = "ref" in named ? named.ref : undefined;
     const resultId = "result" in named ? named.result : undefined;
     const listed = (kind?: MapResult["kind"]) => {
@@ -368,7 +332,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       const result = handle?.row !== undefined ? results.get(handle.id) : undefined;
       const row = result?.rowConditions?.[handle!.row! - 1];
       if (!result || !row) {
-        throw new Refusal(`${said}"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
+        throw new Refusal(`"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
           + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
       }
       return {
@@ -378,7 +342,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       };
     }
     const result = results.get(resultId!.trim());
-    if (!result) throw new Refusal(`${said}"${resultId}" is not a result. Results so far: ${listed()}`);
+    if (!result) throw new Refusal(`"${resultId}" is not a result. Results so far: ${listed()}`);
     const layer = layerNamed(result.layerId);
     return {
       id: result.id, layer, condition: keptBy(layer, result), ...(result.spatial ? { place: result.spatial } : {}),
@@ -446,7 +410,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   return {
     /** The places found so far, in order. */
     places: found,
-    placeNamed, placeText, layerNamed, spatialOf, filterText, within, onBase, keptFrom, keptText, findPlace, targetOf, handleOf,
+    placeNamed, placeText, layerNamed, spatialOf, filterText, within, keptFrom, keptText, findPlace, targetOf, handleOf,
     referentOf, hiddenNote, describe,
   };
 }

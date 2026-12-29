@@ -114,7 +114,7 @@ const PLACE_PARAMETER = {
       type: "array",
       items: { type: "string", enum: [...WATCH] },
       description: "layerFilter: the panel asks its results again whenever their layer's filter changes, by you or the user,"
-        + " so it shows what the map draws — only for results queried inside the layer's filter (no base, no ignoreFilter)."
+        + " so it shows what the map draws — only for results queried inside the layer's filter (no ignoreFilter)."
         + " view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
         + " selection: again whenever the map's selection changes, whoever changed it — only for results queried with selection"
         + " or spatial selection."
@@ -191,7 +191,7 @@ const CHANGE_PARAMETER = {
         required: ["id", "query"],
         additionalProperties: false,
       },
-      description: "The data to ask anew, each by its handle. A query's base may name only the panel's own results before it.",
+      description: "The data to ask anew, each by its handle, each query standing alone.",
     },
     title: { type: "string", description: `A new title for its tab, when what it shows changed; at most ${MAX_PANEL_TITLE} characters.` },
   },
@@ -469,6 +469,8 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
       if (played.question) return { text: "", surface: [], results: [], targets: [], called: played.called, kept: [], question: played.question };
       const { made } = played;
       const bound = made ? boundResults(made.messages) : [];
+      // What it drew is what "these" means next, not a query it asked on the way.
+      session.drew(bound);
       const displayed = made ? surfaceTargets(made.messages, session.results) : [];
       const earlier = bound.filter((id) => !played.results.some((result) => result.id === id))
         .map((id) => session.results.get(id)).filter((result): result is MapResult => result !== undefined);
