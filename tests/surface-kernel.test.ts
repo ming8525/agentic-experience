@@ -16,7 +16,7 @@ import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { createFakeMap } from "./support/fake-map.js";
 
-const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
 const LIST = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
 
 /** A conversation's answer, as a turn leaves it: its query asked by the model, its surface accepted; and what it is made from, live. */
@@ -49,7 +49,7 @@ test("a change to a surface's query alone keeps its Express, and asks the query 
 
 test("a change whose query no longer gives the columns the Express binds is refused, naming what it binds and what the query now gives, in the surface's ids; one giving a piece of data two queries is refused", async () => {
   const { map, session, sendUi, current } = await answered();
-  const byArrest = { ...BY_TYPE, description: "各逮捕情况的案件数", groupBy: ["Arrest"] };
+  const byArrest = { ...BY_TYPE, description: "各逮捕情况的案件数", groupByFieldsForStatistics: ["Arrest"] };
   map.rows = [[{ Arrest: "true", count: 4 }]];
   const derived = await deriveSurface(current, { data: [{ id: "d1", query: byArrest }] }, { session, sendUi, surfaceId: "derived" });
   assert.ok("problems" in derived);
@@ -97,12 +97,12 @@ test("an answer the author refers to starts a surface as its data and Express, r
 });
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {
-  const grouped = { groupBy: ["Type"] };
+  const grouped = { groupByFieldsForStatistics: ["Type"] };
   const measured = (result: MapResult, asked?: Record<string, unknown>) => measureSurface([{ result, ...(asked ? { asked } : {}) }]).flags;
 
   assert.deepEqual(measured(held("features", ["objectId", "Type"], [], 0)), ["empty"]);
   assert.deepEqual(measured(held("statistics", ["ref", "Type", "count"], [{ ref: "r1/1", Type: "A", count: 3 }]), grouped), ["single"], "a breakdown of one group");
-  assert.deepEqual(measured(held("statistics", ["ref", "count"], [{ ref: "r1/1", count: 3 }]), { statistics: [] }), [], "a headline count is one row, not one group");
+  assert.deepEqual(measured(held("statistics", ["ref", "count"], [{ ref: "r1/1", count: 3 }]), { outStatistics: [] }), [], "a headline count is one row, not one group");
   assert.deepEqual(measured(held("features", ["objectId", "Type", "n"], [{ objectId: 1, Type: "A", n: 1 }, { objectId: 2, Type: "A", n: 2 }])), ["single"], "a column with one value");
   assert.deepEqual(measured(held("statistics", ["ref", "Type", "count"], [
     { ref: "r1/1", Type: "A", count: 3 }, { ref: "r1/2", Type: NO_VALUE, count: 4 }, { ref: "r1/3", Type: null, count: 5 },

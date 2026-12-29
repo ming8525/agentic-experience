@@ -31,7 +31,7 @@ export function filterOptionChecks(store: ResultStore): SurfaceCheck {
     return wrong.length > 0
       ? {
         reason: `filter ${wrong.map((component) => `"${component.id}"`).join(", ")} binds options that are not the rows of a breakdown`,
-        advice: "A Filter's options are $/results/<id>/rows of a queryFeatures with groupBy and statistics; each row's ref is the group it filters to."
+        advice: "A Filter's options are $/results/<id>/rows of a queryFeatures with groupByFieldsForStatistics and outStatistics; each row's ref is the group it filters to."
           + " To choose one feature, use a Table whose rows zoom to it.",
       }
       : undefined;

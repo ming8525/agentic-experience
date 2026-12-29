@@ -174,6 +174,8 @@ export const MAX_OPEN_SURFACES = 8;
 export const tooManyOpen = (count: number) => `the app would open with ${count} surfaces; it opens with at most ${MAX_OPEN_SURFACES}.`
   + " Ask for fewer, or take some out of the opening layout to on demand, where the app's assistant still opens one when a user asks for it.";
 export const MAX_SURFACE_DATA = 8;
+/** A query's arguments before they were named as the SDK's Query: an app saved with them is refused. */
+const UNNAMED = ["orderBy", "limit", "statistics", "groupBy", "top"] as const;
 export const MAX_SURFACE_PURPOSE = 240;
 export const MAX_SURFACE_UI = 16000;
 
@@ -294,9 +296,14 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     const id = dataId(index + 1);
     if (!isRecord(entry) || entry["id"] !== id) throw new AppDefinitionError(`${at}.data[${index}] must have id "${id}": data is numbered in order.`);
     if (!isRecord(entry["query"])) throw new AppDefinitionError(`${at}.data[${index}].query must be the query's arguments.`);
-    const spatial = isRecord(entry["query"]["spatial"]) ? entry["query"]["spatial"] : {};
-    if (entry["query"]["base"] !== undefined || spatial["result"] !== undefined || spatial["ref"] !== undefined) {
+    const query = entry["query"];
+    const spatial = isRecord(query["spatial"]) ? query["spatial"] : {};
+    if (query["base"] !== undefined || spatial["result"] !== undefined || spatial["ref"] !== undefined) {
       throw new AppDefinitionError(`${at}.data[${index}].query names another result (base, spatial.result or spatial.ref): a query is asked by its own conditions alone.`);
+    }
+    const unnamed = UNNAMED.filter((key) => query[key] !== undefined);
+    if (unnamed.length > 0) {
+      throw new AppDefinitionError(`${at}.data[${index}].query names ${unnamed.join(", ")}: a query's arguments are named as the SDK's Query (orderByFields, num, outStatistics, groupByFieldsForStatistics, topFilter).`);
     }
     return { id, query: entry["query"] };
   });

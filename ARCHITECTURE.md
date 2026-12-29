@@ -69,7 +69,7 @@ naming the columns the service answered with, before any row's condition or labe
 it calculates (`EXPR_1`…). A service failing for a moment (a 5xx, 408 or 429, a
 timeout, no answer) is asked once more after half a second, at the same place (`map/src/transient.ts`); what it refuses is not.
 
-`top` is one query where the layer's service answers the first features of each group (`LayerInfo.topFeatures`,
+`topFilter` is one query where the layer's service answers the first features of each group (`LayerInfo.topFeatures`,
 `supportsQueryTopFeatures`; the port's `queryTopFeatures`), each group's in order of its values; elsewhere the session asks the groups,
 then each group's features.
 
@@ -324,7 +324,7 @@ stating a number its queries do not ask, and a button naming a row (`rN/k`) or f
 and place that result was asked under; a change is held to the same, and to the numbers alone where it keeps Express written for other results. A fixed
 date and a found place hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
 from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did
-not ask for. A query's `limit` is a cap, not a count: words stating it ("up to 10 of 6") are refused, there, on a reopened panel (`staleWords`) and in a
+not ask for. A query's `num` is a cap, not a count: words stating it ("up to 10 of 6") are refused, there, on a reopened panel (`staleWords`) and in a
 saved surface, unless another of its arguments asks the same number, and the refusal names the result's `shown` and `total` to bind.
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
@@ -443,7 +443,10 @@ From `ExperienceBuilder/client/jimu-ai`. Its AI features are tied to widgets, so
 
 - **Results as handles.** A query result is kept as data with a description; rendering passes only its id.
 - **Queries act on the map.** A query selects and zooms by default, rather than being a separate step the model plans; the model may keep the selection instead.
-- **The shape of query arguments** follows the semantics of an ArcGIS query.
+- **The shape of query arguments** follows the semantics of an ArcGIS query, named as the SDK's `Query` and `TopFeaturesQuery`
+  (`orderByFields`, `num`, `outStatistics`, `groupByFieldsForStatistics`, `topFilter`). Ours where the SDK has none or reads
+  otherwise: `spatial` names its source (a model writes no geometry), `relation` is read from the queried features' side
+  (the SDK's `spatialRelationship` from the source's), and a date period groups by `{field, part}`.
 - **Retrieving the schema by question.** It generates descriptions for fields first, then retrieves with embeddings. We did not: that needs a service and stored vectors, and may miss a field a query needs. We let the model look it up: when the schema does not fit, the largest layers are reduced step by step to "field names with meanings", then to "a summary only", and such a layer is described with `describeLayer` before use, searching fields by name or by words of their meaning. A field's meaning comes from its alias, the map's pop-up label and the field's description. The retrieval sits behind search and can become embeddings later.
 
 Not taken: the multi-agent planner/evaluator graph (on a transport that does not replay reasoning, every round trip is a cost),

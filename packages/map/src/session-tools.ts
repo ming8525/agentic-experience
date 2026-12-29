@@ -77,7 +77,7 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     description: "Only features related by place to a source: features of a layer (chosen by where; the source layer's"
       + " filter does not apply), those selected on the map, or the current view. For questions of in, through, near, bordering,"
       + " or in view. Near what an earlier question found: its layer and where, copied from its definition; near what a count"
-      + " kept, or the user picked: the selection.",
+      + " kept, or the user picked: the selection. Not the SDK's geometry: a source is named, never written as one.",
     properties: {
       layer: { type: "string", description: "Source: a layer id. May be the queried layer itself (its neighbours)." },
       where: { type: "string", description: "With layer: a where clause choosing which of its features. Omit for all." },
@@ -88,7 +88,8 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
         type: "string",
         enum: [...SPATIAL_RELATIONS],
         description: "From the queried features' side: intersects (overlap or cross — the default), inside (within"
-          + " the source), contains (enclose the source), touches (share a boundary only — neighbours, excluding the source itself).",
+          + " the source), contains (enclose the source), touches (share a boundary only — neighbours, excluding the source itself)."
+          + " Not the SDK's spatialRelationship, which reads it from the source's side.",
       },
       distance: { type: "number", description: "With intersects: features within this distance of the source." },
       units: { type: "string", enum: [...DISTANCE_UNITS] },
@@ -117,9 +118,10 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
     )] : []),
     contract(
       "queryFeatures",
-      "Query a layer. Without statistics it returns features (rows of attributes), selects them on the map and"
-      + " moves the view to them. With statistics it returns aggregate rows, one per group when groupBy is given."
-      + " The result is kept under an id, and its rows are put in this turn's surface data model for you to bind.",
+      "Query a layer, its arguments named as the ArcGIS SDK's Query. Without outStatistics it returns features (rows of"
+      + " attributes), selects them on the map and moves the view to them. With outStatistics it returns aggregate rows, one"
+      + " per group when groupByFieldsForStatistics is given. The result is kept under an id, and its rows are put in this"
+      + " turn's surface data model for you to bind.",
       {
         type: "object",
         properties: {
@@ -131,26 +133,26 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
             items: { type: "string" },
             description: "Feature queries only: the fields each row carries. Defaults to every field. Only where the schema"
               + ' says outFields may hold SQL expressions, an entry may be "<expression> AS <name>" for a value per feature that'
-              + " no field holds; orderBy may name it. Elsewhere, use a statistic over the expression, grouped by the object id field.",
+              + " no field holds; orderByFields may name it. Elsewhere, use a statistic over the expression, grouped by the object id field.",
           },
-          statistics: {
+          outStatistics: {
             type: "array",
             description: "Aggregate instead of listing features.",
             items: {
               type: "object",
               properties: {
-                type: { type: "string", enum: [...STATISTIC_TYPES] },
-                field: {
+                statisticType: { type: "string", enum: [...STATISTIC_TYPES] },
+                onStatisticField: {
                   type: "string",
                   description: "The field to aggregate, or a SQL expression over fields for a value per feature that no field"
                     + " holds, e.g. a share: <part> * 100 / <whole>. Division and averages are decimal. For count, omit it.",
                 },
-                as: { type: "string", description: "The output column name, e.g. count or avg_age." },
+                outStatisticFieldName: { type: "string", description: "The output column name, e.g. count or avg_age." },
               },
-              required: ["type", "as"],
+              required: ["statisticType", "outStatisticFieldName"],
             },
           },
-          groupBy: {
+          groupByFieldsForStatistics: {
             type: "array",
             items: {
               anyOf: [
@@ -162,13 +164,14 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
                 },
               ],
             },
-            description: "With statistics: one row per distinct combination of these fields. A date field's period groups by"
+            description: "With outStatistics: one row per distinct combination of these fields. A date field's period groups by"
               + ' { field, part }: "per month" is { field: "<date field>", part: "month" }, a column named <field>_month (1–12);'
-              + " add the year as a second entry to keep years apart.",
+              + " add the year as a second entry to keep years apart. { field, part } is not the SDK's: an expression's group"
+              + " column would be named by the service.",
           },
           arcade: {
             type: "array",
-            description: "With statistics: columns worked out from each row once the service answers, for a value between its"
+            description: "With outStatistics: columns worked out from each row once the service answers, for a value between its"
               + " statistics that no statistic is, e.g. one sum's share of another. Never for what a statistic can be (a share of"
               + " features is a statistic over an expression). Arcade, not SQL or JavaScript: $feature is the row, its columns as"
               + " $feature.<column>, with the arcade columns before it. A date field's column is a date (Year, DateDiff), and"
@@ -182,21 +185,25 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
               required: ["as", "expression"],
             },
           },
-          orderBy: {
+          orderByFields: {
             type: "array",
             items: { type: "string" },
-            description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With statistics,'
+            description: 'e.g. ["<field> DESC"]. Feature queries may also order by a SQL expression over fields. With outStatistics,'
               + ' a column of the result: ["count DESC"]; to rank groups by a calculated value, make it a statistic, or an arcade'
-              + " column, and order by its name.",
+              + " column, and order by its name. With topFilter, the order of its rows, group by group unless given.",
           },
-          limit: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderBy plus limit 5.` },
+          num: { type: "integer", description: `At most this many rows (and never more than ${MAX_RESULT_ROWS}). For "top 5", orderByFields plus num 5.` },
           spatial: SPATIAL,
-          top: {
+          topFilter: {
             type: "object",
-            description: "Feature queries: the first `count` features by orderBy within each group of groupBy values. Needs"
-              + " orderBy. Do not page through statistics to do this yourself.",
-            properties: { groupBy: { type: "array", items: { type: "string" } }, count: { type: "integer", description: "Per group; default 1." } },
-            required: ["groupBy"],
+            description: "Feature queries, as the SDK's TopFeaturesQuery: the first topCount features by its orderByFields within"
+              + " each group of groupByFields values. Do not page through statistics to do this yourself.",
+            properties: {
+              groupByFields: { type: "array", items: { type: "string" } },
+              topCount: { type: "integer", description: "Per group; default 1." },
+              orderByFields: { type: "array", items: { type: "string" }, description: 'What ranks the features within each group, e.g. ["<field> DESC"].' },
+            },
+            required: ["groupByFields", "orderByFields"],
           },
           inputs: {
             type: "object",

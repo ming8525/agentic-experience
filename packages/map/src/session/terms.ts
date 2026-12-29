@@ -71,7 +71,7 @@ export function outFieldsOf(layer: LayerInfo, names: readonly string[]): { field
  */
 export function groupsOf(layer: LayerInfo, value: unknown): { names: string[]; calculated: Calculated[]; words: string[] } | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length === 0) throw new Refusal('"groupBy" is a list of fields, or of { field, part } for a date field\'s period');
+  if (!Array.isArray(value) || value.length === 0) throw new Refusal('"groupByFieldsForStatistics" is a list of fields, or of { field, part } for a date field\'s period');
   const names: string[] = [];
   const calculated: Calculated[] = [];
   /** Each group in a person's words: its field's label, or a date field's period of it. */
@@ -84,11 +84,11 @@ export function groupsOf(layer: LayerInfo, value: unknown): { names: string[]; c
       continue;
     }
     const { field: name, part } = (entry ?? {}) as { field?: unknown; part?: unknown };
-    if (typeof name !== "string") throw new Refusal('a groupBy entry is a field, or { field, part } for a date field\'s period');
+    if (typeof name !== "string") throw new Refusal('a groupByFieldsForStatistics entry is a field, or { field, part } for a date field\'s period');
     const field = fieldNamed(layer, name);
-    if (field.type !== "date") throw new Refusal(`groupBy part takes a date field; "${field.name}" is not one. Date fields: ${quoteList(layer.fields.filter((each) => each.type === "date").map((each) => each.name))}`);
+    if (field.type !== "date") throw new Refusal(`a group's part takes a date field; "${field.name}" is not one. Date fields: ${quoteList(layer.fields.filter((each) => each.type === "date").map((each) => each.name))}`);
     if (typeof part !== "string" || !(DATE_PARTS as readonly string[]).includes(part)) {
-      throw new Refusal(`groupBy part ${JSON.stringify(part)} is not one of ${quoteList(DATE_PARTS)}`);
+      throw new Refusal(`a group's part ${JSON.stringify(part)} is not one of ${quoteList(DATE_PARTS)}`);
     }
     const as = `${field.name}_${part}`;
     if (layer.fields.some((each) => each.name.toLowerCase() === as.toLowerCase()) || calculated.some((each) => each.as === as)) {
@@ -147,32 +147,41 @@ export function groupClause(layer: LayerInfo, group: Row, fields: readonly strin
   }).join(" AND ");
 }
 
-/** "The top N of each group": one query where the service answers it (`LayerInfo.topFeatures`), else the session asks each group. */
-export function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number } | undefined {
+/**
+ * "The top N of each group", as the SDK's `topFilter`: one query where the service answers it (`LayerInfo.topFeatures`),
+ * else the session asks each group. Its order is what ranks within a group, as written: the query checks its terms.
+ */
+export function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number; orderBy: string[] } | undefined {
   if (value === undefined || value === null) return undefined;
   const spec = record(value);
-  const groupBy = optionalStrings(spec, "groupBy")?.map((name) => fieldNamed(layer, name));
-  if (!groupBy) throw new Refusal('"top" needs "groupBy": the fields whose values make the groups');
+  const groupBy = optionalStrings(spec, "groupByFields")?.map((name) => fieldNamed(layer, name));
+  if (!groupBy) throw new Refusal('"topFilter" needs "groupByFields": the fields whose values make the groups');
   const date = groupBy.find((field) => field.type === "date");
-  if (date) throw new Refusal(`"top" cannot group by the date field ${date.name}; group by a field holding the year, or query each period`);
-  const count = spec["count"] ?? 1;
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Refusal("top.count must be a positive integer");
-  return { groupBy: groupBy.map((field) => field.name), count };
+  if (date) throw new Refusal(`"topFilter" cannot group by the date field ${date.name}; group by a field holding the year, or query each period`);
+  const count = spec["topCount"] ?? 1;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Refusal("topFilter.topCount must be a positive integer");
+  const orderBy = optionalStrings(spec, "orderByFields");
+  if (!orderBy || orderBy.length === 0) throw new Refusal('"topFilter" needs "orderByFields": what ranks the features within each group, e.g. ["<field> DESC"]');
+  return { groupBy: groupBy.map((field) => field.name), count, orderBy };
 }
 
 export function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] | undefined {
   if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value) || value.length === 0) throw new Refusal('"statistics" must be a non-empty array of { type, field, as }');
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Refusal('"outStatistics" must be a non-empty array of { statisticType, onStatisticField, outStatisticFieldName }');
+  }
   return value.map((entry, index) => {
     const item = record(entry);
-    const type = item["type"];
+    const type = item["statisticType"];
     if (typeof type !== "string" || !STATISTIC_TYPES.includes(type as StatisticType)) {
-      throw new Refusal(`statistics[${index}].type must be one of ${quoteList(STATISTIC_TYPES)}`);
+      throw new Refusal(`outStatistics[${index}].statisticType must be one of ${quoteList(STATISTIC_TYPES)}`);
     }
-    const field = typeof item["field"] === "string" ? fieldOrExpression(layer, item["field"]) : layer.objectIdField;
-    const named = typeof item["as"] === "string" && /^[A-Za-z_]\w*$/.test(item["as"]);
-    if (!named && isExpression(field)) throw new Refusal(`statistics[${index}] is over an expression; name its column with "as"`);
-    const as = named ? item["as"] as string : `${type}_${field}`;
+    const on = item["onStatisticField"];
+    const field = typeof on === "string" ? fieldOrExpression(layer, on) : layer.objectIdField;
+    const name = item["outStatisticFieldName"];
+    const named = typeof name === "string" && /^[A-Za-z_]\w*$/.test(name);
+    if (!named && isExpression(field)) throw new Refusal(`outStatistics[${index}] is over an expression; name its column with "outStatisticFieldName"`);
+    const as = named ? name : `${type}_${field}`;
     return { type: type as StatisticType, field: type === "avg" && isExpression(field) ? decimalAverage(field) : field, as };
   });
 }

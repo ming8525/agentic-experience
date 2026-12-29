@@ -191,7 +191,7 @@ test("a row's picture is its feature's first image attached, fetched with the to
 test("replying to an older answer locates its three features after another result became what \"these\" refers to; a follow-up button in it replies to it too", async ({ page }) => {
   const first = "List three records.", second = "Now show five.";
   const list = (limit: number): Step => ({ call: "queryFeatures", args: {
-    layer: LAYER_ID, description: `First ${limit} records`, orderBy: ["FID ASC"], outFields: ["Case_Numbe"], limit, select: "none", zoom: false,
+    layer: LAYER_ID, description: `First ${limit} records`, orderByFields: ["FID ASC"], outFields: ["Case_Numbe"], num: limit, select: "none", zoom: false,
   } });
   // The first answer offers a follow-up: a button whose words come back as the user's next message.
   const followUp: Step = { call: "send_ui", args: {
@@ -270,7 +270,7 @@ test("a statistic over a SQL expression goes to the service as the expression, i
         call: "queryFeatures",
         args: {
           layer: LAYER_ID, description: "Half the latest year per type",
-          statistics: [{ type: "max", field: asked, as: "half" }], groupBy: ["Primary_Ty"], orderBy: ["half DESC"], limit: 5,
+          outStatistics: [{ statisticType: "max", onStatisticField: asked, outStatisticFieldName: "half" }], groupByFieldsForStatistics: ["Primary_Ty"], orderByFields: ["half DESC"], num: 5,
         },
       },
       { say: "Every type peaks in 2015." },
@@ -292,7 +292,7 @@ test("a statistic over a SQL expression goes to the service as the expression, i
 
 const CALCULATED: Step = {
   call: "queryFeatures",
-  args: { layer: LAYER_ID, description: "Ids scaled", outFields: ["Case_Numbe", "FID / 10 AS scaled"], orderBy: ["scaled DESC"], limit: 3 },
+  args: { layer: LAYER_ID, description: "Ids scaled", outFields: ["Case_Numbe", "FID / 10 AS scaled"], orderByFields: ["scaled DESC"], num: 3 },
 };
 
 test("a calculated column goes out as <expression> AS <name>, ordered by the expression, where the layer advertises it", async ({ page }) => {
@@ -409,7 +409,7 @@ test("a definition expression the web map gives a layer is the layer: every quer
 test("a statistics row's button zooms to the features it counted, by ref; \"of these\" copies its result's definition with its values; a filter may keep a place", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
       {
         call: "send_ui",
         args: {
@@ -463,7 +463,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
 test("an app that names the chart catalog draws a result's rows as a chart, bound: a mark per row, labelled from the rows", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
       {
         call: "send_ui",
         args: {
@@ -505,7 +505,7 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   });
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
       chartStep("Cases per type"),
       { say: "It is below the map." },
     ],
@@ -566,7 +566,7 @@ test("a surface the model places moves to a workspace panel where it asked, and 
 });
 
 test("a turn changes a panel's query: the panel shows the new answer, and both answers read back as they were", async ({ page }) => {
-  const BY_TYPE = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  const BY_TYPE = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: BY_TYPE },
@@ -608,7 +608,7 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
 test("a chart placed to refresh on the filter is asked again and redrawn in its panel when the filter changes, saying under which; what it counted is drawn under the chat's answer alone, the filter once over the map, where a click clears it with no model, clear of a launcher and in the narrow page; the chat's answer keeps what it showed", async ({ page }, testInfo) => {
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
       {
         call: "send_ui",
         args: {
@@ -923,7 +923,7 @@ test("a panel of what is selected follows the selection, without the model: a ro
 test("a filter control in the workspace draws the group chosen, or all, without the model, and shows the choice the map has; in the chat it claims no choice", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
       {
         call: "send_ui",
         args: {
@@ -1290,7 +1290,7 @@ test("a saved app, exported as a file of its definition and imported as a new ap
 
 test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; one whose value has another reading is held on its row, Save waiting, until the author chooses; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/surfaces";
-  const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  const byType = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
   const stubs = await stub(page, {
     model: [
       { call: "draftSurface", args: { surfaces: [{ instructions: "How many cases there are of each type." }] } },
@@ -1301,7 +1301,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
       { call: "draftSurface", args: { surfaces: [{ instructions: "The same, fewest first." }] } },
       { call: "send_ui", args: { data: [{ query: { ...byType, description: "Cases per type, fewest first" } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", say: "Cases per type, fewest first.", key: "fewest", title: "Fewest first", purpose: "Which types of case are least common." } },
       { call: "draftSurface", args: { surfaces: [{ instructions: "How many battery cases there are." }] } },
-      { call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: "Battery cases", where: "Primary_Ty = 'BATTERY'", statistics: [{ type: "count", as: "count" }] } }], ui: "root = Text(formatString(\"${/results/d1/rows/0/count} cases\"))", say: "Battery cases.", key: "battery", title: "Battery", purpose: "How many battery cases there are." } },
+      { call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: "Battery cases", where: "Primary_Ty = 'BATTERY'", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }], ui: "root = Text(formatString(\"${/results/d1/rows/0/count} cases\"))", say: "Battery cases.", key: "battery", title: "Battery", purpose: "How many battery cases there are." } },
     ],
     // By type; the other reading of BATTERY, counted; or the battery cases.
     statistics: (params) => params.get("where") === "1=1" ? [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }, { Primary_Ty: "DOMESTIC BATTERY", count: 1 }]
@@ -1386,7 +1386,7 @@ test("a surface the author asks the builder for is made by the app's assistant f
 
 test("what the author arranges in Design is the app's layout and is saved; a surface on demand still opens, and is put back by hand; a preview runs the app afresh each time it is entered, its assistant opens an on-demand surface by key, and nothing done there reaches the draft or Design", async ({ page }) => {
   const key = "agentic-workspace/app/arranged";
-  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = [
     { key: "types", title: "Cases per type", purpose: "Which types are most common.", mode: "live", data: query("Cases per type"), ui },
@@ -1494,7 +1494,7 @@ test("what the author arranges in Design is the app's layout and is saved; a sur
 
 test("a layout that cannot be drawn with every part at its least size in the workspace it has is drawn fitted: neighbouring panels share a tab group and nothing is pushed out of the workspace", async ({ page }) => {
   const key = "agentic-workspace/app/crowded";
-  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } }];
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = ["below-1", "below-2", "right"].map((each) => ({ key: each, title: each, purpose: "Which types are most common.", mode: "live", data: query(each), ui }));
   await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [] });
@@ -1545,7 +1545,7 @@ test("a layout that cannot be drawn with every part at its least size in the wor
 
 test("a pane shares its area among its panels, always showing one, switched by its icons; a controller on the map opens one panel over the map at a time, folds it back, and leaves the map its size; either's header closes the panel it shows, in Design putting its surface on demand", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/containers";
-  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } }];
   const surface = (each: string, title: string, ui: string, icon?: string) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title), ui, ...(icon ? { icon } : {}) });
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const chart = 'root = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})';
@@ -1558,7 +1558,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
       ...surface("top", "Top types", 'root = Table(rows=$/results/d1/rows, columns=[{key: "Primary_Ty", label: "Type"}, {key: "count", label: "Cases", bar: true},'
         + ' {key: "arrests", label: "Cases with an arrest", align: "end"}, {key: "share", label: "Share with an arrest (%)", align: "end", decimals: 1,'
         + ' tone: arcade("IIf($feature.share > 21, \'danger\', \'neutral\')")}])', "category"),
-      data: [{ id: "d1", query: { layer: LAYER_ID, description: "Top types", statistics: [{ type: "count", as: "count" }, { type: "sum", field: "Year", as: "arrests" }, { type: "avg", field: "Year", as: "share" }], groupBy: ["Primary_Ty"] } }],
+      data: [{ id: "d1", query: { layer: LAYER_ID, description: "Top types", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }, { statisticType: "sum", onStatisticField: "Year", outStatisticFieldName: "arrests" }, { statisticType: "avg", onStatisticField: "Year", outStatisticFieldName: "share" }], groupByFieldsForStatistics: ["Primary_Ty"] } }],
     },
   ];
   const long = "DECEPTIVE PRACTICE INVOLVING FINANCIAL IDENTITY THEFT OVER THREE HUNDRED DOLLARS";
@@ -1744,7 +1744,7 @@ test("a pane shares its area among its panels, always showing one, switched by i
 
 test("docks at the app's edges run its full height, the left at its far left and the right between the map and the chat, drawn and dragged as any dock; one saved folded opens folded; a rail click collapses, expands or switches a dock; a bottom-center controller opens above its icons, clear of the map's own controls and the docks", async ({ page }, testInfo) => {
   const key = "agentic-workspace/app/edges";
-  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }];
+  const query = (description: string) => [{ id: "d1", query: { layer: LAYER_ID, description, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } }];
   const list = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const surfaces = [["types", "Cases by type"], ["fewest", "Fewest types"], ["top", "Top types"], ["where", "Where types are"]]
     .map(([each, title]) => ({ key: each, title, purpose: "Which types are most common.", mode: "live", data: query(title!), ui: list }));
@@ -1843,7 +1843,7 @@ test("docks at the app's edges run its full height, the left at its far left and
 
 test("the builder arranges surfaces into a new pane and a controller, saved as the app's layout; the app's assistant places answers into the controller and the pane", async ({ page }) => {
   const key = "agentic-workspace/app/placing";
-  const byType = (description: string) => ({ layer: LAYER_ID, description, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] });
+  const byType = (description: string) => ({ layer: LAYER_ID, description, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] });
   const ui = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))";
   const surfaces = ["types", "fewest", "top", "where"].map((each) => ({ key: each, title: `Cases ${each}`, purpose: "Which types are most common.", mode: "live", data: [{ id: "d1", query: byType(each) }], ui: ui.replace("/results/r1/", "/results/d1/") }));
   const stubs = await stub(page, {
@@ -2025,7 +2025,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
   const planned = (surfaces: typeof three, say: string): Step => ({ call: "proposePlan", args: { intent: "Officers see what is reported and where.", starters: ["Which type of case is most common?"], surfaces, say } });
   const write: Step = { call: "writeApp", args: { title: "Patrol overview", intent: "Help officers see what is reported, when and where.", catalogs: [], starters: ["Which type of case is most common?"],
     surfaces: three.map(({ name, shows }) => ({ name, instructions: shows })), say: "Built from the plan." } };
-  const made = (key: string, title: string): Step => ({ call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: title, statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } }],
+  const made = (key: string, title: string): Step => ({ call: "send_ui", args: { data: [{ query: { layer: LAYER_ID, description: title, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } }],
     ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", key, title, purpose: title } });
   const surfaces = [made("types", "Cases per type"), made("years", "Cases by year"), made("arrests", "Cases with an arrest")];
   const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [
@@ -2119,7 +2119,7 @@ test("an idea leads to a plan the Host draws; a typed change is a new plan, the 
 
 test("a draft is planned, then written whole when the author builds the plan, and opens in Design at once, its surface made into it; its change folds with its Undo in sight; Live puts the builder's chat away, a builder write is shown in Design and the next Live run starts afresh, Undo removes the draft, and a different map must be kept or rewritten", async ({ page }) => {
   const longPurpose = "Help officers find cases by type and place. ".repeat(32).trim();
-  const byType = { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] };
+  const byType = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
   // The surface agent, making the surface the app opens with; on the other map, from its layer.
   const typesMade = (layer = LAYER_ID): Step => ({ call: "send_ui", args: { data: [{ query: { ...byType, layer } }], ui: "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "Cases per type", purpose: "Which types of case are most common." } });
   const write = (intent: string, say: string): Step => ({ call: "writeApp", args: { title: "Case finder", intent, catalogs: [], starters: ["Which type of case is most common?"], surfaces: [{ name: "Types", instructions: "How many cases there are of each type." }], say } });

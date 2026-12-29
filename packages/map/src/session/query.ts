@@ -8,7 +8,7 @@ import { columnFormats } from "../columns.js";
 import { resultPath } from "../data-model.js";
 import { MAX_RESULT_ROWS, NO_FILTER, type Cut, type MapResult, type RowCondition } from "../results.js";
 import type { MapSessionHooks, UserInputs } from "../session.js";
-import { MAX_GROUPS, SELECT_FOUND } from "../session-tools.js";
+import { MAX_GROUPS, SELECT_FOUND, toolContracts } from "../session-tools.js";
 import { optionalBoolean, optionalChoice, optionalString, optionalStrings, optionalWhere, quoteList, record, Refusal, requiredString } from "./args.js";
 import type { Filters } from "./filters.js";
 import { setOf, type Inputs } from "./inputs.js";
@@ -46,7 +46,10 @@ function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined):
 }
 
 /** What of a query's arguments is how it is asked, past its layer, where and place: what a copy of it keeps. */
-const DEFINED = ["groupBy", "statistics", "orderBy", "limit", "top", "ignoreFilter"] as const;
+const DEFINED = ["groupByFieldsForStatistics", "outStatistics", "orderByFields", "num", "topFilter", "ignoreFilter"] as const;
+
+/** What queryFeatures takes, as its schema says: an argument past them is refused, never left out unsaid. */
+const ARGUMENTS = Object.keys(record(record(toolContracts(true, true).find((tool) => tool.name === "queryFeatures")!.schema)["properties"]));
 
 /** Runs one query per item, a few at a time, keeping the items' order. */
 async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
@@ -85,13 +88,15 @@ export function createQuery(
   ): Promise<Outcome> {
     const layer = layerNamed(requiredString(called, "layer"));
     if (called["groupByArea"] !== undefined) {
-      throw new Refusal('"groupByArea" is gone: group by this layer\'s field naming the area (groupBy), its names read from the area layer where the field holds a number or code; or count one area with spatial { layer, where }');
+      throw new Refusal('"groupByArea" is gone: group by this layer\'s field naming the area (groupByFieldsForStatistics), its names read from the area layer where the field holds a number or code; or count one area with spatial { layer, where }');
     }
     if (called["base"] !== undefined) {
       throw new Refusal('"base" is gone: a query names no earlier result. For "these", copy the earlier result\'s definition (the map state'
         + " gives each) and add your condition; for features a cut list kept, or the user picked, ask on the selection (selection: true, or spatial { selection })");
     }
     if (called["typed"] !== undefined) throw new Refusal(`"typed" is gone: a text a user types is an input, inputs: { <name>: { field, operator: "contains" } }, with AttributeInput(name)`);
+    const unknown = Object.keys(called).filter((key) => !ARGUMENTS.includes(key));
+    if (unknown.length > 0) throw new Refusal(`queryFeatures takes no ${quoteList(unknown)}; its arguments, named as the SDK's Query: ${quoteList(ARGUMENTS)}`);
     // What its user set, as it ran unless set again.
     const inputs = await inputsOf(called["inputs"], layer, new Map([...(again?.inputs ?? []).map((input) => [input.name, setOf(input)] as const), ...given]));
     const args = called;
@@ -104,12 +109,16 @@ export function createQuery(
     const description = requiredString(args, "description");
     const own = optionalWhere(args);
     const asked = inputs.where.length > 0 ? inputs.where.reduce(and, own?.trim() || "1=1") : own;
-    const statistics = statisticsOf(layer, args["statistics"]);
-    const groups = groupsOf(layer, args["groupBy"]);
+    const statistics = statisticsOf(layer, args["outStatistics"]);
+    const groups = groupsOf(layer, args["groupByFieldsForStatistics"]);
     const groupBy = groups?.names;
-    if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
-    const top = topOf(layer, args["top"]);
-    if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
+    if (groupBy && !statistics) {
+      throw new Refusal('"groupByFieldsForStatistics" needs "outStatistics" — to count per group, use outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }]');
+    }
+    const top = topOf(layer, args["topFilter"]);
+    if (top && statistics) {
+      throw new Refusal('"topFilter" lists features; it cannot be combined with "outStatistics". For the largest value per group alone, use outStatistics with groupByFieldsForStatistics.');
+    }
     const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
     const filter = port.filterOf(layer.id);
     const onSelection = optionalBoolean(args, "selection") ?? false;
@@ -138,16 +147,17 @@ export function createQuery(
     // second column holding the same value, and a duplicate field in a query.
     const askedOut = features ? optionalStrings(args, "outFields") : undefined;
     const { fields: askedFields, calculated } = askedOut ? outFieldsOf(layer, askedOut) : { fields: undefined, calculated: groups?.calculated ?? [] };
-    const orderBy = optionalStrings(args, "orderBy")?.map((term) => orderTerm(layer, term, rowColumns, calculated));
+    const orderBy = optionalStrings(args, "orderByFields")?.map((term) => orderTerm(layer, term, rowColumns, calculated));
     // An order by an Arcade column is the session's: the service is asked for every group, which are then ordered and cut.
     const arcadeOrder = arcade.length > 0 && groupBy !== undefined && !!orderBy?.some((term) => arcade.some((column) => column.as === splitOrderTerm(term).name));
-    if (top && !orderBy) throw new Refusal('"top" needs "orderBy": what ranks the features within each group, e.g. ["<field> DESC"]');
+    // What ranks within each group; the query's own order is its rows', group by group unless given.
+    const ranked = top?.orderBy.map((term) => orderTerm(layer, term, undefined, calculated));
     // What runs on the selection never changes it: it would be asked again on its own change.
     const selecting = still || options.still || ranOn ? "none" : optionalChoice(args, "select", SELECT_FOUND) ?? "replace";
     const zoom = !still && !options.still && (optionalBoolean(args, "zoom") ?? true);
-    const limitValue = args["limit"];
+    const limitValue = args["num"];
     if (limitValue !== undefined && (typeof limitValue !== "number" || !Number.isInteger(limitValue) || limitValue < 1)) {
-      throw new Refusal('"limit" must be a positive integer');
+      throw new Refusal('"num" must be a positive integer');
     }
     const limit = Math.min(typeof limitValue === "number" ? limitValue : MAX_RESULT_ROWS, MAX_RESULT_ROWS);
     const filtered = !ignoreFilter && filter !== null;
@@ -209,16 +219,16 @@ export function createQuery(
       if (top && layer.topFeatures && calculated.length === 0) {
         // One query where the service answers it, each group's in order of its values as the session's own would be.
         const found = await port.query(layer.id, {
-          where, outFields, orderBy: [...top.groupBy, ...orderBy!], top: { ...top, orderBy: orderBy! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
+          where, outFields, orderBy: orderBy ?? [...top.groupBy, ...ranked!], top: { ...top, orderBy: ranked! }, num: MAX_RESULT_ROWS + 1, ...(spatial ? { spatial: spatial.condition } : {}),
         });
         if (found.length > MAX_RESULT_ROWS) {
-          throw new Refusal(`"top" makes more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
+          throw new Refusal(`"topFilter" makes more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
         }
         rows = found;
         total = rows.length;
         if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
         const groups = new Set(rows.map((row) => JSON.stringify(top.groupBy.map((name) => row[name])))).size;
-        shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups} group(s) of ${quoteList(top.groupBy)}.`;
+        shape = `The top ${top.count} by ${quoteList(ranked!)} in each of ${groups} group(s) of ${quoteList(top.groupBy)}.`;
       } else if (top) {
         const groups = await port.query(layer.id, {
           where,
@@ -230,7 +240,7 @@ export function createQuery(
           ...(spatial ? { spatial: spatial.condition } : {}),
         });
         if (groups.length > MAX_GROUPS) {
-          throw new Refusal(`"top" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupBy)}; narrow the where clause`);
+          throw new Refusal(`"topFilter" would make more than ${MAX_GROUPS} groups of ${quoteList(top.groupBy)}; narrow the where clause`);
         }
         if (groups.length * top.count > MAX_RESULT_ROWS) {
           throw new Refusal(`${groups.length} groups of ${top.count} is more than the ${MAX_RESULT_ROWS} rows a result keeps; ask for fewer per group or narrow the where clause`);
@@ -239,14 +249,14 @@ export function createQuery(
           where: `(${where}) AND (${groupClause(layer, group, top.groupBy)})`,
           outFields,
           ...withCalculated,
-          orderBy: orderBy!,
+          orderBy: ranked!,
           num: top.count,
           ...(spatial ? { spatial: spatial.condition } : {}),
         }));
-        rows = perGroup.flat();
+        rows = sortRows(perGroup.flat(), orderBy);
         total = rows.length;
         if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
-        shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
+        shape = `The top ${top.count} by ${quoteList(ranked!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
       } else {
         const portQuery: PortQuery = features
           ? { where, outFields, ...withCalculated, ...(orderBy ? { orderBy } : {}), num: limit, ...(spatial ? { spatial: spatial.condition } : {}) }
@@ -307,7 +317,7 @@ export function createQuery(
       : askedPlace?.words;
     const ownWords = whereWords(asked, layer);
     const cutSaid = cut !== "query" ? undefined
-      : top ? cutWords(layer, top.count, orderBy, top.groupBy)
+      : top ? cutWords(layer, top.count, ranked, top.groupBy)
       : cutWords(layer, limitValue as number, orderBy, undefined, features ? "" : "groups");
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),

@@ -97,6 +97,7 @@ test("a definition that would have to be guessed about is refused before it is s
   const surface = { key: "types", title: "各类型", purpose: "哪种案件最多", mode: "live", data: [entry], ui: "root = List(_template($/results/d1/rows, row))" };
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "d2" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, base: "d2" } }, { id: "d2", query: {} }] }] }, /names another result \(base, spatial\.result or spatial\.ref\): a query is asked by its own conditions alone/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, groupBy: ["Primary_Ty"], limit: 5 } }] }] }, /names limit, groupBy: a query's arguments are named as the SDK's Query \(orderByFields, num, outStatistics, groupByFieldsForStatistics, topFilter\)/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/d2/rows, row))" }] }, /binds d2, which its data does not make/);
   // A surface names its own data d1, d2…; one saved numbering it as the session's results were, r1, r2…, is not read.
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "r1" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
