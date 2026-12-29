@@ -57,7 +57,7 @@ const spatialOf = (query: Query) => (query["spatial"] ?? undefined) as Record<st
 /** The place input a query follows, if any. */
 const placeInputOf = (query: Query) => Object.values((query["inputs"] ?? {}) as Record<string, Record<string, unknown>>).map((input) => input["spatial"] as Record<string, unknown> | undefined).find(Boolean);
 /** A query naming nothing but its layer, its own where and the input tried: what the sample is sure to match. */
-const plain = (query: Query, input: "drawn" | "none") => query["base"] === undefined && spatialOf(query) === undefined
+const plain = (query: Query, input: "drawn" | "none") => spatialOf(query) === undefined
   && (input === "drawn" ? ["intersects", "inside", undefined].includes(placeInputOf(query)?.["relation"] as string | undefined) : placeInputOf(query) === undefined);
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

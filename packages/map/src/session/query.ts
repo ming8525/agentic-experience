@@ -2,11 +2,11 @@
 
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
 import { arcadeColumnsOf, withArcadeColumns } from "../arcade-columns.js";
-import { whereWords } from "../conditions.js";
+import { cutWords, whereWords } from "../conditions.js";
 import type { FieldInfo, LayerInfo, PortQuery, Row } from "../port.js";
 import { columnFormats } from "../columns.js";
 import { resultPath } from "../data-model.js";
-import { MAX_RESULT_ROWS, NO_FILTER, type MapResult, type RowCondition } from "../results.js";
+import { MAX_RESULT_ROWS, NO_FILTER, type Cut, type MapResult, type RowCondition } from "../results.js";
 import type { MapSessionHooks, UserInputs } from "../session.js";
 import { MAX_GROUPS, SELECT_FOUND } from "../session-tools.js";
 import { optionalBoolean, optionalChoice, optionalString, optionalStrings, optionalWhere, quoteList, record, Refusal, requiredString } from "./args.js";
@@ -45,6 +45,9 @@ function sortRows(rows: readonly Row[], orderBy: readonly string[] | undefined):
   });
 }
 
+/** What of a query's arguments is how it is asked, past its layer, where and place: what a copy of it keeps. */
+const DEFINED = ["groupBy", "statistics", "orderBy", "limit", "top", "ignoreFilter"] as const;
+
 /** Runs one query per item, a few at a time, keeping the items' order. */
 async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -65,8 +68,10 @@ export function createQuery(
   const { port, results, options } = s;
   /** What each result was asked with, to ask it again. */
   const askedWith = new Map<string, Record<string, unknown>>();
+  /** How each result was asked, to be copied: its own arguments with what its inputs were set to (`definitionOf`). */
+  const definitions = new Map<string, Record<string, unknown>>();
   const { select, selectedOf } = selection;
-  const { layerNamed, spatialOf, filterText, within, onBase, keptFrom, keptText, handleOf, hiddenNote } = named;
+  const { layerNamed, spatialOf, filterText, within, keptFrom, keptText, hiddenNote } = named;
   const { unseenValues, refuseUnheld } = values;
   const { neighboursOf, asking } = neighbours;
   const { inputsOf, refuseUnheldStarts, inputsReply } = inputs;
@@ -81,6 +86,10 @@ export function createQuery(
     const layer = layerNamed(requiredString(called, "layer"));
     if (called["groupByArea"] !== undefined) {
       throw new Refusal('"groupByArea" is gone: group by this layer\'s field naming the area (groupBy), its names read from the area layer where the field holds a number or code; or count one area with spatial { layer, where }');
+    }
+    if (called["base"] !== undefined) {
+      throw new Refusal('"base" is gone: a query names no earlier result. For "these", copy the earlier result\'s definition (the map state'
+        + " gives each) and add your condition; for features a cut list kept, or the user picked, ask on the selection (selection: true, or spatial { selection })");
     }
     if (called["typed"] !== undefined) throw new Refusal(`"typed" is gone: a text a user types is an input, inputs: { <name>: { field, operator: "contains" } }, with AttributeInput(name)`);
     // What its user set, as it ran unless set again.
@@ -101,20 +110,15 @@ export function createQuery(
     if (groupBy && !statistics) throw new Refusal('"groupBy" needs "statistics" — to count per group, use statistics: [{ type: "count", as: "count" }]');
     const top = topOf(layer, args["top"]);
     if (top && statistics) throw new Refusal('"top" lists features; it cannot be combined with "statistics". For the largest value per group alone, use statistics with groupBy.');
-    const baseName = optionalString(args, "base");
-    const base = baseName === undefined ? undefined : handleOf(baseName.includes("/") ? { ref: baseName } : { result: baseName }, "base");
-    if (base && base.layer.id !== layer.id) throw new Refusal(`base ${base.from} is on layer "${base.layer.id}", not "${layer.id}"`);
-    const ignoreFilter = !base && (optionalBoolean(args, "ignoreFilter") ?? false);
-    const filter = base ? null : port.filterOf(layer.id);
+    const ignoreFilter = optionalBoolean(args, "ignoreFilter") ?? false;
+    const filter = port.filterOf(layer.id);
     const onSelection = optionalBoolean(args, "selection") ?? false;
     // A model's own clause, never what a panel's user chose or typed, nor one the app asks again with no model.
     if (!still) await refuseUnheld(layer, own, "query");
-    if (!still) await refuseUnheldStarts(inputs.starts, own, !base && !ignoreFilter);
+    if (!still) await refuseUnheldStarts(inputs.starts, own, !ignoreFilter);
     const askedPlace = inputs.placing ? inputs.place : await spatialOf(args["spatial"], true);
     if (onSelection && askedPlace?.selection) throw new Refusal('give "selection" or spatial "selection", not both');
-    const scope = base
-      ? onBase(base, asked, askedPlace)
-      : ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
+    const scope = ignoreFilter ? { where: asked?.trim() || "1=1", ...(askedPlace ? { place: askedPlace } : {}) } : within(layer.id, asked, askedPlace);
     // On the selection, what it holds now; holding nothing, the query matches nothing, so it follows the selection still.
     const ranOn = onSelection ? { layerId: layer.id, objectIds: selectedOf(layer.id) } : askedPlace?.selection;
     const none = ranOn !== undefined && ranOn.objectIds.length === 0;
@@ -174,7 +178,8 @@ export function createQuery(
     const statisticsQuery: PortQuery = {
       where,
       outFields,
-      ...(groupBy ? { groupBy, num: limit } : {}),
+      // One more than it keeps, to know whether it was cut.
+      ...(groupBy ? { groupBy, num: limit + 1 } : {}),
       ...withCalculated,
       ...(statistics ? { statistics } : {}),
       ...(spatial ? { spatial: spatial.condition } : {}),
@@ -196,6 +201,7 @@ export function createQuery(
 
     let rows: readonly Row[];
     let total: number;
+    let cut: Cut | undefined;
     let shape = "";
     /** Statistics: what each row stands for. */
     let rowConditions: RowCondition[] | undefined;
@@ -210,6 +216,7 @@ export function createQuery(
         }
         rows = found;
         total = rows.length;
+        if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
         const groups = new Set(rows.map((row) => JSON.stringify(top.groupBy.map((name) => row[name])))).size;
         shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups} group(s) of ${quoteList(top.groupBy)}.`;
       } else if (top) {
@@ -238,6 +245,7 @@ export function createQuery(
         }));
         rows = perGroup.flat();
         total = rows.length;
+        if (await port.count(layer.id, where, spatial?.condition) > rows.length) cut = "query";
         shape = `The top ${top.count} by ${quoteList(orderBy!)} in each of ${groups.length} group(s) of ${quoteList(top.groupBy)}.`;
       } else {
         const portQuery: PortQuery = features
@@ -247,9 +255,13 @@ export function createQuery(
         if (arcadeOrder && found.length > MAX_RESULT_ROWS) {
           throw new Refusal(`an order by an Arcade column needs every group, and there are more than ${MAX_RESULT_ROWS}; narrow the where clause, or order by a statistic`);
         }
-        const all = features ? found : worked(found);
+        const all = features ? found : worked(arcadeOrder ? found : found.slice(0, limit));
         rows = arcadeOrder ? sortRows(all, orderBy).slice(0, limit) : all;
         total = features ? await port.count(layer.id, where, spatial?.condition) : all.length;
+        // Cut by its own count, or only to what a result keeps: copying its definition asks the rows it kept, or every one.
+        const over = features ? total > rows.length : (arcadeOrder ? all.length : found.length) > rows.length;
+        const ownCount = typeof limitValue === "number" && (features ? total > limitValue : limitValue <= MAX_RESULT_ROWS);
+        if (over) cut = ownCount ? "query" : "cap";
         if (!features) {
           rowConditions = rows.map((row) => {
             const group = groupBy && groupClause(layer, row, groupBy, calculated);
@@ -272,7 +284,7 @@ export function createQuery(
 
     // Asked by the model, or asked again as the app keeps it (`again`, `still`): only the first is a question.
     const opened = again ? again.opened : still;
-    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, own, base?.id, still ? undefined : hooks.replacing?.());
+    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, own, undefined, still ? undefined : hooks.replacing?.());
     const id = results.nextId();
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
@@ -290,16 +302,19 @@ export function createQuery(
       hooks.onQuestion?.(readings.ask);
       return { text: questionText(readings.ask, "query") };
     }
-    const filterSaid = filtered && !base && filter ? [whereWords(filter.where, layer), filter.spatial ? filters.placeWordsOf(layer.id) : undefined].filter(Boolean).join(", ") : "";
+    const filterSaid = filtered && filter ? [whereWords(filter.where, layer), filter.spatial ? filters.placeWordsOf(layer.id) : undefined].filter(Boolean).join(", ") : "";
     const placeSaid = onSelection ? `on the ${ranOn!.objectIds.length} selected feature${ranOn!.objectIds.length === 1 ? "" : "s"}`
-      : askedPlace?.words ?? base?.placeWords;
-    // Within a base, what it counted is the base's condition too, which its kept line says whose it is.
-    const ownWords = whereWords(base ? and(base.condition.where, asked?.trim() || "1=1") : asked, layer);
+      : askedPlace?.words;
+    const ownWords = whereWords(asked, layer);
+    const cutSaid = cut !== "query" ? undefined
+      : top ? cutWords(layer, top.count, orderBy, top.groupBy)
+      : cutWords(layer, limitValue as number, orderBy, undefined, features ? "" : "groups");
     const counted = {
       ...(ownWords ? { where: ownWords } : {}),
       ...(groups ? { by: groups.words.join(", ") } : {}),
       ...(filterSaid ? { filter: filterSaid } : {}),
       ...(placeSaid ? { place: placeSaid } : {}),
+      ...(cutSaid ? { cut: cutSaid } : {}),
     };
     const formats = columnFormats(layer, { outFields, ...(groupBy ? { groupBy } : {}), ...(statistics ? { statistics } : {}), calculated });
     const result = results.add({
@@ -312,13 +327,14 @@ export function createQuery(
       counted,
       ...(opened ? { opened: true as const } : {}),
       ...(rowConditions ? { rowConditions } : {}),
-      ...(base || ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
-      ...(!base && !ignoreFilter && filter && filters.wordsOf(layer.id) !== undefined ? { layerFilterWords: filters.wordsOf(layer.id)! } : {}),
+      ...(ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
+      ...(!ignoreFilter && filter && filters.wordsOf(layer.id) !== undefined ? { layerFilterWords: filters.wordsOf(layer.id)! } : {}),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
       ...(none ? { waitingOn: port.layers.find((each) => each.id === ranOn!.layerId)?.title ?? ranOn!.layerId } : {}),
       ...(inputs.inputs.length > 0 ? { inputs: inputs.inputs } : {}),
       total,
+      ...(cut ? { cut } : {}),
       ...(unheld.length > 0 ? { unheld } : {}),
       ...(readings.answered.length > 0 ? { answered: readings.answered } : again?.answered ? { answered: again.answered } : {}),
       ...(readings.ask.length > 0 ? { unasked: readings.ask } : {}),
@@ -329,6 +345,7 @@ export function createQuery(
     });
     // As it was called: an input by its name, never by what was set for it.
     askedWith.set(result.id, called);
+    definitions.set(result.id, definitionOf(args, layer.id, asked, onSelection, inputs));
     hooks.onResult?.(result);
 
     let mapNote = "";
@@ -347,10 +364,10 @@ export function createQuery(
       `Result ${result.id} — ${description}: ${total} ${features ? "feature" : "group"}${total === 1 ? "" : "s"}`
       + (rows.length < total ? `, of which the first ${rows.length} are kept.` : "."),
       ...(shape ? [shape] : []),
+      ...(cut ? [cutNote(result)] : []),
       ...(spatial ? [`Only features ${spatial.text}.`] : []),
       ...(ranOn ? [selectionNote(layer, ranOn, onSelection)] : []),
       ...inputsReply(inputs.inputs),
-      ...(base ? [`It ran within ${base.from} rather than the layer's filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...(filtered ? [`It ran inside the layer's active filter, so the condition was: ${conditionText(result.condition, spatial?.text)}`] : []),
       ...keptText(kept, "query"),
       ...(ignoreFilter && filter ? [`It ignored the layer's active filter (${filterText(layer.id, filter)}), which still decides what the map draws.`] : []),
@@ -368,6 +385,42 @@ export function createQuery(
     return { text, referent: { id: result.id, text: description, layerId: layer.id } };
   }
 
+  /**
+   * How a result was asked, as queryFeatures arguments a model may copy: its where with what its inputs were set to, and its
+   * place, a value picked of another layer's as that layer's where; a shape drawn stays the input it is. Never what only
+   * the result says or does (description, columns, select, zoom).
+   */
+  function definitionOf(args: Record<string, unknown>, layerId: string, asked: string | undefined, onSelection: boolean, inputs: Awaited<ReturnType<Inputs["inputsOf"]>>): Record<string, unknown> {
+    const where = asked?.trim();
+    const drawn = inputs.placing && !inputs.placeArgs ? { inputs: { [inputs.placing]: record(args["inputs"])[inputs.placing] } } : {};
+    const place = inputs.placing ? inputs.placeArgs : args["spatial"];
+    return {
+      layer: layerId,
+      ...(where && where !== "1=1" ? { where } : {}),
+      ...(onSelection ? { selection: true } : {}),
+      ...(place !== undefined && place !== null ? { spatial: place } : {}),
+      ...drawn,
+      ...Object.fromEntries(DEFINED.filter((key) => args[key] !== undefined && args[key] !== null).map((key) => [key, args[key]])),
+    };
+  }
+
+  /** What a model is told of a result cut (`MapResult.cut`): what copying its definition asks, and how to ask the rows it kept. */
+  function cutNote(result: MapResult): string {
+    const n = result.rows.length;
+    if (result.kind === "statistics") {
+      return result.cut === "query"
+        ? `Its own count kept only its first ${n} groups: copying its definition asks its condition, not these groups; for these, compare their values in where.`
+        : `Its definition matches more groups than the ${n} it kept: copying it asks every one.`;
+    }
+    const ids = result.rows.map((row) => row["objectId"]).filter((id): id is number => typeof id === "number");
+    const held = new Set(selectedOf(result.layerId));
+    const selected = ids.length > 0 && ids.length === held.size && ids.every((id) => held.has(id));
+    return result.cut === "query"
+      ? `Its own count kept only these ${n} features: copying its definition asks its condition, not these ${n}. For these, ask on the selection`
+        + ` (selection: true, or spatial { selection }), which ${selected ? "holds them now" : "does not hold them now"}.`
+      : `Its definition matches all ${result.total}; only the first ${n} were kept, so copying it asks every one${selected ? ", while the selection holds only the kept ones" : ""}.`;
+  }
+
   /** What a reply says of a query on the selection: what it held, and that the query follows it and never changes it. */
   function selectionNote(layer: LayerInfo, ranOn: NonNullable<MapResult["selection"]>, own: boolean): string {
     const title = port.layers.find((each) => each.id === ranOn.layerId)?.title ?? ranOn.layerId;
@@ -381,5 +434,8 @@ export function createQuery(
     query,
     /** What a result was asked with, as the model called it. */
     askedOf: (id: string): Readonly<Record<string, unknown>> | undefined => askedWith.get(id),
+    /** How a result was asked, for a model to copy (`definitionOf`). */
+    definitionOf: (id: string): Readonly<Record<string, unknown>> | undefined => definitions.get(id),
+    cutNote,
   };
 }

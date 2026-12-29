@@ -39,7 +39,7 @@ import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
 import { readingCard } from "./ui/reading-card.js";
-import { conditionsSurface, conditionsUpdate, type ConditionsBlock } from "./ui/conditions.js";
+import { conditionsSurface, type ConditionsBlock } from "./ui/conditions.js";
 import type { Workspace } from "./ui/workspace.js";
 import { reportStage } from "./stage-watch.js";
 import { WorkspaceView } from "./Workspace.js";
@@ -260,8 +260,8 @@ const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action)
 let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
 
 /**
- * What an answer's queries counted, or what a panel's keep by handle (`conditions.ts`): fixed Express, drawn on its own
- * surface, the lines put in as its data, and put in again when they change, as when a panel is asked again.
+ * What an answer's queries counted (`conditions.ts`): fixed Express, drawn on its own surface, the lines put in as its
+ * data. An answer in the chat never changes, so neither do they.
  */
 function ConditionsView({ block, of }: { readonly block: ConditionsBlock; readonly of: string }) {
   const surfaceId = `${of}-counted`;
@@ -271,12 +271,6 @@ function ConditionsView({ block, of }: { readonly block: ConditionsBlock; readon
     surface.ingest(conditionsSurface(createSendUi(hostCatalog.catalog.catalog), surfaceId, block));
     return surface;
   }, [surfaceId]);
-  const lines = block.lines.join("\n");
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    view.ingest(conditionsUpdate(surfaceId, block));
-  }, [view, block.heading, lines]);
   useEffect(() => () => view.dispose(), [view]);
   return <div className="answer-conditions" data-conditions={block.heading}>{renderSurface(view, (body) => body)}</div>;
 }
@@ -379,7 +373,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
-      <WorkspaceView workspace={workspace} renderPanel={renderPanel} renderKept={renderConditions} arranged={definition && design && view ? {
+      <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
         layout: definition.layout,
         isSurface: (key) => definition.surfaces?.some((surface) => surface.key === key) ?? false,
         onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },

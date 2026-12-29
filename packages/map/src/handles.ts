@@ -1,6 +1,6 @@
 /**
  * Handles: a result's id (`r1`), a statistics row's ref (`r1/3`), a surface's own data (`d1`); read back, named by a
- * query's arguments and a surface's source, and renamed.
+ * surface's source, and renamed. A query names none: it is asked by its own conditions.
  */
 
 /** The id of the `n`th result, from 1, as a store keeps them. */
@@ -32,26 +32,6 @@ export function parseHandle(handle: string): { readonly id: string; readonly n: 
 /** The result a handle names: itself, or the result a row's ref is of. */
 export function resultOf(handle: string): string {
   return handle.trim().split("/")[0]!;
-}
-
-/** The handles a query's arguments name: its base, and the result or row its spatial source is. */
-export function handlesOf(args: Readonly<Record<string, unknown>>): string[] {
-  const spatial = args["spatial"] as { result?: unknown; ref?: unknown } | undefined;
-  return [args["base"], spatial?.result, spatial?.ref].flatMap((handle) => typeof handle === "string" ? [handle.trim()] : []);
-}
-
-/** A query with the results its handles name called by the ids `to` gives them; a row keeps its number. */
-export function renamedHandles(args: Readonly<Record<string, unknown>>, to: ReadonlyMap<string, string>): Record<string, unknown> {
-  const rename = (handle: string) => {
-    const [id, row] = handle.trim().split("/");
-    return [to.get(id!) ?? id, ...(row ? [row] : [])].join("/");
-  };
-  const copy = structuredClone(args) as Record<string, unknown>;
-  if (typeof copy["base"] === "string") copy["base"] = rename(copy["base"]);
-  const spatial = copy["spatial"] as Record<string, unknown> | undefined;
-  if (typeof spatial?.["result"] === "string") spatial["result"] = rename(spatial["result"]);
-  if (typeof spatial?.["ref"] === "string") spatial["ref"] = rename(spatial["ref"]);
-  return copy;
 }
 
 /** A result's id or a surface's data id, at its path or quoted. */

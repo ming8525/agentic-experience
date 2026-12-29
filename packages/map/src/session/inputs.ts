@@ -165,9 +165,11 @@ export function createInputs(s: SessionContext, named: Named) {
     const where: string[] = [];
     let place: Place | undefined;
     let placing: string | undefined;
+    /** A value picked of another layer's field as the place, as a query's spatial would name it: what a copy of the query asks. */
+    let placeArgs: Record<string, unknown> | undefined;
     /** The values picked it starts at, to be held where it is asked: of the query's own layer (`own`), or another's as a place. */
     const starts: { readonly name: string; readonly layer: LayerInfo; readonly field: FieldInfo; readonly values: readonly InputValue[]; readonly own: boolean }[] = [];
-    if (value === undefined || value === null) return { inputs, where, place, placing, starts };
+    if (value === undefined || value === null) return { inputs, where, place, placing, placeArgs, starts };
     if (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length === 0) {
       throw new Refusal(`inputs is { <name>: <how it narrows the query> }, each one of ${INPUT_FORMS}`);
     }
@@ -240,10 +242,11 @@ export function createInputs(s: SessionContext, named: Named) {
       });
       if (start && !given.has(name)) starts.push({ name, layer: sourceLayer, field, values: start, own: false });
       if (values) {
-        place = await spatialOf({ layer: sourceLayer.id, where: inputCondition(field, "is", values), relation, ...(own ? { distance: own.value, units: own.units } : {}) });
+        placeArgs = { layer: sourceLayer.id, where: inputCondition(field, "is", values), relation, ...(own ? { distance: own.value, units: own.units } : {}) };
+        place = await spatialOf(placeArgs);
       }
     }
-    return { inputs, where, place, placing, starts };
+    return { inputs, where, place, placing, placeArgs, starts };
   }
 
   /**

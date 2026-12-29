@@ -406,7 +406,7 @@ test("a definition expression the web map gives a layer is the layer: every quer
   expect(cleared).not.toContain("Year = 2015");
 });
 
-test("a statistics row's button zooms to the features it counted, by ref; \"of these\" queries within it; a filter may keep a place", async ({ page }) => {
+test("a statistics row's button zooms to the features it counted, by ref; \"of these\" copies its result's definition with its values; a filter may keep a place", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", statistics: [{ type: "count", as: "count" }], groupBy: ["Primary_Ty"] } },
@@ -420,7 +420,7 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
           say: "Cases per type.",
         },
       },
-      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", base: "r1/2", where: "Year = 2015", select: "none", zoom: false } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Of these, 2015", where: "Primary_Ty = 'BATTERY' AND Year = 2015", select: "none", zoom: false } },
       { say: "Found them." },
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { layer: LAYER_ID, where: "FID = 2", distance: 5, units: "kilometers" } } },
       { say: "Filtered." },
@@ -442,17 +442,17 @@ test("a statistics row's button zooms to the features it counted, by ref; \"of t
   await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
   expect(stubs.modelRequests).toHaveLength(2);
 
-  // The click left the row as what "these" refers to; the next turn is told so, and a query
-  // with base sends the row's condition and the new one, not a retyped where.
+  // The click left the row as what "these" refers to; the next turn is told so, with its result's definition to copy,
+  // and the query asks the row's values and the new condition, naming no result.
   // The user picks another model beside the composer: it answers from the next message on.
   expect(stubs.modelRequests.every((request) => request.url === MODEL_URL)).toBe(true);
   await page.getByRole("combobox", { name: "Model" }).selectOption({ label: "Advanced" });
   await ask(page, "Of these, which are from 2015?");
   await expect(page.getByText("Found them.")).toBeVisible();
-  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("a query's base): r1/2 — row 2 of result r1 (Cases per type).");
+  expect(JSON.stringify(stubs.modelRequests[2]!.body.input)).toContain("refer to: r1/2 — row 2 of result r1 (Cases per type). A query about them copies r1's definition below, with the row's group values in its where clause.");
   expect(stubs.modelRequests[2]!.url).toBe("https://aimodelsdev.arcgis.com/gpt-6-astra/openai/v1/responses");
   expect(stubs.modelRequests[2]!.body["model"]).toBe("gpt-6-astra");
-  expect(stubs.queries.some((params) => params.get("where") === "(Primary_Ty = 'BATTERY') AND (Year = 2015)")).toBe(true);
+  expect(stubs.queries.some((params) => params.get("where") === "Primary_Ty = 'BATTERY' AND Year = 2015")).toBe(true);
 
   await ask(page, "Only 2015, near case 2.");
   await expect(page.getByText("Filtered.")).toBeVisible();

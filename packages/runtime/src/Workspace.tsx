@@ -51,8 +51,6 @@ interface Slots {
   readonly map: ReactNode;
   readonly workspace: Workspace<unknown>;
   readonly renderPanel: (view: unknown) => ReactNode;
-  /** Draws what a panel's queries keep by handle, under its surface (`Panel.kept`). */
-  readonly renderKept?: (block: NonNullable<Panel<unknown>["kept"]>, key: string) => ReactNode;
   readonly folds: Folds;
   /** The user's hand closes an open panel, wherever it sits. */
   readonly close: (key: string) => void;
@@ -168,11 +166,10 @@ function IconButton({ label, children, ...rest }: { readonly label: string; read
  * fill it; one over the map (`fill` false) is as tall as what it holds.
  */
 function PanelBody({ panel, fill = true }: { readonly panel: Panel<unknown>; readonly fill?: boolean }) {
-  const { renderPanel, renderKept } = useContext(SlotsContext)!;
+  const { renderPanel } = useContext(SlotsContext)!;
   return <div className="workspace-panel" data-panel={panel.key} {...(fill ? { "data-fill-height": "" } : {})}>
     {panel.note ? <p className="workspace-note">{panel.note}</p> : null}
     {renderPanel(panel.view)}
-    {panel.kept && renderKept?.(panel.kept, panel.surfaceId)}
   </div>;
 }
 
@@ -453,12 +450,11 @@ export interface Arranged {
   readonly onChange: (layout: LayoutNode | undefined) => void;
 }
 
-export function WorkspaceView<S>({ workspace, map, renderPanel, renderKept, arranged }: {
+export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
   readonly workspace: Workspace<S>;
   /** The map's own element, drawn in the map's place. */
   readonly map: ReactNode;
   readonly renderPanel: (view: S) => ReactNode;
-  readonly renderKept?: Slots["renderKept"];
   readonly arranged?: Arranged;
 }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
@@ -552,7 +548,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, renderKept, arra
   };
 
   return (
-    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, ...(renderKept ? { renderKept } : {}), folds, close }}>
+    <SlotsContext.Provider value={{ map, workspace: workspace as Workspace<unknown>, renderPanel: renderPanel as (view: unknown) => ReactNode, folds, close }}>
       <div className="workspace-frame"><div ref={element} style={{ display: "contents" }}><DockviewReact
         className="workspace"
         theme={themeLight}

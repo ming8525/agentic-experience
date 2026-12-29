@@ -42,7 +42,7 @@ const NAMED_PARAMETERS = {
     type: "array",
     items: { type: "string", enum: [...WATCH] },
     description: "layerFilter: it is asked again whenever its layer's filter changes — only for results queried inside the layer's filter"
-      + " (no base, no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
+      + " (no ignoreFilter). view: again whenever the view comes to rest somewhere new — only for results queried with spatial view."
       + " selection: again whenever the map's selection changes — only for results queried with selection or spatial selection.",
   },
   icon: { type: "string", enum: [...SURFACE_ICONS], description: "What it is drawn as where it shows as an icon, by what it shows; left out, the app picks one from what it draws." },
@@ -61,8 +61,8 @@ const DATA_PARAMETER = {
     required: ["query"],
     additionalProperties: false,
   },
-  description: "The surface's data, in order: their results are d1, d2… in the ui, and a later query may name an earlier one"
-    + " (base). Each query is asked as a queryFeatures call would be, before the surface is checked. Empty only for a surface"
+  description: "The surface's data, in order: their results are d1, d2… in the ui. Each query stands alone, naming no other:"
+    + " one about another's features copies its conditions. Each is asked as a queryFeatures call would be, before the surface is checked. Empty only for a surface"
     + " that binds nothing but the map's layers.",
 };
 

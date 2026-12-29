@@ -31,7 +31,7 @@ import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-
 import { whereWords } from "./conditions.js";
 import type { DrawnShape, MapPort } from "./port.js";
 import { layersDataModel, resultPath } from "./data-model.js";
-import { resultOf } from "./handles.js";
+import { parseHandle, resultOf } from "./handles.js";
 import { picksValues, type InputValue } from "./result-inputs.js";
 import {
   createResultStore, NO_FILTER, type KeptCondition, type MapResult, type ReadingQuestion, type Replacing,
@@ -126,6 +126,11 @@ export interface MapSession {
    * turn is told elsewhere, each with its columns.
    */
   describeState(selected?: readonly string[], named?: readonly string[]): Promise<string>;
+  /**
+   * What an answer drew, the results its surface binds: what "these" refers to next, rather than a query it asked on the
+   * way, until a later query or action names another.
+   */
+  drew(ids: readonly string[]): void;
   /**
    * Asks a result's query again, inside its layer's filter and the view as they
    * are now, as a new result; nothing on the map moves. Only for a result that
@@ -247,6 +252,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   if (options.selected && !options.still) throw new Error("Only a still session starts with a selection of its own: another's is the map's.");
   const s: SessionContext = { port, results, options };
   let referent: Referent | null = null;
+  /** The results the latest answer drew, when it drew more than one: "these" is them, until a later query or action names another. */
+  let drawn: readonly Referent[] = [];
 
   // Each piece of the session's state is one module's, which alone changes it.
   const selection = createSelection(s);
@@ -255,7 +262,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const values = createValues(s, given, names);
   const neighbours = createNeighbours(s, values);
   const inputs = createInputs(s, names);
-  const { query, askedOf } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
+  const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
   const { setFilter, clearFilter, setVisibility, zoomTo, selectFeatures } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;
@@ -273,7 +280,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   async function guarded(name: string, run: () => Promise<Outcome>, onTarget?: (handle: string) => void): Promise<{ ok: boolean; text: string }> {
     try {
       const outcome = await run();
-      if (outcome.referent !== undefined) referent = outcome.referent;
+      if (outcome.referent !== undefined) {
+        referent = outcome.referent;
+        drawn = [];
+      }
       if (outcome.referent) onTarget?.(outcome.referent.id);
       return { ok: true, text: outcome.text };
     } catch (error) {
@@ -317,7 +327,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
                 + ` gives only field names, and a where clause, statistic or column needs their types and values. Then call ${name} again.`);
             }
             if (scope) {
-              for (const handle of [input.base, input.result, input.ref, record(input.spatial).result, record(input.spatial).ref]) {
+              for (const handle of [input.result, input.ref]) {
                 if (typeof handle === "string" && !scope.allows(handle.trim())) throw new Refusal(scope.refusal(handle));
               }
             }
@@ -451,6 +461,15 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     async idle() {
       while (moving.size > 0) await Promise.allSettled([...moving]);
     },
+    drew(ids) {
+      const held = ids.flatMap((id) => {
+        const result = results.get(id);
+        return result ? [{ id: result.id, text: result.description, layerId: result.layerId }] : [];
+      });
+      if (held.length === 0) return;
+      referent = held.length === 1 ? held[0]! : null;
+      drawn = held.length === 1 ? [] : held;
+    },
     async describeState(selected, named = []) {
       const view = port.viewState();
       const lines = [
@@ -478,15 +497,28 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
-      if (!selected && referent) lines.push(`What "these" and "of them" refer to (a query's base): ${referent.id} — ${referent.text}.`);
+      const these = selected ? [] : referent ? [referent] : drawn;
+      if (these.length === 1) {
+        const [only] = these as [Referent];
+        const row = parseHandle(only.id)?.row !== undefined;
+        lines.push(`What "these" and "of them" refer to: ${only.id} — ${only.text}. A query about them copies`
+          + ` ${row ? `${resultOf(only.id)}'s definition below, with the row's group values in its where clause` : "its definition below"}.`);
+      } else if (these.length > 1) {
+        lines.push(`What "these" and "of them" refer to: one of what the last answer drew, ${these.map((each) => `${each.id} — ${each.text}`).join("; ")}.`
+          + " A query about them copies its definition below.");
+      }
       const latest = new Set(results.list().slice(-8).map((result) => result.id));
       const earlier = selected
         ? results.list().filter(result => selected.some(handle => resultOf(handle) === result.id))
-        : results.list().filter((result) => latest.has(result.id) || named.some((handle) => resultOf(handle) === result.id));
+        : results.list().filter((result) => latest.has(result.id) || [...named, ...these.map((each) => each.id)].some((handle) => resultOf(handle) === result.id));
       if (earlier.length > 0) {
-        lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran):`);
+        lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran;`
+          + " a query about one copies its definition, asked as, and adds its own condition, never naming the result):");
         for (const result of earlier) {
-          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}, where ${result.condition.where}${result.spatial ? `, ${result.spatial}` : ""}${selected ? `; layer "${result.layerId}", kept ${result.rows.length} rows` : ""}; columns: ${result.columns.join(", ")}`);
+          const definition = definitionOf(result.id);
+          lines.push(`  ${result.id} — ${result.description}: ${result.total} ${result.kind === "features" ? "features" : "groups"}`
+            + `${selected ? `; kept ${result.rows.length} rows` : ""}; columns: ${result.columns.join(", ")}`
+            + `${definition ? `; asked as ${JSON.stringify(definition)}` : `; layer "${result.layerId}", where ${result.condition.where}`}${result.cut ? `. ${cutNote(result)}` : ""}`);
         }
       }
       return lines.join("\n");

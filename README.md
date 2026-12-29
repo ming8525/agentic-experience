@@ -43,8 +43,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
   (`top`), look past a filter
-  (`ignoreFilter`), or run within an earlier result (`base`) or the features a statistics row counted
-  (`spatial.ref`). A map whose schema is too large for a
+  (`ignoreFilter`), or run on the selection. A query names no earlier result: a follow-up copies its definition, which
+  the turn is given, or asks on the selection. A map whose schema is too large for a
   turn gives its largest layers by field names and meanings, or outlined for a search of what the
   fields mean; such a layer is described (`describeLayer`) before a query or filter uses it, the
   builder sees the map the same way, and tells its author which layers and how to help. Answers are A2UI with layout and
@@ -108,7 +108,7 @@ Nothing leaves the machine and no credential is needed:
 
 Covered, one journey per rule: sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
-`base` and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
+a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
 opened with the saved app before any model call; a surface dragged below the map in Design
 opening there, one closed there on demand, shown to still open and put back by hand, with no model call,
@@ -554,6 +554,18 @@ characters and its intent 600, as live runs wrote them. No plan was refused; eac
 and 116 s. Its surface agent sent `send_ui` 4 times for four surfaces, none refused, none flagged wordy. The schools
 build took 13 requests and 101 s, against 12 and 160 s over two turns. It sent 6 times for three surfaces: two were
 refused for stating "2021–22", the school year its intent and guidance give, and one for a watch. Answers: 18 of 18 right.
+
+Queries that name no earlier result (12-29, `feat/self-contained-queries`, uncommitted on `436e6da`; the core-2 follow-ups,
+`crime-loop` and `schools-near`, both routes, two repeats, `tasks-2026-12-29T14-25-43-053Z`). A follow-up copies the
+earlier result's definition, which the map state gives, or asks on the selection. Answers: 20 of 20 right. The schools
+follow-up asked which "Level 1" was meant in all four of its turns, as before. Asked by hand on the bare map, one
+repeat each: "Which ten cities had the most people in 2007?" was counted as "the first 10 by POP2007, highest first", and
+"How many of them are in California?" asked `ST = 'CA'` on the selection: 3, right. "How many robberies were reported in
+each police district?" then "How many of those led to an arrest?" copied a condition and added `Arrest = 'TRUE'`, the
+kept lines shown under it. But "those" was taken as the turn's last query, a check of district 31 the model made on the
+way, rather than the breakdown it placed, so it answered for district 31 alone. Since what an answer drew is what "these"
+refers to (`MapSession.drew`), asked again: the breakdown's condition copied, `Arrest = 'TRUE'` added and its groups
+dropped, 98 robberies with an arrest (not checked against REST).
 
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,

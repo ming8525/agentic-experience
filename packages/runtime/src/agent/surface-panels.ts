@@ -44,7 +44,7 @@ import { picksValues, shapeWords, type ResultInput } from "@agentic-workspace/ma
 import type { InputSet, MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { keptByHandle, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import type { HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import { DRAW_TOOLS, RUN } from "@agentic-workspace/a2ui/inputs.js";
 import { asksWith, withInputs } from "@agentic-workspace/app-agent/surface-inputs.js";
 import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
@@ -137,18 +137,9 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   }
 
   /**
-   * What a panel's queries keep of an earlier result by handle, in the Host's words, as they were asked this time: whose,
-   * and what it stands for as it is now, a row by its group. Nothing else of what they counted is drawn on a panel: its
-   * title and labels say it, and the chat's answer that placed one says it as that answer counted it.
-   */
-  function keptOf(shows: readonly string[]): Pick<Panel<S>, "kept"> {
-    const kept = keptByHandle(shows, session);
-    return kept ? { kept } : {};
-  }
-
-  /**
    * What the Host says on a panel showing `shows`: what was set and drawn, and, when it has Run, what has changed since
-   * that it would take. What they keep by handle is said apart (`keptOf`).
+   * that it would take. Nothing of what its queries counted is drawn on a panel: its title and labels say it, and the
+   * chat's answer that placed one says it as that answer counted it.
    */
   function noteOf(watching: boolean, runs: boolean, shows: readonly string[], more: readonly string[] = []): string {
     return [inputsNote(shows), runs && pressable && !watching ? sinceNote(shows) : "", ...more].filter(Boolean).join(" · ");
@@ -246,7 +237,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const after = workspace.getState().panels.find((each) => each.key === key);
     if (after?.view !== panel.view || after.from !== panel.from) return;
     putResults(panel, stale.filter((index) => shows[index] !== panel.shows[index]).map((index) => [index, shows[index]!]));
-    workspace.refreshed(key, { shows, note: noteOf(watching, runsIn(panel.from), shows, failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : []), ...keptOf(shows) });
+    workspace.refreshed(key, { shows, note: noteOf(watching, runsIn(panel.from), shows, failed.length > 0 ? [`Not updated: ${failed.join("; ")}`] : []) });
     markSelection(key);
     void putOptions(key);
   }
@@ -340,10 +331,10 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     refresh(key);
   }
 
-  /** What the Host says on a panel showing `shows` of `surface`: what was chosen, drawn or typed, and what they keep by handle. */
-  function noted(surface: Surface, runs: boolean, shows: readonly string[]): Pick<Panel<S>, "note" | "kept"> {
+  /** What the Host says on a panel showing `shows` of `surface`: what was chosen, drawn or typed. */
+  function noted(surface: Surface, runs: boolean, shows: readonly string[]): Pick<Panel<S>, "note"> {
     const note = noteOf(watchingOf({ surface, shows }, layerOf) !== undefined, runs, shows);
-    return { ...note ? { note } : {}, ...keptOf(shows) };
+    return note ? { note } : {};
   }
 
   /** Whether the answer `from` has a Run, which asks again what took the view or the selection as they are at the press. */
@@ -373,7 +364,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const panel = workspace?.getState().panels.find((each) => each.key === key);
     if (!pressable || !panel?.surface || !runsIn(panel.from)) return;
     const { note } = noted(panel.surface, true, panel.shows);
-    if ((note ?? "") !== (panel.note ?? "")) workspace!.refreshed(key, { shows: panel.shows, note, ...keptOf(panel.shows) });
+    if ((note ?? "") !== (panel.note ?? "")) workspace!.refreshed(key, { shows: panel.shows, note });
   }
 
   let drawnCount = 0;
@@ -411,7 +402,7 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
     const panel = answer && workspace?.getState().panels.find((each) => each.key === answer.key);
     const shows = answer && showsOf(answer);
     if (!answer || !shows || !panel || panel.from !== dataOf || panel.boundAt.length !== shows.length) return undefined;
-    const { note: _note, kept: _kept, saved: _saved, ...rest } = panel;
+    const { note: _note, saved: _saved, ...rest } = panel;
     const next: Panel<S> = {
       ...rest, from: surfaceId, title: answer.title, surface: answer.surface, shows, ...(answer.saved ? { saved: answer.saved } : {}),
       ...noted(answer.surface, runsIn(surfaceId), shows),

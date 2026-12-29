@@ -168,10 +168,9 @@ Checked by `tests/map-turns.test.ts` unless named.
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
-  a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a row or features result named by handle or id, which keeps the filter and place it
-  was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
-  the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`). A panel whose queries keep a condition
-  by handle says so under it, under a heading saying whose, and what a row stands for as it is now (`keptByHandle`; `tests/map-turns.test.ts`).
+  a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a button naming a row or features by handle or id, which keeps the filter and place
+  its result was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
+  the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
 - Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
   inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
@@ -334,8 +333,15 @@ A reply must let the model repair a mistake and never let it believe something f
   (`MapResult.answered`). Asked again with no model (a refresh, Run, a choice, a saved surface opened), none is; a still
   session asks no one and records it (`unasked`). A field search (`describeLayer`) finding several fields tied says so,
   naming each (`neighboursOf`, `bestFields`; `tests/map-session.test.ts`).
-- Results are handles (`r1`, row `r1/3`); clicks, `base` and filters use handles, never retyped
-  values or where clauses.
+- Results are handles (`r1`, row `r1/3`); bindings, clicks and the actions use handles, never retyped values or where
+  clauses. A query names none: it is its layer and its own conditions, so it holds wherever it is asked again. "These"
+  refers to what the last answer drew, else to the last query's result or action's target (`MapSession.drew`), and is
+  asked by a value the model writes in its where, by the selection, for features a count kept or the user picked, or by
+  an earlier result's definition, copied with a condition added: each listed result is told as copyable
+  `queryFeatures` arguments, its inputs as they were set. A result its own count or top per group cut (`MapResult.cut: "query"`) says so, and that
+  its definition is not its rows, to the model and under the answer (`counted.cut`, the kept line's "not its 10
+  features"); one cut only to the rows a result keeps (`"cap"`) is everything it matched, and an action on it too. So no
+  saved surface asks "X among the top 10": it asks on the user's selection, watching it (`tests/map-session.test.ts`).
 - What a model would do by hand, the session does (`top`): no paging. `top` is the service's one query where it
   answers it (`LayerInfo.topFeatures`).
 - A value between a statistics row's statistics, which no statistic is (one sum's share of another), is an Arcade column
@@ -368,8 +374,8 @@ A reply must let the model repair a mistake and never let it believe something f
 - Only a tool's reply is evidence that the map changed.
 - Visibility is said, never assumed: showing a layer in a hidden group names the others it shows; a
   reply on a hidden layer says it is not drawn; no tool shows a layer it was not asked to.
-- No answer silently keeps an earlier question's condition: what a query or filter keeps by handle,
-  place or retyped where clause is told to the model and drawn under the answer (`MapResult.kept`;
+- No answer silently keeps an earlier question's condition: what a query or filter keeps by an action's handle,
+  a place or a copied where clause is told to the model and drawn under the answer (`MapResult.kept`;
   `tests/map-turns.test.ts`). A saved surface's opening query is no one's question and its own condition is
   kept from nothing; what the app showed, named by handle, is said as the app's.
 
