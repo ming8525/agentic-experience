@@ -567,6 +567,18 @@ way, rather than the breakdown it placed, so it answered for district 31 alone. 
 refers to (`MapSession.drew`), asked again: the breakdown's condition copied, `Arrest = 'TRUE'` added and its groups
 dropped, 98 robberies with an arrest (not checked against REST).
 
+Query arguments named as the SDK's `Query` (12-29, `feat/sdk-query-names`, uncommitted on `261f440`; Chicago Crime alone, both
+routes, two repeats, `tasks-2026-12-29T15-35-01-560Z-261f440`, stopped once the crime map was done). Answers: 35
+of 36 right, the core-2 follow-up, loop and arrest rate all right. The one wrong was the thefts trap in the app, once: the
+model read the type's count from `getFieldValues` and answered 8,608 with no query, so no comparison was made for the
+Host to ask about; the other three asked. No query was refused for its arguments: every one used the new names. Tokens
+per turn against Task 1's record on the same follow-ups: 1% more on the bare map, 5% more in the app (inferred: the
+longer names and the schema's reasons). Medians a turn against 12-21's crime runs (`386ebfb`, the same tasks): on the
+bare map 51,155 tokens in and 385 out, 9.5 s outside the model (43,069, 303, 3.4 s); in the app 60,247, 310 and 3.9 s
+(50,410, 267, 3.4 s). The prompts have grown since 12-21 (panels' state, formats, Arcade columns, display
+components). The bare map's time outside the model was uneven, 1.3–43 s, highest in each task's first repeat, while
+the app's stayed at 1.4–8.7 s; model time was about three times 12-21's (inferred: the services that day).
+
 First run (12-14, gpt-6-sol, `feat/task-eval` on `develop` at `e047500`, US Major Cities only, one repeat, not a
 baseline): on the bare map all five answers were right (9 cities over a million in 2007; California, with 446; New York,
 which gained 315,454; Ohio's 177, by the layer's filter; Boise City's 203,529, 32.8 and 2.44). In the app built for

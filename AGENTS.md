@@ -168,7 +168,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
 - A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
-  a number its queries do not ask, or a query's `limit` as if it were how many it shows (bind `shown` or `total`), and a button naming a row or features by handle or id, which keeps the filter and place
+  a number its queries do not ask, or a query's `num` as if it were how many it shows (bind `shown` or `total`), and a button naming a row or features by handle or id, which keeps the filter and place
   its result was asked under; a change keeping its words for other results refuses the numbers. A fixed date and a found place hold for
   the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
 - Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
@@ -252,7 +252,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A saved surface opens with no model, through the session's and `send_ui`'s checks; one that fails is left
   out and the user and next turn are told (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `limit` stated as
+- A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date, features or rows by id, a
   found place (`tests/map-turns.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
@@ -342,7 +342,7 @@ A reply must let the model repair a mistake and never let it believe something f
   its definition is not its rows, to the model and under the answer (`counted.cut`, the kept line's "not its 10
   features"); one cut only to the rows a result keeps (`"cap"`) is everything it matched, and an action on it too. So no
   saved surface asks "X among the top 10": it asks on the user's selection, watching it (`tests/map-session.test.ts`).
-- What a model would do by hand, the session does (`top`): no paging. `top` is the service's one query where it
+- What a model would do by hand, the session does (`topFilter`): no paging. `topFilter` is the service's one query where it
   answers it (`LayerInfo.topFeatures`).
 - A value between a statistics row's statistics, which no statistic is (one sum's share of another), is an Arcade column
   (`arcade`), worked out by the session on the rows the service answered and kept with the query, so asked again it is

@@ -87,7 +87,7 @@ export const surfaceRules = (id: (n: number) => string) => ({
 export const SURFACE_RULES = surfaceRules(resultId);
 
 const SHAPE_NOTES: readonly string[] = [
-  "A list the user did not ask to see whole reads best at about ten rows (a query's limit or top), in a Section, which"
+  "A list the user did not ask to see whole reads best at about ten rows (a query's num or topFilter), in a Section, which"
   + " says how many of how many where it shows fewer; offer a button that filters the map to all of them.",
   "What a list, table or chart shows while it has no rows, nothing selected yet or nothing matched, the app says where"
   + " its rows would be: no words say it.",

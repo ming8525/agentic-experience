@@ -96,7 +96,7 @@ const STARTERS = ["最近有哪些抢劫案？", "哪种案件最多？"];
 
 /** The surface agent, sending a saved surface whole: a breakdown of `layer` by `field`, a ui binding it, and its names. */
 const surfaceMade = (layer: string, field: string, key: string, say?: string): ScriptStep => ({ calls: "send_ui", args: {
-  data: [{ query: { layer, description: `各${field}数`, groupBy: [field], statistics: [{ type: "count", as: "count" }] } }],
+  data: [{ query: { layer, description: `各${field}数`, groupByFieldsForStatistics: [field], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
   ui: `row = Text($${field})\nroot = List(_template($/results/d1/rows, row))`,
   key, title: `各${field}`, purpose: "哪种最多", ...(say ? { say } : {}),
 } });
@@ -106,7 +106,7 @@ const ALL_KINDS = ["find", "narrow", "inspect", "orient"] as const;
 
 /** The surface agent, sending a breakdown of crimes by type under a sentence of its own, the same each time. */
 const noted = (key: string): ScriptStep => ({ calls: "send_ui", args: {
-  data: [{ query: { layer: "crimes", description: "各Primary_Ty数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+  data: [{ query: { layer: "crimes", description: "各Primary_Ty数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
   ui: 'note = Text("数字是报告的案件，不代表当前治安", "caption")\nrow = Text($Primary_Ty)\nroot = Column([note, List(_template($/results/d1/rows, row))])',
   key, title: key, purpose: "哪种最多",
 } });
@@ -426,7 +426,7 @@ test("an app written again keeps the surfaces it names by key, where the author 
     { says: "没有消防栓的图层，其余已写好。" },
   ], { intent: INTENT, port });
   const types: SavedSurface = { key: "types", title: "各类型案件", purpose: "哪种案件最多",
-    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))" };
   const arranged: LayoutNode = { split: "column", parts: [{ map: true, share: 70 }, { tabs: ["types"], share: 30 }] };
   access.update({ surfaces: [types], layout: arranged });
@@ -487,7 +487,7 @@ test("an intent or title past the saved definition's limits, a catalog there is 
     { says: "没写成。" },
   ], { intent: INTENT });
   // Surfaces made with the app's catalogs: a chart, and a date written in a template.
-  const made = { purpose: "案件走势", mode: "live" as const, data: [{ id: "d1", query: { layer: "crimes", groupBy: ["Primary_Ty"] } }] };
+  const made = { purpose: "案件走势", mode: "live" as const, data: [{ id: "d1", query: { layer: "crimes", groupByFieldsForStatistics: ["Primary_Ty"] } }] };
   access.update({ layout: undefined, surfaces: [
     { ...made, key: "trend", title: "走势", ui: 'root = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, encoding: {x: {field: "Primary_Ty", type: "nominal"}, y: {field: "count", type: "quantitative"}}})' },
     { ...made, key: "since", title: "起始", ui: 'root = Text(formatString("Since ${formatDate(value: ${/results/d1/rows/0/day}, format: \'MMM d\')}"))' },
@@ -593,7 +593,7 @@ test("the author is told when the app's model sees the map only in part — whic
 test("a surface is made by the surface agent, from the builder's instructions, the author's words that turn and an answer they referenced, on a session that leaves the map still, and written at once with an Undo; removed likewise; and the app is kept for another map without its surfaces", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
-  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   const { runner, model, state, surfaces, texts, click, openMap } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }] } },
     // The surface agent: the surface's data with its ui and names, in one call.
@@ -747,7 +747,7 @@ test("the builder arranges the app's surfaces as the author's hand does: a new o
 test("surfaces asked for together are made side by side, each by its own run of the app's assistant and written as soon as it is made, as one change that ends the builder's turn; one that is not made leaves the turn to the builder", async () => {
   const port = createFakeMap();
   port.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 2 }, { FID: 5, Primary_Ty: "THEFT", count: 5 }]];
-  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const BY_TYPE = { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   const made = (say: string): ScriptStep => ({ calls: "send_ui", args: { data: [{ query: BY_TYPE }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))", key: "types", title: "各类型案件", purpose: "哪种案件最多", say } });
   const { runner, model, state, access, node } = builderRunning([
     { calls: "draftSurface", args: { surfaces: [{ instructions: "各类型案件数" }, { instructions: "各类型案件数，表格" }] } },
@@ -832,7 +832,7 @@ test("the build card is the Host's: a row per surface, Making… until its makin
     // A query whose compared value other values hold: on its still session, a model's question all the same.
     { calls: "draftSurface", args: { surfaces: [{ instructions: "盗窃案按逮捕" }] } },
     { calls: "send_ui", args: {
-      data: [{ query: { layer: "crimes", description: "盗窃案按逮捕", where: "Primary_Ty = 'THEFT'", groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }] } }],
+      data: [{ query: { layer: "crimes", description: "盗窃案按逮捕", where: "Primary_Ty = 'THEFT'", groupByFieldsForStatistics: ["Arrest"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
       ui: 'root = Table($/results/d1/rows, [{key: "Arrest", label: "逮捕"}], action=Event("zoomTo", {ref: $ref}))', key: "thefts", title: "盗窃", purpose: "逮捕多少",
     } },
     // Doing without what it was advised of: not what the app offers, and then with why.
@@ -1098,7 +1098,7 @@ test("a surface whose comparisons have other readings is held out of the app unt
   // Two groups, and a count for every reading, whichever query is asked first.
   port.rows = [[{ Arrest: "Y", Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }, { Arrest: "N", Primary_Ty: "DOMESTIC BATTERY", count: 4 }]];
   const byArrest = (where: string, key: string, title: string): ScriptStep => ({ calls: "send_ui", args: {
-    data: [{ query: { layer: "crimes", description: `${title}按逮捕`, where, groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }] } }],
+    data: [{ query: { layer: "crimes", description: `${title}按逮捕`, where, groupByFieldsForStatistics: ["Arrest"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
     ui: "row = Text($Arrest)\nroot = List(_template($/results/d1/rows, row))", key, title, purpose: "逮捕多少",
   } });
   const { runner, model, state, surfaces, click } = builderRunning([

@@ -191,7 +191,7 @@ test("a turn may answer in words alone, and each turn carries the schema and the
 
 test("what an answer drew is what \"these\" refers to next, not a query it asked on the way", async () => {
   const { runner, model } = setup([
-    ROBBERIES, { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件数", where: "Year = 2015", statistics: [{ type: "count", as: "count" }] } },
+    ROBBERIES, { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件数", where: "Year = 2015", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
     listSurface("r1", "zoomTo", "找到 2 起。"),
     { says: "好的。" },
   ]);
@@ -375,7 +375,7 @@ test("a macro is expanded to primitives before the checks and the renderer see i
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
   const { runner, map, model, surfaces, ingested } = setup([
     ROBBERIES,
-    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
     { calls: "send_ui", args: { ui: "item = ListItem(title=$title)\nroot = Section(\"图层\", rows=$/layers/rows, item=item)" } },
     {
       calls: "send_ui",
@@ -591,8 +591,8 @@ test("a panel placed to refresh on the filter asks its results again whenever th
     },
   });
   const { runner, map, model, surfaces, session } = setup([
-    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], limit: 10 } },
-    { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }], ignoreFilter: true } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], num: 10 } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "所有年份", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], ignoreFilter: true } },
     { calls: "send_ui", args: { ui: 'row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))', place: { key: "types", title: "各类型案件", watch: ["layerFilter"] } } },
     { calls: "send_ui", args: {
       ui: 'first = Button(Text("第一类"), action=Event("selectFeatures", {how: "replace", ref: "r1/1"}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起"), Text("前 10 类"), first, List(_template($/results/r1/rows, row))])',
@@ -609,7 +609,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
   // A result that ignored the filter cannot follow it, which is refused with what to do.
   assert.match(model.seen[3]!, /place\.watch: r2 ran ignoring the layer's filter/);
   // Asked again with no model, it would still say what it saw, and a row's condition by handle would keep r1's filter.
-  assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 10 \(in “前 10 类”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/r1\/shown for how many it shows, and \/results\/r1\/total for how many matched\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
+  assert.match(model.seen[4]!, /asked again, this panel would be wrong: a "selectFeatures" button names r1\/1, which keeps the filter and place r1 was asked under, so this panel would not follow what it is asked again on; bind it to the row \(\$ref inside the row's template\)\.; its words state 10 \(in “前 10 类”\), the most rows its query asks for \(num\), not how many it shows: bind \/results\/r1\/shown for how many it shows, and \/results\/r1\/total for how many matched\.; its words state 2 \(in “共 2 起”\), which its queries do not ask for: a number seen now/);
   const texts = (surface: HeadlessSurface) => surface.nodes().filter((node) => node["type"] === "Text").map((node) => node["text"]);
   const [chat, panel] = surfaces;
   assert.deepEqual(texts(panel!), ["案件 — Year = 2015", "哪个最多？", "ROBBERY"]);
@@ -672,7 +672,7 @@ test("a panel placed to refresh on the filter asks its results again whenever th
 
 test("a turn changes a panel in the handles it sees: refused with what to fix, then a new answer on the panel's key, in place when only the data changed and drawn again when the Express did; every earlier answer reads as it was; a panel never asked again may state what it saw, but a change keeping those words for other results may not", async () => {
   const workspace = createWorkspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>();
-  const BY_TYPE = { layer: "crimes", description: "2015 年各类型案件数", where: "Year = 2015", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const BY_TYPE = { layer: "crimes", description: "2015 年各类型案件数", where: "Year = 2015", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   const ARRESTED = { ...BY_TYPE, description: "2015 年有逮捕的各类型案件数", where: "Year = 2015 AND Arrest = 'true'" };
   const LIST = (result: string) => `row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/${result}/rows, row))`;
   const change = (args: object): ScriptStep => ({ calls: "send_ui", args: { change: { panel: "types", ...args } } });
@@ -737,10 +737,10 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
 
 test("what an answer keeps is only an earlier question's, named as that question: never a query the app ran opening a surface, nor a surface's own condition; what an earlier turn asked and a change still shows is said", async () => {
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
-  const COUNT = { type: "count", as: "count" };
-  const TYPES = { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [COUNT] };
+  const COUNT = { statisticType: "count", outStatisticFieldName: "count" };
+  const TYPES = { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [COUNT] };
   const ARRESTED = { ...TYPES, description: "有逮捕的各类型案件数", where: "Arrest = 'true'" };
-  const arrestsOf = (where: string, description: string) => ({ layer: "crimes", description, where, statistics: [COUNT] });
+  const arrestsOf = (where: string, description: string) => ({ layer: "crimes", description, where, outStatistics: [COUNT] });
   const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数", mode: "live", data: [{ id: "d1", query: TYPES }],
     ui: "root = List(_template($/results/d1/rows, Text($count)))",
@@ -1044,7 +1044,7 @@ test("a filter control chooses which group of a breakdown the map draws, by what
   });
   const { runner, map, model, surfaces } = setup([
     ROBBERIES,
-    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
     filterOf("r1"),
     filterOf("r2", ', choose=Event("ask", {text: "x"})'),
     filterOf("r2", "", ["layerFilter"]),
@@ -1389,7 +1389,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   });
   const purposed = (step: ScriptStep, purpose: string): ScriptStep => "args" in step ? { ...step, args: { ...step.args as object, purpose } } : step;
   // A number the question asked, said in its description, is not one the answer saw.
-  const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const BY_TYPE = { layer: "crimes", description: "前 10 种案件类型的案件数", where: "Year BETWEEN 2015 AND 2016", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   const map = createFakeMap();
   map.rows = [[{ FID: 4, Date: JUNE_6_2015, Primary_Ty: "ROBBERY", count: null }]];
   // A field's values are read once a session.
@@ -1399,7 +1399,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
   const model = new ScriptedModel([
     // Its purpose describes it as made, so it may state its limit, but not a number seen.
     purposed(surface("robberies", "抢劫案", 'first = Button(Text("第一起"), action=Event("zoomTo", {layer: "crimes", objectId: 4}))\nrow = Text($Primary_Ty)\nroot = Column([Text("共 2 起，最多 10 起"), first, List(_template($/results/d1/rows, row))])',
-      { ...(ROBBERIES as { readonly args: object }).args, limit: 10 }), "抢劫案，最多 10 起，共 3 起"),
+      { ...(ROBBERIES as { readonly args: object }).args, num: 10 }), "抢劫案，最多 10 起，共 3 起"),
     // A day written in any form: a date literal was caught, '6/1/2015' was not.
     surface("recent", "六月以来", LIST, { layer: "crimes", description: "六月以来", where: "Date >= '6/1/2015'" }),
     // Data numbered out of order: the ui binds by position, so an id other than its own is refused.
@@ -1409,7 +1409,7 @@ test("a surface is made by the surface agent in one call, its queries asked with
     purposed(surface("types", "前 10 种案件类型", 'pick = Button(Text("筛选"), action=Event("setLayerFilter", {ref: $ref}))\nrow = Row([Text($Primary_Ty), pick])\n'
       + 'chart = VegaChart({mark: "bar", data: {values: $/results/d1/rows}, transform: [{joinaggregate: [{op: "sum", field: "count", as: "total"}]}, {calculate: "datum.count * 100 / datum.total", as: "share"}],'
       + ' encoding: {x: {field: "Primary_Ty", type: "nominal", axis: {labelExpr: "slice(datum.label, 0, 12)"}}, y: {field: "share", type: "quantitative", axis: {format: ".2f"}}}})\n'
-      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/d1/rows, row)), chart])', { ...BY_TYPE, limit: 15 }), "案件数最多的 15 种类型"),
+      + 'root = Column([Text("2015–16 年，0 起的类型不列，每类至少 1 起"), List(_template($/results/d1/rows, row)), chart])', { ...BY_TYPE, num: 15 }), "案件数最多的 15 种类型"),
     // Advised once that it holds one group, it is kept as sent with a sentence.
     { says: "这两年只有一种类型，照原样保留。" },
     // Another run: a value guessed in a where clause.
@@ -1431,12 +1431,12 @@ test("a surface is made by the surface agent in one call, its queries asked with
   // Said with the words it is in, so the model can find it.
   assert.match(told, /its words state 3 \(in “抢劫案，最多 10 起，共 3 起”\), 2 \(in “共 2 起，最多 10 起”\), which its queries do not ask for/);
   // A limit is the most it shows, not how many: the counts to bind are named by the surface's own ids.
-  assert.match(told, /its words state 10 \(in “共 2 起，最多 10 起”\), the most rows its query asks for \(limit\), not how many it shows: bind \/results\/d1\/shown for how many it shows, and \/results\/d1\/total for how many matched\./);
+  assert.match(told, /its words state 10 \(in “共 2 起，最多 10 起”\), the most rows its query asks for \(num\), not how many it shows: bind \/results\/d1\/shown for how many it shows, and \/results\/d1\/total for how many matched\./);
   assert.match(told, /"六月以来" compares a date to a fixed day \(Date >= '6\/1\/2015'\)/);
   assert.match(told, /data\[0\]\.id must be "d1": data is numbered in order/);
   // Kept: the query as the model called it and the Express as it sent it, its data numbered from d1.
   assert.ok(outcome.saved);
-  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "d1", query: { ...BY_TYPE, limit: 15 } }]]);
+  assert.deepEqual([outcome.saved.mode, outcome.saved.data], ["live", [{ id: "d1", query: { ...BY_TYPE, num: 15 } }]]);
   assert.deepEqual([outcome.saved.key, outcome.saved.title, outcome.saved.purpose], ["types", "前 10 种案件类型", "案件数最多的 15 种类型"]);
   assert.match(outcome.saved.ui, /_template\(\$\/results\/d1\/rows, row\)/);
   // A thin surface is advice, once, never a refusal: by the surface's own id, never a value.
@@ -1491,7 +1491,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const types: SavedSurface = {
     key: "types", title: "案件类型", purpose: "各类型的案件数",
-    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型的案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    mode: "live", data: [{ id: "d1", query: { layer: "crimes", description: "各类型的案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   };
   const room = createWorkspace<Room>();
@@ -1653,7 +1653,7 @@ test("the builder's Design view sets the draft's surfaces out as the app opens t
   type Room = { ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void };
   const made = (key: string, description: string, layer = "crimes"): SavedSurface => ({
     key, title: description, purpose: description,
-    mode: "live", data: [{ id: "d1", query: { layer, description, groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] } }],
+    mode: "live", data: [{ id: "d1", query: { layer, description, groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } }],
     ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))",
   });
   const types = made("types", "各类型"), again = made("again", "再一次"), gone = made("gone", "旧组件", "deleted");
@@ -1750,7 +1750,7 @@ test("a value is drawn as the map shows its field, with no model: a code by what
   const ROW = "row = Row([Badge($Arrest), Text(formatString(\"${Arrest} · ${formatNumber(value:${Area}, decimals:0)}\")), Text($Area), Text($Year)])";
   const { runner, model, surfaces, ingested, map } = setup([
     { calls: "queryFeatures", args: { layer: "crimes", description: "2015 年的案件", where: "Year = 2015", outFields: ["Arrest", "Area", "Year"] } },
-    { calls: "queryFeatures", args: { layer: "crimes", description: "按逮捕", where: "Year = 2015", groupBy: ["Arrest"], statistics: [{ type: "count", as: "count" }, { type: "avg", field: "Area", as: "mean" }] } },
+    { calls: "queryFeatures", args: { layer: "crimes", description: "按逮捕", where: "Year = 2015", groupByFieldsForStatistics: ["Arrest"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }, { statisticType: "avg", onStatisticField: "Area", outStatisticFieldName: "mean" }] } },
     ui("root = Text(fieldText($/results/r1/rows/0/Arrest, \"fmtx\"))"),
     ui("root = Table(rows=$/results/r1/rows, columns=[{key: \"Arrest\", label: \"A\"}], formats={Arrest: \"fmtx\"})"),
     ui([
@@ -1891,7 +1891,7 @@ test("a tone is set for each row of a List or a Table by an Arcade expression, r
 });
 
 test("a question whose compared value has other readings is not answered on one: the turn ends with the Host's card alone, no count, no words and nothing else drawn, what earlier rounds moved on the map staying; a choice is the user's next message in the Host's words, marked so, a reply to what the asking turn replied to or to nothing", async () => {
-  const THEFTS: ScriptStep = { calls: "queryFeatures", args: { layer: "crimes", description: "盗窃", where: "Primary_Ty = 'THEFT'", statistics: [{ type: "count", as: "count" }] } };
+  const THEFTS: ScriptStep = { calls: "queryFeatures", args: { layer: "crimes", description: "盗窃", where: "Primary_Ty = 'THEFT'", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } };
   const { runner, map, model, surfaces } = setup([
     { calls: "setLayerFilter", args: { layer: "crimes", where: "Year = 2015", description: "2015 年" } }, THEFTS,
     // Asked again after the choice: the question was asked once, so it asks no one, whatever was chosen.

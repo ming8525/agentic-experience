@@ -53,7 +53,7 @@ const MAP_NAMES = [
   "Carolinian", "Jacksonville",
 ];
 
-test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", () => {
+test("nothing fixed that a model reads names a field, value or layer of a map it was tried on", async () => {
   const session = createMapSession(createFakeMap([]), { describeFirst: ["x"] });
   // Every catalog an app may name, so what any app's model reads is checked.
   const every = answerCatalog(APP_CATALOGS);
@@ -72,7 +72,26 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
     { key: "g", saved: surface, failed: "" },
     { key: "h", saved: surface, inChat: true },
   ];
+  // What the map state and the session's replies say in their own words around the map's names: a result cut by its own
+  // count, its definition and what "these" refer to; a refusal of a query naming an earlier result or an unknown argument.
+  const layer = { id: "x", title: "X", geometryType: "point" as const, objectIdField: "oid", fields: [{ name: "oid", type: "oid" as const }, { name: "n", type: "integer" as const }] };
+  const stated = createFakeMap([layer]);
+  stated.rows = [[{ oid: 1, n: 3 }, { oid: 2, n: 2 }]];
+  stated.counts = { "1=1": 5 };
+  const statedSession = createMapSession(stated);
+  const tools = Object.fromEntries(statedSession.tools({ onResult: () => {} }).map((tool) => [tool.name, tool]));
+  const replies = [
+    await tools["queryFeatures"]!.invoke({ layer: "x", description: "y", orderByFields: ["n DESC"], num: 2 }),
+    await tools["queryFeatures"]!.invoke({ layer: "x", description: "y", base: "r1" }),
+    await tools["queryFeatures"]!.invoke({ layer: "x", description: "y", spatial: { result: "r1" } }),
+    await tools["queryFeatures"]!.invoke({ layer: "x", description: "y", limit: 2 }),
+  ].map(String);
+  const state = await statedSession.describeState();
+  assert.match(state, /What "these" and "of them" refer to: r1[^]*asked as \{[^]*Its own count kept only these 2 features/, "the texts checked are there");
+  assert.match(replies.slice(1).join("\n"), /"base" is gone[^]*a spatial source names no earlier result[^]*queryFeatures takes no limit/);
   const read = [
+    state,
+    ...replies,
     APP_IDEAS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),

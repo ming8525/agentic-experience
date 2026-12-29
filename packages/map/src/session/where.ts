@@ -81,11 +81,11 @@ export function whereProblem(where: string): string | undefined {
   if (bare.includes(";")) return 'ends with ";": a where clause is one condition, with no statement around it';
   if (/[{}]/.test(bare)) return "holds a placeholder in braces, which nothing fills: write the condition itself";
   const word = /\b(SELECT|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT)\b/i.exec(bare)?.[1]?.toUpperCase().replace(/\s+/, " ");
-  if (word === "SELECT") return "holds a subquery, which a service refuses: a total over the layer is a query of its own (statistics with no groupBy)";
-  if (word === "GROUP BY") return "holds GROUP BY, which belongs in groupBy, with statistics";
-  if (word === "ORDER BY") return "holds ORDER BY, which belongs in orderBy";
-  if (word === "HAVING") return "holds HAVING, which a service refuses: a where clause keeps features before they are grouped; rank groups with orderBy and limit";
-  if (word === "LIMIT") return "holds LIMIT, which belongs in limit";
+  if (word === "SELECT") return "holds a subquery, which a service refuses: a total over the layer is a query of its own (outStatistics with no groupByFieldsForStatistics)";
+  if (word === "GROUP BY") return "holds GROUP BY, which belongs in groupByFieldsForStatistics, with outStatistics";
+  if (word === "ORDER BY") return "holds ORDER BY, which belongs in orderByFields";
+  if (word === "HAVING") return "holds HAVING, which a service refuses: a where clause keeps features before they are grouped; rank groups with orderByFields and num";
+  if (word === "LIMIT") return "holds LIMIT, which belongs in num";
   return undefined;
 }
 

@@ -226,7 +226,7 @@ function dateProblems(asked: ReadonlyMap<string, Readonly<Record<string, unknown
 
 /**
  * The numbers a surface's words state that its queries do not ask, each with the words it is in: numbers seen in what
- * it showed (`seen`), and a query's `limit`, the most rows it asks for, stated as if it were how many it shows
+ * it showed (`seen`), and a query's `num`, the most rows it asks for, stated as if it were how many it shows
  * (`capped`). `said` is its own words beside its Express; `purpose`, a saved surface's, describes it as made, to whoever
  * chooses it, so it may state a limit ("ranks the 15 largest"), which is saved with it, but never a number seen.
  */
@@ -239,10 +239,10 @@ function statedNumbers(
   // count ("up to 10 of 6"): asked only where another argument asks it too, never by its description alone.
   const limits = new Map<string, string>();
   const held = new Set([...asked].flatMap(([id, args]) => {
-    const { limit, description, ...rest } = args;
+    const { num, description, ...rest } = args;
     const layers = session.port.layers.filter((layer) => JSON.stringify(args).includes(JSON.stringify(layer.id))).map((layer) => layer.title);
     const own = numbersIn(JSON.stringify(rest) + " " + layers.join(" "));
-    const cap = typeof limit === "number" && !own.includes(String(limit)) ? String(limit) : undefined;
+    const cap = typeof num === "number" && !own.includes(String(num)) ? String(num) : undefined;
     if (cap && !limits.has(cap)) limits.set(cap, id);
     return [...own, ...numbersIn(typeof description === "string" ? description : "").filter((number) => number !== cap)];
   }));
@@ -264,7 +264,7 @@ function statedNumbers(
     ...capped.size > 0 ? {
       capped: [...capped].map(([number, phrase]) => {
         const id = limits.get(number)!;
-        return `its words state ${quoted(number, phrase)}, the most rows its query asks for (limit), not how many it shows:`
+        return `its words state ${quoted(number, phrase)}, the most rows its query asks for (num), not how many it shows:`
           + ` bind ${resultPath(id, "shown")} for how many it shows, and ${resultPath(id, "total")} for how many matched`;
       }).join("; "),
     } : {},
@@ -347,7 +347,7 @@ export function savedSurfaceProblems(surface: DrawnSurface, said: readonly strin
 }
 
 /**
- * A panel's words stating a number its queries do not ask, or a query's limit as if it were how many it shows, which go
+ * A panel's words stating a number its queries do not ask, or a query's num as if it were how many it shows, which go
  * stale once it is asked again; `title` is its own words beside its Express. A panel opened again as it was made is held to it, as it was placed with none (`panelProblems`).
  */
 export function staleWords(drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession): string | undefined {
@@ -535,7 +535,7 @@ const blank = (value: unknown): boolean => value === null || value === undefined
 export function measureSurface(shown: readonly { readonly result: MapResult; readonly asked?: Readonly<Record<string, unknown>> }[]): SurfaceMeasure {
   const results = shown.map(({ result, asked }): ResultMeasure => {
     const { rows } = result;
-    const groupBy = asked?.["groupBy"];
+    const groupBy = asked?.["groupByFieldsForStatistics"];
     const grouped = result.kind === "statistics" && (Array.isArray(groupBy) ? groupBy.length > 0 : Boolean(groupBy));
     const columns = result.columns.filter((name) => name !== "objectId" && name !== "ref").map((name): ColumnMeasure => {
       const values = rows.map((row) => row[name]);

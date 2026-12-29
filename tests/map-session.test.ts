@@ -128,10 +128,10 @@ test("a name that does not exist is refused with the ones that do, and a service
   assert.match(await refusedWhere("Year > 2010 /* whole map */"), /"where" holds a comment/);
   assert.match(await refusedWhere("Year > 2010;"), /"where" ends with ";"/);
   assert.match(await refusedWhere("Year = (SELECT MAX(Year) FROM crimes)"), /"where" holds a subquery, which a service refuses: a total over the layer is a query of its own/);
-  assert.match(await refusedWhere("1=1 GROUP BY District"), /"where" holds GROUP BY, which belongs in groupBy/);
-  assert.match(await refusedWhere("1=1 order  by Year DESC"), /"where" holds ORDER BY, which belongs in orderBy/);
+  assert.match(await refusedWhere("1=1 GROUP BY District"), /"where" holds GROUP BY, which belongs in groupByFieldsForStatistics/);
+  assert.match(await refusedWhere("1=1 order  by Year DESC"), /"where" holds ORDER BY, which belongs in orderByFields/);
   assert.match(await refusedWhere("1=1 HAVING COUNT(*) > 2"), /"where" holds HAVING, which a service refuses/);
-  assert.match(await refusedWhere("1=1 LIMIT 5"), /"where" holds LIMIT, which belongs in limit/);
+  assert.match(await refusedWhere("1=1 LIMIT 5"), /"where" holds LIMIT, which belongs in num/);
   assert.match(await refusedWhere("Primary_Ty = '{type}'") , /no feature|Result r\d/, "inside quotes, braces are a value");
   assert.match(await call("setLayerFilter", { layer: "crimes", where: "Arrest = 'TRUE' -- arrests" }), /setLayerFilter was refused: "where" holds a comment/);
   assert.deepEqual(map.queries().slice(asked).map((query) => query.where), ["Primary_Ty = '{type}'"], "only the quoted value was sent");
@@ -146,9 +146,9 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   const text = await call("queryFeatures", {
     layer: "crimes",
     description: "各类型案件数",
-    groupBy: ["Primary_Ty"],
-    statistics: [{ type: "count", as: "count" }, { type: "min", field: "Date", as: "first" }],
-    orderBy: ["count DESC"],
+    groupByFieldsForStatistics: ["Primary_Ty"],
+    outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }, { statisticType: "min", onStatisticField: "Date", outStatisticFieldName: "first" }],
+    orderByFields: ["count DESC"],
   });
 
   const query = map.queries()[0]!;
@@ -189,7 +189,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
   // any does, and is then what "these" refers to, listed with how it was asked.
   const state = await session.describeState();
   assert.match(state, /What "these" and "of them" refer to: r1\/1 — row 1 of result r1 \(各类型案件数\)\. A query about them copies r1's definition below, with the row's group values in its where clause\./);
-  assert.match(state, /r1 — 各类型案件数: 2 groups; columns: ref, Primary_Ty, count, first; asked as \{"layer":"crimes","groupBy":\["Primary_Ty"\],"statistics":\[\{"type":"count","as":"count"\},\{"type":"min","field":"Date","as":"first"\}\],"orderBy":\["count DESC"\]\}/);
+  assert.match(state, /r1 — 各类型案件数: 2 groups; columns: ref, Primary_Ty, count, first; asked as \{"layer":"crimes","groupByFieldsForStatistics":\["Primary_Ty"\],"outStatistics":\[\{"statisticType":"count","outStatisticFieldName":"count"\},\{"statisticType":"min","onStatisticField":"Date","outStatisticFieldName":"first"\}\],"orderByFields":\["count DESC"\]\}/);
   await session.act("clearLayerFilter", { layer: "crimes" });
   assert.doesNotMatch(await session.describeState(), /refer to/);
   map.filters.set("crimes", { where: "Year = 2015" });
@@ -206,7 +206,7 @@ test("statistics group, order by their own outputs, format a date extreme, and t
 
   // A column the service did not answer by its name, or answered by two in another case, would draw blank or wrong: refused,
   // naming the columns it answered with.
-  const byType = { layer: "crimes", description: "x", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] };
+  const byType = { layer: "crimes", description: "x", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   map.rows = [[{ Type: "ROBBERY", count: 2 }]];
   assert.match(await call("queryFeatures", byType), /layer "crimes" cannot be read as asked: the service answered with columns "Type", "count", without "Primary_Ty"\./);
   map.rows = [[{ PRIMARY_TY: "ROBBERY", primary_ty: "ROBBERY", count: 2 }]];
@@ -229,9 +229,9 @@ test("a date field groups by a period the service extracts, named <field>_<part>
   await call("queryFeatures", {
     layer: "crimes",
     description: "每月案件数",
-    groupBy: [{ field: "date", part: "year" }, { field: "Date", part: "month" }],
-    statistics: [{ type: "count", as: "count" }],
-    orderBy: ["Date_month ASC"],
+    groupByFieldsForStatistics: [{ field: "date", part: "year" }, { field: "Date", part: "month" }],
+    outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }],
+    orderByFields: ["Date_month ASC"],
   });
   const query = map.queries()[0]!;
   assert.deepEqual(query.groupBy, ["Date_year", "Date_month"]);
@@ -248,9 +248,9 @@ test("a date field groups by a period the service extracts, named <field>_<part>
   await session.act("setLayerFilter", { ref: "r1/1" });
   assert.deepEqual(map.filterOf("crimes"), { where: "EXTRACT(YEAR FROM Date) = 2015 AND EXTRACT(MONTH FROM Date) = 5" });
 
-  const refused = (groupBy: unknown) => call("queryFeatures", { layer: "crimes", description: "x", groupBy, statistics: [{ type: "count", as: "count" }] });
-  assert.match(await refused([{ field: "Year", part: "month" }]), /groupBy part takes a date field; "Year" is not one\. Date fields: Date/);
-  assert.match(await refused([{ field: "Date", part: "weekday" }]), /groupBy part "weekday" is not one of year, month, day, hour/);
+  const refused = (groupByFieldsForStatistics: unknown) => call("queryFeatures", { layer: "crimes", description: "x", groupByFieldsForStatistics, outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] });
+  assert.match(await refused([{ field: "Year", part: "month" }]), /a group's part takes a date field; "Year" is not one\. Date fields: Date/);
+  assert.match(await refused([{ field: "Date", part: "weekday" }]), /a group's part "weekday" is not one of year, month, day, hour/);
 });
 
 test("a statistic over everything asks for no record count, which a hosted service refuses, and groupBy needs statistics", async () => {
@@ -258,21 +258,21 @@ test("a statistic over everything asks for no record count, which a hosted servi
   map.rows = [[{ count: 134 }]];
   // Found live: "how many in total" went out with resultRecordCount=200 and
   // came back "Unable to perform query", twice, before the model grouped instead.
-  await call("queryFeatures", { layer: "crimes", description: "全部", statistics: [{ type: "count", as: "count" }], orderBy: ["count DESC"] });
+  await call("queryFeatures", { layer: "crimes", description: "全部", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], orderByFields: ["count DESC"] });
   const query = map.queries()[0]!;
   assert.equal(query.num, undefined);
   assert.equal(query.orderBy, undefined);
   assert.equal(query.groupBy, undefined);
 
-  const text = await call("queryFeatures", { layer: "crimes", description: "x", groupBy: ["Year"] });
-  assert.match(text, /"groupBy" needs "statistics" — to count per group, use statistics: \[\{ type: "count", as: "count" \}\]/);
+  const text = await call("queryFeatures", { layer: "crimes", description: "x", groupByFieldsForStatistics: ["Year"] });
+  assert.match(text, /"groupByFieldsForStatistics" needs "outStatistics" — to count per group, use outStatistics: \[\{ statisticType: "count", outStatisticFieldName: "count" \}\]/);
 });
 
 test("the rows kept are capped, and the reply says how many of how many; an action on the result stands for all it matched, unless its own count cut it", async () => {
   const { map, session, produced, call } = setup();
   map.rows = [Array.from({ length: MAX_RESULT_ROWS }, (_, index) => ({ FID: index + 1 }))];
   map.counts["1=1"] = 5000;
-  const text = await call("queryFeatures", { layer: "crimes", description: "all", limit: 100_000 });
+  const text = await call("queryFeatures", { layer: "crimes", description: "all", num: 100_000 });
 
   assert.equal(map.queries()[0]!.num, MAX_RESULT_ROWS);
   assert.equal(produced[0]!.total, 5000);
@@ -286,7 +286,7 @@ test("the rows kept are capped, and the reply says how many of how many; an acti
 
   // Cut by its own count, it stands for the rows it kept: "the first 3" is three.
   map.rows = [[{ FID: 1 }, { FID: 2 }, { FID: 3 }]];
-  await call("queryFeatures", { layer: "crimes", description: "first three", limit: 3, ignoreFilter: true });
+  await call("queryFeatures", { layer: "crimes", description: "first three", num: 3, ignoreFilter: true });
   assert.equal(produced[1]!.cut, "query");
   assert.match(await session.describeState(), /Its own count kept only these 3 features: copying its definition asks its condition, not these 3\. For these, ask on the selection \(selection: true, or spatial \{ selection \}\), which holds them now\./);
   await session.act("setLayerFilter", { result: "r2" });
@@ -393,7 +393,7 @@ test("a model's clause comparing a string field with a value no feature of the l
   theftMap.counts["(Year = 2015) AND (Primary_Ty = 'THEFT')"] = 40;
   theftMap.calls.length = 0;
   theftMap.rows = [[{ count: 40 }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 9 }]];
-  const count = { statistics: [{ type: "count", as: "count" }] };
+  const count = { outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   const theft = await theftCall("queryFeatures", { layer: "crimes", description: "thefts", where: "Primary_Ty = 'THEFT'", ...count });
   assert.deepEqual(theftMap.queries().at(-1)!.where, "(Year = 2015) AND (Primary_Ty IN ('MOTOR VEHICLE THEFT', 'IDENTITY THEFT'))");
   assert.deepEqual(theftMap.queries().at(-1)!.groupBy, ["Primary_Ty"]);
@@ -438,7 +438,7 @@ test("a model's clause comparing a string field with a value no feature of the l
   await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT', 'IDENTITY THEFT')", ...count });
   await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT' AND Primary_Ty <> 'MOTOR VEHICLE THEFT' AND Primary_Ty <> 'IDENTITY THEFT'", ...count });
   fresh.map.rows = [[{ Primary_Ty: "THEFT", count: 3 }]];
-  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", groupBy: ["Primary_Ty"], ...count });
+  await fresh.call("queryFeatures", { layer: "crimes", description: "x", where: "Primary_Ty = 'THEFT'", groupByFieldsForStatistics: ["Primary_Ty"], ...count });
   assert.equal(fresh.questions.length, 0);
   assert.equal(fresh.produced.length, 3);
   // Readings it counts none of in its scope ask no one, as before.
@@ -507,7 +507,7 @@ test("a model's clause comparing a string field with a value no feature of the l
   other.counts["Category = 'HS'"] = 176;
   other.rows = [[{ count: 176 }]];
   const tools = Object.fromEntries(createMapSession(other).tools().map((tool) => [tool.name, tool]));
-  assert.doesNotMatch(String(await tools["queryFeatures"]!.invoke({ layer: "schools", description: "high schools", where: "Category = 'HS'", statistics: [{ type: "count", as: "count" }] })), /fields/);
+  assert.doesNotMatch(String(await tools["queryFeatures"]!.invoke({ layer: "schools", description: "high schools", where: "Category = 'HS'", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] })), /fields/);
   // A layer not given whole is described first, and a search finding several fields alike says so.
   const described = Object.fromEntries(createMapSession(createFakeMap([schools]), { describeFirst: ["schools"] }).tools().map((tool) => [tool.name, tool]));
   assert.match(String(await described["describeLayer"]!.invoke({ layer: "schools", search: "high school" })), /2 fields are found equally well by "high school": Is_High_School, Is_Partner_High_School; each may count different features\./);
@@ -530,7 +530,7 @@ test("a filter checks its clause, counts what it keeps, replaces the last one, a
 
   // The row a statistics result's filter is set to is the one chosen, whoever set it; another filter chooses none.
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "THEFT", count: 5 }]];
-  await call("queryFeatures", { layer: "crimes", description: "各类型", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] });
+  await call("queryFeatures", { layer: "crimes", description: "各类型", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] });
   assert.deepEqual(session.chosenRows("r1"), []);
   await session.act("setLayerFilter", { ref: "r1/2" });
   assert.deepEqual(session.chosenRows("r1"), [1]);
@@ -544,7 +544,7 @@ test("a result queried inside its layer's filter or the view says so, and is ask
   map.onFilterChange((layerId) => changed.push(layerId));
   map.filters.set("crimes", { where: "Year = 2015" });
   map.rows = [[{ Primary_Ty: "ROBBERY", count: 59 }]];
-  await call("queryFeatures", { layer: "crimes", description: "各类型案件数", groupBy: ["Primary_Ty"], statistics: [{ type: "count", as: "count" }] });
+  await call("queryFeatures", { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] });
   assert.equal(resultDataModel(session.results.get("r1")!)["filter"], "Year = 2015");
   assert.equal(session.isCurrent("r1"), true);
 
@@ -1073,7 +1073,7 @@ test("a field is matched by its name, in any case, whatever characters the name 
   const { map, call } = usa();
   // Found live: `primary_ty` meant `Primary_Ty`, and "ss6.gdb.States.area DESC"
   // was refused for not looking like an identifier.
-  await call("queryFeatures", { layer: "states", description: "x", outFields: ["STATE_NAME"], orderBy: ["ss6.gdb.States.area DESC", "ST_AREA(SHAPE) asc"] });
+  await call("queryFeatures", { layer: "states", description: "x", outFields: ["STATE_NAME"], orderByFields: ["ss6.gdb.States.area DESC", "ST_AREA(SHAPE) asc"] });
   assert.deepEqual(map.queries()[0]!.outFields, ["state_name"]);
   assert.deepEqual(map.queries()[0]!.orderBy, ["ss6.gdb.States.area DESC", "st_area(shape) ASC"]);
 });
@@ -1129,14 +1129,14 @@ test("a value no field holds is an expression for the service — a statistic, a
   const share = "pop2000 / ss6.gdb.States.area";
   const sent = "pop2000 / CAST(ss6.gdb.States.area AS FLOAT)";
   const { map, call } = usa();
-  await call("queryFeatures", { layer: "cities", description: "x", orderBy: [`${share} DESC`], limit: 5 });
-  await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "max", field: share, as: "share" }], orderBy: ["share DESC"] });
+  await call("queryFeatures", { layer: "cities", description: "x", orderByFields: [`${share} DESC`], num: 5 });
+  await call("queryFeatures", { layer: "states", description: "x", groupByFieldsForStatistics: ["state_name"], outStatistics: [{ statisticType: "max", onStatisticField: share, outStatisticFieldName: "share" }], orderByFields: ["share DESC"] });
   assert.deepEqual(map.queries()[0]!.orderBy, [`${sent} DESC`]);
   assert.deepEqual(map.queries()[1]!.statistics, [{ type: "max", field: sent, as: "share" }]);
   // The divisor is cast, as a hosted service types the column from the expression (`* 1.0` still came back whole): a name,
   // a call, a parenthesis or a CASE … END, nested divisions too; one already cast and a quoted "/" are left.
   const divided = async (field: string, type = "sum") => {
-    await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type, field, as: "v" }] });
+    await call("queryFeatures", { layer: "states", description: "x", outStatistics: [{ statisticType: type, onStatisticField: field, outStatisticFieldName: "v" }] });
     return map.queries().at(-1)!.statistics![0]!.field;
   };
   assert.equal(await divided("CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / COUNT(*)"), "CASE WHEN state_name = 'a/b' THEN 100 ELSE 0 END / CAST(COUNT(*) AS FLOAT)");
@@ -1152,16 +1152,16 @@ test("a value no field holds is an expression for the service — a statistic, a
   assert.equal(await divided("pop2000 + 1", "max"), "pop2000 + 1");
   assert.deepEqual(map.queries()[1]!.orderBy, ["share DESC"]);
 
-  assert.match(await call("queryFeatures", { layer: "states", description: "x", groupBy: ["state_name"], statistics: [{ type: "count", as: "n" }], orderBy: [`${share} DESC`] }),
+  assert.match(await call("queryFeatures", { layer: "states", description: "x", groupByFieldsForStatistics: ["state_name"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "n" }], orderByFields: [`${share} DESC`] }),
     /a statistics result orders by one of its columns: state_name, n\. To rank by a calculated value, make it a statistic/);
-  assert.match(await call("queryFeatures", { layer: "states", description: "x", statistics: [{ type: "max", field: share }] }), /statistics\[0\] is over an expression; name its column with "as"/);
+  assert.match(await call("queryFeatures", { layer: "states", description: "x", outStatistics: [{ statisticType: "max", onStatisticField: share }] }), /outStatistics\[0\] is over an expression; name its column with "outStatisticFieldName"/);
 
   // A column the service calculates exists only where the layer says so; an order names it.
   assert.match(await call("queryFeatures", { layer: "states", description: "x", outFields: ["state_name", `${share} AS share`] }),
     /layer "states" does not return calculated columns, so outFields takes fields: objectid, state_name.*\. For a value per feature, make it a statistic over the expression, grouped by objectid/);
   const hosted = createFakeMap([{ ...STATES, outFieldExpressions: true }]);
   const queryHosted = createMapSession(hosted).tools().find((entry) => entry.name === "queryFeatures")!;
-  await queryHosted.invoke({ layer: "states", description: "x", outFields: ["state_name", `${share} AS share`], orderBy: ["share DESC"], limit: 5 });
+  await queryHosted.invoke({ layer: "states", description: "x", outFields: ["state_name", `${share} AS share`], orderByFields: ["share DESC"], num: 5 });
   assert.deepEqual(hosted.queries()[0]!.outFields, ["state_name"]);
   assert.deepEqual(hosted.queries()[0]!.calculated, [{ expression: sent, as: "share" }]);
   assert.deepEqual(hosted.queries()[0]!.orderBy, ["share DESC"]);
@@ -1173,11 +1173,11 @@ test("a value between a statistics row's statistics, which no statistic is, is a
   // table of the three it picked by name, with no share and in no order.
   const { map, session, produced, call } = usa();
   map.rows = [[{ state_name: "A", renters: 1, owners: 3 }, { state_name: "B", renters: 3, owners: 1 }, { state_name: "C", renters: 1, owners: 1 }]];
-  const sums = [{ type: "sum", field: "ss6.gdb.States.area", as: "renters" }, { type: "sum", field: "st_area(shape)", as: "owners" }];
+  const sums = [{ statisticType: "sum", onStatisticField: "ss6.gdb.States.area", outStatisticFieldName: "renters" }, { statisticType: "sum", onStatisticField: "st_area(shape)", outStatisticFieldName: "owners" }];
   const share = { as: "share", expression: "Round(100 * $feature.renters / ($feature.renters + $feature.owners), 1)" };
   const asked = {
-    layer: "states", description: "x", groupBy: ["state_name"], statistics: sums,
-    arcade: [share, { as: "most", expression: "IIf($feature.share > 50, 'most', 'fewer')" }], orderBy: ["share DESC"], limit: 2,
+    layer: "states", description: "x", groupByFieldsForStatistics: ["state_name"], outStatistics: sums,
+    arcade: [share, { as: "most", expression: "IIf($feature.share > 50, 'most', 'fewer')" }], orderByFields: ["share DESC"], num: 2,
   };
   const text = await call("queryFeatures", asked);
   const sent = map.queries().at(-1)!;
@@ -1194,7 +1194,7 @@ test("a value between a statistics row's statistics, which no statistic is, is a
   assert.deepEqual(session.askedOf("r1")!["arcade"], asked.arcade, "kept with the query, so asked again it is worked out again");
 
   // Not ordered by one, the service orders and cuts as before.
-  await call("queryFeatures", { ...asked, orderBy: ["renters DESC"] });
+  await call("queryFeatures", { ...asked, orderByFields: ["renters DESC"] });
   assert.deepEqual(map.queries().at(-1)!.orderBy, ["renters DESC"]);
   assert.equal(map.queries().at(-1)!.num, 3, "one more than it keeps, to know whether it was cut");
 
@@ -1203,13 +1203,13 @@ test("a value between a statistics row's statistics, which no statistic is, is a
     assert.match(await call("queryFeatures", { ...asked, ...args }), reason);
     return map.queries().length - before;
   };
-  assert.equal(await refused({ statistics: undefined, groupBy: undefined, orderBy: undefined }, /"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the service's/), 0);
+  assert.equal(await refused({ outStatistics: undefined, groupByFieldsForStatistics: undefined, orderByFields: undefined }, /"arcade" works out a value from each row of a statistics result, between its columns; a value per feature is the service's/), 0);
   assert.equal(await refused({ arcade: [{ as: "share", expression: "100 * $feature.renters /" }] }, /arcade "share" does not compile/), 0);
-  assert.equal(await refused({ arcade: [{ as: "n", expression: "Count(FeatureSetByName($map, 'x'))" }], orderBy: undefined }, /arcade "n" does not compile|arcade "n" reaches for data/), 0);
+  assert.equal(await refused({ arcade: [{ as: "n", expression: "Count(FeatureSetByName($map, 'x'))" }], orderByFields: undefined }, /arcade "n" does not compile|arcade "n" reaches for data/), 0);
   assert.equal(await refused({ arcade: [{ as: "share", expression: "$feature.renter / $feature.owners" }] },
     /arcade "share" reads \$feature\.renter, which the rows lack; each has "state_name", "renters", "owners"/), 0);
-  assert.equal(await refused({ arcade: [{ as: "renters", expression: "1" }], orderBy: undefined }, /arcade "renters" is named as another column is/), 0);
-  assert.equal(await refused({ arcade: [{ as: "parts", expression: "[$feature.renters, $feature.owners]" }], orderBy: undefined }, /arcade "parts" gives a list; a column holds a number, a text, true or false, or a date/), 1);
+  assert.equal(await refused({ arcade: [{ as: "renters", expression: "1" }], orderByFields: undefined }, /arcade "renters" is named as another column is/), 0);
+  assert.equal(await refused({ arcade: [{ as: "parts", expression: "[$feature.renters, $feature.owners]" }], orderByFields: undefined }, /arcade "parts" gives a list; a column holds a number, a text, true or false, or a date/), 1);
 
   // A row it cannot be worked out for, the app asking again, is blank: no model is there to fix it.
   map.rows = [[{ state_name: "D", renters: 0, owners: 0 }]];
@@ -1227,9 +1227,9 @@ test("a value between a statistics row's statistics, which no statistic is, is a
   const query = Object.fromEntries(typed.tools({}).map((tool) => [tool.name, tool]))["queryFeatures"]!;
   coded.rows = [[{ Arrest: "Y", first: Date.UTC(2015, 2, 1), last: Date.UTC(2015, 5, 30), Year: 4, reported: "2016-01-31" }]];
   const reply = String(await query.invoke({
-    layer: "crimes", description: "x", groupBy: ["Arrest"],
-    statistics: [{ type: "min", field: "Date", as: "first" }, { type: "max", field: "Date", as: "last" }, { type: "count", field: "Date", as: "Year" },
-      { type: "min", field: "Reported", as: "reported" }],
+    layer: "crimes", description: "x", groupByFieldsForStatistics: ["Arrest"],
+    outStatistics: [{ statisticType: "min", onStatisticField: "Date", outStatisticFieldName: "first" }, { statisticType: "max", onStatisticField: "Date", outStatisticFieldName: "last" }, { statisticType: "count", onStatisticField: "Date", outStatisticFieldName: "Year" },
+      { statisticType: "min", onStatisticField: "Reported", outStatisticFieldName: "reported" }],
     arcade: [
       { as: "since", expression: "Year($feature.first)" }, { as: "days", expression: "DateDiff($feature.last, $feature.first, 'days')" },
       { as: "status", expression: "DomainName($feature, 'Arrest')" }, { as: "twice", expression: "$feature.Year * 2" },
@@ -1296,7 +1296,7 @@ test("the top of each group is one query where the service answers it, else one 
   ];
   const text = await call("queryFeatures", {
     layer: "cities", description: "每州人口最多的城市", outFields: ["areaname", "pop2000"],
-    top: { groupBy: ["st"] }, orderBy: ["pop2000 DESC"],
+    topFilter: { groupByFields: ["st"], orderByFields: ["pop2000 DESC"] },
   });
 
   const [groups, ...perGroup] = map.queries();
@@ -1309,7 +1309,9 @@ test("the top of each group is one query where the service answers it, else one 
   assert.match(text, /2 features\.\nThe top 1 by pop2000 DESC in each of 2 group\(s\) of st\./);
   assert.deepEqual(map.calls.find((entry) => entry.method === "select")?.args, [[["cities", [11, 12]]]]);
 
-  assert.match(await call("queryFeatures", { layer: "cities", description: "x", top: { groupBy: ["st"] } }), /"top" needs "orderBy"/);
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", topFilter: { groupByFields: ["st"] } }), /"topFilter" needs "orderByFields"/);
+  // An argument it does not take is refused, naming those it does, never left out unsaid.
+  assert.match(await call("queryFeatures", { layer: "cities", description: "x", orderBy: ["pop2000 DESC"] }), /queryFeatures takes no orderBy; its arguments, named as the SDK's Query: layer, description, where, outFields, outStatistics, groupByFieldsForStatistics, arcade, orderByFields, num, spatial, topFilter,/);
 
   // Where the service answers it, one query, each group's in order of its values.
   const native = createFakeMap([STATES, { ...CITIES, topFeatures: true }]);
@@ -1319,28 +1321,33 @@ test("the top of each group is one query where the service answers it, else one 
   ]];
   const tools = Object.fromEntries(createMapSession(native).tools({ onResult: () => {} }).map((tool) => [tool.name, tool]));
   const answered = String(await tools["queryFeatures"]!.invoke({
-    layer: "cities", description: "每州人口最多的两个城市", outFields: ["areaname", "pop2000"], top: { groupBy: ["st"], count: 2 }, orderBy: ["pop2000 DESC"],
+    layer: "cities", description: "每州人口最多的两个城市", outFields: ["areaname", "pop2000"], topFilter: { groupByFields: ["st"], topCount: 2, orderByFields: ["pop2000 DESC"] },
   }));
   assert.deepEqual(native.queries().map((query) => [query.top, query.orderBy, query.outFields]), [
     [{ groupBy: ["st"], count: 2, orderBy: ["pop2000 DESC"] }, ["st", "pop2000 DESC"], ["areaname", "pop2000", "st"]],
   ]);
   assert.match(answered, /3 features\.\nThe top 2 by pop2000 DESC in each of 2 group\(s\) of st\./);
+  // Its own order is its rows', as the SDK's: the ranking stays the topFilter's.
+  await tools["queryFeatures"]!.invoke({
+    layer: "cities", description: "x", outFields: ["areaname"], topFilter: { groupByFields: ["st"], orderByFields: ["pop2000 DESC"] }, orderByFields: ["areaname ASC"],
+  });
+  assert.deepEqual([native.queries().at(-1)!.top!.orderBy, native.queries().at(-1)!.orderBy], [["pop2000 DESC"], ["areaname ASC"]]);
 });
 
 test("a count per area groups by the layer's own field: groupByArea is refused, and a row is asked again by its result's definition, its place with it", async () => {
   const { map, session, call } = usa();
   assert.match(await call("queryFeatures", {
-    layer: "cities", description: "x", statistics: [{ type: "count", as: "count" }], groupByArea: { layer: "states", labelField: "state_name" },
-  }), /"groupByArea" is gone: group by this layer's field naming the area \(groupBy\)/);
+    layer: "cities", description: "x", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByArea: { layer: "states", labelField: "state_name" },
+  }), /"groupByArea" is gone: group by this layer's field naming the area \(groupByFieldsForStatistics\)/);
   assert.equal(map.queries().length, 0, "nothing asked");
 
   map.counts["state_name = 'Utah'"] = 1;
   map.rows = [[{ st: "UT", count: 7 }]];
   await call("queryFeatures", {
-    layer: "cities", description: "每州的城市数", statistics: [{ type: "count", as: "count" }], groupBy: ["st"],
+    layer: "cities", description: "每州的城市数", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["st"],
     spatial: { layer: "states", where: "state_name = 'Utah'" },
   });
-  const definition = { layer: "cities", spatial: { layer: "states", where: "state_name = 'Utah'" }, groupBy: ["st"], statistics: [{ type: "count", as: "count" }] };
+  const definition = { layer: "cities", spatial: { layer: "states", where: "state_name = 'Utah'" }, groupByFieldsForStatistics: ["st"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
   assert.ok((await session.describeState()).includes(`asked as ${JSON.stringify(definition)}`), "its definition, its place with it, to copy");
   map.rows = [[]];
   await call("queryFeatures", { layer: "cities", description: "x", where: "st = 'UT' AND pop2000 > 1000", spatial: definition.spatial });
@@ -1429,7 +1436,7 @@ test("the id field asked for by name is the row's objectId, not a second column"
   map.rows = [[{ objectid: 2456, areaname: "New York" }]];
   // Found live: outFields ["objectid", …] beside the id the port adds made a
   // query naming the field twice, which a MapServer answers with neither.
-  await call("queryFeatures", { layer: "cities", description: "x", outFields: ["objectid", "areaname"], limit: 1 });
+  await call("queryFeatures", { layer: "cities", description: "x", outFields: ["objectid", "areaname"], num: 1 });
   assert.deepEqual(map.queries()[0]!.outFields, ["areaname"]);
   assert.deepEqual(produced[0]!.columns, ["objectId", "areaname"]);
   assert.deepEqual(produced[0]!.rows, [{ objectId: 2456, areaname: "New York" }]);
@@ -1457,7 +1464,7 @@ test("a query that keeps an earlier question's condition, retyped or named by ha
   const next = Object.fromEntries(session.tools({ onResult: (result) => produced.push(result) }).map((tool) => [tool.name, tool]));
   const ask = async (args: Record<string, unknown>) => String(await next["queryFeatures"]!.invoke({ layer: "crimes", description: "哪里最需要关注", ...args }));
   map.rows = [[{ Location_D: "STREET", count: 2 }], [{ FID: 1 }]];
-  const retyped = await ask({ where: "Date <= DATE '2015-05-31' AND ( date >=  DATE '2015-05-01' )", groupBy: ["Location_D"], statistics: [{ type: "count", as: "count" }] });
+  const retyped = await ask({ where: "Date <= DATE '2015-05-31' AND ( date >=  DATE '2015-05-01' )", groupByFieldsForStatistics: ["Location_D"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] });
   assert.deepEqual(produced[2]!.kept, [
     { from: "r2", description: "最近 30 天的抢劫", where: "Date <= DATE '2015-05-31'" },
     { from: "r2", description: "最近 30 天的抢劫", where: "date >=  DATE '2015-05-01'" },
@@ -1471,7 +1478,7 @@ test("a query that keeps an earlier question's condition, retyped or named by ha
   // A result its own count cut says so in the Host's words; copied, its condition is kept, never the features it kept.
   map.counts["Primary_Ty = 'ASSAULT'"] = 50;
   map.rows = [[{ FID: 1 }, { FID: 2 }]];
-  await ask({ where: "Primary_Ty = 'ASSAULT'", orderBy: ["Date DESC"], limit: 2 });
+  await ask({ where: "Primary_Ty = 'ASSAULT'", orderByFields: ["Date DESC"], num: 2 });
   assert.deepEqual([produced[4]!.cut, produced[4]!.counted?.cut], ["query", "the first 2 by Date, latest first"]);
   const third = Object.fromEntries(session.tools({ onResult: (result) => produced.push(result) }).map((tool) => [tool.name, tool]));
   map.rows = [[{ FID: 7 }]];
