@@ -1136,7 +1136,7 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   assert.notEqual(run(panel!), undefined);
   // The values to pick are the Host's, its field's in the query's scope, each with how many hold it, in order of their words.
   assert.deepEqual([input(panel!)["kind"], input(panel!)["options"]], ["pick", [{ value: "ROBBERY", label: "ROBBERY", count: 2 }, { value: "THEFT", label: "THEFT", count: 5 }]]);
-  assert.deepEqual(map.queries().at(-1)!.groupBy, ["Primary_Ty"]);
+  assert.deepEqual(map.queries().at(-1)!.groupByFieldsForStatistics, ["Primary_Ty"]);
   const note = () => workspace.getState().panels[0]!.note ?? "";
   assert.equal(note(), "", "nothing set, nothing said");
 
@@ -1154,13 +1154,13 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   };
   map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
   assert.deepEqual(await press(), ["run", { type: "THEFT" }]);
-  assert.equal(map.queries().filter((query) => query.groupBy === undefined).at(-1)!.where, "Primary_Ty = 'THEFT'");
+  assert.equal(map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.where, "Primary_Ty = 'THEFT'");
   assert.deepEqual([texts(panel!), texts(chat!)], [["THEFT"], ["ROBBERY", "THEFT"]]);
   assert.deepEqual([workspace.getState().panels[0]!.shows, note()], [["r3"], "Primary_Ty is “THEFT”"]);
   await panel!.choose("pick", "");
   map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
   await press();
-  assert.deepEqual([map.queries().filter((query) => query.groupBy === undefined).at(-1)!.where, note()], ["1=1", ""]);
+  assert.deepEqual([map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.where, note()], ["1=1", ""]);
   assert.equal(model.calls, calls, "a press is not a turn");
   // What Run asks again, as the Host's trial of a surface does: the results following an input it sets, and only those.
   assert.deepEqual(["r1", "r2"].map((id) => asksWith(session.results.get(id), new Map([["type", { values: ["THEFT"] }]]))), [false, true]);
@@ -1183,7 +1183,7 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   const action = reopened.actions.at(-1)!;
   await opened.runner.click(action.name, action.context, action.surfaceId);
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(opened.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.where, "Primary_Ty = 'ROBBERY'");
+  assert.equal(opened.map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.where, "Primary_Ty = 'ROBBERY'");
   opened.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
   const drawn = await openSurface(saved, { session: opened.session, sendUi: answerSendUi(catalog, opened.session), surfaceId: "again" });
   const again = captureSavedSurface(drawn, { key: saved.key, title: saved.title, purpose: saved.purpose }, opened.session);
@@ -1215,14 +1215,14 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   await atOncePanel.choose("pick", "ROBBERY");
   atOnce.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }], OPTIONS];
   assert.deepEqual(await asks(() => atOncePanel.pressRun("pick")), ["run", { type: "ROBBERY" }], "itself alone: the drawn one's query is left as it is");
-  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.where, atOnceNote()], ["Primary_Ty = 'ROBBERY'", "Primary_Ty is “ROBBERY”"]);
+  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.where, atOnceNote()], ["Primary_Ty = 'ROBBERY'", "Primary_Ty is “ROBBERY”"]);
   atOnce.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
   await asks(() => atOncePanel.pressDraw("go", "rectangle"));
-  assert.deepEqual(atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects" }, "drawn, asked at once");
+  assert.deepEqual(atOnce.map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.spatial, { source: { drawn: DRAWN_RECTANGLE }, relation: "intersects" }, "drawn, asked at once");
   assert.equal(atOnceNote(), "Drawn: rectangle about 9.8 km across; Primary_Ty is “ROBBERY”");
   atOnce.map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }, { FID: 7, Primary_Ty: "THEFT" }], OPTIONS];
   await asks(() => atOncePanel.pressDraw("go", ""));
-  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupBy === undefined).at(-1)!.spatial, atOnceNote()], [undefined, "Primary_Ty is “ROBBERY”"], "cleared, asked without it");
+  assert.deepEqual([atOnce.map.queries().filter((query) => query.groupByFieldsForStatistics === undefined).at(-1)!.spatial, atOnceNote()], [undefined, "Primary_Ty is “ROBBERY”"], "cleared, asked without it");
 
   // A shape the user draws: Draw lets them draw it on the map, with no model, and Run asks within it, as far from it as the
   // query names or the user sets; Clear lets it go.
@@ -1313,7 +1313,7 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   assert.deepEqual(box()["suggestions"], []);
   search.map.rows = [[{ Location_D: "STREET", count: 5 }, { Location_D: "PARKING LOT/GARAGE(NON.RESID.)", count: 1 }]];
   assert.deepEqual(await pressSearch("name", "suggest"), ["suggest", { name: "place", typed: "street" }]);
-  assert.deepEqual([box()["suggestions"], search.map.queries().at(-1)!.where, search.map.queries().at(-1)!.groupBy],
+  assert.deepEqual([box()["suggestions"], search.map.queries().at(-1)!.where, search.map.queries().at(-1)!.groupByFieldsForStatistics],
     [["STREET", "PARKING LOT/GARAGE(NON.RESID.)"], "UPPER(Location_D) LIKE '%STREET%'", ["Location_D"]]);
   assert.equal(searchNote(), "", "suggesting asks nothing the panel shows");
   search.map.rows = [[{ FID: 7, Primary_Ty: "THEFT" }]];

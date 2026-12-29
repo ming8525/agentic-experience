@@ -395,9 +395,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       const rows = await port.query(layer.id, {
         where,
         outFields: [input.field],
-        groupBy: [input.field],
-        statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
-        orderBy: ["count DESC", `${input.field} ASC`],
+        groupByFieldsForStatistics: [input.field],
+        outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
+        orderByFields: ["count DESC", `${input.field} ASC`],
         num: MAX_SUGGESTIONS,
       });
       return rows.map((row) => row[input.field]).filter((value): value is string => typeof value === "string" && value !== "");

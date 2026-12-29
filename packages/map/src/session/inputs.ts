@@ -257,9 +257,9 @@ export function createInputs(s: SessionContext, named: Named) {
     const rows = await port.query(layer.id, {
       where: and(where, `${field.name} IS NOT NULL`),
       outFields: [field.name],
-      groupBy: [field.name],
-      statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
-      orderBy: ["count DESC", `${field.name} ASC`],
+      groupByFieldsForStatistics: [field.name],
+      outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
+      orderByFields: ["count DESC", `${field.name} ASC`],
       num: MAX_OPTIONS,
       ...(spatial ? { spatial } : {}),
     });

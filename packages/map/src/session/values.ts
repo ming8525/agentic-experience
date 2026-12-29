@@ -47,9 +47,9 @@ export function createValues(s: SessionContext, page: MapPort, named: Named) {
     return port.query(layer.id, {
       where: "1=1",
       outFields: [field.name],
-      groupBy: [field.name],
-      statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
-      orderBy: ["count DESC"],
+      groupByFieldsForStatistics: [field.name],
+      outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
+      orderByFields: ["count DESC"],
       num: MAX_DISTINCT_VALUES,
     });
   }
@@ -123,7 +123,7 @@ export function createValues(s: SessionContext, page: MapPort, named: Named) {
       if (unseen.length > 0 && rows.length >= MAX_DISTINCT_VALUES) {
         const there = await port.query(layer.id, {
           where: `${field.name} IN (${unseen.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ")})`,
-          outFields: [field.name], groupBy: [field.name], statistics: [{ type: "count", field: layer.objectIdField, as: "count" }],
+          outFields: [field.name], groupByFieldsForStatistics: [field.name], outStatistics: [{ statisticType: "count", onStatisticField: layer.objectIdField, outStatisticFieldName: "count" }],
         });
         const counted = new Set(there.filter((row) => Number(row["count"]) > 0).map((row) => row[field.name]));
         unseen = unseen.filter((value) => !counted.has(value));

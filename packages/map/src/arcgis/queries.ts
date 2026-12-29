@@ -64,9 +64,9 @@ function serviceOrderTerm(layer: QueriedLayer, term: string, spec: PortQuery): s
   const direction = match[2] ?? "";
   const column = spec.calculated?.find((entry) => entry.as === match[1]);
   if (column) return `${column.expression}${direction}`;
-  const stat = spec.statistics?.find((entry) => entry.as === match[1]);
-  if (!stat || (layer.fields ?? []).some((field) => field.name.toLowerCase() === stat.field.toLowerCase())) return term;
-  return `${stat.type.toUpperCase()}(${stat.field})${direction}`;
+  const stat = spec.outStatistics?.find((entry) => entry.outStatisticFieldName === match[1]);
+  if (!stat || (layer.fields ?? []).some((field) => field.name.toLowerCase() === stat.onStatisticField.toLowerCase())) return term;
+  return `${stat.statisticType.toUpperCase()}(${stat.onStatisticField})${direction}`;
 }
 
 const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find((entry) => entry.as === name);
@@ -77,8 +77,8 @@ const calculatedNamed = (spec: PortQuery, name: string) => spec.calculated?.find
  * for `school_count` answered `SCHOOL_COUNT`) is read by the session, for every port (`rowsAsAsked`).
  */
 export function namedColumns(spec: PortQuery, attributes: Record<string, unknown>): Row {
-  if (spec.statistics && spec.groupBy) {
-    spec.groupBy.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
+  if (spec.outStatistics && spec.groupByFieldsForStatistics) {
+    spec.groupByFieldsForStatistics.filter((name) => calculatedNamed(spec, name)).forEach((name, index) => {
       const serviceName = `EXPR_${index + 1}`;
       if (!(serviceName in attributes)) return;
       attributes[name] = attributes[serviceName];
@@ -160,34 +160,32 @@ export function createQueries(view: MapView, layerOf: (id: string) => QueriedLay
   async function buildQuery(layer: QueriedLayer, spec: PortQuery, num: number | undefined): Promise<Query> {
     const query = new Query({
       where: scoped(layer, spec.where),
-      outFields: spec.statistics ? undefined : [
+      outFields: spec.outStatistics ? undefined : [
         ...uniqueFields([layer.objectIdField, ...spec.outFields]),
         ...(spec.calculated ?? []).map((column) => `${column.expression} AS ${column.as}`),
       ],
       returnGeometry: false,
     });
-    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
+    if (spec.orderByFields) query.orderByFields = spec.orderByFields.map((term) => serviceOrderTerm(layer, term, spec));
     if (num !== undefined) query.num = num;
-    if (spec.statistics) {
-      query.outStatistics = spec.statistics.map((stat) => new StatisticDefinition({
-        statisticType: stat.type,
-        onStatisticField: stat.field,
-        outStatisticFieldName: stat.as,
-      }));
-      if (spec.groupBy) query.groupByFieldsForStatistics = spec.groupBy.map((name) => calculatedNamed(spec, name)?.expression ?? name);
+    if (spec.outStatistics) {
+      query.outStatistics = spec.outStatistics.map((stat) => new StatisticDefinition({ ...stat }));
+      if (spec.groupByFieldsForStatistics) {
+        query.groupByFieldsForStatistics = spec.groupByFieldsForStatistics.map((name) => calculatedNamed(spec, name)?.expression ?? name);
+      }
     }
     return applySpatial(query, spec.spatial);
   }
 
   /** The first features of each group, in one query the service answers (`queryTopFeatures`). */
-  async function buildTopQuery(layer: QueriedLayer, spec: PortQuery & Required<Pick<PortQuery, "top">>, num: number | undefined): Promise<TopFeaturesQuery> {
+  async function buildTopQuery(layer: QueriedLayer, spec: PortQuery & Required<Pick<PortQuery, "topFilter">>, num: number | undefined): Promise<TopFeaturesQuery> {
     const query = new TopFeaturesQuery({
       where: scoped(layer, spec.where),
       outFields: uniqueFields([layer.objectIdField, ...spec.outFields]),
-      topFilter: { groupByFields: [...spec.top.groupBy], topCount: spec.top.count, orderByFields: spec.top.orderBy.map((term) => serviceOrderTerm(layer, term, spec)) },
+      topFilter: { ...spec.topFilter, groupByFields: [...spec.topFilter.groupByFields], orderByFields: spec.topFilter.orderByFields.map((term) => serviceOrderTerm(layer, term, spec)) },
       returnGeometry: false,
     });
-    if (spec.orderBy) query.orderByFields = spec.orderBy.map((term) => serviceOrderTerm(layer, term, spec));
+    if (spec.orderByFields) query.orderByFields = spec.orderByFields.map((term) => serviceOrderTerm(layer, term, spec));
     if (num !== undefined) query.num = num;
     return applySpatial(query, spec.spatial);
   }

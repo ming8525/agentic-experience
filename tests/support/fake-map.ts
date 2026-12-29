@@ -103,11 +103,11 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     legends: new Map(),
     queries: () => calls.filter((call) => call.method === "query").map((call) => call.args[1] as PortQuery),
     async query(layerId, query) {
-      const [stat] = query.statistics ?? [];
-      if (query.where === "1=1" && query.groupBy?.length === 1 && query.outFields.length === 1 && query.statistics?.length === 1
-        && stat?.type === "count" && stat.as === "count" && query.orderBy?.join() === "count DESC" && query.num === 100 && !query.spatial) {
+      const [stat] = query.outStatistics ?? [];
+      if (query.where === "1=1" && query.groupByFieldsForStatistics?.length === 1 && query.outFields.length === 1 && query.outStatistics?.length === 1
+        && stat?.statisticType === "count" && stat.outStatisticFieldName === "count" && query.orderByFields?.join() === "count DESC" && query.num === 100 && !query.spatial) {
         calls.push({ method: "values", args: [layerId, query] });
-        return fake.values[query.groupBy[0]!] ?? [];
+        return fake.values[query.groupByFieldsForStatistics[0]!] ?? [];
       }
       calls.push({ method: "query", args: [layerId, query] });
       if (fake.failNext) {
@@ -117,7 +117,7 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       }
       const rows = fake.rows.length > 1 ? fake.rows.shift()! : fake.rows[0]!;
       // As a service answers a feature query: every field asked on every row, null where the feature has no value.
-      return query.statistics ? rows : rows.map((row) => ({ ...Object.fromEntries(query.outFields.map((name) => [name, null])), ...row }));
+      return query.outStatistics ? rows : rows.map((row) => ({ ...Object.fromEntries(query.outFields.map((name) => [name, null])), ...row }));
     },
     async count(layerId, where, inView) {
       calls.push({ method: "count", args: [layerId, where, inView] });

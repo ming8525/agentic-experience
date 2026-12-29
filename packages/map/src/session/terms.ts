@@ -151,7 +151,7 @@ export function groupClause(layer: LayerInfo, group: Row, fields: readonly strin
  * "The top N of each group", as the SDK's `topFilter`: one query where the service answers it (`LayerInfo.topFeatures`),
  * else the session asks each group. Its order is what ranks within a group, as written: the query checks its terms.
  */
-export function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; count: number; orderBy: string[] } | undefined {
+export function topOf(layer: LayerInfo, value: unknown): { groupByFields: string[]; topCount: number; orderByFields: string[] } | undefined {
   if (value === undefined || value === null) return undefined;
   const spec = record(value);
   const groupBy = optionalStrings(spec, "groupByFields")?.map((name) => fieldNamed(layer, name));
@@ -162,7 +162,7 @@ export function topOf(layer: LayerInfo, value: unknown): { groupBy: string[]; co
   if (typeof count !== "number" || !Number.isInteger(count) || count < 1) throw new Refusal("topFilter.topCount must be a positive integer");
   const orderBy = optionalStrings(spec, "orderByFields");
   if (!orderBy || orderBy.length === 0) throw new Refusal('"topFilter" needs "orderByFields": what ranks the features within each group, e.g. ["<field> DESC"]');
-  return { groupBy: groupBy.map((field) => field.name), count, orderBy };
+  return { groupByFields: groupBy.map((field) => field.name), topCount: count, orderByFields: orderBy };
 }
 
 export function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] | undefined {
@@ -182,7 +182,7 @@ export function statisticsOf(layer: LayerInfo, value: unknown): StatisticSpec[] 
     const named = typeof name === "string" && /^[A-Za-z_]\w*$/.test(name);
     if (!named && isExpression(field)) throw new Refusal(`outStatistics[${index}] is over an expression; name its column with "outStatisticFieldName"`);
     const as = named ? name : `${type}_${field}`;
-    return { type: type as StatisticType, field: type === "avg" && isExpression(field) ? decimalAverage(field) : field, as };
+    return { statisticType: type as StatisticType, onStatisticField: type === "avg" && isExpression(field) ? decimalAverage(field) : field, outStatisticFieldName: as };
   });
 }
 

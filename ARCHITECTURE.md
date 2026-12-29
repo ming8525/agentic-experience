@@ -444,7 +444,7 @@ From `ExperienceBuilder/client/jimu-ai`. Its AI features are tied to widgets, so
 - **Results as handles.** A query result is kept as data with a description; rendering passes only its id.
 - **Queries act on the map.** A query selects and zooms by default, rather than being a separate step the model plans; the model may keep the selection instead.
 - **The shape of query arguments** follows the semantics of an ArcGIS query, named as the SDK's `Query` and `TopFeaturesQuery`
-  (`orderByFields`, `num`, `outStatistics`, `groupByFieldsForStatistics`, `topFilter`). Ours where the SDK has none or reads
+  (`orderByFields`, `num`, `outStatistics`, `groupByFieldsForStatistics`, `topFilter`), as is the port's own query (`PortQuery`). Ours where the SDK has none or reads
   otherwise: `spatial` names its source (a model writes no geometry), `relation` is read from the queried features' side
   (the SDK's `spatialRelationship` from the source's), and a date period groups by `{field, part}`.
 - **Retrieving the schema by question.** It generates descriptions for fields first, then retrieves with embeddings. We did not: that needs a service and stored vectors, and may miss a field a query needs. We let the model look it up: when the schema does not fit, the largest layers are reduced step by step to "field names with meanings", then to "a summary only", and such a layer is described with `describeLayer` before use, searching fields by name or by words of their meaning. A field's meaning comes from its alias, the map's pop-up label and the field's description. The retrieval sits behind search and can become embeddings later.

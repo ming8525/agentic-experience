@@ -25,11 +25,11 @@ function fieldFormat(field: FieldInfo | undefined): ColumnFormat | undefined {
 
 /** What a statistic of a field is drawn as: a count whole and grouped, an amount grouped, an average with decimals. */
 function statisticFormat(stat: StatisticSpec, field: FieldInfo | undefined): ColumnFormat | undefined {
-  if (stat.type === "count") return { places: 0, grouping: true };
+  if (stat.statisticType === "count") return { places: 0, grouping: true };
   if (field?.type === "date") return undefined;
   const own = field?.format;
-  if (stat.type === "min" || stat.type === "max") return fieldFormat(field);
-  if (stat.type === "sum") return field ? { ...own, grouping: own?.grouping ?? true } : undefined;
+  if (stat.statisticType === "min" || stat.statisticType === "max") return fieldFormat(field);
+  if (stat.statisticType === "sum") return field ? { ...own, grouping: own?.grouping ?? true } : undefined;
   return { places: own?.places ?? 2, grouping: own?.grouping ?? true };
 }
 
@@ -39,7 +39,7 @@ function statisticFormat(stat: StatisticSpec, field: FieldInfo | undefined): Col
  */
 export function columnFormats(
   layer: LayerInfo,
-  query: Pick<PortQuery, "outFields" | "groupBy" | "statistics" | "calculated">,
+  query: Pick<PortQuery, "outFields" | "groupByFieldsForStatistics" | "outStatistics" | "calculated">,
 ): Record<string, ColumnFormat> {
   const field = (of: LayerInfo, name: string) => of.fields.find((each) => each.name === name);
   const made = new Set((query.calculated ?? []).map((column) => column.as));
@@ -47,8 +47,8 @@ export function columnFormats(
   const set = (column: string, format: ColumnFormat | undefined) => {
     if (format && !made.has(column)) formats[column] = format;
   };
-  for (const name of [...query.outFields, ...(query.groupBy ?? [])]) set(name, fieldFormat(field(layer, name)));
-  for (const stat of query.statistics ?? []) set(stat.as, statisticFormat(stat, field(layer, stat.field)));
+  for (const name of [...query.outFields, ...(query.groupByFieldsForStatistics ?? [])]) set(name, fieldFormat(field(layer, name)));
+  for (const stat of query.outStatistics ?? []) set(stat.outStatisticFieldName, statisticFormat(stat, field(layer, stat.onStatisticField)));
   return formats;
 }
 
@@ -58,8 +58,8 @@ export function columnFormats(
  */
 export function askedColumns(query: PortQuery, objectIdField: string | undefined): string[] {
   return [...new Set([
-    ...(query.statistics || objectIdField === undefined ? [] : [objectIdField]), ...query.outFields, ...(query.groupBy ?? []),
-    ...(query.statistics ?? []).map((stat) => stat.as), ...(query.calculated ?? []).map((column) => column.as),
+    ...(query.outStatistics || objectIdField === undefined ? [] : [objectIdField]), ...query.outFields, ...(query.groupByFieldsForStatistics ?? []),
+    ...(query.outStatistics ?? []).map((stat) => stat.outStatisticFieldName), ...(query.calculated ?? []).map((column) => column.as),
   ])];
 }
 
