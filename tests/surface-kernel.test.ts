@@ -2,7 +2,8 @@
  * The surface kernel's `deriveSurface`: a new surface from a panel's current one
  * and a change, opened as any surface is. A turn offers it through `send_ui`'s
  * `change` (`tests/map-turns.test.ts`). And `surfaceStart`: what a surface made
- * for the app starts from when its author refers to an answer.
+ * for the app starts from when its author refers to an answer; and what the
+ * persistence gate refuses that a panel may hold.
  */
 
 import assert from "node:assert/strict";
@@ -11,10 +12,10 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSurface, deriveSurface, measureSurface, surfaceStart, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSavedSurface, captureSurface, deriveSurface, measureSurface, panelProblems, surfaceStart, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
-import { createFakeMap } from "./support/fake-map.js";
+import { CRIMES, STATION, createFakeMap } from "./support/fake-map.js";
 
 const BY_TYPE = { layer: "crimes", description: "各类型的案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] };
 const LIST = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
@@ -77,7 +78,7 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
   return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
 }
 
-test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why", async () => {
+test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why; saved, it holds no fixed day, feature by id or found place, wherever written, each refused with a way out, where a panel may, but for a button's ids", async () => {
   const { map, session, sendUi } = await answered();
   const ui = LIST.replace("d1", "r3");
   assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
@@ -94,6 +95,60 @@ test("an answer the author refers to starts a surface as its data and Express, r
   assert.ok("problems" in start, JSON.stringify(start));
   assert.deepEqual(start.asked, ["其中的案件"]);
   assert.match(start.problems.join(" "), /a "zoomTo" button names row r3\/1 by its position/);
+
+  // The persistence gate, over a conversation with a geocoder.
+  const found = createFakeMap([CRIMES], [STATION]);
+  found.rows = [[{ FID: 4, Primary_Ty: "ROBBERY" }]];
+  const talk = createMapSession(found);
+  const send = answerSendUi(answerCatalog([]), talk);
+  const ask = (args: object) => talk.tools().find((tool) => tool.name === "queryFeatures")!.invoke({ layer: "crimes", description: "案件", ...args });
+  let turn = 0;
+  /** What the gate, then a panel's check, say of a surface over one query, with a button in each of its rows. */
+  const held = async (query: object, event = 'Event("zoomTo", {layer: "crimes", objectId: $objectId})') => {
+    await ask(query);
+    const id = talk.results.list().at(-1)!.id;
+    const inputs = Object.keys((query as { inputs?: object }).inputs ?? {}).map((name) => `AttributeInput(name="${name}", none="任意")`);
+    const ui = `row = Row([Text($Primary_Ty), Button(Text("看"), action=${event})])\nroot = Column([${[...inputs, `List(_template($/results/${id}/rows, row))`].join(", ")}])`;
+    const drawn = { ui, shows: [id], messages: send.parse({ ui }, `turn-${turn += 1}`) };
+    const captured = captureSavedSurface(drawn, { key: "k", title: "案件", purpose: "案件" }, talk);
+    return ["problems" in captured ? captured.problems.join("\n") : "saved", panelProblems(drawn, "案件", talk).join("\n")] as const;
+  };
+  const since = (input: object) => ({ inputs: { since: { field: "Date", ...input } } });
+  const filter = (where: string) => `Event("setLayerFilter", {layer: "crimes", where: ${where}})`;
+
+  // A fixed day: what an input starts at, or a button's condition. Relative, with no initial, or bound to the row, it holds.
+  assert.deepEqual(await held(since({ operator: "isAfter", initial: "2020-02-01" })),
+    ['"案件" starts inputs.since at a fixed day (2020-02-01), which grows stale. Start it relative to the current date (isInTheLast), or with no initial.', ""]);
+  assert.match((await held(since({ operator: "isBetween", initial: ["2020-02-01", "2020-03-01"] })))[0], /at a fixed day \(2020-02-01, 2020-03-01\)/);
+  assert.deepEqual(await held(since({ operator: "isInTheLast", unit: "days", initial: 30 })), ["saved", ""]);
+  assert.deepEqual(await held(since({ operator: "isAfter" })), ["saved", ""]);
+  const dated = await held({}, filter(`"Date >= DATE '2020-02-01'"`));
+  assert.match(dated[0], /^a "setLayerFilter" button compares a date to a fixed day \(Date >= DATE '2020-02-01'\), which grows stale\. Ask relative/);
+  assert.equal(dated[1], "");
+  assert.deepEqual(await held({}, filter(`formatString("Date >= DATE '\${Date}' AND Primary_Ty = '\${Primary_Ty}'")`)), ["saved", ""]);
+
+  // Features by object id: in a query's where, its place's or a button's; another field's ids are its author's to catch.
+  const byIds = await held({ where: "FID IN (4, 9)" });
+  assert.deepEqual(byIds, ['"案件" names features by their object ids (FID IN (4, 9)). Ask on the selection, watching it, or by a condition on a field.', ""]);
+  found.counts = { "FID = 4": 1 };
+  assert.match((await held({ spatial: { layer: "crimes", where: "FID = 4", distance: 1, units: "kilometers" } }))[0], /names features by their object ids \(FID = 4\)/);
+  assert.match((await held({}, filter('"FID = 4"')))[0], /^a "setLayerFilter" button names features by their object ids \(FID = 4\)\. Give it a condition on a field/);
+  assert.deepEqual(await held({ where: "Year IN (4, 9)" }), ["saved", ""]);
+  // A button's id written as text is one all the same, and a panel asked again may no longer show it.
+  const asText = await held({}, 'Event("zoomTo", {layer: "crimes", objectId: "4"})');
+  assert.match(asText[0], /a "zoomTo" button names features by their ids/);
+  assert.match(asText[1], /a "zoomTo" button names features by their ids, which this panel, asked again, may no longer show/);
+
+  // A place found: its user sets one instead, by drawing it or picking a feature.
+  await talk.tools().find((tool) => tool.name === "findPlace")!.invoke({ text: "station" });
+  const near = await held({ spatial: { place: "p1", distance: 1, units: "kilometers" } });
+  assert.match(near[0], /near a place found in this conversation.*\{ spatial: \{ drawn: true, distance, units \} \}.*\{ spatial: \{ layer, field \} \}/);
+  assert.equal(near[1], "");
+  for (const event of ['Event("zoomTo", {place: "p1"})', 'Event("setLayerFilter", {layer: "crimes", spatial: {place: "p1", distance: 1, units: "kilometers"}})']) {
+    const button = await held({}, event);
+    assert.match(button[0], /button names a place found in this conversation/, event);
+    assert.equal(button[1], "");
+  }
 });
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {

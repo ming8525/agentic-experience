@@ -31,8 +31,9 @@ const BINDS = `A surface's ui binds its data's results, d1, d2… in the order o
 const SAVED_RULES = (sendTool: string): readonly string[] => [
   "A saved surface is made again from its data every time the app opens, for every user, on whatever day that is: what it"
   + " shows must hold then. Bind every value from a query of this run; write no number you saw in a result.",
-  "Ask about the whole layer, or a condition in a where clause. Never near a place found, and never compare a date with a"
-  + " fixed day: compare it relative to the current date, or let a Filter control choose.",
+  "Ask about the whole layer, or a condition in a where clause. Never near a place found: let its user"
+  + " draw a point or pick a feature with an input. Never compare a date with a fixed day, nor start an input at one: compare"
+  + " it relative to the current date, or let a Filter control choose. Never name features by object id: ask on the selection.",
   `Give ${sendTool} key, title and purpose: key, a short lowercase slug for what it shows; title, its tab; purpose,`
   + " one sentence saying what it answers, which is how the app's assistant and its users choose it. Write the title, the"
   + " purpose and the surface's words in the language of the instructions.",

@@ -14,8 +14,8 @@
  * - **check**: what a saved surface may not hold, because it would be true
  *   only the day it was made (`savedSurfaceProblems`): words that state a
  *   number its queries do not ask (its purpose may state a limit), a fixed
- *   date, features or a row chosen by id, a place found in that
- *   conversation; and what a panel asked again
+ *   date (in a condition, or as what an input starts at), features or a row
+ *   chosen by id, a place found in that conversation; and what a panel asked again
  *   with no model may not (`panelProblems`): the same numbers, and a
  *   button's row or features named by handle or id, which keep the filter and
  *   place their result was asked under;
@@ -81,11 +81,11 @@ export interface OpenOptions {
 const DATE_LITERAL = /\b(?:DATE|TIMESTAMP)\s*'[^']*'|'\d{4}-\d{2}-\d{2}[^']*'/i;
 
 /**
- * Whether a where clause compares a date field with a value written in, however it is written (`'2/23/2020'`, epoch
- * milliseconds), and not with the current date.
+ * Whether a where clause compares one of `fields` with a value written in, however it is written (a date as
+ * `'2/23/2020'` or epoch milliseconds), and not with what the service works out, such as the current date.
  */
-function comparesDateField(where: string, dateFields: readonly string[]): boolean {
-  return dateFields.some((name) => /^\w+$/.test(name) && new RegExp(`(?:^|[^\\w"])"?${name}"?\\s*`
+function comparesWithLiteral(where: string, fields: readonly string[]): boolean {
+  return fields.some((name) => /^\w+$/.test(name) && new RegExp(`(?:^|[^\\w"])"?${name}"?\\s*`
     + "(?:[<>]=?|<>|!=|=|\\bNOT\\s+IN\\b|\\bIN\\b|\\bBETWEEN\\b)\\s*\\(?\\s*(?:'|-?\\d)", "i").test(where));
 }
 
@@ -171,13 +171,55 @@ const LIVE_KEPT: KeptWords = {
     + " ($objectId inside the row's template).",
 };
 
+/** A where clause as a surface sends it, with the layer it is asked of where that is written beside or around it. */
+interface WrittenWhere {
+  readonly where: string;
+  readonly layer?: string;
+}
+
+/** A clause's text: as written, or a formatString's template, each value it binds, quoted or not, standing as no literal. */
+function whereText(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  const template = (value as { args?: { value?: unknown } } | null | undefined)?.args?.value;
+  if (typeof template !== "string") return undefined;
+  return template.replace(/\$\{[^}]*\}/g, "$$bound").replace(/(?:\b(?:DATE|TIMESTAMP)\s*)?'[^']*\$bound[^']*'/gi, "$$bound");
+}
+
+/** Every where clause in what a query or a button sends, a place's own among them. */
+function wheresIn(node: unknown, around?: string): WrittenWhere[] {
+  if (!node || typeof node !== "object") return [];
+  const { where, ...rest } = node as Record<string, unknown>;
+  const layer = typeof rest["layer"] === "string" ? rest["layer"].trim() : around;
+  const text = whereText(where);
+  return [...text === undefined ? [] : [{ where: text, ...(layer === undefined ? {} : { layer }) }], ...Object.values(rest).flatMap((value) => wheresIn(value, layer))];
+}
+
+/** What in a surface's queries and buttons names features by their object ids in a where clause; other fields' ids are its author's. */
+function idProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+  const byIds = (sent: unknown) => wheresIn(sent).find(({ where, layer }) => {
+    const named = session.port.layers.find((each) => each.id === layer);
+    return named !== undefined && comparesWithLiteral(where, [named.objectIdField]);
+  })?.where;
+  return [
+    ...[...asked].flatMap(([id, args]) => {
+      const where = byIds(args);
+      return where === undefined ? [] : [`"${describedAs(asked, id)}" names features by their object ids (${where}). Ask on the selection, watching it, or by a condition on a field.`];
+    }),
+    ...eventsOf(componentsOf(surface.messages)).flatMap(({ name, context }) => {
+      const where = byIds(context);
+      return where === undefined ? [] : [`a "${name}" button names features by their object ids (${where}). Give it a condition on a field, or a result it shows.`];
+    }),
+  ];
+}
+
 /** What in a surface's buttons keeps an earlier result's row, or features, by handle or id rather than its own row's. */
 function keptProblems(surface: Pick<DrawnSurface, "messages">, words: KeptWords): string[] {
   const problems: string[] = [];
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
       if (typeof value === "string" && parseHandle(value)?.row !== undefined) problems.push(words.buttonRow(name, value.trim()));
-      else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || Array.isArray(value))) problems.push(words.buttonIds(name));
+      // Written as text, an id is read as one all the same (`objectIdsOf`).
+      else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || typeof value === "string" || Array.isArray(value))) problems.push(words.buttonIds(name));
     }
   }
   return problems;
@@ -189,37 +231,42 @@ function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyM
   for (const [id, args] of asked) {
     if ((args["spatial"] as { place?: unknown } | undefined)?.place !== undefined) {
       problems.push(`"${describedAs(asked, id)}" is near a place found in this conversation, which is not found again when the surface opens.`
-        + " Ask about an area of a layer instead.");
+        + " Ask about an area of a layer instead, or let its user set the place with an input: a shape they draw, such as a point with a"
+        + " distance ({ spatial: { drawn: true, distance, units } }), or a feature of a layer, picked by a value ({ spatial: { layer, field } }).");
     }
   }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
-    if (typeof context?.["place"] === "string") {
+    // Its own place, or the one its filter is near.
+    if (typeof context?.["place"] === "string" || (context?.["spatial"] as { place?: unknown } | undefined)?.place !== undefined) {
       problems.push(`a "${name}" button names a place found in this conversation, which is not found again when the surface opens.`);
     }
   }
   return problems;
 }
 
-/** What in a surface only its conversation had, a place it found, its results' features or rows by id or position, each with what to do instead. */
-function conversationProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>): string[] {
-  return [...placeProblems(surface, asked), ...keptProblems(surface, SAVED_KEPT)];
+/** What in a surface only its conversation had, a place it found, features or rows by id or position, each with what to do instead. */
+function conversationProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+  return [...placeProblems(surface, asked), ...keptProblems(surface, SAVED_KEPT), ...idProblems(surface, asked, session)];
 }
 
-/** What in a surface compares a date to a fixed day. */
-function dateProblems(asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+/** What in a surface holds a fixed day: a condition of its queries or buttons, or what an input starts at. */
+function dateProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
   const problems: string[] = [];
   const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
+  const dated = (sent: unknown) => wheresIn(sent).find(({ where }) => DATE_LITERAL.test(where) || comparesWithLiteral(where, dateFields))?.where;
+  const instead = "which grows stale. Ask relative to the current date, or let a Filter control choose.";
   for (const [id, args] of asked) {
-    const wheres: string[] = [];
-    JSON.stringify(args, (key, value: unknown) => {
-      if (key === "where" && typeof value === "string") wheres.push(value);
-      return value;
-    });
-    const dated = wheres.find((where) => DATE_LITERAL.test(where) || comparesDateField(where, dateFields));
-    if (dated) {
-      problems.push(`"${describedAs(asked, id)}" compares a date to a fixed day (${dated}), which grows stale.`
-        + " Ask relative to the current date, or let a Filter control choose.");
+    const where = dated(args);
+    if (where !== undefined) problems.push(`"${describedAs(asked, id)}" compares a date to a fixed day (${where}), ${instead}`);
+    for (const input of session.results.get(id)?.inputs ?? []) {
+      if (input.form !== "field" || (input.editor !== "date" && input.editor !== "dates") || !input.initial) continue;
+      problems.push(`"${describedAs(asked, id)}" starts inputs.${input.name} at a fixed day (${input.initial.join(", ")}), which grows stale.`
+        + " Start it relative to the current date (isInTheLast), or with no initial.");
     }
+  }
+  for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
+    const where = dated(context);
+    if (where !== undefined) problems.push(`a "${name}" button compares a date to a fixed day (${where}), ${instead}`);
   }
   return problems;
 }
@@ -277,7 +324,7 @@ function frozenProblems(
 ): string[] {
   const { seen, capped } = statedNumbers(surface, said, asked, session, purpose);
   return [
-    ...conversationProblems(surface, asked), ...dateProblems(asked, session),
+    ...conversationProblems(surface, asked, session), ...dateProblems(surface, asked, session),
     ...seen ? [`${seen}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
     ...capped ? [`${capped}.`] : [],
   ];
@@ -358,7 +405,8 @@ export function staleWords(drawn: Pick<DrawnSurface, "messages" | "shows">, titl
 /**
  * What in a panel would be wrong once it is asked again, on what it watches or at its Run, with no model to write it
  * again: words stating a number it showed, and, unless `wordsOnly`, a condition or features kept by handle or id from
- * an earlier result. A fixed date and a found place hold for the conversation, and are refused only where it is saved.
+ * an earlier result. A fixed date, a found place and object ids in a where clause hold for the conversation, and are
+ * refused only where it is saved.
  * `title` is its own words beside its Express.
  */
 export function panelProblems(
@@ -391,7 +439,7 @@ export type SurfaceStart = (
 
 export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession): SurfaceStart {
   const { asked, problems } = askedBehind(drawn.shows, session);
-  const held = [...new Set([...problems, ...conversationProblems(drawn, asked)])];
+  const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session)])];
   if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held };
   const { data, ui } = renumbered(asked, drawn.ui);
   return { data, ui };
