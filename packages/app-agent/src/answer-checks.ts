@@ -12,7 +12,7 @@ import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ResultStore } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { Watch } from "@agentic-workspace/definition/app-definition.js";
-import { knownActions } from "./actions.js";
+import { knownActions, popupActions } from "./actions.js";
 import type { AnswerCatalog } from "./answer-catalog.js";
 import { arcadeCheck, compileArcade } from "./arcade-check.js";
 import { filterOptionChecks, withFilterActions } from "./filter-control.js";
@@ -30,7 +30,7 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
     macros: catalog.macros,
     writes: catalog.writes,
     checks: [
-      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, ...addressChecks(store, catalog.catalog.componentRefMap, session.port.layers), filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions,
+      ...resultBindingChecks(store, catalog, session.port.layers), ...catalog.checks, ...addressChecks(store, catalog.catalog.componentRefMap, session.port.layers), filterOptionChecks(store), rowCheckChecks(store, catalog.catalog.componentRefMap), inputChecks(store), knownActions, popupActions(session.port.layers),
       arcadeCheck(store, catalog, catalog.arcade),
     ],
     prepare: (messages) => compileArcade(messages, catalog.arcade),

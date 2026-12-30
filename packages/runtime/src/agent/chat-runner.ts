@@ -354,20 +354,21 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       }
       if (isMapAction(name)) {
         const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
-        // A panel that watches the view would be asked again on its own zoom and lose what was clicked: it selects, and the view stays.
-        // One that watches the selection would be on its selecting: it zooms, and the selection stays.
+        // A panel that watches the view would be asked again on its own zoom or pan and lose what was clicked: it selects, and
+        // the view stays. One that watches the selection would be on its selecting: it moves, and the selection stays.
         const watching = panel && watchingOf(panel, layerOf)?.on;
+        const moves = name === "zoomTo" || name === "panTo";
         const stay = watching?.includes("view") ?? false;
-        const keep = name === "zoomTo" && watching?.includes("selection") ? { select: "none" } : {};
+        const keep = moves && watching?.includes("selection") ? { select: "none" } : {};
         // A button names a whole result as its panel was drawn; asked again, the panel shows a newer one there, and acts on it.
         // A row's ref is read from the rows it shows, so is already the newer one's.
         const at = panel && typeof context["result"] === "string" ? panel.boundAt.indexOf(context["result"]) : -1;
         const current = at >= 0 ? { ...context, result: panel!.shows[at]! } : context;
         const outcome = await session.act(name, { ...current, ...keep }, { stay });
-        // A zoom is seen on the map, and a panel shows the choice it made; a filter set from the chat changes what later
-        // answers are about, so it is said there; a failure always is.
+        // A move and a pop-up are seen on the map, and a panel shows the choice it made; a filter set from the chat changes
+        // what later answers are about, so it is said there; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });
-        else if (name !== "zoomTo" && !panel) append({ kind: "note", text: outcome.text });
+        else if (!moves && name !== "showPopup" && !panel) append({ kind: "note", text: outcome.text });
         return;
       }
       // A follow-up is a reply to the answer it was clicked in, so "these" are that answer's.

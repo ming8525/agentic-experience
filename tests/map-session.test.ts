@@ -821,6 +821,25 @@ test("a click runs a map action directly, taking an id the way a data model hold
   const refused = await session.act("zoomTo", { layer: "crimes", objectId: "twelve" });
   assert.equal(refused.ok, false);
   assert.match(refused.text, /zoomTo was refused: "objectIds" must be/);
+
+  // A pan centres them at the view's scale; a place is zoomTo's.
+  map.calls.length = 0;
+  assert.match((await session.act("panTo", { layer: "crimes", objectId: 12 })).text, /^Panned to 1 feature\(s\) of "ChicagoCr"/);
+  assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [12] }, { keepScale: true }] });
+  assert.match((await session.act("panTo", { place: "p1" })).text, /panTo was refused: panTo centres features; zoomTo moves to a place/);
+});
+
+test("a pop-up is a click alone: it opens one feature's, of a layer whose pop-up the map's author set, and leaves the selection; the model has no tool for it, nor for a pan", async () => {
+  const map = createFakeMap([CRIMES, { ...CRIMES, id: "cases", title: "Cases", popup: { title: "{Primary_Ty}", fields: ["Date"] } }]);
+  const session = createMapSession(map);
+  const tools = session.tools().map((tool) => tool.name);
+  assert.ok(!tools.includes("showPopup") && !tools.includes("panTo"));
+  const refused = await session.act("showPopup", { layer: "crimes", objectId: 12 });
+  assert.deepEqual([refused.ok, refused.text], [false, `showPopup was refused: "ChicagoCr" has no pop-up the map's author set; layers with one: "cases"`]);
+  assert.match((await session.act("showPopup", { layer: "cases", objectIds: [1, 2] })).text, /a pop-up shows one feature: name one objectId/);
+  map.calls.length = 0;
+  assert.match((await session.act("showPopup", { layer: "cases", objectId: "3" })).text, /^Opened the pop-up of objectId 3 of "Cases"\. The selection was left as it was\.$/);
+  assert.deepEqual(map.calls, [{ method: "openPopup", args: ["cases", 3] }]);
 });
 
 test("the map has one selection, whoever makes it: a button, a click on the map or a model's tool replaces it, adds to it, takes from it or clears it, as asked; each reply says what it held before, the next turn and whoever follows it are told, and a table marks it", async () => {

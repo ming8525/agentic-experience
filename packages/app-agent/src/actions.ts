@@ -10,8 +10,9 @@
  */
 
 import type { SurfaceCheck } from "@agentic-workspace/a2ui/catalog.js";
-import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
+import { componentsOf, eventNames, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import { ASK_ACTION } from "@agentic-workspace/chat/transcript.js";
+import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { MAP_ACTIONS, type MapActionName } from "@agentic-workspace/map/session.js";
 
 export { ASK_ACTION };
@@ -26,6 +27,9 @@ export const BUTTON_CONTEXTS: Readonly<Record<ClickableAction, string>> = {
   zoomTo: "{layer: \"<layer>\", objectId: $objectId} for a feature row, or {ref: $ref} for a statistics row, which stands for"
     + " the features the row counted; {result: \"<id>\"} stands for a whole result; {layer: $layer} in a row of the map's layers moves to"
     + " what the map draws of it; {place: \"<id>\"} moves to a place findPlace found",
+  panTo: "the same as zoomTo but a place: it centres what it names at the map's scale, where zoomTo would fit it",
+  showPopup: "{layer: \"<layer>\", objectId: $objectId} for a feature row of a layer with a pop-up: it opens the map's pop-up of"
+    + " that feature",
   selectFeatures: "{how: \"add\" or \"remove\" (or \"replace\"), layer: \"<layer>\", objectId: $objectId} for a feature row, or the same {ref} or"
     + " {result}: it changes the map's selection and moves no view. A row's Check() already does this, with no button",
   setLayerFilter: "the same {ref} or {result}, or {layer, where}",
@@ -44,3 +48,25 @@ export const knownActions: SurfaceCheck = (messages) => {
     }
     : undefined;
 };
+
+/** A pop-up button names one feature, by its row, of a layer whose pop-up the map's author set. */
+export function popupActions(layers: readonly LayerInfo[]): SurfaceCheck {
+  return (messages) => {
+    const problems = eventsOf(componentsOf(messages)).flatMap(({ name, context }) => {
+      if (name !== "showPopup") return [];
+      const layer = typeof context?.["layer"] === "string" ? layers.find((each) => each.id === (context["layer"] as string).trim()) : undefined;
+      if (!layer) return [`a "showPopup" button names ${context?.["layer"] === undefined ? "no layer" : `layer ${JSON.stringify(context["layer"])}`}, and it names one feature of a layer by its id`];
+      if (!layer.popup) return [`a "showPopup" button names "${layer.id}", which has no pop-up`];
+      if (context?.["objectId"] === undefined) return ['a "showPopup" button names no objectId: it opens one feature\'s pop-up, from its row'];
+      return [];
+    });
+    if (problems.length === 0) return undefined;
+    const having = layers.filter((layer) => layer.popup).map((layer) => `"${layer.id}"`);
+    return {
+      reason: [...new Set(problems)].join("; "),
+      advice: having.length > 0
+        ? `Only ${having.join(", ")} have a pop-up; give showPopup {layer: "<one of them>", objectId: $objectId} in a template over its feature rows, or use another action.`
+        : "No layer of this map has a pop-up: remove the showPopup button, or use another action.",
+    };
+  };
+}

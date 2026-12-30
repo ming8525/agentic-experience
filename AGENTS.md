@@ -139,7 +139,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   `tests/builder-agent.test.ts`; which reading: `tests/map-turns.test.ts`; others no check yet).
 - Map actions are events, not catalog functions, whose results never reach `onAction` or the
   transcript. A button carries only an event a map action or `ask` answers (`knownActions`,
-  `app-agent/src/actions.ts`). An `ask` click is the user's next message, a reply to the answer it was clicked in, so
+  `app-agent/src/actions.ts`); a `showPopup` one names a feature, by its row's `objectId`, of a layer whose pop-up the map's
+  author set (`LayerInfo.popup`), refused otherwise naming those with one (`popupActions`). An `ask` click is the user's next message, a reply to the answer it was clicked in, so
   "these" are that answer's: a panel by its title with what it shows now, an answer in the chat by its quote or, having
   none, its title (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`). A choice on the Host's question which reading
   is the Host's event (`READING_ACTION`), never `ask`: the Host's words for it are the user's next message, a reply to what
@@ -224,9 +225,10 @@ Checked by `tests/map-turns.test.ts` unless named.
 
 ### The map
 
-- In a conversation the map changes only through tools, the click actions (`MAP_ACTIONS`: `zoomTo`, `selectFeatures`,
-  `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's
-  hand; the model learns of changes only from tool replies and each turn's map state. The Host
+- In a conversation the map changes only through tools, the click actions (`MAP_ACTIONS`: `zoomTo`, `panTo`, `showPopup`,
+  `selectFeatures`, `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's
+  hand; the model learns of changes only from tool replies and each turn's map state. `panTo` and `showPopup` are clicks
+  alone, never a model's tools, and a pop-up opened is told to no model. The Host
   resets it between conversations (`runtime/src/app-stage.ts`); an ended turn changes nothing more
   (`tests/map-turns.test.ts`, `tests/map-session.test.ts`; that nothing else moves it: no check
   yet).

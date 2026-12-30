@@ -56,8 +56,11 @@ export { LEAST_SUGGESTED, MAX_OPTIONS, MAX_SUGGESTIONS } from "./session/inputs.
 export { NO_VALUE } from "./session/query.js";
 export { SAMPLE_CELL_CHARACTERS } from "./session/replies.js";
 
-/** The actions a generated button may run without asking the model. */
-export const MAP_ACTIONS = ["zoomTo", "selectFeatures", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
+/**
+ * The actions a generated button may run without asking the model. `panTo` and `showPopup` are clicks alone, never the
+ * model's tools: what they leave is the user's to see for a moment, and no model is told it.
+ */
+export const MAP_ACTIONS = ["zoomTo", "panTo", "showPopup", "selectFeatures", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
 export type MapActionName = (typeof MAP_ACTIONS)[number];
 
 export function isMapAction(name: string): name is MapActionName {
@@ -116,7 +119,7 @@ export interface MapSession {
   /** The model's tools. Built per turn, so a turn's hooks, and the layers it described, never outlive it. */
   tools(hooks?: MapSessionHooks, scope?: ReplyScope): ContractTool[];
   /**
-   * Runs a click. `stay`: a zoom selects its features and leaves the view where
+   * Runs a click. `stay`: a zoom or a pan selects its features and leaves the view where
    * it is, for a click from something that watches the view.
    */
   act(name: MapActionName, args: Record<string, unknown>, options?: { readonly stay?: boolean }): Promise<ActionOutcome>;
@@ -263,7 +266,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const neighbours = createNeighbours(s, values);
   const inputs = createInputs(s, names);
   const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
-  const { setFilter, clearFilter, setVisibility, zoomTo, selectFeatures } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
+  const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;
   const { fieldValues } = values;
@@ -294,6 +297,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
 
   const ACTIONS: Record<MapActionName, (args: Record<string, unknown>) => Promise<Outcome>> = {
     zoomTo,
+    panTo,
+    showPopup,
     selectFeatures,
     setLayerFilter: setFilter,
     clearLayerFilter: clearFilter,
@@ -360,7 +365,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     async act(name, args, actOptions) {
       return guarded(name, async () => {
         if (options.still) throw new Refusal("the map is someone else's to move here");
-        return name === "zoomTo" ? zoomTo(args, actOptions?.stay) : ACTIONS[name](args);
+        return name === "zoomTo" ? zoomTo(args, actOptions?.stay) : name === "panTo" ? panTo(args, actOptions?.stay) : ACTIONS[name](args);
       });
     },
     async requery(id) {
