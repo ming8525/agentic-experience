@@ -255,9 +255,14 @@ export interface MapPort {
   /**
    * Moves the view to these features, or to everything a condition matches;
    * with `around`, or a condition measured from a point, to them and that
-   * point together.
+   * point together. `keepScale`: centres them at the view's scale, as a pan.
    */
-  goTo(layerId: string, target: { readonly objectIds: readonly number[]; readonly around?: PlacePoint } | Condition): Promise<void>;
+  goTo(layerId: string, target: { readonly objectIds: readonly number[]; readonly around?: PlacePoint } | Condition, options?: { readonly keepScale?: boolean }): Promise<void>;
+  /**
+   * Opens the web map's pop-up of one feature, as a click on it would, panning to it first where it is out of the view;
+   * false where the layer holds no such feature.
+   */
+  openPopup(layerId: string, objectId: number): Promise<boolean>;
   viewState(): ViewState;
   /** The view's extent now, to keep as a spatial source. */
   viewExtent(): ViewExtent;

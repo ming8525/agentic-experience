@@ -157,12 +157,13 @@ test("a turn says what it is doing as it does it, lands its surface, its result 
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant", "a zoom is seen on the map, not said in the chat");
 });
 
-test("binding a result the conversation does not hold, or anything but results, or a button naming an action nothing answers, is refused, and the repaired surface is the one drawn", async () => {
+test("binding a result the conversation does not hold, or anything but results, a button naming an action nothing answers, or a pop-up a layer lacks, is refused, and the repaired surface is the one drawn", async () => {
   const stale = listSurface("r7") as { calls: string; args: { ui: string } };
   const { runner, surfaces, model } = setup([
     ROBBERIES,
     { ...stale, args: { ui: stale.args.ui.replace("root = Column([", "root = Column([Text($/summary), ") } },
     listSurface("r1", "showDetails"),
+    listSurface("r1", "showPopup"),
     listSurface("r1", "zoomTo", "好了。"),
   ]);
   await runner.ask("2015 年的抢劫案");
@@ -170,7 +171,9 @@ test("binding a result the conversation does not hold, or anything but results, 
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
   assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
-  assert.match(model.seen[3]!, /Use one of zoomTo, selectFeatures, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
+  assert.match(model.seen[3]!, /Use one of zoomTo, panTo, showPopup, selectFeatures, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
+  assert.match(model.seen[4]!, /a "showPopup" button names "crimes", which has no pop-up/);
+  assert.match(model.seen[4]!, /No layer of this map has a pop-up/);
   assert.equal(surfaces.length, 1);
   assert.ok(surfaces[0]!.nodes().some((node) => node["text"] === "2015 年的抢劫案"));
   assert.equal(runner.getState().entries.at(-1)!.kind, "assistant");
@@ -822,6 +825,12 @@ test("a table panel placed to refresh on the view asks again when the view comes
   await runner.click(action.name, action.context, action.surfaceId);
   assert.deepEqual(selected(panel!), [0]);
   assert.deepEqual(map.calls.map((call) => call.method), ["select"]);
+  // A pan from it selects and leaves the view as well.
+  map.calls.length = 0;
+  await runner.click("panTo", { layer: "crimes", objectId: 9 }, action.surfaceId);
+  assert.deepEqual(selected(panel!), [1]);
+  assert.deepEqual(map.calls.map((call) => call.method), ["select"]);
+  await runner.click(action.name, action.context, action.surfaceId);
 
   // Two pans while the first is asked: two queries, the last view's rows, still marked.
   const queries = map.queries().length;

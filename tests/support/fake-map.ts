@@ -165,8 +165,12 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async select(selection) {
       calls.push({ method: "select", args: [selection.map(({ layerId, objectIds }) => [layerId, objectIds])] });
     },
-    async goTo(layerId, target) {
-      calls.push({ method: "goTo", args: [layerId, target] });
+    async goTo(layerId, target, options) {
+      calls.push({ method: "goTo", args: options ? [layerId, target, options] : [layerId, target] });
+    },
+    async openPopup(layerId, objectId) {
+      calls.push({ method: "openPopup", args: [layerId, objectId] });
+      return true;
     },
     viewState: () => view,
     viewExtent: () => extent,

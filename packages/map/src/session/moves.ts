@@ -1,4 +1,4 @@
-/** What a model's tool or a click does to the map: a filter set or cleared, layers shown or hidden, a zoom, the selection. */
+/** What a model's tool or a click does to the map: a filter set or cleared, layers shown or hidden, a zoom or a pan, a pop-up, the selection. */
 
 import type { LayerInfo } from "../port.js";
 import type { MapSessionHooks } from "../session.js";
@@ -117,9 +117,21 @@ export function createMoves(
   }
 
   /** `stay`: the features are selected and the view does not move, for a click from what watches the view. */
-  async function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
+  function zoomTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
+    return moveTo(args, stay, false);
+  }
+
+  /** As `zoomTo`, a click alone, but the view keeps its scale: the features are centred, however far they spread. */
+  function panTo(args: Record<string, unknown>, stay = false): Promise<Outcome> {
+    return moveTo(args, stay, true);
+  }
+
+  async function moveTo(args: Record<string, unknown>, stay: boolean, keepScale: boolean): Promise<Outcome> {
+    const moved = keepScale ? "Panned to" : "Zoomed to";
+    const goTo = (layerId: string, target: Parameters<typeof port.goTo>[1]) => port.goTo(layerId, target, keepScale ? { keepScale } : undefined);
     const placeId = optionalString(args, "place");
     if (placeId !== undefined) {
+      if (keepScale) throw new Refusal("panTo centres features; zoomTo moves to a place");
       const place = placeNamed(placeId);
       await port.showPlace(place.candidate);
       return { text: `Moved the view to ${placeText(place)} and marked it.` };
@@ -131,15 +143,15 @@ export function createMoves(
       const layer = layerNamed(requiredString(args, "layer"));
       const filter = port.filterOf(layer.id);
       const what = filter ? `the features of "${layer.title}" its filter keeps` : `"${layer.title}"`;
-      if (!stay) await port.goTo(layer.id, filter ?? { where: "1=1" });
-      return { text: [stay ? `${what}; the view stayed.` : `Zoomed to ${what}.`, "The selection was left as it was.", ...hiddenNote(layer)].join(" ") };
+      if (!stay) await goTo(layer.id, filter ?? { where: "1=1" });
+      return { text: [stay ? `${what}; the view stayed.` : `${moved} ${what}.`, "The selection was left as it was.", ...hiddenNote(layer)].join(" ") };
     }
     if (!target) {
       const layer = layerNamed(requiredString(args, "layer"));
       const ids = objectIdsOf(args);
       const selected = selecting === "none" ? "The selection was left as it was." : await select(selecting, layer.id, ids, `objectId ${ids.join(", ")}`);
-      if (!stay) await port.goTo(layer.id, { objectIds: ids });
-      return { text: [stay ? `${ids.length} feature(s) of "${layer.title}"; the view stayed.` : `Zoomed to ${ids.length} feature(s) of "${layer.title}".`, selected, ...hiddenNote(layer)].join(" ") };
+      if (!stay) await goTo(layer.id, { objectIds: ids });
+      return { text: [stay ? `${ids.length} feature(s) of "${layer.title}"; the view stayed.` : `${moved} ${ids.length} feature(s) of "${layer.title}".`, selected, ...hiddenNote(layer)].join(" ") };
     }
     // A row or a result stands for features by condition: they are found again, and zoomed to.
     const { layer, condition, from } = target;
@@ -149,8 +161,8 @@ export function createMoves(
     const selected = selecting === "none" ? "The selection was left as it was."
       : found.ids ? await select(selecting, layer.id, found.ids, from)
       : `They are more than ${MAX_SELECTED}, so the selection was left as it was.`;
-    if (!stay) await port.goTo(layer.id, condition);
-    const text = [stay ? `The ${found.matched} feature(s) of "${layer.title}" in ${from}; the view stayed.` : `Zoomed to the ${found.matched} feature(s) of "${layer.title}" in ${from}.`,
+    if (!stay) await goTo(layer.id, condition);
+    const text = [stay ? `The ${found.matched} feature(s) of "${layer.title}" in ${from}; the view stayed.` : `${moved} the ${found.matched} feature(s) of "${layer.title}" in ${from}.`,
       selected, ...hiddenNote(layer)].join(" ");
     return { ...(aimed ? { referent: aimed } : {}), text };
   }
@@ -162,6 +174,19 @@ export function createMoves(
     if (matched === 0 || matched > MAX_SELECTED) return { matched };
     const found = await port.query(layer.id, { ...condition, outFields: [], num: MAX_SELECTED });
     return { matched, ids: found.map((row) => row[layer.objectIdField]).filter((id): id is number => typeof id === "number") };
+  }
+
+  /** Opens the pop-up of one feature, a click alone, where the map's author gave its layer one; the selection stays. */
+  async function showPopup(args: Record<string, unknown>): Promise<Outcome> {
+    const layer = layerNamed(requiredString(args, "layer"));
+    if (!layer.popup) {
+      const having = port.layers.filter((each) => each.popup);
+      throw new Refusal(`"${layer.title}" has no pop-up the map's author set; ${having.length > 0 ? `layers with one: ${quoteList(having.map((each) => `"${each.id}"`))}` : "no layer has one"}`);
+    }
+    const ids = objectIdsOf(args);
+    if (ids.length !== 1) throw new Refusal("a pop-up shows one feature: name one objectId");
+    const opened = await port.openPopup(layer.id, ids[0]!);
+    return { text: opened ? `Opened the pop-up of objectId ${ids[0]} of "${layer.title}". The selection was left as it was.` : `"${layer.title}" holds no feature with objectId ${ids[0]} now; no pop-up was opened.` };
   }
 
   /** Changes the selection as the model asks, by object ids, a row or a result; the view does not move. */
@@ -184,5 +209,5 @@ export function createMoves(
     return { ...(aimed ? { referent: aimed } : {}), text };
   }
 
-  return { setFilter, clearFilter, setVisibility, zoomTo, selectFeatures };
+  return { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures };
 }

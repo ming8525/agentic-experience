@@ -32,7 +32,7 @@ export const INTERACTION_WORDS: Readonly<Record<InteractionKind, { readonly does
 /** What in a surface offers a kind, in the words the builder and the author are told. */
 export const SIGNAL_WORDS = {
   typed: "a box to type in", picked: "a value picked", drawn: "an area drawn", filter: "a filter", layers: "the map's layers",
-  zoomsOne: "rows that zoom to their feature", selectsOne: "rows that select their feature",
+  zoomsOne: "rows that zoom to their feature", selectsOne: "rows that select their feature", popupOne: "rows that open their feature's pop-up",
   zoomsCounted: "rows that zoom to what they counted", selectsCounted: "rows that select what they counted",
   onSelection: "asked on the selection", followsSelection: "keeps up with the selection", inView: "asked in the view", followsView: "keeps up with the view",
 } as const;
@@ -66,7 +66,8 @@ export function interactionsOf(surface: SavedSurface): Map<InteractionKind, stri
   }
   for (const { name, context } of eventsOf(components)) {
     const one = context !== undefined && ("objectId" in context || "objectIds" in context);
-    if (name === "zoomTo") offer(one ? "find" : "orient", one ? "zoomsOne" : "zoomsCounted");
+    if (name === "zoomTo" || name === "panTo") offer(one ? "find" : "orient", one ? "zoomsOne" : "zoomsCounted");
+    if (name === "showPopup") offer("find", "popupOne");
     if (name === "selectFeatures") offer(one ? "find" : "orient", one ? "selectsOne" : "selectsCounted");
     if (name === "setLayerFilter" || name === "clearLayerFilter") offer("narrow", "filter");
     if (name === "setLayerVisibility") offer("orient", "layers");

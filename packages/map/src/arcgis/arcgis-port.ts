@@ -453,7 +453,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         manager.replace(layer, [...objectIds]);
       }
     },
-    async goTo(layerId, target) {
+    async goTo(layerId, target, options) {
       const layer = layerOf(layerId);
       const query = "objectIds" in target
         ? new Query({ objectIds: [...target.objectIds] })
@@ -471,7 +471,20 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       const fit = extent.width === 0 && extent.height === 0
         ? null
         : view.scale * FIT_MARGIN * Math.max(extent.width / view.extent.width, extent.height / view.extent.height);
-      await view.goTo({ center: extent.center, scale: zoomScale(fit, view.scale, layer) });
+      await view.goTo({ center: extent.center, scale: options?.keepScale ? view.scale : zoomScale(fit, view.scale, layer) });
+    },
+    async openPopup(layerId, objectId) {
+      const layer = layerOf(layerId);
+      const { features: [feature] } = await layer.queryFeatures({ objectIds: [objectId], outFields: ["*"], returnGeometry: true, outSpatialReference: view.spatialReference });
+      const geometry = feature?.geometry;
+      if (!feature || !geometry) return false;
+      // The layer's own pop-up, as a click on the feature would show it; a sublayer's feature may not carry it.
+      feature.popupTemplate ??= layer.popupTemplate ?? null;
+      const location = geometry.type === "point" ? geometry as Point : geometry.extent?.center;
+      if (!location) return false;
+      if (!view.extent.contains(location)) await view.goTo({ center: location, scale: view.scale });
+      view.openPopup({ features: [feature], location });
+      return true;
     },
     viewState() {
       const extent = view.extent;

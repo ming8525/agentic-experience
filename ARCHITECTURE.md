@@ -95,7 +95,9 @@ One turn:
 5. The runner makes this turn's surface: the model's components, with the results they bind (this turn's or earlier ones) as the data model, written as one message.
 
 Clicking a button in a surface:
-- `zoomTo`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. A zoom shows only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does. A panel's button naming a whole result names it as the panel was drawn; the click acts on the result the panel shows there now, as a row's ref is read from the rows it shows.
+- `zoomTo`, `panTo`, `showPopup`, `selectFeatures`, setting or clearing a filter: run on the map directly, with no model. `panTo`
+  (`zoomTo` at the view's scale, `goTo`'s `keepScale`) and `showPopup` (the web map's pop-up of one feature, the port's `openPopup`)
+  are clicks alone: no model has a tool for them, as what they leave is the user's to look at. A zoom, a pan and a pop-up show only on the map; a filter set from the chat changes later answers, so a note goes into the conversation (not for a click in a panel, which marks the choice itself); a failure always does. A panel's button naming a whole result names it as the panel was drawn; the click acts on the result the panel shows there now, as a row's ref is read from the rows it shows.
   These notes are not in the model's dialogue history; each turn the model learns what the clicks did from the map state (filters, selection, what "these" refers to).
 - `ask`: sent as the user's next message, a reply to the answer it was clicked in (`replyIn`), as Quote this answer sends one: the turn is told
   that answer and its handles, and "these" are its. A panel is quoted by its title, with the words of the answer it shows and the results it
@@ -332,13 +334,13 @@ While the map has a filter, the Host says it once, over the map at its top cente
 (no ignoreFilter) can refresh this way; otherwise `send_ui` refuses.
 Panels that watch the view: `watch: ["view"]`; when the map comes to rest on a new extent (the port's `onViewChange`: a pan, a zoom or zoomTo) the results are asked again for the current view;
 only results queried with `spatial.view` are accepted. A panel has one refresh at a time; changes meanwhile keep only the latest.
-A zoomTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
+A zoomTo or panTo clicked in such a panel (a row or a button) only selects and leaves the view (decided by the surface the click came from, without the model); otherwise the panel would refresh on its own click and keep only that row.
 Panels that watch the selection: `watch: ["selection"]`; whenever the selection changes, whoever changed it, the results asked on it are asked again.
 A query is on the selection with `selection: true` (the queried layer's selected features: its where clause and `<id field> IN (…)` of what is selected then)
 or `spatial.selection: "<layer>"` (those features as the source's shape); the result keeps what the selection held (`MapResult.selection`), so `isCurrent`
 compares it, and with nothing selected the query is `1=0`, no rows, so the panel stays on the selection rather than failing. A query on the selection never
 changes it. Only results queried on it are accepted. What selects in it (a Check, `selectFeatures`) refreshes it as any selection does, so it narrows
-to what is selected; a zoomTo clicked in it moves the view and leaves the selection. This is details of what is picked without a details component: a list with
+to what is selected; a zoomTo or panTo clicked in it moves the view and leaves the selection. This is details of what is picked without a details component: a list with
 Checks or select buttons in one panel, the picked features in another, and the user's clicks on the map drive it the same way. A saved surface keeps the query,
 never ids, so it means the selection whenever it opens; the author's draft, made on a still session with nothing selected, is not flagged empty for it.
 Selection: the map has one, a set of features per layer (`MapSession.selection`), held by the session and drawn by the SDK's
