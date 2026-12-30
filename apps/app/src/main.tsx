@@ -18,15 +18,17 @@
  *
  * The sign-in is made here, once, and handed to whichever page is showing, so
  * moving between the builder and an app keeps it; a reload takes it back from
- * the tab's session storage. Signed out — never yet, by signing out, or because
- * the token expired and could not be refreshed — every page sends you to the
- * sign-in, which sends you back.
+ * the tab's session storage. Signed out — never yet, or by signing out — every
+ * page sends you to the sign-in, which sends you back. A sign-in that ran out
+ * under a page (its token expired and could not be refreshed, as another tab's
+ * refresh may leave it) is made again over that page, which stays as it is.
  */
 
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
+import type { WorkspaceOwner } from "@agentic-workspace/definition/workspace-record.js";
 import { browserRecords, createWorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink, navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
@@ -76,42 +78,69 @@ function nextOf(params: URLSearchParams): string {
   return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/";
 }
 
+/**
+ * Whose the page shown is: the account signed in, and still that one while a sign-in that ran out is made again; null once
+ * its user signed out. Another account is given a page of its own.
+ */
+function useOwner(connection: ModelConnection): WorkspaceOwner | null {
+  const [owner, setOwner] = useState<WorkspaceOwner | null>(null);
+  const left = connection.phase === "signed_out" && connection.error === null;
+  const now = connection.ready ? { portal: connection.portal!, username: connection.username! } : left ? null : owner;
+  if (now?.portal === owner?.portal && now?.username === owner?.username) return owner;
+  setOwner(now);
+  return now;
+}
+
+const SIGN_IN = { headline: "Agentic Experience", blurb: <p>Create agentic apps with natural language, and let them evolve as users' needs change.</p> };
+
+/** The sign-in made again, over the page it ran out under: a modal, so the page and any dialog of it wait. */
+function SignInAgain({ connection }: { readonly connection: ModelConnection }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} className="login-main login-again" aria-label="Sign in again" onCancel={(event) => event.preventDefault()} onClose={() => dialog.current?.showModal()}>
+      <LoginPage connection={connection} headline={SIGN_IN.headline} blurb={<p>Your sign-in ran out. Sign in again to go on: the page is as you left it.</p>} />
+    </dialog>
+  );
+}
+
 function Shell() {
   const connection = useModelConnection(() => {});
   const address = useAddress();
   const params = address.searchParams;
   const onLogin = address.pathname === "/login";
+  const owner = useOwner(connection);
   const gallery = AnswerGallery !== null && address.pathname === "/dev/gallery";
 
   useEffect(() => {
     if (onLogin && connection.ready) navigate(nextOf(params), { replace: true });
     // "exchanging" off the sign-in page is a reload refreshing its stored credential.
-    if (!onLogin && !gallery && !connection.ready && connection.phase !== "exchanging") {
+    if (!onLogin && !gallery && !owner && !connection.ready && connection.phase !== "exchanging") {
       navigate(`/login?next=${encodeURIComponent(address.pathname + address.search)}`, { replace: true });
     }
-  }, [onLogin, connection.ready, address.href]);
+  }, [onLogin, connection.ready, owner, address.href]);
 
   if (gallery) return <Suspense><AnswerGallery /></Suspense>;
-  if (onLogin || !connection.ready) {
+  if (onLogin || !owner) {
     return (
       <main className="login-main">
         <LoginPage
           connection={connection}
-          headline="Agentic Experience"
-          blurb={<p>Create agentic apps with natural language, and let them evolve as users' needs change.</p>}
+          {...SIGN_IN}
         />
       </main>
     );
   }
 
-  return <Suspense><Page connection={connection} /></Suspense>;
+  return <>
+    <Suspense><Page key={`${owner.portal} ${owner.username}`} connection={connection} owner={owner} /></Suspense>
+    {!connection.ready && <SignInAgain connection={connection} />}
+  </>;
 }
 
-function Page({ connection }: { readonly connection: ModelConnection }) {
+function Page({ connection, owner }: { readonly connection: ModelConnection; readonly owner: WorkspaceOwner }) {
   const address = useAddress();
   const entry = useEntry();
-  // Signed in, both are known.
-  const owner = { portal: connection.portal!, username: connection.username! };
   const app = address.searchParams.get("app");
   switch (address.pathname) {
     case "/":
@@ -119,7 +148,7 @@ function Page({ connection }: { readonly connection: ModelConnection }) {
       return <NavShell at="/"><NewWorkspacePage connection={connection} /></NavShell>;
     case "/workspace":
       // Another map is another workspace, begun afresh; one just saved, whose address is replaced, is the same.
-      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} store={workspaces} owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} store={workspaces} apps={store} owner={owner} connection={connection} /></NavShell>;
     case "/workspaces":
       return <NavShell at="/workspaces"><WorkspacesPage store={workspaces} owner={owner} connection={connection} /></NavShell>;
     case "/apps":

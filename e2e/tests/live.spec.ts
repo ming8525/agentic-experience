@@ -179,3 +179,75 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, h
   await own.getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
 });
+
+/** The words a model writes for an app are only as good as what they let its assistant do: read here, and tried. */
+test("live: a workspace's panels, one asked inside a map filter, are saved as a new app whose purposes say what they answer; it opens in a tab of its own, signed in, with the same numbers and no model, and a question about a panel closed there brings it back", async ({ page }) => {
+  let modelRequests = 0;
+  page.context().on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/responses")) modelRequests += 1; });
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/workspace?webmap=${SAMPLE}`);
+  await signIn(page);
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
+  const log = page.getByTestId("chat-log");
+  const saveAs = page.getByRole("button", { name: "Save as app" });
+  const send = async (text: string) => {
+    await composer.fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
+    await expect(log.getByRole("alert")).toHaveCount(0);
+  };
+  await send("Filter the map to 2015.");
+  await expect(page.locator(".map-held")).toContainText("2015");
+  await send("Put a panel beside the map counting the crimes by type, following the map's filter.");
+  await send("In another panel, list the robberies whatever the map's filter, with each one's case number and year.");
+  const panels = (of: typeof page) => of.locator(".workspace-panel");
+  await expect(panels(page)).toHaveCount(2);
+  await expect(saveAs).toBeEnabled({ timeout: 60_000 });
+  const wordsOf = async (of: typeof page) => (await panels(of).allInnerTexts()).map((text) => text.replace(/\s+/g, " ")).sort();
+  const shown = await wordsOf(page);
+
+  await saveAs.click();
+  const dialog = page.getByRole("dialog", { name: "Save as app" });
+  await expect(dialog.getByText(/were written from how the panels are made/)).toBeVisible({ timeout: 120_000 });
+  const cards = dialog.locator(".app-panel");
+  for (const card of await cards.all()) {
+    console.log(`${await card.locator("h3").innerText()} [${await card.locator(".app-panel-head .subtle").innerText()}]`);
+    console.log(`  fixed: ${JSON.stringify(await card.getByRole("list", { name: "Conditions" }).getByRole("listitem").allInnerTexts())}`);
+    console.log(`  purpose: ${await card.getByRole("textbox", { name: "What it answers" }).inputValue()}`);
+    console.log(`  filter: ${JSON.stringify(await card.locator("fieldset").allInnerTexts())}`);
+  }
+  console.log(`intent: ${await dialog.getByRole("textbox", { name: /^What the app is for/ }).inputValue()}`);
+  for (const n of [1, 2, 3]) console.log(`starter ${n}: ${await dialog.getByRole("textbox", { name: `Starter question ${n}` }).inputValue()}`);
+  await dialog.getByRole("textbox", { name: "Title" }).fill("Live app run");
+  await dialog.getByRole("button", { name: "Save app" }).click();
+  await expect(dialog).toHaveCount(0);
+  const before = modelRequests;
+  const opening = page.context().waitForEvent("page");
+  await page.getByRole("link", { name: "Open app" }).click();
+  const app = await opening;
+  await expect(panels(app)).toHaveCount(2, { timeout: 120_000 });
+  await expect.poll(() => wordsOf(app), { timeout: 60_000, message: "the same numbers" }).toEqual(shown);
+  expect(modelRequests, "opening asks no model").toBe(before);
+
+  // One closed in the app, a question it answers brings it back.
+  const keys = () => panels(app).evaluateAll((each) => each.map((panel) => panel.getAttribute("data-panel")));
+  const open = await keys();
+  // By its tab, or by its header in a dock.
+  await app.locator(".dv-tab").first().hover({ timeout: 5_000 }).catch(() => undefined);
+  await app.getByRole("button", { name: /^Close (?!the app)/ }).first().click({ timeout: 15_000 });
+  await expect(panels(app)).toHaveCount(1);
+  const left = await keys();
+  const closed = open.find((key) => !left.includes(key));
+  await app.getByRole("textbox", { name: "Ask about this map" }).fill(process.env["LIVE_REOPEN"] ?? "Show me how many crimes of each type there were in 2015, and the list of robberies.");
+  await app.getByRole("button", { name: "Send" }).click();
+  await expect(app.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
+  console.log(`closed: ${closed}; steps: ${JSON.stringify(await app.getByTestId("chat-log").locator(".chat-steps li").allTextContents())}`);
+  await expect(panels(app)).toHaveCount(2, { timeout: 60_000 });
+  await app.close();
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Apps" }).click();
+  const own = page.locator(".apps-list li", { hasText: "Live app run" });
+  await own.getByRole("button", { name: "Delete" }).click();
+  await expect(own).toHaveCount(0);
+});

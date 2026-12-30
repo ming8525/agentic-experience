@@ -339,6 +339,7 @@ export function createQuery(
       ...(rowConditions ? { rowConditions } : {}),
       ...(ignoreFilter ? {} : { layerFilter: filter ? filterText(layer.id, filter) : NO_FILTER }),
       ...(!ignoreFilter && filter && filters.wordsOf(layer.id) !== undefined ? { layerFilterWords: filters.wordsOf(layer.id)! } : {}),
+      ...(filtered && filter ? { ranInside: { condition: filter, ...(filter.spatial && filters.placeWordsOf(layer.id) ? { placeWords: filters.placeWordsOf(layer.id)! } : {}) } } : {}),
       ...(askedPlace && "extent" in askedPlace.condition.source ? { view: askedPlace.condition.source.extent } : {}),
       ...(ranOn ? { selection: ranOn } : {}),
       ...(none ? { waitingOn: port.layers.find((each) => each.id === ranOn!.layerId)?.title ?? ranOn!.layerId } : {}),

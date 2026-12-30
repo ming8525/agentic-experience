@@ -46,9 +46,14 @@ Each names its check; `(no check yet)` marks one without.
 
 ### Sign-in
 
-- One credential, in the tab's `sessionStorage`, never in a URL, a log or a commit
+- One credential a tab, in its `sessionStorage`, never in a URL, `localStorage`, a message, a log or a commit
   (`map/src/arcgis/portal-request.ts`; `tests/pkce-session.test.ts`,
-  `e2e/tests/portal-request.spec.ts`).
+  `e2e/tests/portal-request.spec.ts`). Only Open app, our own page on our own origin, opens a tab with `rel="opener"`, which the
+  browser gives a copy; each tab then refreshes and signs out by itself. Every other link out stays `noopener noreferrer`
+  (`e2e/tests/sign-in.spec.ts`, `e2e/tests/conversation.spec.ts`).
+- A sign-in that runs out under a page is made again over it, the page and its conversation kept, for the same account; another
+  account is given a page of its own. What was made with the sign-in before, a conversation's agent, is made again
+  (`e2e/tests/sign-in.spec.ts`).
 - Portal JSON reads get it through our own redirect-refusing fetch, never as an SDK option
   (`e2e/tests/portal-request.spec.ts`).
 - A service gets it only as an `X-Esri-Authorization` header, and only on a server whose `rest/info`
@@ -91,6 +96,22 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 - A panel or filter that cannot be put back is said to the user and each turn with why, and kept as it was when saved again until it is
   opened, replaced or its user removes it. A panel asked inside such a filter never opens without it until the filter is removed.
 - One whose opening itself failed part way is never saved over what it was opened from: it says why, and is only opened again.
+
+### A workspace saved as an app
+
+Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
+
+- Its open panels alone, each through the persistence gate (`captureSavedSurface`), saved through `parseDefinition` as a new app each
+  time, with no builder. Never a result, the conversation, the credential, or what a user set for an input. Nothing of the workspace
+  changes, nor whether it is saved.
+- The gate lets one thing through for an author, never for a model: a fixed date, in a panel they kept it in, for the days they were
+  shown (`SaveOptions.keepDates`). A panel refused for anything else is left out, by them; nothing is saved while one waits.
+- An app keeps no layer filter. A panel's results are saved with the filter each ran inside, not the map's now, written into its
+  queries only where a query says it exactly (`insideWritten`), and checked with it by the gate; else without it, once the author
+  confirms. Asked again with it (`showsTheSame`), what differs is said, never refused. Where a panel to be saved sets that layer's filter, it is
+  without it unless the author says otherwise, judged again as panels are left out or put back; what the author chose stays.
+- Its texts (each purpose, the intent, the starters) are one model request, given how the panels are made and what the fields they
+  name mean, never what they show. It never replaces what the author wrote, and saving waits for none of it.
 
 ### Surfaces
 
@@ -288,7 +309,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   `e2e/tests/conversation.spec.ts`).
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date (in a query's or a
-  button's condition, or an input's `initial`), features or rows by id (a button's, or a where clause on its layer's object id
+  button's condition, or an input's `initial`; an author saving their own workspace may keep one, above), features or rows by id (a button's, or a where clause on its layer's object id
   field; an id in another field is the author's to catch), a button's whole result it does not show, a found place (`tests/map-turns.test.ts`,
   `tests/surface-kernel.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open

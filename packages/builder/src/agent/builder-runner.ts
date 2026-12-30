@@ -117,7 +117,7 @@ export interface BuilderRunner<S extends BuilderSurface = BuilderSurface> extend
 export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRunnerOptions<S>): BuilderRunner<S> {
   const transcript = createTranscript<S>();
   const { append } = transcript;
-  let agent: { readonly model: string; readonly agent: BuilderAgent } | undefined;
+  let agent: { readonly connection: ConnectionSettings; readonly agent: BuilderAgent } | undefined;
   let opening: S | undefined;
   let openingEntry: ChatEntry<S> | undefined;
   let turns = 0;
@@ -362,8 +362,8 @@ export function createBuilderRunner<S extends BuilderSurface>(options: BuilderRu
     const build = startBuild();
     try {
       // The model chosen now; the conversation carries sentences, so a switch loses nothing.
-      if (agent?.model !== connection.model) {
-        agent = { model: connection.model, agent: await options.createAgent(connection, turnHooks(transcript)) };
+      if (agent?.connection !== connection) {
+        agent = { connection, agent: await options.createAgent(connection, turnHooks(transcript)) };
       }
       const sourceMap = draft.map()?.itemId;
       const latest = latestPlan();

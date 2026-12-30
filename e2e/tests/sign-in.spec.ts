@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
+import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stubs.js";
 
 const APP = `/workspace?webmap=${ITEM_ID}`;
@@ -217,4 +217,95 @@ test("a Portal 498 refreshes a locally unexpired credential once; a second rejec
   expect(await page.evaluate((key) => sessionStorage.getItem(key), CREDENTIAL_KEY)).toBeNull();
   expect(JSON.stringify([logs, stubs.requests.map((request) => request.url)])).not.toContain(STUB_TOKEN);
   expect(stubs.requests.map((request) => request.url).join("\n")).not.toContain(refreshToken);
+});
+
+test("a tab a page of ours opens as its own is signed in, each tab then refreshing by itself; where the Portal takes back the refresh token as one uses it, the other alone is asked to sign in again, over its workspace, which stays as it was", async ({ page }) => {
+  const stubs = await stub(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: "row = Text($Case_Numbe)\nroot = List(_template($/results/r1/rows, row))", say: "Beside the map.", place: { key: "cases", title: "Cases" } } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Their types", outFields: ["Primary_Ty"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/r2/rows, row))", say: "Still here." } },
+    ],
+  });
+  const refreshToken = "e2e-refresh-not-a-credential";
+  await seedCredential(page, refreshToken);
+  await page.clock.install();
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type" };
+  const SIGNED_IN_AGAIN = `${STUB_TOKEN}-again`;
+  const grants: [tab: string, grant: string | null, refresh: string | null][] = [];
+  const context = page.context();
+  await context.route(`${PORTAL}/sharing/rest/oauth2/token`, async (route) => {
+    const params = new URLSearchParams(route.request().postData()!);
+    const own = route.request().frame().page() === page;
+    grants.push([own ? "workspace" : "other", params.get("grant_type"), params.get("refresh_token")]);
+    // The other tab's refresh came first, and the one they shared is no longer good.
+    if (own && params.get("grant_type") === "refresh_token") return route.fulfill({ headers, json: { error: { code: 498, error: "invalid_grant" } } });
+    return route.fulfill({ headers, json: { access_token: own ? SIGNED_IN_AGAIN : `${STUB_TOKEN}-other`, expires_in: 7200, token_type: "bearer", username: "stub_user", refresh_token: "e2e-refresh-rotated" } });
+  });
+  // The Portal's own page, which sends its user back with a code.
+  await context.route(`${PORTAL}/sharing/rest/oauth2/authorize?*`, (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const back = `${asked.get("redirect_uri")}?${new URLSearchParams({ code: "e2e-code", state: asked.get("state")! })}`;
+    return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
+  });
+
+  await page.goto(APP);
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  await composer.fill("List the cases.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const panel = page.locator('.workspace-panel[data-panel="cases"]');
+  await expect(panel.getByText("HY290547")).toBeVisible();
+
+  const opened = context.waitForEvent("page");
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement("a"), { href: "/apps", target: "_blank", rel: "opener" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
+  const other = await opened;
+  await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(new URL(other.url()).pathname).toBe("/apps");
+
+  await context.clock.fastForward(3_545_000);
+  await expect.poll(() => grants.length).toBe(2);
+  expect(grants.map(([tab, grant, refresh]) => [tab, grant, refresh]).sort()).toEqual([["other", "refresh_token", refreshToken], ["workspace", "refresh_token", refreshToken]]);
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(again, "its access token still holds").toHaveCount(0);
+  await context.clock.fastForward(60_000);
+  await expect(again).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(again, "there is no going on without it").toBeVisible();
+  await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(APP);
+
+  await again.getByRole("button", { name: "Sign in to ArcGIS" }).click();
+  await context.clock.runFor(1_000);
+  await expect(again).toHaveCount(0);
+  await expect(panel.getByText("HY290547")).toBeVisible();
+  await expect(page.locator(".chat-user")).toHaveText("List the cases.");
+  // Asked again, the model and the map are both asked with the sign-in made just now.
+  const before = { requests: stubs.requests.length, model: stubs.modelRequests.length };
+  await composer.fill("And their types?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const answer = page.locator(".chat-assistant", { hasText: "Still here." });
+  await expect(answer.getByText("ASSAULT")).toBeVisible();
+  await expect(page.getByTestId("chat-log").getByRole("alert")).toHaveCount(0);
+  const since = stubs.requests.slice(before.requests).filter(({ method }) => method !== "OPTIONS");
+  const queried = since.filter(({ url }) => url.startsWith(`${LAYER_URL}/query`));
+  expect(queried.length, "the map was asked").toBeGreaterThan(0);
+  expect([...new Set(queried.map((request) => request.headers["x-esri-authorization"]))]).toEqual([`Bearer ${SIGNED_IN_AGAIN}`]);
+  expect([...new Set(stubs.modelRequests.slice(before.model).map((request) => request.headers["x-esri-authorization"]))]).toEqual([`Bearer ${SIGNED_IN_AGAIN}`]);
+
+  // Signing out of one leaves the other.
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other.getByRole("button", { name: "Sign in to ArcGIS" })).toBeVisible();
+  await expect(composer).toBeEnabled();
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, location.href]));
+  for (const secret of [STUB_TOKEN, refreshToken, "e2e-refresh-rotated"]) {
+    expect(kept).not.toContain(secret);
+    expect(stubs.requests.map((request) => request.url).join("\n")).not.toContain(secret);
+  }
 });

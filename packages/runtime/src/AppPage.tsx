@@ -140,7 +140,19 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
     workspace,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
-    ...(keeps ? { keeps } : {}),
+    ...(keeps ? {
+      keeps: {
+        ...(keeps.opening ? { opening: keeps.opening } : {}),
+        drafting: {
+          sendUiOn: (own) => answerSendUi(catalog, own),
+          writeTexts: async (panels, layers, signal) => {
+            const settings = connection().read();
+            if (!settings) throw new Error("There is no model connection.");
+            return (await import("@agentic-workspace/app-agent/app-texts.js")).writeAppTexts(panels, layers, { connection: settings }, signal);
+          },
+        },
+      },
+    } : {}),
   });
   const chat = runner;
   return {

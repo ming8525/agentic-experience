@@ -134,6 +134,8 @@ export interface MapResult {
   readonly layerFilter?: string;
   /** That filter in words, for what a person reads: as the model described it, or the result or row it was set by. */
   readonly layerFilterWords?: string;
+  /** That filter as it was set, with its place in the Host's words: what a surface kept without the filter takes it from. Absent when it had none. */
+  readonly ranInside?: { readonly condition: Condition; readonly placeWords?: string };
   /**
    * The map's view it ran inside, when its place was the view: asked again,
    * it runs inside the view as it is then (`MapSession.requery`).

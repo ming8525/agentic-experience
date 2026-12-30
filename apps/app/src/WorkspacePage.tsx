@@ -4,11 +4,13 @@
  *
  * It is saved when its user says so, under a title they give the first time, its address then its own; the page stays as
  * it is, conversation and all. The conversation is not saved, which Save says; leaving asks first while there is one, or
- * something unsaved.
+ * something unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
+ * unsaved as it was.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DEFAULT_INTENT, definitionFromAddress, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WorkspaceOwner, WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
 import type { WorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
 import type { SavedWorkspace, WorkspaceStatus } from "@agentic-workspace/runtime/agent/saved-workspace.js";
@@ -16,6 +18,7 @@ import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { navigate, useLeaveWarning } from "@agentic-workspace/web/navigation.js";
 import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
+import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 
 const NOT_KEPT = "The conversation is not saved.";
@@ -65,11 +68,13 @@ async function read(search: string, owner: WorkspaceOwner, store: WorkspaceStore
 interface WorkspacePageProps {
   readonly search: string;
   readonly store: WorkspaceStore;
+  /** Where an app made of a workspace is saved. */
+  readonly apps: AppStore;
   readonly owner: WorkspaceOwner;
   readonly connection: ModelConnection;
 }
 
-export function WorkspacePage({ search, store, owner, connection }: WorkspacePageProps) {
+export function WorkspacePage({ search, store, apps, owner, connection }: WorkspacePageProps) {
   // As the page opened: saving gives it an address of its own, which opens nothing anew.
   const [address] = useState(search);
   const [opened, setOpened] = useState<Read>();
@@ -84,12 +89,12 @@ export function WorkspacePage({ search, store, owner, connection }: WorkspacePag
   }, [address, owner.portal, owner.username, store]);
   if (!opened || opened === "nothing") return null;
   if ("error" in opened) return <NoAppPage heading={opened.heading} back={WORKSPACES}><p>{opened.error}</p></NoAppPage>;
-  return <OpenWorkspace opened={opened} store={store} owner={owner} connection={connection} />;
+  return <OpenWorkspace opened={opened} store={store} apps={apps} owner={owner} connection={connection} />;
 }
 
 const IDLE: WorkspaceStatus = { busy: true, unsaved: false, lost: [] };
 
-function OpenWorkspace({ opened: { definition, record }, store, owner, connection }: Omit<WorkspacePageProps, "search"> & { readonly opened: Opened }) {
+function OpenWorkspace({ opened: { definition, record }, store, apps, owner, connection }: Omit<WorkspacePageProps, "search"> & { readonly opened: Opened }) {
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
   const [saved, setSaved] = useState(record);
   const [asked, setAsked] = useState(false);
@@ -135,6 +140,7 @@ function OpenWorkspace({ opened: { definition, record }, store, owner, connectio
         {saved && <span className="stage-label workspace-title">{saved.title}</span>}
         <MapChip title={title} current={definition.map.itemId} connection={connection} />
         <Save title={saved ? undefined : title} status={status} workspace={workspace} keep={keep} />
+        <SaveAsApp title={saved?.title ?? title} definition={definition} status={status} workspace={workspace} apps={apps} />
       </>}
     />
   );

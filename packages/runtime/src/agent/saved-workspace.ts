@@ -23,7 +23,8 @@ import { placesNamed, type WorkspaceContent, type WorkspacePanel } from "@agenti
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { ClosedPanel, Workspace } from "../ui/workspace.js";
 import { makeSurface } from "./saved-surfaces.js";
-import type { ConversationSurface, SurfacePanels, SurfaceRenderer } from "./surface-panels.js";
+import { createAppDraft, type AppDraft, type DraftingWith, type PanelToSave } from "./app-draft.js";
+import { showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
 
 /** Something of the workspace opened that could not be put back: a panel by its key, a filter by its layer's id. */
 export interface LostItem {
@@ -38,6 +39,8 @@ export interface WorkspaceStatus {
   readonly busy: boolean;
   readonly unsaved: boolean;
   readonly lost: readonly LostItem[];
+  /** No panel is open. */
+  readonly empty?: true;
   /** Why the workspace was not opened whole: it cannot be saved over what it was opened from, only opened again. */
   readonly failed?: string;
 }
@@ -55,6 +58,8 @@ export interface SavedWorkspace {
   retry(item: LostItem): Promise<void>;
   /** Lets go of something lost: it is kept no more, and a panel asked inside a filter may then be opened without it. */
   remove(item: LostItem): void;
+  /** An app begun of the panels open now, for its author to look over (`app-draft.ts`): nothing of the workspace changes. */
+  draftApp(app: Parameters<typeof createAppDraft>[0]["app"]): AppDraft;
 }
 
 export interface KeptWorkspace extends SavedWorkspace {
@@ -81,6 +86,8 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   readonly answers: Map<string, ConversationSurface>;
   readonly transcript: Pick<Transcript<S>, "append" | "getState" | "setBusy" | "subscribe">;
   readonly sendUi: SendUi;
+  /** What an app of its panels is drafted with. */
+  readonly drafting: DraftingWith;
   /** The workspace to open; a new one without it. */
   readonly opening?: WorkspaceContent;
   /** Opens or shows the panel on a key, as the chat's note of it does. */
@@ -120,7 +127,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     const busy = transcript.getState().busy || panels.asking() || asking > 0;
     if (failure !== undefined) return { busy, unsaved: false, lost: [], failed: failure };
     const now = comparable(held());
-    return { busy, unsaved: now.held !== last.held || now.layout !== last.layout, lost: lost() };
+    return { busy, unsaved: now.held !== last.held || now.layout !== last.layout, lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
   };
   let status = read();
   function changed(): void {
@@ -211,6 +218,19 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     kept(given) {
       last = comparable(given);
       changed();
+    },
+    draftApp(app) {
+      const { panels: open, layout } = workspace.getState();
+      return createAppDraft({
+        session, sendUi, app, by: options.drafting, ...(layout ? { layout } : {}),
+        panels: open.map((panel): PanelToSave => {
+          const answer = answers.get(panel.from)!;
+          // What each of its data shows now, asked again since it was answered or not.
+          const at = showsOf(answer);
+          const held = new Map([...answer.held].map(([id, result]) => [id, panel.shows[at.indexOf(result)] ?? result]));
+          return { key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}), surface: panel.surface, held, given: new Map(Object.entries(panels.inputsSet(panel))) };
+        }),
+      });
     },
     unsent: () => workspace.getState().panels.filter((panel) => panels.hasUnsent(panel)).map(({ title }) => title),
     reopen,

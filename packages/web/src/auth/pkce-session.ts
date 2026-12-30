@@ -5,7 +5,11 @@ import { parseOAuthMessage, type CallbackError } from "./oauth-message.js";
 
 export const AUTH_LIMITS = Object.freeze({ timeoutMs: 120_000, pollMs: 250, responseBytes: 32 * 1024, tokenCharacters: 8192, lifetimeSeconds: 86400,
   refreshLifetimeSeconds: 90 * 86400, refreshLeadMs: 60_000 });
-/** The one place a credential outlives a reload: sessionStorage, so this tab only. */
+/**
+ * The one place a credential outlives a reload: sessionStorage, so this tab only, and a tab this one opens of the same
+ * origin with an opener, which the browser gives a copy as it opens. Each then refreshes and signs out by itself: a portal
+ * that took back the refresh token as one used it would leave the other its access token until that expires.
+ */
 export const CREDENTIAL_KEY = "agentic-workspace/arcgis-credential";
 /** The client ID last signed in with, in localStorage: not a credential, so the user need not retype it. */
 export const CLIENT_ID_KEY = "agentic-workspace/client-id";
@@ -213,6 +217,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   let attempt: Attempt | undefined;
   let credential: Credential | undefined;
   let credentialTimer: unknown;
+  let given: { readonly version: number; readonly settings: ConnectionSettings } | undefined;
   let refreshing: { from: Credential; abort: AbortController; promise: Promise<Credential | undefined> } | undefined;
   // A deployment built with a client ID uses only that one; otherwise users enter theirs, remembered once signed in with.
   const fixedClientId = normalizeClientId(env.builtInClientId ?? "");
@@ -431,15 +436,17 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
       generation++; stopAttempt(); signOut();
       publish({ phase: "signed_out", expiresAt: null, error: null }, "This application's connection has been closed (this does not sign you out of Portal SSO or revoke the server-side authorization). ");
     },
+    /** The same settings until the sign-in or the model is another: what was made with them is made again with new ones. */
     readConnection(): ConnectionSettings | null {
       const c = credential;
       if (disposed || !c) return null;
       if (!usable(c, env.now())) { expire(c); return null; }
+      if (given?.version === generation) return given.settings;
       const profile = MODEL_PROFILES.find((profile) => profile.model === state.model)!;
       const version = generation;
       // Refreshes keep the generation, so these settings follow the newest token until sign-out.
       const live = () => (!disposed && version === generation ? credential : undefined);
-      return Object.freeze({ baseURL: profile.baseURL, model: profile.model,
+      const settings: ConnectionSettings = Object.freeze({ baseURL: profile.baseURL, model: profile.model,
         get token() { return live()?.value ?? c.value; },
         async getToken() {
           const now = live();
@@ -457,6 +464,8 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
           reject(now); return false;
         },
       });
+      given = { version, settings };
+      return settings;
     },
     dispose() {
       if (disposed) return;

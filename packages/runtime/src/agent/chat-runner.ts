@@ -45,6 +45,7 @@ import { boundResults, withResults } from "@agentic-workspace/app-agent/result-b
 import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
+import type { DraftingWith } from "./app-draft.js";
 import { createSavedWorkspace, type SavedWorkspace } from "./saved-workspace.js";
 import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
 import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
@@ -69,7 +70,7 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
   /** The workspace may be saved (`saved-workspace.ts`), as a user's own is and an app's is not; `opening`: the saved one it starts as. */
-  readonly keeps?: { readonly opening?: WorkspaceContent };
+  readonly keeps?: { readonly opening?: WorkspaceContent; readonly drafting: DraftingWith };
 }
 
 export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends ChatSource<S> {
@@ -105,7 +106,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   const references = new WeakMap<AnswerQuote, readonly string[]>();
   // Read as the answer is drawn, while its results are the ones it was asked with.
   const starts = new WeakMap<AnswerExample, SurfaceStart>();
-  let agent: { readonly model: string; readonly agent: Promise<AppAgent> } | undefined;
+  let agent: { readonly connection: ConnectionSettings; readonly agent: Promise<AppAgent> } | undefined;
   let turns = 0;
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
@@ -140,12 +141,12 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   });
 
   const kept = options.keeps && workspace && options.saved ? createSavedWorkspace({
-    session, workspace, panels, answers, transcript, sendUi: options.saved.sendUi, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
+    session, workspace, panels, answers, transcript, sendUi: options.saved.sendUi, drafting: options.keeps.drafting, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
   }) : undefined;
 
-  /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
+  /** The agent for the model and the sign-in now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<AppAgent> {
-    if (agent?.model !== connection.model) {
+    if (agent?.connection !== connection) {
       // What a turn abandoned still reports is not written down.
       const hooks = turnHooks(transcript);
       const built = Promise.resolve().then(() => options.createAgent(connection, {
@@ -154,7 +155,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       }));
       // One that failed to load is tried again next turn.
       built.catch(() => { if (agent?.agent === built) agent = undefined; });
-      agent = { model: connection.model, agent: built };
+      agent = { connection, agent: built };
     }
     return agent.agent;
   }

@@ -297,6 +297,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   h.requests[0].response.resolve(tokenResponse("TOKEN-2", 3600, "REFRESH-2", { refresh_token_expires_in: 7200 }));
   await until(() => settings.token === "TOKEN-2");
   assert.equal(JSON.parse(storage.items.get(CREDENTIAL_KEY)!).refreshToken, "REFRESH-2");
+  assert.equal(h.auth.readConnection(), settings, "the same connection, refreshed: nothing made with it is made again");
   assert.equal(h.auth.getSnapshot().phase, "connected");
 
   // Refused: concurrent callers share one refresh and retry; a refusal of the refreshed token is final.

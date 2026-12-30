@@ -357,6 +357,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
  */
 .login-main { --login-ground: #eeece8; --login-text: #1c1409; --login-muted: #5c4a35;
   min-height: 100vh; color: var(--login-text); background: var(--login-ground); }
+.login-again { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; }
 .login-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
   width: min(880px, 100% - 40px); min-height: 100vh; margin: 0 auto; padding: 64px 0; text-align: center; }
 .login-hero .login-mark { width: 72px; height: 81px; margin-bottom: 28px; }
@@ -424,10 +425,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app-head .connection-badge { margin-left: auto; }
 .workspace-title { max-width: 220px; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 /* Save, and what it says beside it, cut to the room the masthead has. */
-.workspace-save { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; }
-.workspace-save > .primary-button { flex: none; min-height: 32px; padding: 0 14px; }
+.workspace-save, .workspace-save-as { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; }
+.workspace-save > .primary-button, .workspace-save-as > .secondary-button { flex: none; min-height: 32px; padding: 0 14px; }
 .workspace-save > [role] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-save > .subtle { color: var(--muted); }
+.workspace-save > .subtle, .workspace-save-as > .subtle { color: var(--muted); }
+.workspace-save-as > [role] { white-space: nowrap; }
 /* What of a saved workspace could not be put back. */
 .workspace-lost { flex: none; max-height: 25vh; overflow-y: auto; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--chat-bg); font-size: 12px; }
 .workspace-lost ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -441,6 +443,26 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .title-dialog label { display: grid; gap: 6px; }
 .title-dialog input { padding: 7px 10px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: inherit; color: inherit; font-size: 13px; }
 .title-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* A workspace's panels made an app: what it is, then a card a panel. */
+.app-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; }
+.app-dialog[open] { display: flex; }
+.app-dialog form { flex: 1; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; min-width: 0; }
+.app-dialog h2, .app-dialog-foot { padding: 16px 20px; }
+.app-dialog-body { display: grid; align-content: start; gap: 14px; overflow-y: auto; padding: 0 20px 4px; }
+.app-dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--a2ui-color-border); }
+.app-dialog-foot > [role] { min-width: 0; margin: 0; }
+.app-dialog-foot > .title-dialog-actions { flex: none; }
+.app-dialog textarea { min-height: 58px; padding: 7px 10px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: inherit; color: inherit; font: inherit; line-height: 1.5; resize: vertical; }
+.app-dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.app-dialog legend { margin-bottom: 6px; padding: 0; }
+.app-dialog ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.app-panel { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); overflow-wrap: anywhere; }
+.app-panel.is-open { border-left: 3px solid var(--danger); }
+.app-panel.is-out { opacity: .65; }
+.app-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.app-panel h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.app-panel .app-choice { display: flex; align-items: baseline; gap: 8px; }
+.app-fixed { margin-right: 8px; padding: 1px 6px; border: 1px solid var(--a2ui-color-border); border-radius: 4px; color: var(--muted); font-size: 11px; }
 /* The chat's column is as wide as the chat, which is none where it is a drawer (below). Queried by its own width, which the
    builder's preview narrows. */
 .map-app-body { container: map-app / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-height: 0; }

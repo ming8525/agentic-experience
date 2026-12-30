@@ -21,6 +21,7 @@ import { coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, SIGNAL_WORDS } from "
 import { APP_CATALOGS } from "@agentic-workspace/definition/app-definition.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { buildAppSystemPrompt, buildAppTurnMessage, type TurnSurface } from "@agentic-workspace/app-agent/app-prompt.js";
+import { APP_TEXTS_PROMPT } from "@agentic-workspace/app-agent/app-texts.js";
 import { answerSendParameters } from "@agentic-workspace/app-agent/app-agent.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { surfaceSendParameters } from "@agentic-workspace/app-agent/surface-agent.js";
@@ -92,7 +93,7 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   const read = [
     state,
     ...replies,
-    APP_IDEAS_PROMPT,
+    APP_IDEAS_PROMPT, APP_TEXTS_PROMPT,
     buildBuilderSystemPrompt(),
     JSON.stringify(ASK_AUTHOR_SCHEMA),
     // The builder's advice on what an app's surfaces let its users do, every kind lacking, and the words for what offers one.
