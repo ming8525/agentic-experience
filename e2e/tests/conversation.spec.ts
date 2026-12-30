@@ -1418,12 +1418,12 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await save.click();
   const naming = page.getByRole("dialog", { name: "Save the workspace" });
   await expect(naming.getByLabel("Title")).toHaveValue("ChicagoCr");
-  await expect(naming).toContainText("The conversation, closed panels and features shown apart are not saved.");
+  await expect(naming).toContainText("Its map, panels, layout and conversation are saved in this browser.");
   await expect(naming).toContainText("“Cases by type” has an input set but not run");
   await naming.getByLabel("Title").fill("By the station");
   await naming.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
-  await expect(said).toHaveText(/^Saved\. The conversation, closed panels and features shown apart are not saved\./);
+  await expect(said).toHaveText(/^Saved\./);
   await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
   const address = page.url();
   // What is kept: nothing a panel showed and no credential; a place as it was found.
@@ -1439,7 +1439,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   for (const absent of [STUB_TOKEN, "HY290547"]) expect(kept).not.toContain(absent);
   expect(kept).toContain("Union Station");
 
-  // Reloaded: its conversation is asked about, being lost; the rest is set out again.
+  // Reloaded: all of it is set out again.
   const [models, asked, filter, height] = [stubs.modelRequests.length, stubs.queries.length, await held.textContent(), (await panel.boundingBox())!.height];
   await page.reload();
   await expect(panel.getByText("HY290547")).toBeVisible();
@@ -1448,6 +1448,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(panel.getByText(/^Rectangle about/)).toBeVisible();
   await expect(held).toHaveText(filter!);
   await expect(page.locator(".workspace-title")).toHaveText("By the station");
+  await expect(page.locator(".chat-user")).toHaveText("Let me pick a type.");
   await expect(save).toBeEnabled();
   expect(Math.abs((await panel.boundingBox())!.height - height)).toBeLessThan(12);
   expect((await panel.boundingBox())!.y).toBeGreaterThan((await map.boundingBox())!.y + 100);
@@ -1469,7 +1470,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(said).toHaveText("Unsaved changes");
   dialogs.length = 0;
   await save.click();
-  await expect(said).toHaveText("Saved. The conversation, closed panels and features shown apart are not saved.");
+  await expect(said).toHaveText("Saved.");
   await expect(page).toHaveURL(address);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Workspaces" }).click();
@@ -1503,6 +1504,93 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await page.goto(address.replace("http://127.0.0.1:5186", ""));
   await expect(page.getByRole("heading", { name: "No such workspace" })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(models);
+});
+
+test("a conversation saved is there again after a reload: its answers as they were with their own data and pictures, no model asked and nothing asked for them, above a divider, a panel beside them with the data of now; an answer's button and the panel a note opens work, the next question goes on from it; a browser with no room keeps what was saved", async ({ page }) => {
+  let count = 41234;
+  const stubs = await openMap(page, {
+    privateLayers: true,
+    attachments: { 2: [{ id: 10, name: "a.png", contentType: "image/png" }] },
+    statistics: () => [{ Primary_Ty: "ROBBERY", count }],
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases in 2015", where: "Year = 2015", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: `item = Row([Picture(attachment=true, size="small", description=$Case_Numbe), Text($Case_Numbe), IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))])\nroot = List(_template($/results/r1/rows, item))`, say: "Here are the cases." } },
+      ...["types", "closed"].flatMap((key, index) => [
+        { call: "queryFeatures", args: { layer: LAYER_ID, description: `Cases per type, ${key}`, groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
+        { call: "send_ui", args: { ui: `row = Text(formatString("\${Primary_Ty}: \${count}"))\nroot = List(_template($/results/r${index + 2}/rows, row))`, say: "Per type.", place: { key, title: `Types ${key}`, at: { side: "left", of: "map", share: 30 } } } },
+      ]),
+      { say: "They are robberies." },
+    ],
+  });
+  const answer = page.locator('[data-surface="turn-1"]');
+  const panel = (key: string) => page.locator(`.workspace-panel[data-panel="${key}"]`);
+  const said = page.locator(".workspace-save > [role]");
+  const save = page.locator(".workspace-save > button");
+  const divider = page.getByRole("separator").filter({ hasText: "Saved" });
+  for (const [index, text] of ["Show the cases", "Per type", "Again"].entries()) {
+    await ask(page, text);
+    await expect(page.locator(".chat-user")).toHaveCount(index + 1);
+    await expect(page.getByTestId("chat-pending")).toBeHidden();
+  }
+  await expect(answer.locator(".a2ui-picture img")).toHaveCount(1);
+  await expect(panel("types")).toContainText("ROBBERY: 41,234");
+  await panel("closed").getByRole("button", { name: /close/i }).or(page.locator(".dv-tab", { hasText: "Types closed" }).getByRole("button")).first().click();
+  await expect(panel("closed")).toHaveCount(0);
+  await expect(page.locator("time"), "an answer just given says no time").toHaveCount(0);
+  const words = () => page.getByTestId("chat-log").locator(".chat-user, .chat-assistant").allInnerTexts();
+  const before = await words();
+  await save.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(said).toHaveText("Saved.");
+  const record = () => page.evaluate(() => new Promise<string>((resolve) => {
+    const open = indexedDB.open("agentic-workspace");
+    open.onsuccess = () => {
+      const all = open.result.transaction("workspaces").objectStore("workspaces").getAll();
+      all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)); };
+    };
+  }));
+  const kept = await record();
+  expect(kept).toContain("HY290547");
+  for (const absent of [STUB_TOKEN, "41234", "blob:"]) expect(kept).not.toContain(absent);
+
+  count = 51234;
+  const [models, asked] = [stubs.modelRequests.length, stubs.queries.length];
+  await page.reload();
+  await expect(save).toBeEnabled();
+  await expect(panel("types")).toContainText("ROBBERY: 51,234");
+  await expect(panel("closed")).toHaveCount(0);
+  await expect(divider).toHaveText(/^Saved [A-Z][a-z]{2} \d+, \d+:\d\d\s[AP]M\. Earlier answers keep their original data; panels show current data\.$/);
+  await expect(page.locator("time")).toHaveCount(3);
+  await expect(answer.locator(".a2ui-picture img"), "its picture is fetched again").toHaveCount(1);
+  expect((await words()).map((text) => text.replace(/\n[A-Z][a-z]{2} \d+, \d+:\d\d\s[AP]M$/, "").trim())).toEqual(before.map((text) => text.trim()));
+  await expect(page.locator(".chat-log").getByRole("alert")).toHaveCount(0);
+  await expect(said).toHaveText("");
+  const again = stubs.queries.slice(asked).filter((params) => params.get("returnGeometry") === "false" || params.has("outStatistics"));
+  expect(again.filter((params) => params.has("outStatistics")), "the open panel alone").toHaveLength(1);
+  expect(again.filter((params) => params.get("where") === "Year = 2015"), "nothing for an answer").toEqual([]);
+  expect([stubs.modelRequests.length, stubs.geocodes.length]).toEqual([models, 0]);
+
+  // Its buttons act, the closed panel's note opens it, and the next question knows what was said.
+  const pressed = stubs.queries.length;
+  await answer.getByRole("button", { name: "Locate HY288269" }).click();
+  await expect.poll(() => stubs.queries.slice(pressed).some((params) => params.get("objectIds") === "2")).toBe(true);
+  await page.getByRole("button", { name: "Placed in the workspace: Types closed" }).click();
+  await expect(panel("closed")).toContainText("ROBBERY: 51,234");
+  await ask(page, "What are these?");
+  await expect(page.getByText("They are robberies.")).toBeVisible();
+  const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
+  for (const each of ["Here are the cases.", "ran before this workspace was opened again", "Cases per type, closed"]) expect(told).toContain(each);
+  await expect(said).toHaveText("Unsaved changes");
+
+  // No room left: not saved, and said; what was saved is as it was.
+  await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await save.click();
+  await expect(said).toHaveText("Not saved: this browser has no room for it. What was saved before is unchanged.");
+  expect(await record()).toBe(kept);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expect(divider).toHaveCount(1);
+  await expect(page.locator(".chat-user")).toHaveCount(3);
 });
 
 test("a workspace opened again is as its user's hand left it: a dock folded, the tab shown, the launcher's panel open, and a feature marked under its name, nothing unsaved; the dock unfolds at the width it had", async ({ page }) => {

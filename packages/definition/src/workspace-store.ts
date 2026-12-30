@@ -46,9 +46,11 @@ export interface WorkspaceStore {
   remove(owner: WorkspaceOwner, id: string): Promise<void>;
 }
 
-function read(owner: WorkspaceOwner, id: string, value: unknown): StoredWorkspace {
+type Parse = (value: unknown) => WorkspaceRecord;
+
+function readWith(parse: Parse, owner: WorkspaceOwner, id: string, value: unknown): StoredWorkspace {
   try {
-    const workspace = parseWorkspaceRecord(value);
+    const workspace = parse(value);
     if (workspace.id !== id || workspace.portal !== owner.portal || workspace.username !== owner.username) throw new AppDefinitionError("The record is another workspace's or another account's.");
     return { id, workspace };
   } catch (error) {
@@ -56,7 +58,20 @@ function read(owner: WorkspaceOwner, id: string, value: unknown): StoredWorkspac
   }
 }
 
-export function createWorkspaceStore(table: RecordTable, options: { readonly now?: () => Date; readonly newId?: () => string } = {}): WorkspaceStore {
+export interface WorkspaceStoreOptions {
+  readonly now?: () => Date;
+  readonly newId?: () => string;
+  /** What only who draws a workspace's answers can check of a record, read or to be written: throws what is wrong with it. */
+  readonly check?: (record: WorkspaceRecord) => void;
+}
+
+export function createWorkspaceStore(table: RecordTable, options: WorkspaceStoreOptions = {}): WorkspaceStore {
+  const parse: Parse = (value) => {
+    const record = parseWorkspaceRecord(value);
+    options.check?.(record);
+    return record;
+  };
+  const read = (owner: WorkspaceOwner, id: string, value: unknown) => readWith(parse, owner, id, value);
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID().replaceAll("-", "").slice(0, 12));
   const store: WorkspaceStore = {
@@ -82,10 +97,10 @@ export function createWorkspaceStore(table: RecordTable, options: { readonly now
           // Renamed since, it keeps that name.
           title = "workspace" in before ? before.workspace.title : id;
         }
-        const { state, panels, layout, hand, map, catalogs } = content;
+        const { state, panels, closed, layout, hand, conversation, map, catalogs } = content;
         // Held to what reading it back is: one that could not be opened again is never written.
-        saved = parseWorkspaceRecord({
-          version: WORKSPACE_VERSION, id, title, savedAt: now().toISOString(), ...owner, map, ...(catalogs?.length ? { catalogs } : {}), state, panels, ...(layout ? { layout } : {}), hand,
+        saved = parse({
+          version: WORKSPACE_VERSION, id, title, savedAt: now().toISOString(), ...owner, map, ...(catalogs?.length ? { catalogs } : {}), state, panels, closed, ...(layout ? { layout } : {}), hand, conversation,
         });
         return saved;
       });
@@ -104,6 +119,10 @@ export function createWorkspaceStore(table: RecordTable, options: { readonly now
   };
   return store;
 }
+
+/** Why a write failed, said so its user knows what to do: a browser with no room left keeps what it had. */
+const whyNot = (error: unknown): unknown => (error instanceof DOMException && error.name === "QuotaExceededError"
+  ? new Error("this browser has no room for it. What was saved before is unchanged.") : error);
 
 const DATABASE = "agentic-workspace";
 const TABLE = "workspaces";
@@ -131,7 +150,7 @@ export function browserRecords(factory: IDBFactory): RecordTable {
     const transaction = (await database()).transaction(TABLE, mode);
     const written = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error ?? new Error("The browser did not keep it."));
+      transaction.onabort = () => reject(whyNot(transaction.error) ?? new Error("The browser did not keep it."));
     });
     try {
       const result = await use(transaction.objectStore(TABLE));
@@ -140,7 +159,7 @@ export function browserRecords(factory: IDBFactory): RecordTable {
     } catch (error) {
       written.catch(() => undefined);
       try { transaction.abort(); } catch { /* It is over already. */ }
-      throw error;
+      throw whyNot(error);
     }
   }
   return {

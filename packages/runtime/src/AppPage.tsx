@@ -35,8 +35,7 @@ import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.j
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
-import type { SavedWorkspace } from "./agent/saved-workspace.js";
-import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
+import type { SavedWorkspace, SavedWorkspaceOpening } from "./agent/saved-workspace.js";
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
@@ -110,7 +109,7 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
 }
 
 /** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
-function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: WorkspaceContent }): PageRun {
+function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: SavedWorkspaceOpening }): PageRun {
   const { catalog, drawn } = pageCatalog(definition.catalogs, mapPictures(opened.port));
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
@@ -142,7 +141,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
     ...(keeps ? {
       keeps: {
-        ...(keeps.opening ? { opening: keeps.opening } : {}),
+        ...(keeps.opening ? { opening: keeps.opening } : {}), catalogId: catalog.catalog.id,
         drafting: {
           sendUiOn: (own) => answerSendUi(catalog, own),
           createSurface: (onAction) => createAnswerSurface(drawn, { onAction }),
@@ -282,7 +281,7 @@ export interface MapAppProps {
    * The workspace may be saved: told how each time its conversation starts on its map, null while none runs. `opening`:
    * the saved workspace it starts as.
    */
-  readonly keeping?: { readonly opening?: WorkspaceContent; readonly onStarted: (workspace: SavedWorkspace | null) => void } | undefined;
+  readonly keeping?: { readonly opening?: SavedWorkspaceOpening; readonly onStarted: (workspace: SavedWorkspace | null) => void } | undefined;
   /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
   readonly run?: number;
 }

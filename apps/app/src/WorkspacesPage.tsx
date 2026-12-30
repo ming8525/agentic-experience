@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { WorkspaceOwner } from "@agentic-workspace/definition/workspace-record.js";
-import type { StoredWorkspace, WorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
+import type { StoredWorkspace } from "@agentic-workspace/definition/workspace-store.js";
 import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { TitleDialog } from "./TitleDialog.js";
+import { workspaces as store } from "./workspaces.js";
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function WorkspacesPage({ store, owner, connection }: { readonly store: WorkspaceStore; readonly owner: WorkspaceOwner; readonly connection: ModelConnection }) {
+export function WorkspacesPage({ owner, connection }: { readonly owner: WorkspaceOwner; readonly connection: ModelConnection }) {
   const [listed, setListed] = useState<readonly StoredWorkspace[]>();
   const [failed, setFailed] = useState<string>();
   const [renaming, setRenaming] = useState<{ readonly id: string; readonly title: string }>();
@@ -23,7 +24,7 @@ export function WorkspacesPage({ store, owner, connection }: { readonly store: W
     } catch (error) {
       setFailed(`The workspaces could not be read: ${reasonOf(error)}`);
     }
-  }, [store, portal, username]);
+  }, [portal, username]);
   useEffect(() => { void refresh(); }, [refresh]);
 
   async function remove(id: string, title: string) {
@@ -44,7 +45,7 @@ export function WorkspacesPage({ store, owner, connection }: { readonly store: W
         <ConnectionBadge connection={connection} />
       </header>
       <section className="apps-page">
-        <p className="subtle">Saved in this browser by {username}. A workspace keeps its map, panels and layout, not its conversation.</p>
+        <p className="subtle">Saved in this browser by {username}. A workspace keeps its map, panels, layout and conversation.</p>
         {failed && <p className="dialogue-error" role="alert">{failed}</p>}
         {listed?.length === 0 && <p className="subtle">None is saved yet. Start one from New workspace, and save it there.</p>}
         {listed && listed.length > 0 && (

@@ -122,7 +122,15 @@ export function createNeighbours(s: SessionContext, values: Values) {
     for (const [question, values] of found) questions.set(question, values);
   }
 
-  return { neighboursOf, asking };
+  return {
+    neighboursOf, asking,
+    /** Every question asked in this conversation, in order, with the values found. */
+    questions: questions as ReadonlyMap<ReadingQuestion, ReadonlySet<string>>,
+    /** Takes back a saved workspace's, so none is asked again. */
+    recall(asked: ReadonlyMap<ReadingQuestion, ReadonlySet<string>>): void {
+      for (const [question, values] of asked) questions.set(question, values);
+    },
+  };
 }
 
 export type Neighbours = ReturnType<typeof createNeighbours>;

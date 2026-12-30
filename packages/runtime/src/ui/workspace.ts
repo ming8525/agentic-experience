@@ -87,8 +87,10 @@ export function watchingOf(panel: Pick<Panel<unknown>, "surface" | "shows">, lay
  * it is opened again; never its data.
  */
 export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved" | "from"> & {
-  /** Not closed by the user: a saved workspace's panel that could not be opened, how it is made, and why not. */
-  readonly failed?: { readonly panel: WorkspacePanel; readonly reason: string };
+  /** A saved workspace's, not opened: how it is made, in place of its answer's surface. */
+  readonly panel?: WorkspacePanel;
+  /** Not closed by the user: that panel could not be opened, and why not. */
+  readonly failed?: string;
 };
 
 export interface WorkspaceState<S> {
@@ -140,8 +142,8 @@ export interface Workspace<S> {
   arranged(layout: LayoutNode | undefined, by: "hand" | "page", dragged?: readonly string[]): void;
   /** Tells `listener` the layout before and after the page, not a hand or a turn, changed it to what it can draw. */
   onFitted(listener: (was: LayoutNode | undefined, now: LayoutNode | undefined) => void): () => void;
-  /** Keeps panels of a saved workspace that could not be opened, each in its key's slot until it is opened, replaced or removed. */
-  lost(panels: readonly ClosedPanel[]): void;
+  /** Keeps panels of a saved workspace not opened, closed when it was saved or failing to open, each in its key's slot until it is opened, replaced or removed. */
+  keepClosed(panels: readonly ClosedPanel[]): void;
   /** Lets go of a closed panel's slot. */
   forget(key: string): void;
   /** How the layout is drawn: folded for lack of room, or `undefined` once it is drawn as it is. */
@@ -313,9 +315,9 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       fittedListeners.add(listener);
       return () => fittedListeners.delete(listener);
     },
-    lost(given) {
-      const lost = given.filter(({ key }) => !state.panels.some((each) => each.key === key));
-      if (lost.length > 0) update({ ...state, closed: [...lost, ...state.closed.filter((each) => !lost.some(({ key }) => key === each.key))] });
+    keepClosed(given) {
+      const kept = given.filter(({ key }) => !state.panels.some((each) => each.key === key));
+      if (kept.length > 0) update({ ...state, closed: [...kept, ...state.closed.filter((each) => !kept.some(({ key }) => key === each.key))] });
     },
     forget(key) {
       if (state.closed.some((each) => each.key === key)) update({ ...state, closed: state.closed.filter((each) => each.key !== key) });

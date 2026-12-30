@@ -217,6 +217,8 @@ export function createMarks(s: SessionContext, { named, featuresOf }: {
     placeShown: (): FoundPlace | undefined => place,
     /** Marks a saved workspace's features again, under the names they had. */
     putMarks: setMarks,
+    /** Shows a saved workspace's sets apart again, as each was found then. */
+    putShown: setShown,
     /** The features marked now. */
     marks: (): readonly Mark[] => marks,
     /** The sets shown apart now. */

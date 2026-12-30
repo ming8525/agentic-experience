@@ -42,12 +42,12 @@ import { turnSurfaces, type AppState } from "./app-state.js";
 import type { AppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
+import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 import type { DraftingWith } from "./app-draft.js";
-import { createSavedWorkspace, type SavedWorkspace } from "./saved-workspace.js";
-import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
+import { createConversationKeeping, type QuestionCard } from "./saved-conversation.js";
+import { createSavedWorkspace, type SavedWorkspace, type SavedWorkspaceOpening } from "./saved-workspace.js";
 import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
 export type { SurfaceRenderer };
@@ -70,7 +70,8 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
   /** The workspace may be saved (`saved-workspace.ts`), as a user's own is and an app's is not; `opening`: the saved one it starts as. */
-  readonly keeps?: { readonly opening?: WorkspaceContent; readonly drafting: DraftingWith };
+  readonly keeps?: { readonly opening?: SavedWorkspaceOpening; readonly drafting: DraftingWith; /** The catalog its answers are drawn from, by id. */ readonly catalogId: string };
+  readonly now?: () => Date;
 }
 
 export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends ChatSource<S> {
@@ -102,6 +103,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   const layerOf = (result: string) => session.results.get(result)?.layerId;
   const transcript = createTranscript<S>();
   const { append } = transcript;
+  const now = () => (options.now?.() ?? new Date()).toISOString();
   // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
   const references = new WeakMap<AnswerQuote, readonly string[]>();
   // Read as the answer is drawn, while its results are the ones it was asked with.
@@ -115,7 +117,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
    * The Host's questions, by the surface each is drawn on: what it asks, what has been chosen of each, and the reply the
    * turn that asked was, which its answer is too. Open until the user's next message, whether chosen there or typed.
    */
-  const asking = new Map<string, { readonly asked: readonly ReadingQuestion[]; readonly view: S; readonly replyTo?: AnswerQuote; readonly chosen: number[]; open: boolean }>();
+  const asking = new Map<string, QuestionCard<S>>();
   /** What each question was answered with: the Host's words for the choice, or what the user typed next. */
   const replies = new Map<ReadingQuestion, string>();
   const { workspace } = options;
@@ -140,9 +142,25 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     ...(options.saved ? { saved: options.saved } : {}),
   });
 
+  const conversation = createConversationKeeping({
+    session, transcript, answers, cards: asking, references, catalogId: options.keeps?.catalogId ?? "",
+    createSurface: () => options.createSurface(), questionCard: options.questionCard,
+  });
   const kept = options.keeps && workspace && options.saved ? createSavedWorkspace({
-    session, workspace, panels, answers, transcript, sendUi: options.saved.sendUi, drafting: options.keeps.drafting, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
+    session, workspace, panels, answers, transcript, conversation, sendUi: options.saved.sendUi, drafting: options.keeps.drafting, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
   }) : undefined;
+
+  // A saved conversation goes on where it was: its turns are counted on, and its opening no longer invites the first.
+  for (const entry of transcript.getState().entries) {
+    if (entry.kind === "user") pastOpening();
+    if (entry.kind === "assistant" && entry.surface) turns = Math.max(turns, Number(/^turn-(\d+)$/.exec(entry.surface.id)?.[1] ?? 0));
+  }
+
+  /** The opening once something was asked: what the map holds, with no question to start from. */
+  function pastOpening(): void {
+    if (openingView && options.opening) openingView.ingest(options.opening.afterFirstQuestion);
+    openingView = undefined;
+  }
 
   /** The agent for the model and the sign-in now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<AppAgent> {
@@ -177,14 +195,15 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   function replyIn(surfaceId: string | undefined): AnswerQuote | undefined {
     if (surfaceId === undefined) return undefined;
     const panel = workspace?.getState().panels.find((each) => each.surfaceId === surfaceId);
-    const from = panel?.from ?? surfaceId;
-    const answer = answers.get(from);
+    const own = panel?.from ?? surfaceId;
+    const from = answers.get(own)?.said ?? own;
+    const answer = conversation.drawnBy(own);
     const entry = transcript.getState().entries.find((each) => each.kind === "assistant" && each.surface?.id === from);
     const said = entry?.kind === "assistant" ? entry : undefined;
     if (!panel && said?.quote) return said.quote;
     if (!answer) return undefined;
     const quote = { question: panel?.title ?? answer.title, answer: said?.text ?? "" };
-    references.set(quote, panel?.shows ?? showsOf(answer));
+    references.set(quote, panel?.shows ?? answer.shows);
     return quote;
   }
 
@@ -218,10 +237,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     }
     const connection = options.readConnection();
     const history = transcript.dialogue();
-    if (openingView && options.opening) {
-      openingView.ingest(options.opening.afterFirstQuestion);
-      openingView = undefined;
-    }
+    pastOpening();
     append({ kind: "user", text, ...(replyTo ? { replyTo } : {}), ...(said !== undefined ? { dialogueText: said } : {}) });
     if (!connection) {
       append({ kind: "error", text: "There is no model connection. Sign in to talk to this map." });
@@ -236,7 +252,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const surfaces = turnSurfaces(state);
       // Every result the turn is told by handle, in its history or a key's slot, is listed with its columns.
       const named = [
-        ...history.flatMap(({ surfaceId: id }) => { const answer = id === undefined ? undefined : answers.get(id); return answer ? showsOf(answer) : []; }),
+        ...history.flatMap(({ surfaceId: id }) => (id === undefined ? [] : conversation.drawnBy(id)?.shows ?? [])),
         ...surfaces.flatMap(({ slot }) => slot?.shows ?? []),
       ];
       const [schemaText, mapState] = await untilEnded(Promise.all([
@@ -262,7 +278,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const view = options.createSurface();
         view.ingest(options.questionCard(surfaceId, outcome.question));
         asking.set(surfaceId, { asked: outcome.question, view, ...(replyTo ? { replyTo } : {}), chosen: [], open: true });
-        append({ kind: "assistant", text: "", surface: { id: surfaceId, view, dialogueText: askedWords(outcome.question) } });
+        append({ kind: "assistant", text: "", at: now(), surface: { id: surfaceId, view, dialogueText: askedWords(outcome.question) } });
         reportReadingQuestion({ conversation: "app", on: surfaceId, options: outcome.question.flatMap((question) => readingOptions(question).map(({ text }) => text)) });
         return;
       }
@@ -311,7 +327,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       const lines = [...countedLines(counted, session.port.layers), ...outcome.kept.map((entry) => keptLine(entry, session.results, session.port.layers))];
       const conditions: Conditions | undefined = lines.length > 0 ? { heading: outcome.surface.length > 0 ? "Counted" : "Asked this turn", lines } : undefined;
       append({
-        kind: "assistant", text: outcome.text, quote, ...(example ? { example } : {}), ...(conditions ? { conditions } : {}),
+        kind: "assistant", text: outcome.text, at: now(), quote, ...(example ? { example } : {}), ...(conditions ? { conditions } : {}),
         ...(surface ? { surface: { ...surface, dialogueText: drewText(boundResults(outcome.surface), placed?.key, opened?.key) } } : {}),
       });
       // A change that kept the Express is new data for the answer the panel showed, which may be put in in place.
@@ -335,14 +351,14 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     // Placed on its key, closed again or removed meanwhile: it is no longer this one's to set out.
     const still = () => !life.signal.aborted && workspace.getState().closed.some((each) => each.key === key && each.from === slot.from);
     try {
-      const reopening = slot.failed && kept ? kept.reopen(slot.failed.panel) : saved.reopen(slot);
+      const reopening = slot.panel && kept ? kept.reopen(slot.panel) : saved.reopen(slot);
       const surfaceId = await (kept ? kept.during(reopening) : reopening);
       if (!still()) return;
       const panel = panels.place(surfaceId);
-      if (slot.failed && panel) panels.drawAgain(panel);
+      if (slot.panel && panel) panels.drawAgain(panel);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (slot.failed && still()) workspace.lost([{ ...slot, failed: { ...slot.failed, reason } }]);
+      if (slot.failed !== undefined && still()) workspace.keepClosed([{ ...slot, failed: reason }]);
       append({ kind: "note", text: `"${slot.title}" could not be opened again: ${reason}` });
     }
   }
@@ -419,9 +435,6 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       panels.dispose();
     },
     show,
-    placedAs: (surfaceId) => {
-      const answer = answers.get(surfaceId);
-      return answer?.placed ? { key: answer.key, title: answer.title } : undefined;
-    },
+    placedAs: (surfaceId) => conversation.drawnBy(surfaceId)?.placed,
   };
 }

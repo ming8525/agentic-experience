@@ -6,7 +6,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { checkKeptAnswers } from "@agentic-workspace/runtime/agent/kept-answers.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { WRITE_TEXTS, writeAppTexts } from "@agentic-workspace/app-agent/app-texts.js";
 import { makeSavedSurface } from "@agentic-workspace/app-agent/surface-maker.js";
@@ -23,6 +25,8 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import type { DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import type { SurfaceRenderer } from "@agentic-workspace/runtime/agent/surface-panels.js";
+import type { SavedWorkspaceOpening } from "@agentic-workspace/runtime/agent/saved-workspace.js";
+import { readingCard } from "@agentic-workspace/runtime/ui/reading-card.js";
 import { createWorkspace, dockId } from "@agentic-workspace/runtime/ui/workspace.js";
 import { createFakeMap, CRIMES, STATION } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
@@ -49,7 +53,7 @@ async function settled({ saved }: { readonly saved: { getStatus(): { readonly bu
   do await new Promise((resolve) => setTimeout(resolve, 1)); while (saved.getStatus().busy);
 }
 
-function room(script: readonly ScriptStep[], opening?: WorkspaceContent, geocoder: readonly PlaceCandidate[] = [STATION, ENTRANCE], layers: readonly LayerInfo[] = [CRIMES, BEATS]) {
+function room(script: readonly ScriptStep[], opening?: SavedWorkspaceOpening, geocoder: readonly PlaceCandidate[] = [STATION, ENTRANCE], layers: readonly LayerInfo[] = [CRIMES, BEATS], now?: () => Date) {
   const map = createFakeMap(layers, geocoder);
   map.rows = [[{ FID: 4, Primary_Ty: "SECRET-ROW" }]];
   const session = createMapSession(map);
@@ -61,8 +65,8 @@ function room(script: readonly ScriptStep[], opening?: WorkspaceContent, geocode
     session, schema: createSchemaIndex(layers), workspace, readConnection: () => CONNECTION,
     createSurface: () => { const surface = createHeadlessSurface(catalog.catalog); surfaces.push(surface); return surface; },
     createAgent: (_settings, hooks) => createAppAgent({ catalog, session, intent: "cases", model, ...hooks }),
-    questionCard: () => [],
-    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given),
+    questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions), ...(now ? { now } : {}),
+    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), catalogId: catalog.catalog.id, drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given),
       createSurface: (onAction) => {
         const surface = createHeadlessSurface(catalog.catalog);
         const pressed = surface.actions;
@@ -130,7 +134,12 @@ async function made() {
   return one;
 }
 
-const recordOf = (content: WorkspaceContent): WorkspaceRecord => parseWorkspaceRecord({ version: 2, id: "w1", title: "Station", savedAt: "2026-12-30T10:00:00Z", ...OWNER, map: MAP, ...content });
+/** The record a content makes, as the store reads it back: a copy, held to all it is. */
+const recordOf = (content: WorkspaceContent): WorkspaceRecord => {
+  const record = parseWorkspaceRecord(JSON.parse(JSON.stringify({ version: 3, id: "w1", title: "Station", savedAt: "2026-12-30T10:00:00Z", ...OWNER, map: MAP, ...content })));
+  checkKeptAnswers(record);
+  return record;
+};
 /** What a panel's queries asked of the map since `from`, by their where clause and place. */
 const askedOf = (map: ReturnType<typeof createFakeMap>) => map.queries().filter((each) => each.outFields.includes("Primary_Ty")).map(({ where, spatial }) => ({ where, spatial }));
 
@@ -164,15 +173,16 @@ test("a workspace saved holds how it is made and nothing it showed: no row and n
   one.map.moveView({ ...one.map.viewExtent(), xmin: -87.9 });
   assert.equal(one.saved.getStatus().unsaved, false, "the view alone is no change");
   const record = recordOf(content);
-  assert.deepEqual(record.panels.map(({ key }) => key), ["typed", "drawn"], "one its user closed is not kept");
+  assert.deepEqual(record.panels.map(({ key }) => key), ["typed", "drawn"], "one its user closed is apart");
   const text = JSON.stringify(record);
-  for (const absent of ["SECRET-ROW", TOKEN, "r1", "r2", "r4"]) assert.ok(!text.includes(absent), absent);
+  for (const absent of ["SECRET-ROW", TOKEN]) assert.ok(!text.includes(absent), absent);
+  assert.deepEqual([record.conversation.results.results, record.panels.map(({ results }) => results), record.closed.map(({ key, results }) => [key, results])], [[], [["r2"], ["r4"]], [["closed", ["r5"]]]], "each panel the ids it showed, no result of any");
   assert.deepEqual(record.state.places, [{ id: "p1", asked: "union station", candidate: STATION }], "a place is kept as it was found");
 
   const two = room([
     { calls: "findPlace", args: { text: "union station" } },
     query({ description: "Changed", ignoreFilter: true, where: "Year = 2016" }),
-    { calls: "send_ui", args: { change: { panel: "drawn", data: [{ id: "r2", query: { layer: "crimes", description: "Changed", ignoreFilter: true, where: "Year = 2016", outFields: ["Primary_Ty"], inputs: { area: { spatial: { drawn: true, distance: 1, units: "kilometers" } } } } }] } } },
+    { calls: "send_ui", args: { change: { panel: "drawn", data: [{ id: "r4", query: { layer: "crimes", description: "Changed", ignoreFilter: true, where: "Year = 2016", outFields: ["Primary_Ty"], inputs: { area: { spatial: { drawn: true, distance: 1, units: "kilometers" } } } } }] } } },
   ], record);
   assert.equal(two.saved.getStatus().busy, true);
   await two.runner.ask("find it again");
@@ -192,9 +202,9 @@ test("a workspace saved holds how it is made and nothing it showed: no row and n
   assert.deepEqual([one.session.marks(), two.session.marks()].map((marks) => marks.map(({ layerId, objectId, name }) => [layerId, objectId, name])), [[["crimes", 4, "ChicagoCr 4"]], [["crimes", 4, "ChicagoCr 4"]]]);
   assert.deepEqual(two.map.calls.filter(({ method }) => method === "showPlace" || method === "setViewpoint").map(({ method, args }) => [method, args]), [["setViewpoint", [record.state.view]], ["showPlace", [STATION, { stay: true }]]], "marked where it is, the view as it was left");
   // The turn was told the panels as any others; the place it found has an id no panel names.
-  assert.match(two.model.seen[0]!, /- key "typed": "Typed", a panel, showing r1/);
+  assert.match(two.model.seen[0]!, /- key "typed": "Typed", a panel, showing r2/);
   assert.match(two.model.seen[1]!, /^[^]*Place p2 — Union Station/);
-  assert.equal(two.panel("drawn").from, "turn-1", "the agent changes a panel opened again");
+  assert.equal(two.panel("drawn").from, "turn-4", "the agent changes a panel opened again");
 });
 
 test("opened again untouched it is unsaved of nothing; its button acts on the result its panel shows now; what of it is no longer there is said, the rest put back", async () => {
@@ -209,8 +219,8 @@ test("opened again untouched it is unsaved of nothing; its button acts on the re
   assert.match(JSON.stringify(two.runner.getState().entries), /the selection of “ChicagoCr”: 1 of its 2 features are no longer there/);
   const view = two.panel("drawn").view as HeadlessSurface;
   await view.click("all");
-  assert.deepEqual(view.actions.at(-1)!.context, { result: "r2" });
-  assert.deepEqual(two.panel("drawn").shows, ["r2"]);
+  assert.deepEqual(view.actions.at(-1)!.context, { result: "r4" });
+  assert.deepEqual(two.panel("drawn").shows, ["r4"], "the id it had");
   assert.equal(view.read("/inputs/area/drawn"), "Rectangle about 9.8 km across");
   assert.equal((two.panel("typed").view as HeadlessSurface).read("/inputs/type/value"), "ROB");
   // The page fitting the layout to its room is no change of its user's; a hand's is.
@@ -234,7 +244,7 @@ test("a filter that cannot be set again is lost, and the panels asked inside it 
     return { ...two, mend: () => { two.map.count = count; } };
   };
   const two = broken([{ says: "They did not open." }]);
-  await two.runner.ask("what is here?");
+  await settled(two);
   const { lost, unsaved } = two.saved.getStatus();
   assert.deepEqual([lost.map(({ kind, id }) => [kind, id]), unsaved], [[["filter", "crimes"], ["panel", "typed"]], false]);
   assert.match(lost[0]!.reason, /no field Year/);
@@ -242,6 +252,7 @@ test("a filter that cannot be set again is lost, and the panels asked inside it 
   assert.match(lost[1]!.reason, /asked inside the filter on “ChicagoCr”/);
   assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["drawn"]);
   assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Date >= DATE '2015-01-01'"]);
+  await two.runner.ask("what is here?");
   assert.match(two.model.seen[0]!, /Layer "crimes": the filter this workspace was saved with could not be set again/);
   assert.match(two.model.seen[0]!, /- key "typed": "Typed", did not open with the saved workspace: it was asked inside the filter/);
   assert.equal(two.runner.getState().entries.filter((entry) => entry.kind === "note" && /was not put back/.test(entry.text)).length, 2);
@@ -281,10 +292,11 @@ test("marks the map fails to draw again stop nothing: the panels open, the user 
   const { setMarks } = two.map;
   two.map.setMarks = async (marks) => { if (marks.some(({ layerId }) => layerId === "crimes")) throw new Error("no shapes"); await setMarks(marks); };
   two.map.showPlace = async () => { throw new Error("no marker"); };
-  await two.runner.ask("what is here?");
+  await settled(two);
   assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["typed", "drawn"]);
   assert.deepEqual(two.saved.getStatus(), { busy: false, unsaved: false, lost: [] });
   const told = JSON.stringify(two.runner.getState().entries);
+  await two.runner.ask("what is here?");
   for (const each of [/the 1 mark\(s\) on “ChicagoCr”: no shapes/, /the mark on “Union Station, 225 S Canal St[^”]*”: no marker/]) {
     assert.match(told, each);
     assert.match(two.model.seen[0]!, each);
@@ -292,6 +304,276 @@ test("marks the map fails to draw again stop nothing: the panels open, the user 
   assert.deepEqual(two.session.marks().map(({ layerId }) => layerId), ["beats"], "another layer's are marked");
   const again = recordOf(two.saved.content());
   assert.deepEqual([again.panels.length, again.state.marks.length, again.state.placeShown, again.state.places], [2, 1, undefined, record.state.places]);
+});
+
+/** What the chat shows of a conversation: its entries, each surface by all it resolves to. */
+const shownIn = ({ runner }: ReturnType<typeof room>) => runner.getState().entries.map((entry) => {
+  if (entry.kind !== "assistant") return entry;
+  const { example: _, surface, ...rest } = entry;
+  return { ...rest, ...(surface ? { surface: { id: surface.id, dialogueText: surface.dialogueText, placed: runner.placedAs(surface.id), tree: runner.placedAs(surface.id) ? undefined : (surface.view as HeadlessSurface).tree() } } : {}) };
+});
+/** What a turn is told that the conversation made it: its history, what "these" are, and every result by its handle. */
+const toldOf = (seen: string) => ({
+  history: seen.split("\n").filter((line) => /\[Host: this answer drew|Listed them\.|There are two/.test(line)), these: /What "these".*/.exec(seen)?.[0],
+  results: [...seen.matchAll(/^  (r\d+) — /gm)].map((match) => match[1]),
+});
+const chat = (result: string, say: string, more = ""): ScriptStep => ({
+  calls: "send_ui",
+  args: { say, ui: ["row = Text($Primary_Ty)", `all = Button(Text("All"), action=Event("zoomTo", {result: "${result}"}))`, 'why = Button(Text("Why"), action=Event("ask", {text: "Why these?"}))', more, `root = Column([Heading("Cases"), all, why${more ? ", more" : ""}, List(_template($/results/${result}/rows, row))])`].filter(Boolean).join("\n") },
+});
+
+/** A conversation: an answer drawn, a panel, another showing the answer's own result, one closed, a set shown apart, a text answer. */
+async function talked() {
+  let minute = 0;
+  const one = room([
+    query({ description: "Listed cases", where: "Year = 2015" }), chat("r1", "Listed them."),
+    query({ description: "Panel cases", where: "Year = 2016" }), place("own", "Own", "r2", {}, { side: "left", of: "map", share: 30 }),
+    place("same", "Same as the chat", "r1"),
+    query({ description: "Closed cases", where: "Year = 2017" }), place("closed", "Closed", "r3"),
+    query({ description: "By type", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], outFields: undefined }), { says: "There are two types." },
+    { says: "Those." },
+  ], undefined, undefined, undefined, () => new Date(Date.UTC(2026, 11, 30, 19, minute++)));
+  one.map.rows = [[{ FID: 1, Primary_Ty: "CHAT-ROW" }], [{ FID: 2, Primary_Ty: "PANEL-ROW" }], [{ FID: 3, Primary_Ty: "CLOSED-ROW" }], [{ Primary_Ty: "THEFT", count: 7 }, { Primary_Ty: "ARSON", count: 1 }], [{ FID: 2 }]];
+  for (const text of ["list", "panel", "the same in a panel", "one more"]) await one.runner.ask(text);
+  one.workspace.close("closed");
+  await one.runner.ask("by type");
+  one.map.counts["Year = 2016"] = 1;
+  one.map.rows = [[{ FID: 2 }]];
+  await one.session.act("showOnMap", { how: "add", result: "r2" });
+  assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  assert.deepEqual([one.panel("own").shows, one.panel("same").shows], [["r2"], ["r1"]]);
+  return one;
+}
+const savedAgain = (record: WorkspaceRecord, script: readonly ScriptStep[] = [], layers?: readonly LayerInfo[]) => {
+  const two = room(script, record, undefined, layers);
+  two.map.rows = [[{ FID: 2, Primary_Ty: "NOW" }]];
+  return two;
+};
+
+test("a conversation saved is the one opened again, with no model and nothing asked for its answers: each says and draws what it did with its own data, above one divider; its buttons act on its results; the next turn has the same history, the same these and the same results, panels under the ids they had with the data of now; no panel's data is kept, open or closed", async () => {
+  const one = await talked();
+  const record = recordOf(one.saved.content());
+  const text = JSON.stringify(record);
+  for (const absent of ["PANEL-ROW", "CLOSED-ROW", TOKEN]) assert.ok(!text.includes(absent), absent);
+  assert.ok(text.includes("CHAT-ROW"));
+  const { results } = record.conversation;
+  assert.deepEqual([results.results.map(({ id }) => id), results.lapsed.map(({ id }) => id), results.next], [["r1", "r4"], ["r2", "r3"], 5], "the chat's kept, the panels' only how they were asked");
+
+  const two = savedAgain(record, [{ says: "Those." }]);
+  await settled(two);
+  assert.equal(two.model.calls, 0);
+  assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Year = 2016", "Year = 2015"], "each open panel once: no answer, and none closed");
+  assert.deepEqual([two.panel("own").shows, two.panel("same").shows], [["r2"], ["r5"]], "one the chat holds keeps its id there, and its panel has another");
+  const [before, after] = [shownIn(one), shownIn(two)];
+  const divider = after.findIndex(({ kind }) => kind === "divider");
+  assert.deepEqual(after.slice(0, divider), before);
+  assert.match(JSON.stringify(after[divider]), /^\{"kind":"divider","text":"Saved Dec 30, \d+:00\s[AP]M\. Earlier answers keep their original data; panels show current data\."\}$/);
+  assert.equal(after.length, divider + 1);
+  assert.equal(two.saved.getStatus().unsaved, false);
+  assert.match(JSON.stringify((two.panel("same").view as HeadlessSurface).tree()), /NOW/);
+  assert.match(JSON.stringify(after), /CHAT-ROW/);
+
+  // The same question, before and after: told the same of what was said and drawn, and what is not as it was.
+  await one.runner.ask("which of those?");
+  await two.runner.ask("which of those?");
+  const [was, is] = [one, two].map(({ model }) => model.seen.at(-1)!);
+  assert.equal(toldOf(was!).history.length, 6, "four that drew, one's words, and one in words alone");
+  assert.deepEqual(toldOf(is!).history, toldOf(was!).history);
+  assert.equal(toldOf(is!).these, toldOf(was!).these);
+  assert.deepEqual(toldOf(is!).results.sort(), ["r1", "r2", "r3", "r4", "r5"]);
+  assert.match(is!, /Of these, r1, r4 ran before this workspace was opened again/);
+  assert.match(is!, /Named in this conversation with no result now:\n  r3 — Closed cases: a panel's, not kept[^]*asked as \{"layer":"crimes","where":"Year = 2017"/);
+  assert.match(is!, /- key "closed": "Closed", closed by the user/);
+  assert.match(is!, /Shown on the map apart from their layers[^\n]*r2 — Panel cases: 1 feature/);
+
+  // An answer's button acts on its own result; one asking is a reply to it.
+  const [first] = two.runner.getState().entries.filter((entry) => entry.kind === "assistant" && entry.surface?.id === "turn-1");
+  const view = (first as unknown as { surface: { view: HeadlessSurface } }).surface.view;
+  const queries = two.map.queries().length;
+  two.map.counts["Year = 2015"] = 1;
+  await view.click("all");
+  const pressed = view.actions.at(-1)!;
+  await two.runner.click(pressed.name, pressed.context, pressed.surfaceId);
+  assert.deepEqual(two.map.queries().slice(queries).map(({ where }) => where), ["Year = 2015"]);
+  await view.click("why");
+  await two.runner.click("ask", view.actions.at(-1)!.context, "turn-1");
+  assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "user").slice(-1), [{ kind: "user", text: "Why these?", replyTo: { question: "list", answer: "Listed them." } }]);
+});
+
+test("saved again and opened again a conversation is still the one it was, with one divider and none of the notes an opening makes; what is said since is unsaved, and a panel asked again on what it watches is not; a turn's ids go on from those there", async () => {
+  const one = await talked();
+  const record = recordOf(one.saved.content());
+  const two = savedAgain({ ...record, state: { ...record.state, layers: [{ layerId: "gone", title: "Gone", visible: false }] } }, [{ says: "Hello." }]);
+  await settled(two);
+  assert.match(JSON.stringify(two.runner.getState().entries.at(-1)), /Not put back as saved: “Gone”/);
+  const again = recordOf(two.saved.content());
+  assert.deepEqual(again.conversation.entries, record.conversation.entries);
+  assert.deepEqual(again.conversation.results.results, record.conversation.results.results);
+  assert.deepEqual([again.closed, again.panels.map(({ from }) => from)], [record.closed, ["turn-2", "turn-3"]]);
+  assert.equal(two.saved.getStatus().unsaved, false);
+  const content = two.saved.content();
+  await two.runner.ask("hello");
+  assert.equal(two.saved.getStatus().unsaved, true);
+  two.saved.kept(content);
+  assert.equal(two.saved.getStatus().unsaved, true, "said while it was being written, it is not in it");
+  two.saved.kept(two.saved.content());
+  assert.equal(two.saved.getStatus().unsaved, false);
+
+  const three = savedAgain(recordOf(two.saved.content()), [query({ description: "New" }), chat("r6", "Listed anew.")]);
+  await three.runner.ask("list anew");
+  const { entries } = three.runner.getState();
+  assert.deepEqual([entries.filter(({ kind }) => kind === "divider").length, entries.filter((entry) => entry.kind === "error")], [1, []]);
+  const drawn = entries.flatMap((entry) => (entry.kind === "assistant" && entry.surface ? [entry.surface.id] : []));
+  assert.equal(new Set(drawn).size, drawn.length);
+  assert.equal(drawn.length, 5);
+});
+
+test("a panel closed is asked only as its user opens it, under the id it had, its words those of the answer that placed it; one that does not open is told as holding nothing, and a reply to an answer that showed it lists how it was asked; a panel asked again before it was saved has the id it showed last, and its first is told as asked again since", async () => {
+  const one = await talked();
+  const record = recordOf(one.saved.content());
+  const two = savedAgain(record, [{ says: "Closed ones." }]);
+  await settled(two);
+  await two.runner.show("closed");
+  assert.deepEqual(two.panel("closed").shows, ["r3"]);
+  assert.deepEqual(askedOf(two.map).at(-1)!.where, "Year = 2017");
+  await two.runner.click("ask", { text: "And these?" }, two.panel("closed").surfaceId);
+  assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "user").slice(-1), [{ kind: "user", text: "And these?", replyTo: { question: "Closed", answer: "" } }]);
+  assert.match(two.model.seen[0]!, /^  r3 — Closed cases: /m);
+  assert.doesNotMatch(two.model.seen[0]!, /no result now/);
+
+  const three = savedAgain(record, [{ says: "It holds nothing." }]);
+  const { query: asking } = three.map;
+  three.map.query = async (layerId, spec) => { if (spec.where === "Year = 2016" && spec.outFields.includes("Primary_Ty")) throw new Error("gone"); return await asking(layerId, spec); };
+  await settled(three);
+  assert.deepEqual(three.saved.getStatus().lost.map(({ id }) => id), ["own"]);
+  const placedOwn = three.runner.getState().entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "turn-2") as { quote: { question: string; answer: string } };
+  await three.runner.ask("how many of these?", placedOwn.quote);
+  assert.match(three.model.seen[0]!, /Named in this conversation with no result now:\n  r2 — Panel cases/);
+  assert.match((await three.session.act("zoomTo", { result: "r2" })).text, /was refused: r2 \(Panel cases\) was a panel's result, not kept/);
+  assert.deepEqual(recordOf(three.saved.content()).conversation.results.lapsed.map(({ id }) => id), ["r2", "r3", "r5"], "still said how it was asked");
+
+  // Asked again on the filter it watches, then saved: the panel's id is the later.
+  const four = room([query({ description: "Watched" }), { calls: "send_ui", args: { ...(place("w", "W", "r1") as { args: object }).args, place: { key: "w", title: "W", watch: ["layerFilter"] } } }]);
+  await four.runner.ask("watch");
+  await four.session.act("setLayerFilter", { layer: "crimes", where: "Year = 2015" });
+  await settled(four);
+  assert.deepEqual(four.panel("w").shows, ["r2"]);
+  const five = savedAgain(recordOf(four.saved.content()), [{ says: "So." }]);
+  await five.runner.ask("which?");
+  assert.deepEqual(five.panel("w").shows, ["r2"]);
+  assert.match(five.model.seen[0]!, /  r1 — Watched: a panel's[^\n]*its panel was asked again since, and shows r2 in its place/);
+});
+
+test("the Host's question which reading was meant is opened again as it stood: open, its choice goes on; once answered, no longer; and what was asked is not asked again", async () => {
+  const asks = query({ description: "Thefts", where: "Primary_Ty = 'THEFT'" });
+  const one = room([asks]);
+  const values = { Primary_Ty: [{ Primary_Ty: "THEFT", count: 5 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }] };
+  one.map.values = values;
+  one.map.rows = [[{ FID: 4, Primary_Ty: "THEFT" }], [{ Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }], [{ FID: 4, Primary_Ty: "THEFT" }]];
+  await one.runner.ask("thefts?");
+  const two = savedAgain(recordOf(one.saved.content()), [asks, chat("r1", "Listed them."), { says: "Done." }]);
+  two.map.values = values;
+  await settled(two);
+  assert.deepEqual(shownIn(two).slice(0, -1), shownIn(one));
+  await two.runner.click("chooseReading", { q: 0, c: 0 }, "turn-1");
+  assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "user").map(({ text }) => text), ["thefts?", "Primary_Ty “THEFT” only"]);
+  assert.equal(two.runner.getState().entries.filter((entry) => entry.kind === "assistant" && entry.surface?.dialogueText?.includes("was asked")).length, 1, "asked once");
+  const three = savedAgain(recordOf(two.saved.content()));
+  await settled(three);
+  const { length } = three.runner.getState().entries;
+  await three.runner.click("chooseReading", { q: 0, c: 1 }, "turn-1");
+  assert.equal(three.runner.getState().entries.length, length);
+  assert.match(JSON.stringify(shownIn(three)), /Chosen: “THEFT” only/);
+});
+
+test("with a layer gone, the earlier answers show what they did and it is said once; their buttons are refused with why, the map untouched, and the next turn is told", async () => {
+  const one = await talked();
+  const record = recordOf(one.saved.content());
+  const two = savedAgain(record, [{ says: "It is gone." }], [BEATS]);
+  await settled(two);
+  assert.match(JSON.stringify(shownIn(two)), /CHAT-ROW/);
+  const notes = two.runner.getState().entries.flatMap((entry) => (entry.kind === "note" ? [entry.text] : []));
+  assert.equal(notes.filter((note) => /“ChicagoCr”: no longer in the map; the earlier answers about it show what they did/.test(note)).length, 1);
+  assert.equal(notes.filter((note) => /the features shown apart as “Panel cases”: the map no longer has the layer/.test(note)).length, 1);
+  const moved = two.map.calls.length;
+  await two.runner.click("zoomTo", { result: "r1" }, "turn-1");
+  assert.match(JSON.stringify(two.runner.getState().entries.at(-1)), /was refused: there is no layer/);
+  assert.equal(two.map.calls.length, moved);
+  await two.runner.ask("what happened?");
+  assert.match(two.model.seen[0]!, /“ChicagoCr”: no longer in the map/);
+});
+
+test("an answer listing the map's layers shows them as they were then, its symbols too, and one near a place found acts on it again, the place not looked up", async () => {
+  const LEGEND = [{ label: "Case", symbol: "data:image/png;base64,AAAA" }];
+  const one = room([
+    { calls: "send_ui", args: { say: "The layers.", ui: ["entry = Row([Swatch($symbol), Text($label)])", 'row = Column([Text($title), Text(formatString("shown ${shown}")), List(_template($legend, entry))])', "root = List(_template($/layers/rows, row))"].join("\n") } },
+    { calls: "findPlace", args: { text: "union station" } },
+    query({ description: "Near", where: "Year = 2015", spatial: { place: "p1", distance: 2, units: "kilometers" } }), chat("r1", "Near it."),
+    { calls: "queryFeatures", args: { layer: "crimes", description: "Types near", spatial: { place: "p1", distance: 2, units: "kilometers" }, groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
+    { calls: "send_ui", args: { say: "Types.", ui: 'root = Filter(options=$/results/r2/rows, key="Primary_Ty", all="All")' } },
+    { calls: "send_ui", args: { say: "First.", ui: 'root = Text(formatString("${/layers/rows/0/title} is first, near ${/results/r1/total}"))' } },
+  ]);
+  one.map.legends.set("crimes", LEGEND);
+  one.map.rows = [[{ FID: 1, Primary_Ty: "THEFT" }], [{ Primary_Ty: "THEFT", count: 7 }]];
+  for (const text of ["layers", "near", "types", "first"]) await one.runner.ask(text);
+  assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  const two = room([], recordOf(one.saved.content()));
+  two.map.setVisible("crimes", false);
+  await settled(two);
+  const entries = shownIn(two);
+  assert.deepEqual(entries.slice(0, -1), shownIn(one));
+  assert.match(JSON.stringify(entries), /shown true/);
+  assert.equal(two.map.calls.filter(({ method }) => method === "geocode").length, 0);
+  two.map.counts["(Year = 2015)"] = 1;
+  const near = { source: { point: STATION.point, place: "p1" }, relation: "intersects", distance: { value: 2, units: "kilometers" } };
+  await two.runner.click("setLayerFilter", { ref: "r2/1" }, "turn-3");
+  assert.deepEqual(two.map.filters.get("crimes"), { where: "Primary_Ty = 'THEFT'", spatial: near }, "the place comes from those found, as the row's own");
+  assert.deepEqual(two.session.chosenRows("r2"), [0]);
+});
+
+test("a button a model gave a result or a place there never was keeps nothing from being saved: opened again it is refused as it was", async () => {
+  const one = room([
+    query({ description: "A" }), { calls: "send_ui", args: { say: "One.", ui: 'gone = Button(Text("Go"), action=Event("zoomTo", {result: "r9"}))\nroot = Column([gone, Text($/results/r1/description)])' } },
+    query({ description: "B" }), { calls: "send_ui", args: { say: "Two.", place: { key: "k", title: "K" }, ui: 'gone = Button(Text("Go"), action=Event("zoomTo", {place: "p9"}))\nroot = Column([gone, Text($/results/r2/description)])' } },
+  ]);
+  for (const text of ["one", "two"]) await one.runner.ask(text);
+  const two = savedAgain(recordOf(one.saved.content()));
+  await settled(two);
+  for (const { runner } of [one, two]) await runner.click("zoomTo", { result: "r9" }, "turn-1");
+  const last = ({ runner }: typeof one) => runner.getState().entries.at(-1);
+  assert.match(JSON.stringify(last(two)), /was refused: \\"r9\\" is not a result/);
+  assert.deepEqual(last(two), last(one));
+});
+
+test("a conversation is read back whole or refused with why: only what the catalog draws, what a click answers, an address a link may have, and data it holds", async () => {
+  const one = await talked();
+  const record = recordOf(one.saved.content());
+  type Loose = { conversation: { entries: { kind: string; surface?: { id: string; answer?: { components: Record<string, unknown>[] }; placed?: { shows: string[] } }; quote?: { targets: string[] } }[]; results: { next: number; results: { id: string; rows: unknown[] }[]; lapsed: unknown[]; these: { id: string }[] } }; panels: { results: string[]; from: string }[] };
+  const changed = (change: (record: Loose) => void) => { const copy = structuredClone(record) as unknown as Loose; change(copy); return copy; };
+  const drawn = (copy: Loose) => copy.conversation.entries.find((entry) => entry.surface?.answer)!.surface!.answer!.components;
+  const add = (component: Record<string, unknown>) => changed((copy) => { drawn(copy).push({ id: "extra", ...component }); });
+  const bad: [Loose, RegExp][] = [
+    [add({ component: "Script", src: "x" }), /“extra” is a Script, which the catalog does not have/],
+    [add({ component: "Text", text: "x", html: "<b>" }), /“extra” is no Text the catalog draws/],
+    [add({ component: "Link", text: "Go", url: "javascript:alert(1)" }), /which is no web address/],
+    [add({ component: "Picture", url: "data:text/html,x" }), /which is no web address/],
+    [add({ component: "Button", child: "extra", action: { event: { name: "runCode", context: {} } } }), /it sends “runCode”, which nothing answers/],
+    [add({ component: "Button", child: "nowhere", action: { event: { name: "ask", context: { text: "x" } } } }), /holds “nowhere”, which is not there/],
+    [add({ component: "Text", text: { "@call": "fetchUrl", args: {} } }), /fetchUrl/],
+    [add({ component: "Text", text: { "@path": "/results/r9/total" } }), /draws r9, which the record does not hold/],
+    [add({ component: "Text", text: { "@path": "/results/r2/total" } }), /draws r2, which the record does not hold/],
+    [add({ component: "Text", text: { "@path": "/layers/rows/0/title" } }), /layers is missing/],
+    [changed((copy) => { drawn(copy).push(drawn(copy)[0]!); }), /more than once/],
+    [changed(({ conversation }) => { conversation.results.results[0]!.rows = [{ objectId: { a: 1 } }]; }), /rows\[0\]\.objectId is not a value/],
+    [changed(({ conversation }) => { conversation.results.next = 3; }), /next is 3, which r4 is not before/],
+    [changed(({ conversation }) => { conversation.results.lapsed = []; }), /names r2, which its conversation neither holds/],
+    [changed(({ conversation }) => { conversation.results.these = [{ ...conversation.results.these[0]!, id: "r8" }]; }), /names r8/],
+    [changed(({ panels }) => { panels[0]!.results = []; }), /results has 0 ids for 1 data/],
+    [changed(({ panels }) => { panels[0]!.from = "turn-9"; }), /placed by turn-9, which is no answer/],
+    [changed(({ conversation }) => { Object.assign(conversation, { token: TOKEN }); }), /has "token", which is not read/],
+  ];
+  for (const [value, why] of bad) assert.throws(() => recordOf(value as unknown as WorkspaceContent), why);
 });
 
 test("whatever a geocoder leaves empty or adds, a place found can be saved", async () => {

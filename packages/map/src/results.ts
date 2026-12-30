@@ -11,7 +11,7 @@
  */
 
 import type { ColumnFormat } from "./columns.js";
-import { resultId, resultOf } from "./handles.js";
+import { parseHandle, resultId, resultOf } from "./handles.js";
 import type { Condition, Row, ViewExtent } from "./port.js";
 import type { ResultInput } from "./result-inputs.js";
 
@@ -186,12 +186,30 @@ export function noSuchColumn(result: Pick<MapResult, "columns" | "objectIdField"
 /** What `layerFilter` says when the layer had none. */
 export const NO_FILTER = "no filter";
 
+/**
+ * A result a saved workspace's panel showed, which is not saved: what it was and how it was asked, never what it held.
+ * There is no result under its id until the panel is asked again with it.
+ */
+export interface LapsedResult extends Pick<MapResult, "id" | "layerId" | "description" | "kept" | "opened"> {
+  /** How it was asked, as queryFeatures arguments a model may copy. */
+  readonly definition: Readonly<Record<string, unknown>>;
+  /** The result its panel showed in its place when the workspace was saved, asked again since. */
+  readonly now?: string;
+}
+
 export interface ResultStore {
   /** The id the next result will get, for rows that name it. */
   nextId(): string;
-  add(result: Omit<MapResult, "id">): MapResult;
+  /** `id`: that of a lapsed result, whose panel is asked again; else the next. */
+  add(result: Omit<MapResult, "id">, id?: string): MapResult;
   get(id: string): MapResult | undefined;
+  /** In the order of their ids. */
   list(): readonly MapResult[];
+  /** A saved workspace's results taken back under their ids, before any other: the next id is `next`'s. */
+  recall(saved: { readonly results: readonly MapResult[]; readonly lapsed: readonly LapsedResult[]; readonly next: number }): void;
+  /** What an id was, while no result is held under it. */
+  lapsed(id: string): LapsedResult | undefined;
+  lapses(): readonly LapsedResult[];
 }
 
 /** A reply can use the selected answer's handles and any results it creates itself.
@@ -209,15 +227,28 @@ export type ReplyScope = ReturnType<typeof replyScope>;
 
 export function createResultStore(): ResultStore {
   const results: MapResult[] = [];
-  const nextId = () => resultId(results.length + 1);
+  const lapsed = new Map<string, LapsedResult>();
+  let next = 1;
+  const nextId = () => resultId(next);
+  const numberOf = (id: string) => parseHandle(id)!.n;
   return {
     nextId,
-    add(result) {
-      const stored = { ...result, id: nextId() };
-      results.push(stored);
+    add(result, id) {
+      const stored = { ...result, id: id ?? nextId() };
+      if (id === undefined) next += 1;
+      lapsed.delete(stored.id);
+      const after = results.findIndex((each) => numberOf(each.id) > numberOf(stored.id));
+      results.splice(after < 0 ? results.length : after, 0, stored);
       return stored;
     },
     get: (id) => results.find((result) => result.id === id),
     list: () => results,
+    recall(saved) {
+      results.push(...saved.results);
+      for (const each of saved.lapsed) lapsed.set(each.id, each);
+      next = saved.next;
+    },
+    lapsed: (id) => lapsed.get(id),
+    lapses: () => [...lapsed.values()],
   };
 }

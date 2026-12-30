@@ -68,7 +68,14 @@ function openSlot(panel: Panel<unknown>, { session, chat }: AppState): TurnSlot 
  * it again makes anew. One that drew a saved surface opens again from the app's definition.
  */
 function closedSlot(panel: ClosedPanel, { session, chat }: AppState): TurnSlot {
-  if (panel.failed) return { open: false, title: panel.title, drawsSaved: false, shows: [], failed: panel.failed.reason };
+  const { failed, panel: kept } = panel;
+  if (failed !== undefined) return { open: false, title: panel.title, drawsSaved: false, shows: [], failed };
+  if (kept) {
+    return {
+      open: false, title: panel.title, drawsSaved: false, shows: panel.shows,
+      made: { surface: kept.surface, held: new Map(kept.surface.data.map(({ id }, index) => [id, kept.results[index]!])) },
+    };
+  }
   const answer = panel.saved === undefined ? chat.answers.get(panel.from) : undefined;
   const made = answer && capturePanel(answer, showsOf(answer), panel.shows, session);
   return {

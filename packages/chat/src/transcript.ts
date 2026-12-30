@@ -51,7 +51,10 @@ export type ChatEntry<S = unknown> =
   | { readonly kind: "user"; readonly text: string; readonly replyTo?: AnswerQuote;
     /** What the next turns are told instead of `text`: words the Host sent for the user, marked as the Host's. */
     readonly dialogueText?: string }
-  | { readonly kind: "assistant"; readonly text: string; readonly quote?: AnswerQuote; readonly example?: AnswerExample;
+  | { readonly kind: "assistant"; readonly text: string;
+    /** When it was answered, as an ISO time: shown once a divider sets it apart as earlier. */
+    readonly at?: string;
+    readonly quote?: AnswerQuote; readonly example?: AnswerExample;
     /**
      * What the answer's queries counted, which the Host draws under it in its own words and the model cannot leave out:
      * "Counted" for the results its surface binds, "Asked this turn" for a text answer. Not carried to the next turn.
@@ -68,7 +71,15 @@ export type ChatEntry<S = unknown> =
   | { readonly kind: "step"; readonly name: string; readonly text: string }
   /** Something to say outside a turn, such as what a click ran. */
   | { readonly kind: "note"; readonly text: string }
+  /** Sets what is above it apart as of an earlier time: the conversation goes on below. */
+  | { readonly kind: "divider"; readonly text: string }
   | { readonly kind: "error"; readonly text: string };
+
+/** A moment as the chat says it: "Dec 30, 2:05 PM", with its year when it is not this one. */
+export function momentText(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  return at.toLocaleString("en-US", { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit" });
+}
 
 /** What a running turn is doing now: waiting on the model, or running one of its tools. */
 export type ChatActivity = { readonly kind: "model" } | { readonly kind: "tool"; readonly name: string };

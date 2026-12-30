@@ -1,13 +1,17 @@
 /** The map's state kept for a saved workspace, and put back as it opens, with no model (`saved-state.ts`). */
 
 import { whereWords } from "../conditions.js";
-import type { Condition, GeometrySource, LayerInfo } from "../port.js";
-import type { SavedCondition, SavedFilter, SavedMapState } from "../saved-state.js";
+import type { LayerInfo } from "../port.js";
+import type { ReadingQuestion } from "../results.js";
+import type { SavedFilter, SavedMapState, SavedPlace, SavedResults } from "../saved-state.js";
 import { quoteList } from "./args.js";
-import type { SessionContext } from "./context.js";
+import type { Referent, SessionContext } from "./context.js";
 import type { Filters } from "./filters.js";
 import type { Marks } from "./marks.js";
 import type { Named } from "./named.js";
+import type { Queries } from "./query.js";
+import type { Neighbours } from "./readings.js";
+import { conditionOf, savedCondition, type Recall, type ResultsNeeded } from "./recall.js";
 import type { Selection } from "./selection.js";
 
 /** A filter of the workspace opened that could not be set again: kept with the workspace until its user removes it. */
@@ -21,7 +25,12 @@ export interface LostFilter {
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function createSaved(s: SessionContext, { selection, filters, named, marks }: { readonly selection: Selection; readonly filters: Filters; readonly named: Named; readonly marks: Marks }) {
+export function createSaved(s: SessionContext, { selection, filters, named, marks, queries, neighbours, recall, these }: {
+  readonly selection: Selection; readonly filters: Filters; readonly named: Named; readonly marks: Marks;
+  readonly queries: Queries; readonly neighbours: Neighbours; readonly recall: Recall;
+  /** What "these" refers to, which the session keeps. */
+  readonly these: { get(): readonly Referent[]; set(these: readonly Referent[]): void };
+}) {
   const { port } = s;
   /** What the web map shows as it opens: a session of a workspace starts on the map as it opened. */
   const opening = new Map(port.layers.map((layer) => [layer.id, port.isVisible(layer.id)]));
@@ -33,18 +42,10 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
   // Whoever sets or clears the layer's filter since, the one lost is no longer what it should be.
   const unfollow = port.onFilterChange((layerId) => { if (lost.delete(layerId)) changed(); });
 
-  function conditionSaved({ where, spatial }: Condition): SavedCondition {
-    if (!spatial) return { where };
-    const { source, ...rest } = spatial;
-    if (!("point" in source)) return { where, spatial: { ...rest, source } };
-    if (source.place === undefined) throw new Error("a filter is near a point no place found has, so it cannot be saved");
-    return { where, spatial: { ...rest, source: { place: source.place } } };
-  }
-
   function filterSaved(layer: LayerInfo): SavedFilter | undefined {
     const filter = port.filterOf(layer.id);
     if (!filter) return lost.get(layer.id)?.saved;
-    const condition = conditionSaved(filter);
+    const condition = savedCondition(filter);
     const [words, place, placeWords] = [filters.wordsOf(layer.id), filters.placeOf(layer.id), filters.placeWordsOf(layer.id)];
     return { layerId: layer.id, title: layer.title, condition, ...(place ? { place } : {}), ...(placeWords ? { placeWords } : {}), ...(words ? { words } : {}) };
   }
@@ -59,16 +60,8 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
   async function setFilter(saved: SavedFilter): Promise<void> {
     const layer = port.layers.find((each) => each.id === saved.layerId);
     if (!layer) throw new Error("the map no longer has the layer");
-    const { where, spatial } = saved.condition;
-    if (spatial && layer.placeFilters === false) throw new Error("the layer no longer takes a filter by place");
-    let source: GeometrySource | undefined;
-    if (spatial && "place" in spatial.source) {
-      const place = named.placeNamed(spatial.source.place);
-      source = { point: place.candidate.point, place: place.id };
-    } else if (spatial) {
-      source = spatial.source as GeometrySource;
-    }
-    const condition: Condition = { where, ...(spatial && source ? { spatial: { ...spatial, source } } : {}) };
+    const condition = conditionOf(saved.condition, named.placeNamed);
+    if (condition.spatial && layer.placeFilters === false) throw new Error("the layer no longer takes a filter by place");
     // Asked first: a field or a layer gone since fails here, before the map draws anything by it.
     await port.count(layer.id, condition.where, condition.spatial);
     filters.said(layer.id, saved);
@@ -111,12 +104,12 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
 
   async function putSelection(saved: SavedMapState["selection"]): Promise<void> {
     let first = true;
-    for (const { layerId, title, objectIds } of saved) {
+    for (const { layerId, title, objectIds, from } of saved) {
       const layer = port.layers.find((each) => each.id === layerId);
       if (!layer) { notes.push(`the selection of “${title}”: the map no longer has the layer`); continue; }
       try {
         const kept = await stillHeld(layer, objectIds);
-        if (kept.length > 0) await selection.select(first ? "replace" : "add", layerId, kept, "selected as the workspace was saved");
+        if (kept.length > 0) await selection.select(first ? "replace" : "add", layerId, kept, from);
         if (kept.length > 0) first = false;
         if (kept.length < objectIds.length) notes.push(`the selection of “${layer.title}”: ${objectIds.length - kept.length} of its ${objectIds.length} features are no longer there`);
       } catch (error) {
@@ -148,6 +141,22 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
     }
   }
 
+  /** The sets shown apart, each the features its layer still holds, in the words and the colour it had. */
+  async function putShown(saved: SavedMapState["shown"]): Promise<void> {
+    for (const { title, ...set } of saved) {
+      const layer = port.layers.find((each) => each.id === set.layerId);
+      const what = `the features shown apart as “${set.words}”`;
+      if (!layer) { notes.push(`${what}: the map no longer has the layer “${title}”`); continue; }
+      try {
+        const objectIds = await stillHeld(layer, set.objectIds);
+        if (objectIds.length > 0) await marks.putShown([...marks.shown(), { ...set, objectIds }]);
+        if (objectIds.length < set.objectIds.length) notes.push(`${what}: ${set.objectIds.length - objectIds.length} of its ${set.objectIds.length} features are no longer there`);
+      } catch (error) {
+        notes.push(`${what}: ${reasonOf(error)}`);
+      }
+    }
+  }
+
   async function putPlaceShown(id: string): Promise<void> {
     const place = named.placeNamed(id);
     try {
@@ -171,21 +180,38 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
           return visible === opening.get(layer.id) ? [] : [{ layerId: layer.id, title: layer.title, visible }];
         }),
         filters: [...kept, ...gone],
-        selection: selection.current().map(({ layerId, objectIds }) => ({ layerId, title: titleOf(layerId), objectIds: [...objectIds].sort((a, b) => a - b) }))
+        selection: selection.current().map(({ layerId, objectIds, from }) => ({ layerId, title: titleOf(layerId), objectIds: [...objectIds].sort((a, b) => a - b), ...(from !== undefined ? { from } : {}) }))
           .sort((a, b) => a.layerId.localeCompare(b.layerId)),
         marks: marks.marks().map(({ layerId, objectId, name }) => ({ layerId, title: titleOf(layerId), objectId, name })),
+        shown: marks.shown().map(({ handle, layerId, words, objectIds, color }) => ({ handle, layerId, title: titleOf(layerId), words, objectIds, color })),
         places: named.places.map(({ id, asked, candidate }) => ({ id, asked, candidate })),
         ...(place ? { placeShown: place.id } : {}),
       };
     },
+    /** The results the conversation needs, and what else of the session names one. */
+    captureResults: (needed: ResultsNeeded): SavedResults => recall.capture(needed, these.get(), marks.shown().map(({ handle }) => handle), queries, neighbours),
+    /**
+     * Takes back a workspace's places and its results, saved at `savedAt`, before anything names one: nothing is asked and
+     * the map is not touched. The map's state follows (`restore`).
+     */
+    recall(places: readonly SavedPlace[], from: SavedResults, savedAt: string): void {
+      named.putPlaces(places);
+      const gone = recall.restore(from, savedAt, queries, neighbours, named.placeNamed);
+      these.set(from.these);
+      if (gone.length > 0) notes.push(`${quoteList(gone.map((title) => `“${title}”`))}: no longer in the map; the earlier answers about it show what they did, and their buttons on it do nothing`);
+    },
+    /** What "these" refers to now. */
+    these: (): readonly Referent[] => these.get(),
+    /** The questions the user was asked which reading they meant, in order. */
+    questions: (): readonly ReadingQuestion[] => [...neighbours.questions.keys()],
     /** Puts the map back as it was saved, with no model; what cannot be is in `lost` and `notes`. */
     async restore(saved: SavedMapState): Promise<void> {
       await port.setViewpoint(saved.view).catch((error: unknown) => { notes.push(`the view: ${reasonOf(error)}`); });
       putLayers(saved.layers);
-      named.putPlaces(saved.places);
       for (const filter of saved.filters) await putFilter(filter);
       await putSelection(saved.selection);
       await putMarks(saved.marks);
+      await putShown(saved.shown);
       if (saved.placeShown !== undefined) await putPlaceShown(saved.placeShown);
       changed();
     },

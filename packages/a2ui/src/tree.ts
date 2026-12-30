@@ -55,6 +55,16 @@ export function eventsOf(components: readonly SurfaceComponent[]) {
   return events;
 }
 
+/** Every event a surface may send, whichever property holds it: a button's, and those the Host gives a control. */
+export function everyEvent(components: readonly SurfaceComponent[]): string[] {
+  const names = new Set<string>();
+  visit(components, (record) => {
+    const event = record["event"] as { name?: unknown } | undefined;
+    if (typeof event?.name === "string") names.add(event.name);
+  });
+  return [...names];
+}
+
 export function eventNames(components: readonly SurfaceComponent[]): string[] {
   return eventsOf(components).map(event => event.name);
 }

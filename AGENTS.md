@@ -82,12 +82,19 @@ Each names its check; `(no check yet)` marks one without.
 Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - A workspace is saved only when its user says so, never while something is being asked, and what was not saved is never
-  said to be; the conversation, closed panels and sets shown apart are not saved, which Save says.
-- It holds how it is made: the map's state, marks and places found among it, each open panel's surface with what its queries were last
-  asked with, the layout, and how the user's hand left the panels: put, folded, shown, a launcher's open. Never the credential, a
-  result's data, a panel its user closed or a set shown apart. It is not held to what a saved surface is (fixed dates, ids and places
-  stay) nor to an app's limits.
-- What it is opened with is never unsaved, nor is the view, a dock folded or a tab shown, each kept with it as it is saved.
+  said to be.
+- It holds how it is made: the map's state, marks, sets shown apart and places found among it, each panel's surface, an open one's with
+  what its queries were last asked with, the layout, how the user's hand left the panels (put, folded, shown, a launcher's open), and the
+  conversation. Never the credential. It is not held to what a saved surface is (fixed dates, ids and places stay) nor to an app's limits.
+- An answer in the chat is saved with its results as they were then; a panel, open or closed, only with its queries, asked again as it
+  opens, a closed one only once its user opens it. A panel's result takes its number again, so what the conversation names is still named,
+  with the data of now, unless a chat answer draws that result: the answer keeps it and the panel has a new number. One not asked, its panel
+  closed, replaced or failing, is told the model as holding nothing now, with how it was asked (`map/src/session/recall.ts`).
+- An answer opened again is drawn as it was compiled, from its own data, never asked again nor checked against the map's layers of now;
+  reading a record refuses one with what the catalog does not draw, no click answers, no address may be, or the record does not hold
+  (`runtime/src/agent/kept-answers.ts`). An attachment's picture is fetched again as it is shown, never saved.
+- Its divider, and what an opening could not put back, are said once, made anew each opening and never saved.
+- What it is opened with is never unsaved, nor is the view, a dock folded, a tab shown or a panel asked again, each kept with it as it is saved.
 - It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or
   unknown, and listed and opened only for the portal and username it was saved under. That name comes with the token and is kept
   with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never overwritten or

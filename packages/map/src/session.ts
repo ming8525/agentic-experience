@@ -45,6 +45,7 @@ import { createMoves } from "./session/moves.js";
 import { createNamed } from "./session/named.js";
 import { createQuery } from "./session/query.js";
 import { createNeighbours } from "./session/readings.js";
+import { createRecall, LATEST } from "./session/recall.js";
 import { createSaved, type Saved } from "./session/saved.js";
 import { createSelection } from "./session/selection.js";
 import type { Earlier, Outcome, Referent, SessionContext } from "./session/context.js";
@@ -170,9 +171,10 @@ export interface MapSession {
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
    * Runs a query the app kept, as the model would call it, as a new result;
-   * nothing on the map moves; `given`: what its surface's user had set for its inputs. A refusal or a failure is thrown.
+   * nothing on the map moves; `given`: what its surface's user had set for its inputs;
+   * `as`: the id a saved workspace's panel had it under, taken again unless a result is held under it. A refusal or a failure is thrown.
    */
-  replay(args: Readonly<Record<string, unknown>>, given?: UserInputs): Promise<MapResult>;
+  replay(args: Readonly<Record<string, unknown>>, given?: UserInputs, as?: string): Promise<MapResult>;
   /** Whether a result ran inside its layer's filter, and the view it followed, as they are now. */
   isCurrent(id: string): boolean;
   /**
@@ -278,10 +280,18 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const values = createValues(s, given, names);
   const neighbours = createNeighbours(s, values);
   const inputs = createInputs(s, names);
-  const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
+  const recall = createRecall(s);
+  const queries = createQuery(s, { selection, filters, named: names, values, neighbours, inputs, recall });
+  const { query, askedOf, definitionOf, cutNote } = queries;
   const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent, showPlace: (place) => marks.showPlace(place) });
   const marks = createMarks(s, { named: names, featuresOf });
-  const saved = createSaved(s, { selection, filters, named: names, marks });
+  /** What "these" refers to: one, or one of what the latest answer drew. */
+  const theseNow = (): readonly Referent[] => (referent ? [referent] : drawn);
+  const pointAt = (these: readonly Referent[]) => {
+    referent = these.length === 1 ? these[0]! : null;
+    drawn = these.length === 1 ? [] : these;
+  };
+  const saved = createSaved(s, { selection, filters, named: names, marks, queries, neighbours, recall, these: { get: theseNow, set: pointAt } });
   const { markFeatures, showOnMap } = marks;
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;
@@ -329,7 +339,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     results,
     tools(hooks = {}, scope) {
       const described = new Set<string>();
-      const earlier: Earlier = { results: new Set(results.list().map((result) => result.id)), places: new Set(places.map((place) => place.id)) };
+      const earlier: Earlier = { results: new Set([...results.list(), ...results.lapses()].map((result) => result.id)), places: new Set(places.map((place) => place.id)) };
       const tool = (
         name: MapToolName,
         description: string,
@@ -442,9 +452,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       return await optionsIn(layer, field, [filter?.where ?? "1=1", own].reduce(and), filter?.spatial);
     },
     askedOf,
-    async replay(args, given) {
+    async replay(args, given, as) {
       let found: MapResult | undefined;
-      await query({ ...args }, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, undefined, true, given);
+      await query({ ...args }, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, undefined, true, given, as);
       return found!;
     },
     isCurrent(id) {
@@ -498,8 +508,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         return result ? [{ id: result.id, text: result.description, layerId: result.layerId }] : [];
       });
       if (held.length === 0) return;
-      referent = held.length === 1 ? held[0]! : null;
-      drawn = held.length === 1 ? [] : held;
+      pointAt(held);
     },
     async describeState(selected, named = []) {
       const view = port.viewState();
@@ -529,7 +538,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }
-      const these = selected ? [] : referent ? [referent] : drawn;
+      const these = selected ? [] : theseNow();
       if (these.length === 1) {
         const [only] = these as [Referent];
         const row = parseHandle(only.id)?.row !== undefined;
@@ -539,10 +548,10 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         lines.push(`What "these" and "of them" refer to: one of what the last answer drew, ${these.map((each) => `${each.id} — ${each.text}`).join("; ")}.`
           + " A query about them copies its definition below.");
       }
-      const latest = new Set(results.list().slice(-8).map((result) => result.id));
-      const earlier = selected
-        ? results.list().filter(result => selected.some(handle => resultOf(handle) === result.id))
-        : results.list().filter((result) => latest.has(result.id) || [...named, ...these.map((each) => each.id)].some((handle) => resultOf(handle) === result.id));
+      const latest = new Set(selected ? [] : results.list().filter(({ id }) => recall.isLatest(id)).slice(-LATEST).map((result) => result.id));
+      const meant = new Set((selected ?? [...named, ...these.map((each) => each.id)]).map(resultOf));
+      const earlier = results.list().filter(({ id }) => latest.has(id) || meant.has(id));
+      const lapsed = results.lapses().filter(({ id }) => meant.has(id));
       if (earlier.length > 0) {
         lines.push(`Results earlier in this conversation (a surface may bind them at ${resultPath("<id>")}; each holds what it matched when it ran;`
           + " a query about one copies its definition, asked as, and adds its own condition, never naming the result):");
@@ -552,7 +561,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
             + `${selected ? `; kept ${result.rows.length} rows` : ""}; columns: ${result.columns.join(", ")}`
             + `${definition ? `; asked as ${JSON.stringify(definition)}` : `; layer "${result.layerId}", where ${result.condition.where}`}${result.cut ? `. ${cutNote(result)}` : ""}`);
         }
+        lines.push(...recall.stateLine(earlier.map(({ id }) => id)));
       }
+      if (lapsed.length > 0) lines.push("Named in this conversation with no result now:", ...lapsed.map(recall.lapsedLine));
       return lines.join("\n");
     },
   };

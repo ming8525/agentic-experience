@@ -29,7 +29,6 @@ import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WorkspaceOwner } from "@agentic-workspace/definition/workspace-record.js";
-import { browserRecords, createWorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink, navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
@@ -37,7 +36,6 @@ import { NavShell } from "./NavShell.js";
 import { NewWorkspacePage } from "./NewWorkspacePage.js";
 
 const store = createAppStore(localStorage);
-const workspaces = createWorkspaceStore(browserRecords(indexedDB));
 
 // Each page loads when it is first shown, so signing in waits for none of them: the map SDK,
 // the model and A2UI are the app's and the builder's, not the sign-in's.
@@ -148,9 +146,9 @@ function Page({ connection, owner }: { readonly connection: ModelConnection; rea
       return <NavShell at="/"><NewWorkspacePage connection={connection} /></NavShell>;
     case "/workspace":
       // Another map is another workspace, begun afresh; one just saved, whose address is replaced, is the same.
-      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} store={workspaces} apps={store} owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} apps={store} owner={owner} connection={connection} /></NavShell>;
     case "/workspaces":
-      return <NavShell at="/workspaces"><WorkspacesPage store={workspaces} owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/workspaces"><WorkspacesPage owner={owner} connection={connection} /></NavShell>;
     case "/apps":
       return <NavShell at="/apps"><AppsPage store={store} connection={connection} /></NavShell>;
     case "/build":

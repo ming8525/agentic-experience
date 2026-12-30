@@ -17,10 +17,10 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Sign in** (`/login`) once; the sign-in holds across every page.
 - **New workspace** (`/`): pick one of your web maps, or paste an item id, and talk about it in a workspace of its own
   (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
-  new workspace. Leaving one with a conversation, or something unsaved, asks first.
-- **Save** in a workspace keeps its map (view, filters, layers, selection, marks, places), panels with what you set in them, and layout, in this
-  browser, for your account; not the conversation, closed panels or features shown apart. It then has an address of its own, `/workspace?id=…`, and is under
-  **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, its data asked again; what could not
+  new workspace. Leaving one with something unsaved asks first.
+- **Save** in a workspace keeps its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
+  and conversation, in this browser, for your account. Answers in the chat keep what they showed; panels are asked again. It then has an address of its own, `/workspace?id=…`, and is under
+  **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, to go on with; what could not
   be put back is said, to try again or remove.
 - **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
   holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
@@ -867,6 +867,10 @@ no purpose, so whether an accepted one stated its limit is not known.
 - **A place saved** (12-30, default model, `feat/save-conversation`, one run): "a list of the crimes within 1 km of Union Station, Chicago"
   was placed as a panel of one crime. The geocoder was asked once, before the save; reloaded, the panel showed the same, with nothing left out, no model
   call and the place not looked up again. Its marker stood where it had, in the same view (read from two screenshots, a second run).
+- **A conversation saved** (12-30, default model, `feat/save-chat`, two runs, the figures of the last): a count, a list of the 2015 robberies in a panel, and a bar chart
+  of cases per type with its three most common under it, in the chat. Reloaded, every word and the chart were as they were, above the divider, with no model call, and "In
+  that chart of cases per type, which type was the most common?" was answered "Robbery was the most common type, with 59 cases." The record was 7.6 KB (entries 3.9,
+  results 2.2); saving took 50 ms, reading it back 1 ms; the conversation showed 9.5 s after the reload, once the map had loaded, and the panel was up to date at 11.9 s.
 - **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
   the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each

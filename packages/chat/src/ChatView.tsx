@@ -10,16 +10,18 @@
  * never draws one needs none.
  */
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { AnswerToolbar } from "./AnswerToolbar.js";
-import type { ChatActivity, ChatEntry, ChatSource, Conditions } from "./transcript.js";
+import { momentText, type ChatActivity, type ChatEntry, type ChatSource, type Conditions } from "./transcript.js";
 
 type Answer<S> = Extract<ChatEntry<S>, { kind: "assistant" }>;
 type Surface<S> = NonNullable<Answer<S>["surface"]>;
 
 /** `renderElsewhere` for this conversation's entries; an earlier conversation's workspace is gone, so it gets none. */
 const ElsewhereRenderer = createContext<((surface: Surface<unknown>) => ReactNode) | undefined>(undefined);
+/** The entries above a divider, whose answers say when they were given. */
+const EarlierEntries = createContext<ReadonlySet<ChatEntry>>(new Set());
 const ConditionsRenderer = createContext<ChatViewProps<unknown>["renderConditions"]>(undefined);
 
 export interface ChatViewProps<S> {
@@ -157,12 +159,15 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
   const content = useRef<HTMLDivElement>(null);
   const renderElsewhere = useContext(ElsewhereRenderer);
   const renderConditions = useContext(ConditionsRenderer);
+  const earlier = useContext(EarlierEntries);
   const key = useId();
   switch (entry.kind) {
     case "user":
       return <li className="chat-user">{entry.replyTo && <small className="chat-reply-source">Replying to: {entry.replyTo.question}</small>}{entry.text}</li>;
     case "note":
       return <li className="chat-note">{entry.text}</li>;
+    case "divider":
+      return <li className="chat-divider" role="separator">{entry.text}</li>;
     case "error":
       return <li className="chat-error" role="alert">{entry.text}</li>;
     case "assistant": {
@@ -185,6 +190,7 @@ function Entry<S>({ entry, renderSurface, answerAction }: { readonly entry: Excl
           </> : said && body}
           {elsewhere}
           {conditions}
+          {entry.at && earlier.has(entry as ChatEntry) && <time className="chat-at" dateTime={entry.at}>{momentText(entry.at)}</time>}
         </li>
       );
     }
@@ -208,7 +214,7 @@ function TurnEntries<S>({ entries, live, renderSurface, turnActions }: EntriesPr
     const first = entries[start]!;
     let end = start + 1;
     let answer: Answer<S> | undefined;
-    while (end < entries.length && entries[end]!.kind !== "user") {
+    while (end < entries.length && entries[end]!.kind !== "user" && entries[end]!.kind !== "divider") {
       const entry = entries[end++]!;
       if (first.kind === "user" && entry.kind === "assistant") {
         answer = entry;
@@ -271,8 +277,12 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
     };
   }, [earlier.length]);
 
+  const above = state.entries.map(({ kind }) => kind).lastIndexOf("divider");
+  const before = useMemo(() => new Set(state.entries.slice(0, Math.max(0, above))), [state.entries[0], above]);
+
   return (
     <>
+      <EarlierEntries.Provider value={before}>
       <ConditionsRenderer.Provider value={renderConditions as ChatViewProps<unknown>["renderConditions"]}>
       <ol className="chat-log" data-testid="chat-log">
         {earlier.map((entries, index) => [
@@ -289,6 +299,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
         <li ref={end} aria-hidden="true" />
       </ol>
       </ConditionsRenderer.Provider>
+      </EarlierEntries.Provider>
       {ready
         ? (
           <form
