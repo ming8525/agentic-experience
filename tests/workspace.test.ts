@@ -9,6 +9,7 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { WRITE_TEXTS, writeAppTexts } from "@agentic-workspace/app-agent/app-texts.js";
+import { makeSavedSurface } from "@agentic-workspace/app-agent/surface-maker.js";
 import { createAppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { DEFAULT_INTENT, parseDefinition } from "@agentic-workspace/definition/app-definition.js";
@@ -37,6 +38,10 @@ const BEATS: LayerInfo = { ...CRIMES, id: "beats", title: "Beats" };
 /** What writes a draft app's texts, as each test gives it: none, unless it does. */
 const NO_TEXTS: DraftingWith["writeTexts"] = async () => { throw new Error("no model"); };
 let writeTexts = NO_TEXTS;
+/** What changes a draft app's panels, and what each change is shown in, `act` doing what was last pressed there. */
+let changing = new ScriptedModel([]);
+let answered = Promise.resolve();
+const previews: { readonly surface: HeadlessSurface; readonly act: () => void }[] = [];
 
 /** Until nothing is being opened or asked with no model. */
 async function settled({ saved }: { readonly saved: { getStatus(): { readonly busy: boolean } } }) {
@@ -56,7 +61,19 @@ function room(script: readonly ScriptStep[], opening?: WorkspaceContent, geocode
     createSurface: () => { const surface = createHeadlessSurface(catalog.catalog); surfaces.push(surface); return surface; },
     createAgent: (_settings, hooks) => createAppAgent({ catalog, session, intent: "cases", model, ...hooks }),
     questionCard: () => [],
-    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given) } },
+    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given),
+      createSurface: (onAction) => {
+        const surface = createHeadlessSurface(catalog.catalog);
+        const pressed = surface.actions;
+        previews.push({ surface, act: () => onAction(pressed.at(-1)!) });
+        return surface;
+      },
+      // Its answer comes whether or not it was cancelled, as one already on its way does.
+      changeSurface: async ({ port, intent, change, revise, instructions, readings }) => {
+        const made = await makeSavedSurface({ port, catalog, intent, model: changing, asked: readings.map(({ question }) => question) }, { instructions, change, revise, have: [], brief: { readings } });
+        await answered;
+        return made;
+      } } },
   });
   const panel = (key: string) => workspace.getState().panels.find((each) => each.key === key)!;
   return { map, session, model, workspace, surfaces, runner, saved: runner.savedWorkspace!, panel };
@@ -496,4 +513,254 @@ test("an app's texts are one request, told how its panels are made and never wha
   } finally {
     writeTexts = NO_TEXTS;
   }
+});
+
+/** The surface agent's call for a changed panel. */
+const changed = (key: string, title: string, data: readonly object[], ui: string, more: object = {}): ScriptStep => ({
+  calls: "send_ui", args: { say: "Changed.", key, title, purpose: `${title}.`, data: data.map((each) => ({ query: { layer: "crimes", outFields: ["Primary_Ty"], select: "none", zoom: false, ...each } })), ui, ...more },
+});
+const LISTED = 'row = Text($Primary_Ty)\nall = Button(Text("All"), action=Event("zoomTo", {result: "d1"}))\n';
+const listed = (...controls: readonly string[]) => `${LISTED}root = Column([${[...controls, "all", "List(_template($/results/d1/rows, row))"].join(", ")}])`;
+
+/** A draft of a workspace of `panels`, inside `filter` where there is one, and `script` for what changes them. */
+async function drafting(panels: readonly (readonly [key: string, title: string, args: object, controls?: Readonly<Record<string, string>>])[], script: readonly ScriptStep[], before: readonly ScriptStep[] = []) {
+  const one = room([...before, ...panels.flatMap(([key, title, args, controls], index) => [query({ description: title, ...args }), place(key, title, `r${index + 1}`, controls)])]);
+  for (const [key] of panels) await one.runner.ask(key);
+  assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  changing = new ScriptedModel(script);
+  answered = Promise.resolve();
+  const draft = one.saved.draftApp(APP);
+  await drafted();
+  const panel = (key: string) => draft.getState().panels.find((each) => each.key === key)!;
+  const condition = (key: string, words: RegExp) => panel(key).choices.find((each) => words.test(each.words))!.id;
+  const savedOf = (key: string) => draft.definition().surfaces!.find((surface) => surface.key === key)!;
+  return { ...one, draft, panel, condition, savedOf };
+}
+
+test("a panel near a place found is fixed for the app alone: the Host writes the shape its users draw, as far from it, and a query the model changes is refused; shown first, on a map with no filter, nothing of it reaching the map; used it is saved, and undone or discarded the panel is as it was", async () => {
+  const near = { where: "Year = 2015", spatial: { place: "p1", distance: 2, units: "kilometers" } };
+  const area = (distance: number) => ({ description: "Cases within the shape drawn", where: "Year = 2015", inputs: { area: { spatial: { drawn: true, distance, units: "kilometers" } } } });
+  const ui = listed('Draw(name="area", tools=["point"], none="Draw a point")');
+  const one = await drafting([["near", "Near", near]], [changed("near", "Cases near a point", [area(5)], ui), changed("near", "Cases near a point", [area(2)], ui.replace(', tools=["point"]', "")), changed("other", "Cases near a point", [area(2)], ui, { watch: [] })],
+    [{ calls: "findPlace", args: { text: "union station" } }]);
+  const before = [one.saved.content(), one.saved.getStatus()];
+  const was = one.panel("near");
+  assert.match(was.fixes!.join(), /draw the place on the map themselves, asked within the same distance.*shows everything, so its numbers will be different/, "said before it is asked for");
+  assert.deepEqual([was.canChange, was.open], [true, true]);
+  const calls = one.map.calls.length;
+  await one.draft.change("near");
+  assert.equal(changing.calls, 3);
+  assert.match(changing.seen[1]!, /d1 is not as it was given: only its description may be reworded/);
+  assert.match(changing.seen[2]!, /Draw\(name="area"\) offers no point/);
+  for (const absent of ["SECRET-ROW", TOKEN, "one more"]) assert.ok(!changing.seen[0]!.includes(absent), absent);
+  const made = one.panel("near").changed!;
+  assert.deepEqual([made.title.now, one.panel("near").open, one.panel("near").title], ["Cases near a point", true, "Near"], "shown, and not used");
+  assert.throws(() => one.draft.definition(), /Still to settle/);
+  const shown = previews.at(-1)!;
+  assert.ok(shown.surface.nodes().some((node) => node["text"] === "SECRET-ROW"), "with the map's data");
+  await shown.surface.click("all");
+  shown.act();
+  await drafted();
+  assert.deepEqual(one.map.calls.slice(calls).map(({ method }) => method).filter((method) => ["goTo", "select", "setFilter", "setMarks", "setShown", "draw", "showPlace", "openPopup"].includes(method)), []);
+  assert.deepEqual([one.saved.content(), one.saved.getStatus()], before);
+
+  one.draft.useChange("near");
+  assert.deepEqual([one.panel("near").open, one.panel("near").title, one.panel("near").problems], [false, "Cases near a point", []]);
+  const saved = one.savedOf("near");
+  assert.deepEqual([saved.key, saved.data[0]!.query["inputs"], saved.data[0]!.query["spatial"]], ["near", area(2).inputs, undefined]);
+  assert.ok(!JSON.stringify(one.draft.definition()).includes("SECRET-ROW"));
+  one.draft.dropChange("near");
+  const { problems, title, changed: gone, used, choices } = one.panel("near");
+  assert.deepEqual([problems, title, gone, used, choices], [was.problems, was.title, undefined, undefined, was.choices]);
+
+  // Failed to the end, it says why, and may be tried again.
+  await one.draft.change("near");
+  assert.match(one.panel("near").failed!, /nothing|answer/);
+  assert.deepEqual([one.panel("near").problems, one.panel("near").canChange], [was.problems, true]);
+  assert.deepEqual([one.saved.content(), one.saved.getStatus()], before);
+  one.draft.dispose();
+});
+
+test("a condition made an input starts at what it was, asks the same numbers and is asked again in its preview with no model; words still saying it are told the model once, then its author, who may use it and name it; one taken out may leave its number in the title, said; an author's own purpose stays", async () => {
+  const where = "Date >= DATE '2015-01-01' AND Date < DATE '2016-01-01' AND Arrest = 'true'";
+  const picked = { description: "Cases in the days picked", where: "Arrest = 'true'", inputs: { date: { field: "Date", operator: "isBetween", initial: ["2015-01-01", "2015-12-31"] } } };
+  const ui = listed('AttributeInput(name="date", none="Any day")');
+  const one = await drafting([["cases", "Cases in 2015", { where }], ["years", "2015 cases", { where: "Year = 2015" }]], [
+    changed("cases", "Cases in 2015", [picked], ui), { says: "It is the first it shows." }, changed("years", "2015 cases", [{ description: "Cases" }], listed()), { says: "Kept." },
+  ]);
+  assert.deepEqual(one.panel("cases").choices.map(({ words, takes, choice }) => [words, takes.join(), choice]), [
+    ["“ChicagoCr”: Date is on or after 2015-01-01 and Date is before 2016-01-01", "input,remove", "fixed"], ["“ChicagoCr”: Arrest is “true”", "input,remove", "fixed"],
+  ]);
+  assert.deepEqual([one.panel("cases").canChange, one.panel("cases").fixes, one.panel("years").open], [false, undefined, false], "a day of its own is kept, given or taken out, never fixed");
+  one.draft.setPurpose("cases", "Mine.");
+  one.draft.setCondition("cases", one.condition("cases", /Date/), "input");
+  const asked = askedOf(one.map).length;
+  await one.draft.change("cases");
+  assert.match(changing.seen[1]!, /Its title still says “2015”, which is no longer fixed/);
+  const { look, title, purpose } = one.panel("cases").changed!;
+  assert.match(look.join(" "), /Its title still says “2015”.*What it answers is as you wrote it/);
+  assert.deepEqual([title.now, purpose.now], ["Cases in 2015", "Mine."]);
+  const dated = askedOf(one.map).slice(asked).map((each) => each.where).filter((each) => /Date (?:>=|<)/.test(each));
+  assert.deepEqual([...new Set(dated)], ["(Arrest = 'true') AND (Date >= TIMESTAMP '2015-01-01 00:00:00' AND Date < TIMESTAMP '2016-01-01 00:00:00')"], "the same days, made, tried and shown");
+  one.draft.useChange("cases");
+  assert.deepEqual([one.panel("cases").open, one.panel("cases").dates], [false, []], "the day it starts at is its author's choice");
+  one.draft.setPanelTitle("cases", "Cases, 59 of them");
+  assert.match(one.panel("cases").used!.title.problem!, /state 59/);
+  assert.throws(() => one.draft.definition(), /Still to settle/);
+  one.draft.setPanelTitle("cases", "Cases by day");
+  assert.deepEqual(one.panel("cases").used!.look.filter((line) => /title/.test(line)), []);
+  assert.deepEqual([one.savedOf("cases").title, one.savedOf("cases").purpose, one.savedOf("cases").data[0]!.query["inputs"]], ["Cases by day", "Mine.", picked.inputs]);
+
+  one.draft.setCondition("years", one.condition("years", /Year/), "remove");
+  assert.throws(() => one.draft.definition(), /Still to settle: “2015 cases”/, "chosen, and not made yet");
+  await one.draft.change("years");
+  assert.match(one.panel("years").changed!.look.join(), /Its title still says “2015”/);
+  one.draft.useChange("years");
+  assert.deepEqual([one.savedOf("years").title, one.savedOf("years").data[0]!.query["where"]], ["2015 cases", undefined]);
+
+  const calls = changing.calls, preview = previews.at(-2)!;
+  await preview.surface.choose(preview.surface.nodes().find((node) => node["type"] === "AttributeInput")!["componentId"] as string, ["2016-01-01", "2016-01-31"]);
+  await preview.surface.pressRun(preview.surface.nodes().find((node) => node["type"] === "AttributeInput")!["componentId"] as string);
+  preview.act();
+  await drafted();
+  assert.match(askedOf(one.map).at(-1)!.where, /Date < TIMESTAMP '2016-02-01 00:00:00'/);
+  assert.equal(changing.calls, calls);
+  one.draft.dispose();
+});
+
+test("what its author writes of a change goes with it: discarded or undone, the purpose is what it was before the change was first asked for, theirs or the model's, and the next is shown under its own title; made again for a reading, what they wrote stays", async () => {
+  const where = "Arrest = 'true'";
+  const both = "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')";
+  const made = (title: string) => changed("cases", title, [{ description: "Cases" }], listed());
+  const thefts = (title: string, asked = "Primary_Ty = 'THEFT'") => changed("ids", title, [{ description: "Thefts", where: asked }], listed());
+  const one = await drafting([["cases", "Arrests", { where }], ["ids", "Picked", { where: "FID IN (4, 9)" }]], [
+    made("All cases"), made("Every case"), made("Cases"), thefts("Thefts"), thefts("All thefts", both), thefts("Thefts again"),
+  ]);
+  const { draft, panel } = one;
+  const words = (key: string) => { const { changed: shown, used, purpose } = panel(key); const { title, purpose: now } = (shown ?? used)!; return [title.now, shown ? now.now : purpose]; };
+  const write = (key: string) => { draft.setPurpose(key, "Of the change."); draft.setPanelTitle(key, "My title"); };
+  const make = async () => { draft.setCondition("cases", one.condition("cases", /Arrest/), "remove"); await draft.change("cases"); };
+  const given = panel("cases").purpose;
+
+  await make();
+  write("cases");
+  assert.deepEqual(words("cases"), ["My title", "Of the change."]);
+  draft.dropChange("cases");
+  assert.deepEqual([panel("cases").title, panel("cases").purpose], ["Arrests", given], "never written, it is the one given again");
+
+  draft.setPurpose("cases", "Mine.");
+  await make();
+  assert.deepEqual(words("cases"), ["Every case", "Mine."], "the new one's title");
+  write("cases");
+  draft.dropChange("cases");
+  assert.deepEqual([panel("cases").title, panel("cases").purpose], ["Arrests", "Mine."], "what they wrote before it stays");
+
+  await make();
+  draft.useChange("cases");
+  write("cases");
+  assert.deepEqual(words("cases"), ["My title", "Of the change."]);
+  draft.dropChange("cases");
+  assert.deepEqual([panel("cases").title, panel("cases").purpose], ["Arrests", "Mine."]);
+
+  // Made again for a reading, it is one change still; stopped then, it goes whole.
+  one.map.values["Primary_Ty"] = [{ Primary_Ty: "THEFT", count: 5 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }];
+  one.map.rows = [[{ FID: 4, Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }]];
+  const before = panel("ids").purpose;
+  await draft.change("ids");
+  write("ids");
+  const all = () => panel("ids").changed!.questions[0]!.options.length - 1;
+  await draft.answerReading("ids", 0, all());
+  assert.deepEqual([words("ids"), panel("ids").changed!.questions], [["My title", "Of the change."], []]);
+  draft.dropChange("ids");
+  assert.deepEqual([panel("ids").title, panel("ids").purpose], ["Picked", before]);
+  await draft.change("ids");
+  assert.deepEqual(words("ids"), ["Thefts again", "Thefts again."]);
+  write("ids");
+  let send = () => {};
+  answered = new Promise((resolve) => { send = resolve; });
+  const running = draft.answerReading("ids", 0, all());
+  draft.cancelChange("ids");
+  send();
+  await running;
+  assert.deepEqual([panel("ids").changed, panel("ids").title, panel("ids").purpose], [undefined, "Picked", before]);
+  answered = Promise.resolve();
+  draft.dispose();
+});
+
+test("features by id become what the surface agent asks instead, whose reading its author is asked before it is used; what comes back after it is cancelled, left out or closed is let go; while it is made its conditions and filter stay", async () => {
+  const thefts = { description: "Thefts", where: "Primary_Ty = 'THEFT'" };
+  const one = await drafting([["ids", "Picked", { where: "FID IN (4, 9)" }]], [
+    changed("ids", "Thefts", [thefts], listed()), changed("ids", "All thefts", [{ ...thefts, where: "Primary_Ty IN ('THEFT', 'MOTOR VEHICLE THEFT')" }], listed()),
+    ...Array.from({ length: 3 }, () => changed("ids", "Thefts", [thefts], listed())),
+  ]);
+  one.map.values["Primary_Ty"] = [{ Primary_Ty: "THEFT", count: 5 }, { Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }];
+  one.map.rows = [[{ FID: 4, Primary_Ty: "MOTOR VEHICLE THEFT", count: 3 }]];
+  await one.draft.change("ids");
+  const [question] = one.panel("ids").changed!.questions;
+  assert.match(question!.words, /by “THEFT”/);
+  one.draft.useChange("ids");
+  assert.equal(one.panel("ids").used, undefined, "not before it is answered");
+  await one.draft.answerReading("ids", 0, question!.options.length - 1);
+  assert.match(changing.seen.at(-1)!, /“THEFT” and “MOTOR VEHICLE THEFT”: all of these/);
+  assert.deepEqual([one.panel("ids").changed!.title.now, one.panel("ids").changed!.questions], ["All thefts", []]);
+  one.draft.dropChange("ids");
+
+  for (const stop of [() => one.draft.cancelChange("ids"), () => { one.draft.leaveOut("ids", true); one.draft.leaveOut("ids", false); }, () => one.draft.dispose()]) {
+    let send = () => {};
+    answered = new Promise((resolve) => { send = resolve; });
+    const running = one.draft.change("ids");
+    assert.equal(one.panel("ids").changing, true);
+    one.draft.setCondition("ids", one.panel("ids").choices[0]!.id, "remove");
+    one.draft.keepDates("ids", true);
+    assert.deepEqual([one.panel("ids").choices[0]!.choice, one.panel("ids").datesKept], ["fixed", false]);
+    const shown = previews.length;
+    stop();
+    send();
+    await running;
+    assert.deepEqual([one.panel("ids").changed, previews.length], [undefined, shown]);
+  }
+  answered = Promise.resolve();
+});
+
+test("a panel changed keeps the filter choice it was changed from, whatever other panels do; one whose change sets the layer's filter no more leaves the others to be judged again, and undone, once more", async () => {
+  const types: ScriptStep = { calls: "queryFeatures", args: { layer: "crimes", description: "Types", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], ignoreFilter: true, where: "Year = 2016" } };
+  const one = room([
+    { calls: "setLayerFilter", args: { layer: "crimes", where: "Primary_Ty = 'THEFT'", description: "Thefts" } },
+    query({ description: "Arrests", where: "Arrest = 'true'" }), place("arrests", "Arrests", "r1"), query({ description: "Others" }), place("others", "Others", "r2"),
+    types, { calls: "send_ui", args: { ui: 'root = Filter(options=$/results/r3/rows, key="Primary_Ty", all="All")', place: { key: "types", title: "Types" } } },
+  ]);
+  one.map.rows = [[{ FID: 4, Primary_Ty: "THEFT", count: 1 }]];
+  for (const text of ["one", "two", "three"]) await one.runner.ask(text);
+  assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  const { layer: _, ...counted } = types.args as Record<string, unknown>;
+  changing = new ScriptedModel([
+    changed("arrests", "Cases", [{ description: "Cases" }], listed()),
+    { calls: "send_ui", args: { say: "x", key: "types", title: "Types", purpose: "Types.", data: [{ query: { layer: "crimes", ...counted, where: undefined } }], ui: "row = Text($Primary_Ty)\nroot = List(_template($/results/d1/rows, row))" } },
+  ]);
+  const draft = one.saved.draftApp(APP);
+  await drafted();
+  const panel = (key: string) => draft.getState().panels.find((each) => each.key === key)!;
+  const choices = () => ["arrests", "others"].map((key) => panel(key).filter!.choice);
+  assert.deepEqual(choices(), ["without", "without"]);
+  draft.setCondition("arrests", panel("arrests").choices[0]!.id, "remove");
+  const asked = askedOf(one.map).length;
+  await draft.change("arrests");
+  assert.deepEqual([...new Set(askedOf(one.map).slice(asked).map((each) => each.where))], ["1=1"], "made and shown as the app asks it, outside the map's filter");
+  draft.useChange("arrests");
+  draft.setFilter("arrests", "keep");
+  draft.leaveOut("types", true);
+  assert.deepEqual([choices(), panel("arrests").filter!.locked], [["without", "keep"], true]);
+  draft.leaveOut("types", false);
+  assert.deepEqual(choices(), ["without", "without"]);
+  draft.setCondition("types", panel("types").choices[0]!.id, "remove");
+  await draft.change("types");
+  assert.deepEqual([panel("types").failed, choices()], [undefined, ["without", "without"]], "not before it is used");
+  draft.useChange("types");
+  assert.deepEqual(choices(), ["without", "keep"]);
+  draft.dropChange("types");
+  assert.deepEqual(choices(), ["without", "without"]);
+  draft.dropChange("arrests");
+  draft.leaveOut("types", true);
+  assert.deepEqual([choices(), panel("arrests").filter!.locked], [["keep", "keep"], undefined]);
+  draft.dispose();
 });

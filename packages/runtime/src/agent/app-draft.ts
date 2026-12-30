@@ -11,22 +11,33 @@
  * sets that layer's filter itself, it is without the filter unless its author says otherwise: a filter fixed in the
  * queries would leave nothing for any other choice.
  *
+ * A panel may be changed for the app by the surface agent, as its author asks: a condition made an input or taken out, and
+ * what keeps it from being saved put right (`app-agent/surface-change.ts`). What comes back is shown (`surface-preview.ts`)
+ * and is the app's only once its author uses it; until then, and once undone, the panel is as it was. While it is being
+ * changed, or once it is, what it was changed from stays: its conditions and its filter choice are not the author's to set,
+ * nor another panel's to move. What comes back after it was cancelled, left out or closed is let go. What its author wrote of
+ * a change goes with it: discarded or undone, its purpose is what it was before the change was first asked for.
+ *
  * What the panels answer, what the app is for and its starters are written by one model request as it begins; what the
  * author wrote is never replaced by it, and until it comes, or if it does not, each has a default to be saved with.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { AppTexts, PanelToDescribe } from "@agentic-workspace/app-agent/app-texts.js";
+import { changeWords, conditionsOf, numbersOf, planChange, stillSaid, type ChangePlan, type ConditionChoice, type PanelCondition } from "@agentic-workspace/app-agent/surface-change.js";
+import type { SurfaceMade } from "@agentic-workspace/app-agent/surface-maker.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSavedSurface, filtersSet, insideWritten, showsTheSame, surfaceAsHeld, type DrawnSurface, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSavedSurface, filtersSet, insideWritten, showsTheSame, surfaceAsHeld, withoutFilters, type DrawnSurface, type HeldSurface, type Problem } from "@agentic-workspace/app-agent/surface-kernel.js";
 import {
-  DEFAULT_INTENT, MAX_OPEN_SURFACES, MAX_STARTERS, MAX_TITLE_CHARACTERS, parseDefinition, type LayoutNode, type MapAppDefinition, type SavedSurface, type SurfaceIcon,
+  DEFAULT_INTENT, MAX_OPEN_SURFACES, MAX_STARTERS, MAX_PANEL_TITLE, MAX_TITLE_CHARACTERS, parseDefinition, type LayoutNode, type MapAppDefinition, type SavedSurface, type SurfaceIcon,
 } from "@agentic-workspace/definition/app-definition.js";
 import { surfacesKept } from "@agentic-workspace/definition/layout.js";
-import { fixedLine, insideWords } from "@agentic-workspace/map/conditions.js";
-import type { LayerInfo } from "@agentic-workspace/map/port.js";
-import type { MapResult } from "@agentic-workspace/map/results.js";
+import { fixedLine, insideWords, questionWords, readingOptions } from "@agentic-workspace/map/conditions.js";
+import type { LayerInfo, MapPort } from "@agentic-workspace/map/port.js";
+import type { AnsweredReading, MapResult, ReadingQuestion } from "@agentic-workspace/map/results.js";
 import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
+import { createSurfacePreview, type SurfacePreview } from "./surface-preview.js";
+import type { SurfaceRenderer } from "./surface-panels.js";
 
 /** An open panel as it is when the app is begun: its surface, with the result each of its data shows now. */
 export interface PanelToSave extends HeldSurface {
@@ -37,13 +48,47 @@ export interface PanelToSave extends HeldSurface {
   readonly given: UserInputs;
 }
 
-/** What drafting takes of the page: what surfaces are checked by, on any session, and the model's texts. */
+/** A panel for the surface agent to change: as it would be saved now, what each query of it is to be, and what is left to put right. */
+export interface PanelToChange {
+  /** The map as the app opens on it. */
+  readonly port: MapPort;
+  /** What the app is for. */
+  readonly intent: string;
+  readonly revise: SavedSurface;
+  readonly change: ChangePlan;
+  /** In words, by which the layers the change needs are described. */
+  readonly instructions: string;
+  /** What its author answered of the values it compares. */
+  readonly readings: readonly AnsweredReading[];
+}
+
+/** What drafting takes of the page: what surfaces are checked by, on any session, and drawn with, and the model's texts and changes. */
 export interface DraftingWith {
+  changeSurface(asked: PanelToChange, signal: AbortSignal): Promise<SurfaceMade>;
+  createSurface: Parameters<typeof createSurfacePreview>[1]["createSurface"];
   sendUiOn(session: MapSession): SendUi;
   writeTexts(panels: readonly PanelToDescribe[], layers: readonly LayerInfo[], signal: AbortSignal): Promise<AppTexts>;
 }
 
 export type FilterChoice = "keep" | "without";
+
+/** A condition of a panel, and what its author makes of it. */
+export interface DraftCondition extends Pick<PanelCondition, "id" | "words" | "takes" | "why"> {
+  readonly choice: "fixed" | ConditionChoice;
+}
+
+/** A panel as the surface agent changed it, for its author to use or not. */
+export interface DraftChange {
+  readonly preview: SurfacePreview;
+  /** What of its conditions changed. */
+  readonly lines: readonly string[];
+  readonly title: { readonly was: string; readonly now: string; readonly problem?: string };
+  readonly purpose: { readonly was: string; readonly now: string };
+  /** What its author should look at: words still saying what is no longer fixed, what the trial of its inputs found. */
+  readonly look: readonly string[];
+  /** Which values were meant, asked of its author before it is used; `chosen`: the option taken. */
+  readonly questions: readonly { readonly words: string; readonly options: readonly string[]; readonly chosen?: number }[];
+}
 
 export interface DraftPanel {
   readonly key: string;
@@ -54,6 +99,17 @@ export interface DraftPanel {
   readonly open: boolean;
   /** What it always asks, a line a query, in the Host's words. */
   readonly conditions: readonly string[];
+  /** Each condition of those, with what it may be made; none once the panel was changed. */
+  readonly choices: readonly DraftCondition[];
+  /** What changing it does of what keeps it from being saved, said before it is asked for; absent where nothing can. */
+  readonly fixes?: readonly string[];
+  /** Something is asked of the surface agent, or may be, and nothing stands in its way. */
+  readonly canChange: boolean;
+  /** It is being changed; or why it was not; or what came of it, to be used or not; or is used. */
+  readonly changing?: true;
+  readonly failed?: string;
+  readonly changed?: DraftChange;
+  readonly used?: DraftChange;
   /** Why it cannot be saved, for anything but a fixed day. */
   readonly problems: readonly string[];
   /** The fixed days in it, and whether its author keeps them. */
@@ -70,6 +126,8 @@ export interface DraftPanel {
     readonly setBy?: string;
     /** With it written in, asked again: still being asked, or showing something else than the panel now. */
     readonly asked?: "asking" | "differs";
+    /** The panel was changed, or is being, from this choice: it stays until that is let go. */
+    readonly locked?: true;
   };
   readonly purpose: string;
   /** Why its purpose cannot be saved as it is written. */
@@ -85,6 +143,8 @@ export interface DraftState {
   readonly starters: readonly string[];
   readonly panels: readonly DraftPanel[];
   readonly texts: "writing" | "written" | "failed";
+  /** Its author changed something here, which closing it loses. */
+  readonly touched: boolean;
   /** Why it cannot be saved as it is. */
   readonly blocked?: string;
 }
@@ -99,6 +159,18 @@ export interface AppDraft {
   setFilter(key: string, choice: FilterChoice): void;
   keepDates(key: string, keep: boolean): void;
   leaveOut(key: string, out: boolean): void;
+  /** Makes a condition an input or takes it out, once the panel is changed (`change`); nothing while that is under way or used. */
+  setCondition(key: string, id: string, choice: "fixed" | ConditionChoice): void;
+  /** Asks the surface agent for what is chosen of a panel and what keeps it from being saved, in one request; settles as it ends. */
+  change(key: string): Promise<void>;
+  cancelChange(key: string): void;
+  /** Answers which values the changed panel compares: as it was made, or made again with the choice. */
+  answerReading(key: string, question: number, option: number): Promise<void>;
+  useChange(key: string): void;
+  /** Lets a change go, used or not: the panel is what it was. */
+  dropChange(key: string): void;
+  /** The changed panel's title, its author's from then on. */
+  setPanelTitle(key: string, title: string): void;
   /** The app as it would be saved; throws why it cannot be. */
   definition(): MapAppDefinition;
   dispose(): void;
@@ -108,12 +180,13 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
 const sentence = (text: string): string => { const said = text.charAt(0).toUpperCase() + text.slice(1); return /[.!?]$/.test(said) ? said : `${said}.`; };
 
 type Captured = ReturnType<typeof captureSavedSurface>;
-/** What saving a panel comes to with its filter written in or not, its purpose apart. */
-interface Checked { readonly problems: readonly string[]; readonly dates: readonly string[] }
+/** What saving a panel comes to with its filter written in or not, its purpose apart: `days`, the fixed days it holds. */
+interface Checked { readonly problems: readonly string[]; readonly dates: readonly string[]; readonly days: readonly string[]; readonly found: readonly Problem[] }
 
-/** One panel, and what its author said of it. */
-interface Held {
+/** A panel as it can be saved, on the session that holds its results. */
+interface Looked {
   readonly panel: PanelToSave;
+  readonly session: MapSession;
   readonly drawn?: DrawnSurface;
   /** Its results, by the surface's data. */
   readonly shown: ReadonlyMap<string, MapResult>;
@@ -123,7 +196,36 @@ interface Held {
   readonly checks: { readonly without: Checked; readonly keep?: Checked };
   readonly sets: readonly string[];
   readonly notes: readonly string[];
+  readonly cannotKeep?: string;
+}
+
+/** A panel changed: from which filter choice, by which plan, and as it opened. */
+interface Made {
+  readonly state: "made";
+  readonly choice: FilterChoice;
+  readonly plan: ChangePlan;
+  readonly saved: SavedSurface;
+  readonly preview: SurfacePreview;
+  readonly looked: Looked;
+  readonly tried: readonly string[];
+  readonly questions: readonly ReadingQuestion[];
+  /** What was answered before it was made. */
+  readonly readings: readonly AnsweredReading[];
+  readonly chosen: readonly (number | undefined)[];
+}
+/** `again`: made again with what its author answered of one they were shown. */
+type Change = { readonly state: "making"; readonly again: boolean; readonly choice: FilterChoice; readonly abort: AbortController } | { readonly state: "failed"; readonly reason: string } | Made;
+
+/** One panel, and what its author said of it. */
+interface Held extends Looked {
   cannotKeep?: string;
+  readonly picks: Map<string, ConditionChoice>;
+  change?: Change;
+  used?: Made;
+  /** Its title once changed, as its author wrote it. */
+  title?: string;
+  /** The purpose its author had written, or none, when the change it is in was first asked for. */
+  before?: { readonly purpose?: string };
   asked?: "asking" | "differs";
   out: boolean;
   choice?: FilterChoice;
@@ -150,34 +252,40 @@ export function createAppDraft(options: {
   let starters: readonly string[] | undefined;
   let written: AppTexts | undefined;
   let texts: DraftState["texts"] = "writing";
-  const held: Held[] = options.panels.map((panel) => ({ ...look(panel), out: false, datesKept: [] }));
+  let touched = false;
+  const held: Held[] = options.panels.map((panel) => ({ ...look(panel, session, sendUi), out: false, picks: new Map(), datesKept: [] }));
 
-  function capture({ panel, drawn, queries }: Pick<Held, "panel" | "drawn" | "queries">, choice: FilterChoice, purpose: string, keepDates: boolean): Captured {
+  /** Saves a panel, or says what stands in its way; `days` and `stated`: what the Host lets through (`SaveOptions`). */
+  function capture(
+    { panel, drawn, queries, session: own }: Pick<Looked, "panel" | "drawn" | "queries" | "session">, choice: FilterChoice, purpose: string, days: Iterable<string>,
+    { title: called = panel.title, stated }: { readonly title?: string; readonly stated?: ReadonlySet<string> } = {},
+  ): Captured {
     const { key, icon, surface: { watch } } = panel;
-    return captureSavedSurface(drawn!, { key, title: panel.title, purpose, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session, {
-      keepDates, ...(choice === "keep" && queries ? { queries } : {}),
+    return captureSavedSurface(drawn!, { key, title: called, purpose, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, own, {
+      days: new Set(days), ...(stated ? { stated } : {}), ...(choice === "keep" && queries ? { queries } : {}),
     });
   }
 
   /** A panel as it can be saved, before its author says anything. */
-  function look(panel: PanelToSave): Omit<Held, "out" | "datesKept"> {
-    const shown = new Map([...panel.held].flatMap(([id, result]) => { const found = session.results.get(result); return found ? [[id, found] as const] : []; }));
+  function look(panel: PanelToSave, own: MapSession, checks: SendUi, allowed: { readonly days?: ReadonlySet<string>; readonly stated?: ReadonlySet<string> } = {}): Looked {
+    const shown = new Map([...panel.held].flatMap(([id, result]) => { const found = own.results.get(result); return found ? [[id, found] as const] : []; }));
     const inside = new Map([...shown.values()].flatMap((result) => { const words = insideWords(result, layerOf(result.layerId)); return words ? [[result.layerId, words] as const] : []; }));
-    const none = { panel, shown, inside, sets: [], notes: [] };
+    const none = { panel, session: own, shown, inside, sets: [], notes: [] };
     let drawn: DrawnSurface;
     try {
       const { ui } = surfaceAsHeld(panel);
-      const messages = sendUi.parse({ ui }, `save-${panel.key}`);
+      const messages = checks.parse({ ui }, `save-${panel.key}`);
       drawn = { ui, messages, shows: boundResults(messages) };
     } catch (error) {
-      return { ...none, checks: { without: { problems: [reasonOf(error)], dates: [] } } };
+      return { ...none, checks: { without: { problems: [reasonOf(error)], dates: [], days: [], found: [{ what: reasonOf(error) }] } } };
     }
     const checkedAs = (choice: FilterChoice, queries?: Held["queries"]): Checked => {
-      const captured = capture({ panel, drawn, queries }, choice, panel.title, false);
-      return "saved" in captured ? { problems: [], dates: [] } : { problems: captured.others, dates: captured.dates };
+      const captured = capture({ panel, session: own, drawn, queries }, choice, panel.title, allowed.days ?? [], allowed);
+      if ("saved" in captured) return { problems: [], dates: [], days: [], found: [] };
+      return { problems: captured.others, dates: captured.dates, days: [...new Set(captured.found.flatMap(({ days = [] }) => days))].filter((day) => !allowed.days?.has(day)), found: captured.found };
     };
     const without = checkedAs("without");
-    let kept: Pick<Held, "queries" | "cannotKeep"> & { readonly keep?: Checked } = {};
+    let kept: Pick<Looked, "queries" | "cannotKeep"> & { readonly keep?: Checked } = {};
     if (inside.size > 0) {
       const queries = new Map<string, Readonly<Record<string, unknown>>>();
       let why: string | undefined;
@@ -195,7 +303,7 @@ export function createAppDraft(options: {
     }
     const { queries, cannotKeep, keep } = kept;
     return {
-      panel, drawn, shown, inside, sets: filtersSet(drawn, session), notes: notesOf(panel, [...shown.values()]),
+      panel, session: own, drawn, shown, inside, sets: filtersSet(drawn, own), notes: notesOf(panel, [...shown.values()]),
       checks: { without, ...(keep ? { keep } : {}) }, ...(queries ? { queries } : {}), ...(cannotKeep ? { cannotKeep } : {}),
     };
   }
@@ -211,53 +319,143 @@ export function createAppDraft(options: {
     ];
   }
 
+  /** A panel as it is to be saved: as it was changed, once its author uses that. */
+  const now = (one: Held): Looked => one.used?.looked ?? one;
   /** The title of a panel to be saved that sets a filter `one`'s results ran inside. */
-  const setBy = (one: Held) => held.find(({ out, sets }) => !out && sets.some((layer) => one.inside.has(layer)))?.panel.title;
+  const setBy = (one: Held) => { const by = held.find((each) => !each.out && now(each).sets.some((layer) => one.inside.has(layer))); return by && titleOf(by); };
+  /** The filter choice it was changed from, which stays as long as the change does. */
+  const pinned = (one: Held) => one.used?.choice ?? (one.change && one.change.state !== "failed" ? one.change.choice : undefined);
   function choiceOf(one: Held): FilterChoice | undefined {
+    const from = pinned(one);
+    if (from) return from;
     if (one.inside.size === 0) return "without";
     if (one.cannotKeep !== undefined) return one.choice === "without" ? "without" : undefined;
     return one.choice ?? (setBy(one) !== undefined ? "without" : "keep");
   }
-  const checkOf = (one: Held, choice = choiceOf(one)): Checked => (choice === "keep" ? one.checks.keep : undefined) ?? one.checks.without;
-  const datesKept = (one: Held) => { const { dates } = checkOf(one); return dates.length > 0 && dates.every((date) => one.datesKept.includes(date)); };
+  const locked = (one: Held) => pinned(one) !== undefined;
+  const checkOf = (one: Held, choice = choiceOf(one)): Checked => { const { checks } = now(one); return (choice === "keep" ? checks.keep : undefined) ?? checks.without; };
+  const datesKept = (one: Held) => { const { days } = checkOf(one); return days.length > 0 && days.every((day) => one.datesKept.includes(day)); };
+  const allowedOf = (made: Made) => ({ days: made.plan.startDays, stated: numbersOf(made.plan) });
+  const titleOf = (one: Held) => (one.used ? one.title ?? one.used.saved.title : one.panel.title);
+
+  /** Captures a panel as it is to be saved, `made`: as it was changed. */
+  function captureAs(one: Held, made: Made | undefined, purpose: string, days: Iterable<string>, called?: string): Captured {
+    if (!made) return capture(one, choiceOf(one) ?? "without", purpose, days);
+    const allowed = allowedOf(made);
+    return capture(made.looked, "without", purpose, [...days, ...allowed.days], { title: called ?? one.title ?? made.saved.title, stated: allowed.stated });
+  }
+  const everyDay = (one: Held, made: Made | undefined) => (made ? made.looked.checks.without : checkOf(one)).days;
 
   /** What a panel's purpose is and why it cannot be saved: the author's own, else the model's where it can be, else its title. */
-  function purposeOf(one: Held): { readonly purpose: string; readonly purposeProblem?: string } {
+  function purposeOf(one: Held, made = one.used): { readonly purpose: string; readonly purposeProblem?: string } {
     const { panel, purpose } = one;
     const choice = choiceOf(one) ?? "without";
+    const before = (made ? made.looked.checks.without : checkOf(one)).problems;
     const problem = (text: string): string | undefined => {
       if (!text.trim()) return "Say what it answers.";
-      if (!one.drawn) return undefined;
-      const captured = capture(one, choice, text, true);
+      if (!one.drawn && !made) return undefined;
+      const captured = captureAs(one, made, text, everyDay(one, made), made?.saved.title);
       if ("saved" in captured) return undefined;
-      const own = captured.others.filter((each) => !checkOf(one).problems.includes(each));
+      const own = captured.others.filter((each) => !before.includes(each));
       return own.length > 0 ? own.map(sentence).join(" ") : undefined;
     };
     if (purpose !== undefined) { const why = problem(purpose); return { purpose, ...(why ? { purposeProblem: why } : {}) }; }
-    const made = written?.purposes.get(panel.key);
-    const given = choice === "keep" ? made?.inFilter : made?.purpose;
+    if (made) return { purpose: made.saved.purpose };
+    const texts = written?.purposes.get(panel.key);
+    const given = choice === "keep" ? texts?.inFilter : texts?.purpose;
     return { purpose: given !== undefined && problem(given) === undefined ? given : panel.title };
   }
 
+  /** Why a changed panel's title cannot be saved as its author wrote it. */
+  function titleProblem(one: Held, made: Made): string | undefined {
+    if (one.title === undefined) return undefined;
+    if (!one.title.trim()) return "Give the panel a title.";
+    if (one.title.length > MAX_PANEL_TITLE) return `Its title is at most ${MAX_PANEL_TITLE} characters.`;
+    const captured = captureAs(one, made, made.saved.purpose, everyDay(one, made));
+    return "saved" in captured ? undefined : captured.others.map(sentence).join(" ") || undefined;
+  }
+
+  /** The panel's surface as it would be saved with its filter written in or not, whether it can be or not. */
+  function surfaceNow({ panel, shown, queries }: Looked, choice: FilterChoice) {
+    const { surface } = panel;
+    return { ...surface, data: surface.data.map(({ id, query }) => { const result = shown.get(id); return { id, query: (choice === "keep" && result && queries?.get(result.id)) || query }; }) };
+  }
+
+  /** What changing a panel would do now: its plan, and what of it its author chose. */
+  function planOf(one: Held, choice: FilterChoice): ChangePlan {
+    const { data, ui } = surfaceNow(one, choice);
+    const known = conditionsOf(data, layers);
+    const picks = new Map([...one.picks].filter(([id, pick]) => known.some((condition) => condition.id === id && condition.takes.includes(pick))));
+    return planChange({ data, ui }, picks, checkOf(one, choice).found, new Set(one.datesKept), layers);
+  }
+
+  /** What changing it does of what keeps it from being saved, as its author is told before; none where something cannot be put right. */
+  function fixesOf({ found }: Checked, plan: ChangePlan): string[] | undefined {
+    if (found.some(({ kind }) => kind === undefined)) return undefined;
+    const drawn = plan.data.some(({ query }) => JSON.stringify(query["inputs"] ?? {}).includes('"drawn"')) && found.some(({ kind }) => kind === "place");
+    const [ids, days] = ["object ids", "a fixed day"].map((what) => [...plan.open.values()].flat().some((part) => part.what.includes(what)));
+    return [
+      ...(drawn ? ["The app's users draw the place on the map themselves, asked within the same distance of it. Until they do, it shows everything, so its numbers will be different."] : []),
+      ...(ids ? ["The features named one by one become the ones its users select, or a condition on a field, so its numbers may be different."] : []),
+      ...(days ? ["The day that cannot be taken apart from other conditions becomes one relative to today, or its users' to choose, so its numbers may be different."] : []),
+      ...(plan.problems.length > 0 ? [plan.open.size > 0 || drawn ? "Its words or buttons that would be wrong another day are put right." : "Its words or buttons that would be wrong another day are put right; what it asks stays the same."] : []),
+    ];
+  }
+
+  function changeState(one: Held, made: Made): DraftChange {
+    const { saved, plan, tried, questions, chosen, preview, looked } = made;
+    const [title, purpose] = [one.title ?? saved.title, purposeOf(one, made).purpose];
+    const problem = titleProblem(one, made);
+    const was = one.used ? undefined : purposeOf(one, undefined);
+    return {
+      preview, lines: [...plan.lines, ...[...plan.open].flatMap(([id, parts]) => parts.map(({ what }) => `Put right: ${what}. It now asks ${asksNow(saved, looked, id)}.`)), ...(plan.problems.length > 0 ? ["Put right in its words or buttons: what would be wrong another day."] : [])],
+      title: { was: one.panel.title, now: title, ...(problem ? { problem } : {}) }, purpose: { was: was?.purpose ?? "", now: purpose },
+      look: [
+        ...stillSaid(plan.values, { title, purpose, messages: looked.drawn?.messages ?? [] }),
+        ...(one.purpose !== undefined ? ["What it answers is as you wrote it: check that it still says what the panel does."] : []),
+        ...tried.map(sentence),
+      ],
+      questions: questions.map((question, index) => ({ words: questionWords(question), options: readingOptions(question).map(({ label }) => label), ...(chosen[index] !== undefined ? { chosen: chosen[index] } : {}) })),
+    };
+  }
+  /** What one of a changed panel's data asks, in the Host's words. */
+  function asksNow({ data }: SavedSurface, { shown }: Looked, id: string): string {
+    const entry = data.find((each) => each.id === id), result = shown.get(id);
+    return entry && result ? [fixedLine(entry.query, result, layerOf(result.layerId), false), ...(result.selection ? ["on what is selected"] : []), ...(result.inputs?.length ? ["as its users set it"] : [])].join(", ") : id;
+  }
+  const settled = ({ questions, chosen }: Made) => questions.every((_, index) => chosen[index] === 0);
+
   function panelState(one: Held): DraftPanel {
-    const { panel, shown, out, inside, cannotKeep, asked, notes } = one;
+    const { out, inside, cannotKeep, asked, change } = one;
+    const { panel, shown, notes } = now(one);
     const choice = choiceOf(one);
-    const { problems, dates } = checkOf(one);
+    const check = checkOf(one);
+    const { problems, dates } = check;
     const purpose = purposeOf(one);
     const by = setBy(one);
     const kept = datesKept(one);
-    const asking = choice === "keep" ? asked : undefined;
+    const asking = !one.used && choice === "keep" ? asked : undefined;
+    const plan = !one.used && one.drawn && choice ? planOf(one, choice) : undefined;
+    const fixes = plan && fixesOf(check, plan);
+    const known = one.used || !choice || !one.drawn ? [] : conditionsOf(surfaceNow(one, choice).data, layers);
+    const choices = known.map(({ id, words, takes, why }): DraftCondition => { const pick = one.picks.get(id); return { id, words, takes, ...(why ? { why } : {}), choice: pick && takes.includes(pick) ? pick : "fixed" }; });
+    const chosen = choices.some((each) => each.choice !== "fixed");
+    const used = one.used && changeState(one, one.used);
+    const moving = change?.state === "making" || change?.state === "made";
     return {
-      key: panel.key, title: panel.title, out, problems: problems.map(sentence), dates: dates.map(sentence), datesKept: kept, ...purpose,
-      open: !out && (problems.length > 0 || (dates.length > 0 && !kept) || choice === undefined || asking === "asking" || purpose.purposeProblem !== undefined),
-      conditions: [...new Set(panel.surface.data.flatMap(({ id, query }) => { const result = shown.get(id); return result ? [fixedLine(query, result, layerOf(result.layerId), choice === "keep")] : []; }))],
+      key: panel.key, title: titleOf(one), out, problems: problems.map(sentence), dates: dates.map(sentence), datesKept: kept, ...purpose,
+      open: !out && (moving || chosen || problems.length > 0 || (dates.length > 0 && !kept) || choice === undefined || asking === "asking" || purpose.purposeProblem !== undefined || used?.title.problem !== undefined),
+      conditions: [...new Set(panel.surface.data.flatMap(({ id, query }) => { const result = shown.get(id); return result ? [fixedLine(query, result, layerOf(result.layerId), !one.used && choice === "keep")] : []; }))],
+      choices, canChange: !out && !moving && asking !== "asking" && fixes !== undefined && (chosen || fixes.length > 0), ...(fixes?.length ? { fixes } : {}),
+      ...(change?.state === "making" ? { changing: true as const } : change?.state === "failed" ? { failed: sentence(change.reason) } : change ? { changed: changeState(one, change) } : {}), ...(used ? { used } : {}),
       ...(inside.size > 0 ? {
         filter: {
           words: [...inside].map(([layer, words]) => `“${layerOf(layer).title}”: ${words}`).join("; "), ...(choice ? { choice } : {}),
           ...(cannotKeep !== undefined ? { cannotKeep: sentence(cannotKeep) } : {}), ...(by !== undefined ? { setBy: by } : {}), ...(asking ? { asked: asking } : {}),
+          ...(locked(one) ? { locked: true as const } : {}),
         },
       } : {}),
-      notes: [...notes, ...inside.size > 0 && choice === "without" ? ["Its title and words stay as they are: check that they do not speak of the filter."] : []],
+      notes: [...notes, ...inside.size > 0 && choice === "without" && !one.used ? ["Its title and words stay as they are: check that they do not speak of the filter."] : []],
     };
   }
 
@@ -271,7 +469,7 @@ export function createAppDraft(options: {
       : open.length > 0 ? `Still to settle: ${open.join(", ")}.`
       : !title.trim() ? "Give the app a title." : !words.trim() ? "Say what the app is for." : undefined;
     return {
-      title, intent: words, starters: Array.from({ length: MAX_STARTERS }, (_, index) => (starters ?? written?.starters ?? [])[index] ?? ""), panels, texts, ...(blocked ? { blocked } : {}),
+      title, intent: words, starters: Array.from({ length: MAX_STARTERS }, (_, index) => (starters ?? written?.starters ?? [])[index] ?? ""), panels, texts, touched, ...(blocked ? { blocked } : {}),
     };
   }
 
@@ -279,7 +477,7 @@ export function createAppDraft(options: {
   async function askKept(one: Held): Promise<void> {
     if (one.cannotKeep !== undefined || one.inside.size === 0) return;
     one.asked = "asking";
-    const captured = capture(one, "keep", one.panel.title, true);
+    const captured = capture(one, "keep", one.panel.title, one.checks.keep?.days ?? []);
     // One that cannot be saved, whatever its author says, is not asked.
     if (!("saved" in captured)) { delete one.asked; return; }
     try {
@@ -300,7 +498,71 @@ export function createAppDraft(options: {
     state = read();
     for (const listener of listeners) listener();
   }
-  const change = (key: string, next: (one: Held) => void) => { const one = held.find(({ panel }) => panel.key === key); if (one) next(one); changed(); };
+  const change = (key: string, next: (one: Held) => void) => { const one = held.find(({ panel }) => panel.key === key); touched = true; if (one) next(one); changed(); };
+
+  /** Lets go of what was being made of a panel, or was: what comes back of it after is no longer waited for. */
+  function letGo(one: Held): void {
+    if (one.change?.state === "making") one.change.abort.abort();
+    if (one.change?.state === "made") one.change.preview.dispose();
+    delete one.change;
+  }
+
+  /** The author's words as they were before the change: what they wrote since was of what it made. */
+  function wordsBack(one: Held): void {
+    delete one.title;
+    if (!one.before) return;
+    const { purpose } = one.before;
+    delete one.purpose;
+    if (purpose !== undefined) one.purpose = purpose;
+    delete one.before;
+  }
+
+  /** Stops what is being made of a panel. Words written before anything of it was shown are of the panel as it is, and stay. */
+  function stop(one: Held): void {
+    if (one.change?.state !== "making") return;
+    if (one.change.again) wordsBack(one);
+    else delete one.before;
+    letGo(one);
+  }
+
+  /** Asks the surface agent for a panel changed as its author chose, `readings` answered; what comes back is theirs to use. */
+  async function askChange(one: Held, readings: readonly AnsweredReading[] = []): Promise<void> {
+    const choice = choiceOf(one);
+    if (!choice || one.out || one.used || !one.drawn) return;
+    const plan = planOf(one, choice);
+    letGo(one);
+    const again = readings.length > 0;
+    if (!again) {
+      delete one.title;
+      one.before = one.purpose === undefined ? {} : { purpose: one.purpose };
+    }
+    const run: Change = { state: "making", again, choice, abort: new AbortController() };
+    one.change = run;
+    touched = true;
+    changed();
+    const mine = () => one.change === run && !life.signal.aborted;
+    const { key, icon } = one.panel;
+    const port = withoutFilters(session.port);
+    try {
+      const outcome = await by.changeSurface({
+        port, intent: (intent ?? written?.intent)?.trim() || DEFAULT_INTENT, change: plan, instructions: changeWords(plan), readings,
+        revise: { ...surfaceNow(one, choice), key, title: one.panel.title, purpose: purposeOf(one).purpose, mode: "live", ...(icon ? { icon } : {}) },
+      }, AbortSignal.any([life.signal, run.abort.signal]));
+      if (!mine()) return;
+      if ("problem" in outcome) throw new Error(outcome.problem);
+      const preview = await createSurfacePreview(outcome.saved, { port: session.port, sendUiOn: by.sendUiOn, createSurface: by.createSurface });
+      if (!mine()) { preview.dispose(); return; }
+      const { saved, tried = [], unasked: questions = [] } = outcome;
+      const looked = look({ key, title: saved.title, ...(icon ? { icon } : {}), ...preview.opened, given: new Map() }, preview.session, by.sendUiOn(preview.session), { days: plan.startDays, stated: numbersOf(plan) });
+      one.change = { state: "made", choice, plan, saved, preview, looked, tried, questions, readings, chosen: questions.map(() => undefined) };
+    } catch (error) {
+      if (!mine()) return;
+      if (again) wordsBack(one);
+      else delete one.before;
+      one.change = { state: "failed", reason: reasonOf(error) };
+    }
+    changed();
+  }
 
   void by.writeTexts(held.map(({ panel, inside, queries }) => ({
     key: panel.key, title: panel.title, data: panel.surface.data, ui: panel.surface.ui, ...(queries ? { filter: [...inside.values()].join("; ") } : {}),
@@ -312,19 +574,54 @@ export function createAppDraft(options: {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    setTitle(next) { title = next; changed(); },
-    setIntent(next) { intent = next; changed(); },
-    setStarter(index, text) { starters = state.starters.map((each, at) => (at === index ? text : each)); changed(); },
+    setTitle(next) { touched = true; title = next; changed(); },
+    setIntent(next) { touched = true; intent = next; changed(); },
+    setStarter(index, text) { touched = true; starters = state.starters.map((each, at) => (at === index ? text : each)); changed(); },
     setPurpose: (key, purpose) => change(key, (one) => { one.purpose = purpose; }),
-    setFilter: (key, choice) => change(key, (one) => { one.choice = choice; }),
-    keepDates: (key, keep) => change(key, (one) => { one.datesKept = keep ? checkOf(one).dates : []; }),
-    leaveOut: (key, out) => change(key, (one) => { one.out = out; }),
+    setFilter: (key, choice) => change(key, (one) => { if (!locked(one)) one.choice = choice; }),
+    keepDates: (key, keep) => change(key, (one) => { if (one.used || !locked(one)) one.datesKept = keep ? checkOf(one).days : []; }),
+    leaveOut: (key, out) => change(key, (one) => { one.out = out; if (out) stop(one); }),
+    setCondition: (key, id, choice) => change(key, (one) => {
+      if (locked(one)) return;
+      if (choice === "fixed") one.picks.delete(id);
+      else one.picks.set(id, choice);
+    }),
+    async change(key) {
+      const one = held.find(({ panel }) => panel.key === key);
+      if (one && panelState(one).canChange) await askChange(one);
+    },
+    cancelChange: (key) => change(key, stop),
+    async answerReading(key, question, option) {
+      const one = held.find(({ panel }) => panel.key === key);
+      const made = one?.change;
+      if (!one || made?.state !== "made" || !made.questions[question] || !readingOptions(made.questions[question])[option]) return;
+      const chosen = made.questions.map((_, index) => (index === question ? option : made.chosen[index]));
+      one.change = { ...made, chosen };
+      changed();
+      // Compared as it was made, it stands; another reading makes it again, once each has its answer.
+      if (chosen.some((each) => each === undefined) || chosen.every((each) => each === 0)) return;
+      await askChange(one, [...made.readings, ...made.questions.map((asked, index) => ({ question: asked, reply: readingOptions(asked)[chosen[index]!]!.text }))]);
+    },
+    useChange: (key) => change(key, (one) => {
+      if (one.change?.state !== "made" || !settled(one.change)) return;
+      one.used = one.change;
+      delete one.change;
+      one.picks.clear();
+    }),
+    dropChange: (key) => change(key, (one) => {
+      letGo(one);
+      one.used?.preview.dispose();
+      delete one.used;
+      wordsBack(one);
+      one.picks.clear();
+    }),
+    setPanelTitle: (key, next) => change(key, (one) => { one.title = next; }),
     definition() {
       if (state.blocked) throw new Error(state.blocked);
       const surfaces = held.filter(({ out }) => !out).map((one): SavedSurface => {
-        const captured = capture(one, choiceOf(one) ?? "without", purposeOf(one).purpose, datesKept(one));
+        const captured = captureAs(one, one.used, purposeOf(one).purpose, datesKept(one) ? checkOf(one).days : []);
         if ("saved" in captured) return captured.saved;
-        throw new Error(`“${one.panel.title}” cannot be saved: ${captured.problems.join(" ")}`);
+        throw new Error(`“${titleOf(one)}” cannot be saved: ${captured.problems.join(" ")}`);
       });
       const kept = surfacesKept({ surfaces, layout }, (key) => surfaces.some((surface) => surface.key === key));
       const asked = state.starters.map((text) => text.trim()).filter(Boolean);
@@ -335,6 +632,7 @@ export function createAppDraft(options: {
     },
     dispose() {
       life.abort();
+      for (const one of held) { letGo(one); one.used?.preview.dispose(); }
       listeners.clear();
     },
   };

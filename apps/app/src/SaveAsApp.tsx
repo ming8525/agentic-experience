@@ -1,14 +1,15 @@
 /**
  * Save as app: a workspace's open panels as a new app, which holds on another day, for another person and in another
- * conversation. Its author looks over what each panel is saved as (`runtime/agent/app-draft.ts`), with no builder; the
- * workspace stays as it is, as unsaved as it was. The app opens in a tab of its own, so nothing here is left.
+ * conversation. Its author looks over what each panel is saved as (`runtime/agent/app-draft.ts`), with no builder, and may
+ * have one changed for the app alone, looking at it before it is used; the workspace stays as it is, as unsaved as it was. The app opens in a tab of its own, so nothing here is left.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_SURFACE_PURPOSE, MAX_TITLE_CHARACTERS, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import { MAX_INTENT_CHARACTERS, MAX_PANEL_TITLE, MAX_STARTER_CHARACTERS, MAX_SURFACE_PURPOSE, MAX_TITLE_CHARACTERS, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
-import type { AppDraft, DraftPanel } from "@agentic-workspace/runtime/agent/app-draft.js";
+import type { AppDraft, DraftChange, DraftCondition, DraftPanel } from "@agentic-workspace/runtime/agent/app-draft.js";
 import type { SavedWorkspace, WorkspaceStatus } from "@agentic-workspace/runtime/agent/saved-workspace.js";
+import { ChangedPanel } from "@agentic-workspace/runtime/ChangedPanel.js";
 import { addressOf } from "@agentic-workspace/web/navigation.js";
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -61,22 +62,23 @@ function Draft({ draft, lost, onClose, onSave }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState<string>();
-  const { title, intent, starters, panels, texts, blocked } = useSyncExternalStore(draft.subscribe, draft.getState);
+  const { title, intent, starters, panels, texts, touched, blocked } = useSyncExternalStore(draft.subscribe, draft.getState);
   useEffect(() => {
     const back = document.activeElement;
     dialog.current?.showModal();
     return () => { if (back instanceof HTMLElement) back.focus(); };
   }, []);
+  /** What was changed here is nowhere else, so closing asks first. */
+  const leave = () => { if (!touched || confirm("Close without saving the app? What you changed here will be lost.")) onClose(); };
   return (
-    <dialog ref={dialog} className="title-dialog app-dialog a2ui-light" aria-labelledby="app-dialog-heading" onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        if (blocked) return;
-        try { onSave(); } catch (error) { setFailed(`Not saved: ${reasonOf(error)}`); }
-      }}>
+    <dialog ref={dialog} className="title-dialog app-dialog a2ui-light" aria-labelledby="app-dialog-heading"
+      // Escape twice in a row closes a dialog whatever `cancel` says, so the key is taken before it does.
+      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); leave(); } }} onCancel={(event) => { event.preventDefault(); leave(); }}>
+      {/* A changed panel's own inputs and buttons are in it, so only Save app saves, never Enter. */}
+      <form onSubmit={(event) => event.preventDefault()}>
         <h2 id="app-dialog-heading">Save as app</h2>
         <div className="app-dialog-body">
-          <p className="subtle">A new app of the open panels, where they sit now. Each is asked again whenever the app opens, with the conditions fixed below. The conversation, the map's filters, view and selection are not saved.</p>
+          <p className="subtle">A new app of the open panels, where they sit now. Each is asked again whenever the app opens, with the conditions below, fixed unless you change them. The conversation, the map's filters, view and selection are not saved.</p>
           {lost.length > 0 && <p className="subtle">Not in it, as {lost.length === 1 ? "it" : "they"} did not open: {lost.join(", ")}.</p>}
           <p className="subtle" role="status">
             {texts === "writing" ? "Writing what the app is for and what each panel answers. You need not wait: what you write yourself is kept."
@@ -96,8 +98,8 @@ function Draft({ draft, lost, onClose, onSave }: {
         <div className="app-dialog-foot">
           {failed ? <p className="dialogue-error" role="alert">{failed}</p> : <p className="subtle" role="status">{blocked ?? ""}</p>}
           <p className="title-dialog-actions">
-            <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
-            <button type="submit" className="primary-button" disabled={blocked !== undefined}>Save app</button>
+            <button type="button" className="secondary-button" onClick={leave}>Cancel</button>
+            <button type="button" className="primary-button" disabled={blocked !== undefined} onClick={() => { try { onSave(); } catch (error) { setFailed(`Not saved: ${reasonOf(error)}`); } }}>Save app</button>
           </p>
         </div>
       </form>
@@ -105,10 +107,14 @@ function Draft({ draft, lost, onClose, onSave }: {
   );
 }
 
+const CHOICE_WORDS: Readonly<Record<DraftCondition["choice"], string>> = { fixed: "Fixed", input: "Let users choose", remove: "Remove" };
+
 /** One panel: what it is saved as, what its author has to say of it, and what it answers. */
 function PanelCard({ panel, draft }: { readonly panel: DraftPanel; readonly draft: AppDraft }) {
-  const { key, title, out, open, conditions, problems, dates, datesKept, filter, purpose, purposeProblem, notes } = panel;
-  const state = out ? "Left out" : problems.length > 0 ? "Cannot be saved" : filter?.asked === "asking" ? "Checking…" : open ? "Needs your choice" : "Ready";
+  const { key, title, out, open, conditions, choices, problems, dates, datesKept, fixes, canChange, changing, failed, changed, used, filter, purpose, purposeProblem, notes } = panel;
+  const state = out ? "Left out" : changing ? "Being changed…" : changed ? "Changed: use it or not" : problems.length > 0 ? "Cannot be saved" : filter?.asked === "asking" ? "Checking…" : open ? "Needs your choice" : "Ready";
+  const moving = changing === true || changed !== undefined;
+  const chosen = choices.some(({ choice }) => choice !== "fixed");
   return (
     <section className={["app-panel", open && "is-open", out && "is-out"].filter(Boolean).join(" ")} aria-label={title}>
       <div className="app-panel-head">
@@ -118,9 +124,9 @@ function PanelCard({ panel, draft }: { readonly panel: DraftPanel; readonly draf
       </div>
       {!out && <>
         {problems.length > 0 && <div className="dialogue-error"><ul>{problems.map((each) => <li key={each}>{each}</li>)}</ul></div>}
-        {conditions.length > 0 && <ul aria-label="Conditions">{conditions.map((each) => <li key={each}><span className="app-fixed">Fixed</span>{each}</li>)}</ul>}
+        {conditions.length > 0 && <ul aria-label="What it asks">{conditions.map((each) => <li key={each}>{each}</li>)}</ul>}
         {filter && (
-          <fieldset>
+          <fieldset disabled={filter.locked}>
             <legend>It was asked inside the map's filter, which an app does not keep: {filter.words}</legend>
             <label className="app-choice">
               <input type="radio" name={`filter-${key}`} checked={filter.choice === "keep"} disabled={filter.cannotKeep !== undefined} onChange={() => draft.setFilter(key, "keep")} />
@@ -130,13 +136,29 @@ function PanelCard({ panel, draft }: { readonly panel: DraftPanel; readonly draf
               <input type="radio" name={`filter-${key}`} checked={filter.choice === "without"} onChange={() => draft.setFilter(key, "without")} />
               <span>Without the filter: it shows all the data its own conditions keep</span>
             </label>
-            {filter.setBy !== undefined && <p className="subtle">{filter.choice === "keep"
-              ? `“${filter.setBy}” sets this filter in the app: another choice there will leave this panel with nothing.`
-              : `“${filter.setBy}” sets this filter, so its choice stays the app's user's.`}</p>}
+            {filter.locked ? <p className="subtle">{used ? "The panel was changed from this choice. Undo the change to choose again." : "The panel is being changed from this choice."}</p>
+              : filter.setBy !== undefined && <p className="subtle">{filter.choice === "keep"
+                ? `“${filter.setBy}” sets this filter in the app: another choice there will leave this panel with nothing.`
+                : `“${filter.setBy}” sets this filter, so its choice stays the app's user's.`}</p>}
             {filter.asked === "differs" && <p className="subtle">Asked again with the filter in it, it shows something else than the panel does now: the data may have changed since.</p>}
           </fieldset>
         )}
-        {dates.length > 0 && problems.length === 0 && (
+        {choices.length > 0 && (
+          <fieldset disabled={moving}>
+            <legend>Its conditions, in the app</legend>
+            <ul aria-label="Conditions">{choices.map(({ id, words, takes, choice, why }) => (
+              <li key={id} className="app-condition">
+                {takes.length === 0 ? <span className="app-fixed">Fixed</span> : (
+                  <select aria-label={words} value={choice} onChange={(event) => draft.setCondition(key, id, event.target.value as DraftCondition["choice"])}>
+                    {(["fixed", ...takes] as const).map((each) => <option key={each} value={each}>{CHOICE_WORDS[each]}</option>)}
+                  </select>
+                )}
+                <span>{words}{!takes.includes("input") && why !== undefined && <span className="subtle"> Users cannot choose it: {why}.</span>}</span>
+              </li>
+            ))}</ul>
+          </fieldset>
+        )}
+        {dates.length > 0 && !moving && (
           <fieldset>
             <legend>{dates.join(" ")}</legend>
             <label className="app-choice">
@@ -145,10 +167,59 @@ function PanelCard({ panel, draft }: { readonly panel: DraftPanel; readonly draf
             </label>
           </fieldset>
         )}
-        {problems.length === 0 && <label>What it answers <textarea value={purpose} maxLength={MAX_SURFACE_PURPOSE} rows={2} aria-invalid={purposeProblem !== undefined} onChange={(event) => draft.setPurpose(key, event.target.value)} /></label>}
+        {!moving && failed !== undefined && <p className="dialogue-error" role="alert">Not changed: {failed} The panel is as it was.</p>}
+        {!moving && (canChange || (fixes?.length ?? 0) > 0) && (
+          <div className="app-change">
+            {fixes?.map((each) => <p key={each} className="subtle">{each}</p>)}
+            <p className="app-change-actions">
+              <button type="button" className="secondary-button" disabled={!canChange} onClick={() => void draft.change(key)}>{failed !== undefined ? "Try again" : fixes?.length ? "Fix" : "Change the panel"}</button>
+              <span className="subtle">{chosen ? "Makes what you chose, all in one request. " : ""}Only the app's panel is changed, and you see it before it is used.</span>
+            </p>
+          </div>
+        )}
+        {changing && <p className="app-change-actions" role="status"><span>Changing the panel…</span> <button type="button" className="link-button" onClick={() => draft.cancelChange(key)}>Cancel the change</button></p>}
+        {(changed ?? used) && <Changed key={changed ? "changed" : "used"} name={key} change={(changed ?? used)!} used={!changed} draft={draft} />}
+        {problems.length === 0 && <label>What it answers <textarea value={changed?.purpose.now ?? purpose} maxLength={MAX_SURFACE_PURPOSE} rows={2} aria-invalid={purposeProblem !== undefined} onChange={(event) => draft.setPurpose(key, event.target.value)} /></label>}
         {problems.length === 0 && purposeProblem !== undefined && <p className="dialogue-error">{purposeProblem}</p>}
         {problems.length === 0 && notes.length > 0 && <ul>{notes.map((each) => <li key={each} className="subtle">{each}</li>)}</ul>}
       </>}
     </section>
+  );
+}
+
+/** A panel as it was changed: what it shows, what is different and what to look at, to be used or not, or undone. */
+function Changed({ name, change, used, draft }: { readonly name: string; readonly change: DraftChange; readonly used: boolean; readonly draft: AppDraft }) {
+  const { preview, lines, title, purpose, look, questions } = change;
+  const waiting = questions.some(({ chosen }) => chosen !== 0);
+  return (
+    <div className="app-changed" role="group" aria-label={used ? "The changed panel, used" : "The changed panel"}>
+      <ChangedPanel preview={preview} title={title.now} />
+      <ul aria-label="What changed">
+        {lines.map((line) => <li key={line}>{line}</li>)}
+        {title.now !== title.was && <li>Title: “{title.was}” is now “{title.now}”.</li>}
+        {!used && purpose.now !== purpose.was && <li>What it answers: “{purpose.was}” is now “{purpose.now}”</li>}
+      </ul>
+      {look.length > 0 && <ul className="app-look" aria-label="Look at">{look.map((each) => <li key={each}>{each}</li>)}</ul>}
+      <label>Panel title <input type="text" value={title.now} maxLength={MAX_PANEL_TITLE} aria-invalid={title.problem !== undefined} onChange={(event) => draft.setPanelTitle(name, event.target.value)} /></label>
+      {title.problem !== undefined && <p className="dialogue-error">{title.problem}</p>}
+      {!used && questions.map(({ words, options, chosen }, question) => (
+        <fieldset key={words}>
+          <legend>{words}</legend>
+          {options.map((option, index) => (
+            <label key={option} className="app-choice">
+              <input type="radio" name={`reading-${name}-${question}`} checked={chosen === index} onChange={() => void draft.answerReading(name, question, index)} />
+              <span>{option}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      <p className="app-change-actions">
+        {used ? <button type="button" className="secondary-button" onClick={() => draft.dropChange(name)}>Undo the change</button> : <>
+          <button type="button" className="primary-button" disabled={waiting} onClick={() => draft.useChange(name)}>Use this</button>
+          <button type="button" className="secondary-button" onClick={() => draft.dropChange(name)}>Discard</button>
+        </>}
+      </p>
+      {used && <p className="subtle">What the app is for and its starter questions stay as they are: check that they do not speak of what changed.</p>}
+    </div>
   );
 }

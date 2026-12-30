@@ -47,9 +47,9 @@ a2ui        the only entry to the official A2UI v1.0 packages: catalog compositi
 map         port.ts the map interface; results.ts a result and the store, beside it result-inputs.ts (what an input is), handles.ts (r1, r1/3, d1), data-model.ts (/results, /inputs, /layers) and columns.ts (how a column is drawn, an answer read as asked); session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, marks and sets shown apart, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK: arcgis-port.ts the port over a web map, layer-info.ts what each layer is read as, queries.ts what is asked of a service, marks.ts what the session draws apart from the layers, map-tools.ts the map's own Home button beside its zoom
 app-agent   the app's model at work, with no page: surface-kernel (capture, open, check, derive), app-agent and app-prompt (the app agent, which answers),
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
-            prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it), app-texts (one request for the words of an app saved from a workspace)
+            prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it), surface-maker (one surface made or changed, for the builder or a panel saved as an app, its inputs tried), surface-change (what a panel changed for its app is to ask, and what is sent held to it), app-texts (one request for the words of an app saved from a workspace)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
-            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), app-draft (its panels as an app, for its author to look over), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
+            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
             surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); AppsPage.
             Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
@@ -464,7 +464,18 @@ be written, or brings what cannot be saved, leaves only without it. A where clau
 query's `spatial`; a place looked up, a shape drawn, the view or the selection then, or a second place cannot be said by a query. With it written in, the
 panel is asked again on a still session over the same map with every filter hidden, and what it holds compared, ties in any order.
 The purpose, intent and starters are written once as it begins (`app-agent/app-texts.ts`), with two purposes for a panel inside a filter, of which its choice takes one; a
-purpose the gate refuses gives way to the title. Saved, the layout is the workspace's less the panels left out (`surfacesKept`). Open app is an
+purpose the gate refuses gives way to the title.
+
+A panel changed for its app (`app-agent/surface-change.ts`): `map/session/fixed.ts` takes each query's where clause apart at its top-level ANDs, reads each part, and
+joins from and to on one field; each condition is known by what it compares, so the same one in several queries is one choice. It has an input only where that asks exactly
+the same: a day range by the days it keeps whole, a number's at least and at most, a text case aside; what is an OR, or is not read, is changed only whole, and a clause with a CASE not at
+all. `planChange` writes each query as it is to be, and says which part, if any, is the model's. `surface-maker.ts`, which the builder makes its surfaces by too, runs the
+surface agent on the panel as it would be saved, with those queries and what to change, and none of the conversation or of what the panel shows. Queries the Host wrote are asked as a kept one is, so
+they raise no question; `accept` compares what is sent, then what is captured, with the plan. The one round of advice is spent on words still saying what is no longer fixed, not on
+the surface's measure. The draft opens what comes back in `surface-preview.ts`, a workspace and still session of its own, which also holds the results that saving it
+is checked against; its own choices (`Held`) stay apart from the panel's, so undoing is letting the change go.
+
+Saved, the layout is the workspace's less the panels left out (`surfacesKept`). Open app is an
 ordinary link to `/?app=id` with `rel="opener"`: the browser copies the tab's `sessionStorage` to the new one, so it is signed in, and each refreshes for itself.
 
 Choosing a map (`web/portal/MapPicker.tsx`, `web-maps.ts`): on New workspace (`MapChoice`), or a modal from the map chip in a workspace's or the Builder's

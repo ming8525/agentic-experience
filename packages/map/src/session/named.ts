@@ -22,7 +22,7 @@ import { and, conjuncts, sameClause } from "./where.js";
 /** Below this score a geocoder's best candidate is a guess, and the reply says so. */
 const WEAK_MATCH = 80;
 
-const RELATION_TEXT: Record<SpatialRelation, string> = {
+export const RELATION_TEXT: Record<SpatialRelation, string> = {
   intersects: "intersecting",
   inside: "inside",
   contains: "containing",

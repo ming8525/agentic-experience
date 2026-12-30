@@ -463,6 +463,17 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .app-panel h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .app-panel .app-choice { display: flex; align-items: baseline; gap: 8px; }
 .app-fixed { margin-right: 8px; padding: 1px 6px; border: 1px solid var(--a2ui-color-border); border-radius: 4px; color: var(--muted); font-size: 11px; }
+.app-condition { display: flex; align-items: baseline; gap: 8px; }
+.app-condition select { flex: none; }
+.app-condition .app-fixed { flex: none; margin: 0; }
+.app-change, .app-changed { display: grid; gap: 10px; min-width: 0; }
+.app-change p, .app-changed p { margin: 0; }
+.app-change-actions { display: flex; align-items: baseline; gap: 10px; margin: 0; }
+.app-changed { padding-left: 12px; border-left: 2px solid var(--a2ui-color-border); }
+.app-preview { min-width: 0; margin: 0; }
+.app-preview-body { max-height: 320px; padding: 12px; overflow: auto; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: #fff; }
+.app-preview::before { content: "Preview, as the app shows it"; display: block; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.app-dialog .app-look { padding-left: 10px; border-left: 3px solid var(--danger); }
 /* The chat's column is as wide as the chat, which is none where it is a drawer (below). Queried by its own width, which the
    builder's preview narrows. */
 .map-app-body { container: map-app / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-height: 0; }

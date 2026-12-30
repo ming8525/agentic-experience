@@ -105,11 +105,23 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
   time, with no builder. Never a result, the conversation, the credential, or what a user set for an input. Nothing of the workspace
   changes, nor whether it is saved.
 - The gate lets one thing through for an author, never for a model: a fixed date, in a panel they kept it in, for the days they were
-  shown (`SaveOptions.keepDates`). A panel refused for anything else is left out, by them; nothing is saved while one waits.
+  shown (`SaveOptions.days`). A panel refused for anything else is changed or left out, by them; nothing is saved while one waits.
+- One rule for a fixed day, compared by the Host by layer, field and day however it is written (`daysHeld`): one the surface being changed holds,
+  here or in the builder, may stay; another is refused (`tests/surface-change.test.ts`).
+- A panel is changed for the app alone, only as its author asks, by the surface agent on a still session outside the map's filters: a condition made an input
+  starting at what it was, or taken out, and what keeps it from being saved put right. The Host writes the queries (`planChange`): an input
+  only where it asks exactly the same, from and to on one field one condition, a found place a shape drawn as far from it, a point among its tools (`drawProblems`). The model may change only what is left
+  open, features by id or a day in a condition that cannot be told apart, and nothing else of any query; one sent otherwise is refused, never taken at
+  its word (`queryProblems`, `buttonProblems`; `tests/surface-change.test.ts`).
+- What comes back is shown first, on a session of its own (its inputs ask, its map actions, Draw and `ask` do nothing), and is the app's only once its author uses it;
+  failed, discarded or undone, the panel is as it was, its purpose what it was before the change was first asked for and the change's title gone. Words still saying what is no longer fixed are told the model once, then the author, never refused. A comparison the
+  model wrote that has other readings asks the author before it is used; one the panel already had does not.
+- While a panel is being changed, and once it is, its conditions and filter choice stay, whatever other panels do. What comes back after it was
+  cancelled, left out or closed is let go. Closing the dialog with anything changed asks first.
 - An app keeps no layer filter. A panel's results are saved with the filter each ran inside, not the map's now, written into its
   queries only where a query says it exactly (`insideWritten`), and checked with it by the gate; else without it, once the author
   confirms. Asked again with it (`showsTheSame`), what differs is said, never refused. Where a panel to be saved sets that layer's filter, it is
-  without it unless the author says otherwise, judged again as panels are left out or put back; what the author chose stays.
+  without it unless the author says otherwise, judged again as panels are left out, put back or changed; what the author chose stays.
 - Its texts (each purpose, the intent, the starters) are one model request, given how the panels are made and what the fields they
   name mean, never what they show. It never replaces what the author wrote, and saving waits for none of it.
 
@@ -309,7 +321,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   `e2e/tests/conversation.spec.ts`).
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date (in a query's or a
-  button's condition, or an input's `initial`; an author saving their own workspace may keep one, above), features or rows by id (a button's, or a where clause on its layer's object id
+  button's condition, or an input's `initial`; an author saving their own workspace may keep one, and one a changed surface held stays, above), features or rows by id (a button's, or a where clause on its layer's object id
   field; an id in another field is the author's to catch), a button's whole result it does not show, a found place (`tests/map-turns.test.ts`,
   `tests/surface-kernel.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
