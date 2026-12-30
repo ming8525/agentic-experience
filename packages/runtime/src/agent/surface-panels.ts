@@ -73,6 +73,14 @@ export interface ConversationSurface extends HeldSurface {
   readonly icon?: SurfaceIcon;
   /** Placed in the workspace as it was answered: the chat keeps only its words, replaced or closed. */
   readonly placed?: true;
+  /** The chat's answer it is made again from, by its surface's id, whose words a click in its panel replies to. */
+  readonly said?: string;
+}
+
+/** The result each of a panel's data shows now, by the data's id: asked again since it was answered or not. */
+export function shownBy(panel: Pick<Panel<unknown>, "shows">, answer: ConversationSurface): Map<string, string> {
+  const at = showsOf(answer);
+  return new Map([...answer.held].map(([id, result]) => [id, panel.shows[at.indexOf(result)] ?? result]));
 }
 
 /** The results an answer binds, in the order its surface binds them. */

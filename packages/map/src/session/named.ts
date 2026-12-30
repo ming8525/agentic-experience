@@ -231,7 +231,9 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
     const spatial = record(args["spatial"]);
     const place = typeof spatial["place"] === "string" ? places.find((entry) => entry.id === (spatial["place"] as string).trim()) : undefined;
     if (place && earlier.places.has(place.id)) kept.push({ from: place.id, description: place.candidate.name });
-    const before = results.list().filter((result) => earlier.results.has(result.id) && !result.opened && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
+    const lapsed = results.lapses().filter(({ id }) => earlier.results.has(id)).map(({ id, description, opened, definition }) => ({ id, description, opened, condition: { where: String(definition["where"] ?? "1=1") } }));
+    const before = [...lapsed, ...results.list().filter((result) => earlier.results.has(result.id))]
+      .filter((result) => !result.opened && !kept.some((entry) => resultOf(entry.from) === result.id)).reverse();
     const own = replacing ? conjuncts(replacing.where ?? "1=1").map(sameClause) : [];
     const replaced = replacing?.result ? results.get(replacing.result) : undefined;
     for (const part of conjuncts(asked ?? "1=1")) {
@@ -335,6 +337,12 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
     return target;
   }
 
+  /** Refuses a handle a saved workspace's panel had, which holds nothing now: the panel is closed, replaced or did not open. */
+  function lapsedRefusal(id: string): void {
+    const was = results.lapsed(id);
+    if (was) throw new Refusal(`${id} (${was.description}) was a panel's result, not kept when this workspace was saved, so there is no result for it now: ask its definition again, or open its panel`);
+  }
+
   /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its referent. */
   function handleOf(named: { readonly ref: string } | { readonly result: string }): Target {
     const ref = "ref" in named ? named.ref : undefined;
@@ -347,6 +355,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       const handle = parseHandle(ref);
       const result = handle?.row !== undefined ? results.get(handle.id) : undefined;
       const row = result?.rowConditions?.[handle!.row! - 1];
+      if (handle && !result) lapsedRefusal(handle.id);
       if (!result || !row) {
         throw new Refusal(`"${ref}" is not a row of a statistics result. A row's ref is in its "ref" column (a feature row is`
           + ` named by layer and objectId instead); statistics results so far: ${listed("statistics")}`);
@@ -358,6 +367,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       };
     }
     const result = results.get(resultId!.trim());
+    if (!result) lapsedRefusal(resultId!.trim());
     if (!result) throw new Refusal(`"${resultId}" is not a result. Results so far: ${listed()}`);
     const layer = layerNamed(result.layerId);
     return {

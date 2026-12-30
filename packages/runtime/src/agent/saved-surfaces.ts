@@ -44,6 +44,8 @@ export interface MakeOptions {
   readonly session: MapSession; readonly sendUi: SendUi; readonly answers: Map<string, ConversationSurface>; next(): string;
   /** What its user had set for its inputs, for a panel of a saved workspace. */
   readonly given?: UserInputs;
+  /** The id each of its data's results had, which it takes again (`OpenOptions.numbers`). */
+  readonly numbers?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -51,10 +53,10 @@ export interface MakeOptions {
  * and `send_ui`'s checks, as a turn's are. Throws why, when it no longer holds.
  */
 export async function makeSurface(
-  surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon">, { session, sendUi, answers, next, given }: MakeOptions,
+  surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon" | "said">, { session, sendUi, answers, next, given, numbers }: MakeOptions,
 ): Promise<string> {
   const surfaceId = next();
-  const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId, ...(given ? { given } : {}) });
+  const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId, ...(given ? { given } : {}), ...(numbers ? { numbers } : {}) });
   const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
   // The live surface it draws, as the session holds the results it was just made with.
   const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
@@ -175,7 +177,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
       const answer = answers.get(closed.from);
       const held = answer && capturePanel(answer, showsOf(answer), closed.shows, session);
       if (!held || "problems" in held) throw new Error(held && "problems" in held ? held.problems.join("; ") : "what it showed is no longer held");
-      return await makeSurface(held.surface, { key: closed.key, title: closed.title, ...(answer.icon ? { icon: answer.icon } : {}) }, make);
+      return await makeSurface(held.surface, { key: closed.key, title: closed.title, ...(answer.icon ? { icon: answer.icon } : {}), said: answer.said ?? closed.from }, make);
     },
   };
 }

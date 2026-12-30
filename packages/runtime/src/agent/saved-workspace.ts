@@ -1,12 +1,14 @@
 /**
- * A conversation's workspace as it is saved and opened again (`definition/workspace-record.ts`), with no model.
+ * A conversation and its workspace as they are saved and opened again (`definition/workspace-record.ts`), with no model.
  *
  * Kept: the map's state (`MapSession.saved`), each open panel by the surface it draws and what its queries were last
- * asked with, the workspace's layout, and how its user's hand left the panels. A panel its user closed is not. Nothing is saved by itself: the page asks for
+ * asked with, those its user closed by their surface, the workspace's layout, how its user's hand left the panels, and the
+ * conversation (`saved-conversation.ts`). Of a panel's results, only the ids. Nothing is saved by itself: the page asks for
  * what the workspace holds now (`content`), and says when it was kept (`kept`).
  *
- * Opened: the map first, then each panel made again from its queries with what its user had set, through the same checks
- * as any surface (`saved-surfaces.ts`), then the layout. One that cannot be, or whose filter could not be put
+ * Opened: the conversation first, which asks nothing, then the map, then each open panel made again from its queries with
+ * what its user had set, through the same checks as any surface (`saved-surfaces.ts`), its results under the ids they had,
+ * then the layout. One closed is asked again only as it is opened again. One that cannot be, or whose filter could not be put
  * back, which would show other features than it did, stays in its slot saying why: kept as it was when saved again,
  * until it is opened, replaced or its user removes it. So does a filter (`map/src/session/saved.ts`).
  *
@@ -14,17 +16,20 @@
  * was saved, so nothing of it is kept (`content` throws why), and the record stays as it was, to be opened again.
  *
  * What is unsaved is told by comparing what the workspace holds with what was last kept: moving the view alone changes
- * nothing, nor does folding a dock or showing another tab, which are kept with it, nor does the page fitting the layout to the room it has.
+ * nothing, nor does folding a dock or showing another tab, which are kept with it, nor does the page fitting the layout to the room it has,
+ * nor a panel asked again on what it watches. The conversation is compared by how much of it there is, never whole.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { Transcript } from "@agentic-workspace/chat/transcript.js";
-import type { WorkspaceContent, WorkspaceHand, WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
+import type { WorkspaceContent, WorkspaceHand, WorkspacePanel, WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
-import type { ClosedPanel, Workspace } from "../ui/workspace.js";
+import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import type { ClosedPanel, Panel, Workspace } from "../ui/workspace.js";
+import type { ConversationKeeping } from "./saved-conversation.js";
 import { makeSurface } from "./saved-surfaces.js";
 import { createAppDraft, type AppDraft, type DraftingWith, type PanelToSave } from "./app-draft.js";
-import { showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
+import { shownBy, showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
 
 /** Something of the workspace opened that could not be put back: a panel by its key, a filter by its layer's id. */
 export interface LostItem {
@@ -62,10 +67,13 @@ export interface SavedWorkspace {
   draftApp(app: Parameters<typeof createAppDraft>[0]["app"]): AppDraft;
 }
 
+/** A saved workspace to open, with when it was saved. */
+export type SavedWorkspaceOpening = WorkspaceContent & Pick<WorkspaceRecord, "savedAt">;
+
 export interface KeptWorkspace extends SavedWorkspace {
   /** Settles once the workspace opened is set out; at once for a new one. */
   ready(): Promise<void>;
-  /** A panel that could not be opened, made again as an answer: its surface id. Throws why it cannot be. */
+  /** A saved workspace's panel not open, made again as an answer: its surface id. Throws why it cannot be. */
   reopen(panel: WorkspacePanel): Promise<string>;
   /** Counts something asked with no model as under way until it settles. */
   during<T>(running: Promise<T>): Promise<T>;
@@ -74,10 +82,8 @@ export interface KeptWorkspace extends SavedWorkspace {
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** What is told unsaved: all of it but the view and how the hand left the panels; the layout apart, as the page may fit it. */
-function comparable({ state: { view: _, ...state }, panels, layout }: WorkspaceContent): { readonly held: string; readonly layout: string } {
-  return { held: JSON.stringify([state, panels]), layout: JSON.stringify(layout ?? null) };
-}
+/** What is told unsaved: all of it but the view, how the hand left the panels and which results they show; the layout apart, as the page may fit it; `said`, how much was said. */
+interface Compared { readonly held: string; readonly layout: string; readonly said: string }
 
 /** How the hand left the panels that opened: a dock is known by its panels, so one is without those that did not. */
 function handOn({ put, focused, docks, shown, launcher }: WorkspaceHand, open: readonly string[]): WorkspaceHand {
@@ -94,49 +100,77 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   readonly panels: SurfacePanels<S>;
   readonly answers: Map<string, ConversationSurface>;
   readonly transcript: Pick<Transcript<S>, "append" | "getState" | "setBusy" | "subscribe">;
+  readonly conversation: ConversationKeeping<S>;
   readonly sendUi: SendUi;
   /** What an app of its panels is drafted with. */
   readonly drafting: DraftingWith;
   /** The workspace to open; a new one without it. */
-  readonly opening?: WorkspaceContent;
+  readonly opening?: SavedWorkspaceOpening;
   /** Opens or shows the panel on a key, as the chat's note of it does. */
   show(key: string): Promise<void>;
 }): KeptWorkspace {
-  const { session, workspace, panels, answers, transcript, sendUi, opening } = options;
+  const { session, workspace, panels, answers, transcript, conversation, sendUi, opening } = options;
   let disposed = false;
   let made = 0;
   let asking = 0;
   /** Why the opening failed part way. */
   let failure: string | undefined;
 
-  function held(): WorkspaceContent {
+  /** The answer of the chat a panel's words are, where the chat has it. */
+  function saidBy(from: string): { readonly from?: string } {
+    const said = answers.get(from)?.said ?? from;
+    return conversation.holds(said) ? { from: said } : {};
+  }
+
+  /** How a panel is made, with the ids its data's results have. */
+  function panelKept({ key, title, from }: Pick<Panel<S>, "key" | "title" | "from">, icon: Panel<S>["icon"], surface: HeldSurface["surface"], shown: ReadonlyMap<string, string>): WorkspacePanel {
+    return { key, title, ...(icon ? { icon } : {}), surface, results: surface.data.map(({ id }) => shown.get(id)!), ...saidBy(from) };
+  }
+
+  /** Those its user closed, but one that cannot be made again, which opening it here would say too. */
+  function closedKept(slot: ClosedPanel): WorkspacePanel[] {
+    if (slot.failed !== undefined) return [];
+    if (slot.panel) return [slot.panel];
+    const answer = answers.get(slot.from);
+    const made = answer && capturePanel(answer, showsOf(answer), slot.shows, session);
+    return !made || "problems" in made ? [] : [panelKept(slot, answer.icon, made.surface, made.held)];
+  }
+
+  /** All but the conversation, which is only gathered to be saved. */
+  function held(): Omit<WorkspaceContent, "conversation"> {
     const { panels: open, closed, layout } = workspace.getState();
     const kept: WorkspacePanel[] = [
       ...open.map((panel): WorkspacePanel => {
         const inputs = panels.inputsSet(panel);
-        return {
-          key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}), surface: panel.surface, ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
-        };
+        return { ...panelKept(panel, panel.icon, panel.surface, shownBy(panel, answers.get(panel.from)!)), ...(Object.keys(inputs).length > 0 ? { inputs } : {}) };
       }),
-      ...closed.flatMap(({ failed }) => (failed ? [failed.panel] : [])),
+      ...closed.flatMap(({ failed, panel }) => (failed !== undefined ? [panel!] : [])),
     ];
-    return structuredClone({ state: session.saved.capture(), panels: kept, ...(layout ? { layout } : {}), hand: workspace.hand() });
+    return { state: session.saved.capture(), panels: kept, closed: closed.flatMap(closedKept), ...(layout ? { layout } : {}), hand: workspace.hand() };
+  }
+
+  function compared(): Compared {
+    const { state: { view: _, ...state }, panels: kept, closed, layout } = held();
+    const made = (list: readonly WorkspacePanel[]) => list.map(({ results: __, ...panel }) => panel);
+    return { held: JSON.stringify([state, made(kept), made(closed), session.saved.these()]), layout: JSON.stringify(layout ?? null), said: conversation.extent() };
   }
 
   function lost(): LostItem[] {
     return [
       ...session.saved.lost().map(({ layerId, title, words, reason }): LostItem => ({ kind: "filter", id: layerId, title: `“${title}”: ${words}`, reason })),
-      ...workspace.getState().closed.flatMap(({ key, title, failed }): LostItem[] => (failed ? [{ kind: "panel", id: key, title, reason: failed.reason }] : [])),
+      ...workspace.getState().closed.flatMap(({ key, title, failed }): LostItem[] => (failed !== undefined ? [{ kind: "panel", id: key, title, reason: failed }] : [])),
     ];
   }
 
-  let last = comparable(held());
+  let last = compared();
+  /** What the workspace held as each content was gathered: what is said while it is being written is not in it. */
+  const gathered = new WeakMap<WorkspaceContent, Compared>();
   const listeners = new Set<() => void>();
   const read = (): WorkspaceStatus => {
     const busy = transcript.getState().busy || panels.asking() || asking > 0;
     if (failure !== undefined) return { busy, unsaved: false, lost: [], failed: failure };
-    const now = comparable(held());
-    return { busy, unsaved: now.held !== last.held || now.layout !== last.layout, lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
+    const now = compared();
+    return { busy, unsaved: now.held !== last.held || now.layout !== last.layout || now.said !== last.said, lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
   };
   let status = read();
   function changed(): void {
@@ -162,14 +196,16 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     // Asked without the filter it was in, it would count other features and not say so.
     const unfiltered = session.saved.lost().find(({ layerId }) => panel.surface.data.some(({ query }) => query["layer"] === layerId && query["ignoreFilter"] !== true));
     if (unfiltered) throw new Error(`it was asked inside the filter on “${unfiltered.title}”, which could not be set again; remove that filter to open it without`);
-    return await makeSurface(panel.surface, { key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}) }, {
+    return await makeSurface(panel.surface, { key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}), ...(panel.from !== undefined ? { said: panel.from } : {}) }, {
       session, sendUi, answers, next: () => `kept-${++made}`, given: new Map(Object.entries(panel.inputs ?? {})),
+      numbers: new Map(panel.surface.data.map(({ id }, index) => [id, panel.results[index]!])),
     });
   }
 
-  async function open({ state, panels: list, layout, hand }: WorkspaceContent): Promise<void> {
+  async function open({ state, panels: list, closed, layout, hand, conversation: said, savedAt }: SavedWorkspaceOpening): Promise<void> {
     transcript.setBusy(true);
     try {
+      conversation.recall(said, state.places, savedAt);
       await session.saved.restore(state);
       const surfaces: string[] = [];
       const failed: ClosedPanel[] = [];
@@ -178,21 +214,20 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
         try {
           surfaces.push(await reopen(panel));
         } catch (error) {
-          failed.push({ key: panel.key, title: panel.title, shows: [], from: "", failed: { panel, reason: reasonOf(error) } });
+          failed.push({ key: panel.key, title: panel.title, shows: [], from: panel.from ?? "", panel, failed: reasonOf(error) });
         }
       }
       if (disposed) return;
       const set = surfaces.flatMap((surfaceId) => panels.panelOf(surfaceId) ?? []);
       if (set.length > 0) workspace.open(set, layout ?? { map: true }, handOn(hand, set.map(({ key }) => key)));
-      workspace.lost(failed);
+      workspace.keepClosed([...failed, ...closed.map((panel): ClosedPanel => ({ key: panel.key, title: panel.title, shows: panel.results, from: panel.from ?? "", panel }))]);
       for (const panel of set) {
         panels.drawAgain(panel);
         panels.settle(panel);
       }
-      const say = (text: string) => transcript.append({ kind: "note", text });
-      for (const { kind, title, reason } of lost()) say(`The ${kind} ${kind === "panel" ? `“${title}”` : `on ${title}`} was not put back: ${reason}.`);
-      for (const note of session.saved.notes()) say(`Not put back as saved: ${note}.`);
-      last = comparable(held());
+      for (const { kind, title, reason } of lost()) conversation.sayOnce(`The ${kind} ${kind === "panel" ? `“${title}”` : `on ${title}`} was not put back: ${reason}.`);
+      for (const note of session.saved.notes()) conversation.sayOnce(`Not put back as saved: ${note}.`);
+      last = compared();
     } catch (error) {
       failure = reasonOf(error);
       if (!disposed) transcript.append({ kind: "error", text: `The workspace was not opened whole: ${failure}. What was saved is unchanged; open it again.` });
@@ -218,10 +253,13 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     },
     content() {
       if (failure !== undefined) throw new Error(`the workspace was not opened whole (${failure}); open it again`);
-      return held();
+      const { panels: open, closed } = workspace.getState();
+      const content = { ...held(), conversation: conversation.capture([...open, ...closed].flatMap(({ shows }) => shows)) };
+      gathered.set(content, compared());
+      return content;
     },
     kept(given) {
-      last = comparable(given);
+      last = gathered.get(given)!;
       changed();
     },
     draftApp(app) {
@@ -229,10 +267,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       return createAppDraft({
         session, sendUi, app, by: options.drafting, ...(layout ? { layout } : {}),
         panels: open.map((panel): PanelToSave => {
-          const answer = answers.get(panel.from)!;
-          // What each of its data shows now, asked again since it was answered or not.
-          const at = showsOf(answer);
-          const held = new Map([...answer.held].map(([id, result]) => [id, panel.shows[at.indexOf(result)] ?? result]));
+          const held = shownBy(panel, answers.get(panel.from)!);
           return { key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}), surface: panel.surface, held, given: new Map(Object.entries(panels.inputsSet(panel))) };
         }),
       });

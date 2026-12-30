@@ -14,7 +14,7 @@ const SAMPLE = "6ff29945e7264bb8a07bf2f6668a0588";
 
 test.use({ headless: false });
 
-test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its button on what the panel shows then, and it is kept until its user agrees to leave it", async ({ page }) => {
+test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its conversation as it was, its button on what the panel shows then, a question about an earlier answer goes on from it, and it is kept until its user agrees to leave it", async ({ page }) => {
   // Each question the page asks, refused until said otherwise.
   const asked: string[] = [];
   let leave = false;
@@ -74,18 +74,50 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   const target = await pressed();
   expect(target, "it zooms to what the panel asked").toMatch(/2015/);
 
+  // An answer drawn in the chat, which keeps its data.
+  await composer.fill("Here in the chat, not in a panel, chart the number of cases per type, and list the three most common types under it.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const drawn = log.locator('.chat-surface:not([data-surface="turn-0"])').first();
+  await expect(drawn).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 120_000 });
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  const chat = async () => (await log.locator(".chat-user, .chat-assistant p, .chat-placed").allInnerTexts()).join("\n") + "\n" + (await drawn.innerText()).replace(/\s+/g, " ");
+  await expect(drawn.locator("canvas, svg").first()).toBeVisible({ timeout: 60_000 });
+  const conversation = await chat();
+
   const save = page.locator(".workspace-save > button");
   await expect(save).toBeEnabled({ timeout: 60_000 });
   await save.click();
   await page.getByRole("dialog").getByLabel("Title").fill("Live smoke run");
+  let from = Date.now();
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  const saving = Date.now() - from;
   const saved = page.url();
   const answered = modelRequests;
   leave = true;
+  from = Date.now();
   await page.reload();
+  await expect(log.getByRole("separator")).toHaveText(/^Saved .*Earlier answers keep their original data; panels show current data\.$/, { timeout: 120_000 });
+  const talked = Date.now() - from;
   await expect(zoom).toBeVisible({ timeout: 120_000 });
   await expect(save).toBeEnabled({ timeout: 60_000 });
+  const opened = Date.now() - from;
+  await expect.poll(chat, { message: "the conversation is as it was", timeout: 30_000 }).toBe(conversation);
+  // What it takes: the record's size, by part, and reading it back alone, past the page's load and the map's.
+  const measured = await page.evaluate(async () => {
+    const records = await new Promise<Record<string, unknown>[]>((resolve) => {
+      const open = indexedDB.open("agentic-workspace");
+      open.onsuccess = () => { const all = open.result.transaction("workspaces").objectStore("workspaces").getAll(); all.onsuccess = () => { open.result.close(); resolve(all.result as Record<string, unknown>[]); }; };
+    });
+    const record = records.find(({ title }) => title === "Live smoke run") as { portal: string; username: string; id: string; conversation: { entries: unknown[]; results: Record<string, unknown> } };
+    const size = (value: unknown) => new Blob([JSON.stringify(value)]).size;
+    const { workspaces } = await import(/* @vite-ignore */ "/src/workspaces.ts" as string) as { workspaces: { get(owner: object, id: string): Promise<unknown> } };
+    const start = performance.now();
+    await workspaces.get({ portal: record.portal, username: record.username }, record.id);
+    return { bytes: size(record), conversation: size(record.conversation), entries: size(record.conversation.entries), results: size(record.conversation.results), readMs: Math.round(performance.now() - start) };
+  });
+  console.log(`record: ${JSON.stringify({ ...measured, savingMs: saving, conversationShownMs: talked, openedMs: opened })}`);
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
   expect((await panel.innerText()).replace(/\s+/g, " "), "asked again, the same map answers the same").toBe(shown);
   expect(await pressed(), "its button is on what the panel shows now").toBe(target);
@@ -95,10 +127,12 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   // Refused, each way out leaves the workspace and its address as they were.
   leave = false;
   asked.length = 0;
-  await composer.fill("Which year has the most robberies?");
+  await composer.fill("In that chart of cases per type, which type was the most common? Answer in one sentence.");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(log.locator(".chat-user")).toHaveCount(1);
+  await expect(log.locator(".chat-user")).toHaveCount(4);
   await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  console.log(`asked again: ${JSON.stringify((await log.locator(".chat-assistant").last().innerText()).slice(0, 400))}`);
   const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New workspace" });
   const finished = modelRequests;
   const ways: [string, () => Promise<unknown>][] = [
@@ -111,7 +145,7 @@ test("live: after signing in, a map is chosen on New workspace, a question about
     await expect.poll(() => asked.length).toBe(index + 1);
     expect(asked.at(-1)).toBe(kind);
     await expect(page).toHaveURL(saved);
-    await expect(log.locator(".chat-user")).toHaveCount(1);
+    await expect(log.locator(".chat-user")).toHaveCount(4);
   }
   leave = true;
   await leaving.click();

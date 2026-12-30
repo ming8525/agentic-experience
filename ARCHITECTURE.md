@@ -41,7 +41,7 @@ apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→
 apps/app    one deployment, one document: /login, / (New workspace), /workspace?webmap=… or ?id=…, /workspaces, /apps, /?app=id, /build (no page links to it), no reload between pages;
             NavShell the navigation beside the first four, NewWorkspacePage, WorkspacePage (the app's page on a map, new or saved, with Save), SaveAsApp (its panels made an app), WorkspacesPage
 web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation (and asking before a page that would lose something is left), web map search and MapPicker (the user's maps as cards, on a page or in a modal)
-definition  checking (parseDefinition) and storing app definitions; a saved workspace's record (workspace-record) and its store in IndexedDB (workspace-store)
+definition  checking (parseDefinition) and storing app definitions; a saved workspace's record (workspace-record; its map workspace-map-state, conversation workspace-conversation and results workspace-results) and its store in IndexedDB (workspace-store)
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
 map         port.ts the map interface; results.ts a result and the store, beside it result-inputs.ts (what an input is), handles.ts (r1, r1/3, d1), data-model.ts (/results, /inputs, /layers) and columns.ts (how a column is drawn, an answer read as asked); session.ts the session's contract, its tools, click actions and the map state each turn is told, put together from session/ (what a call names, inputs, the query, a layer's values, readings, moves, the selection, marks and sets shown apart, the filters' words; arguments, where clauses, terms and replies as text, asking nothing), each piece of state one module's, which alone changes it; arcgis/ the only place that uses the SDK: arcgis-port.ts the port over a web map, layer-info.ts what each layer is read as, queries.ts what is asked of a service, marks.ts what the session draws apart from the layers, map-tools.ts the map's own Home button beside its zoom
@@ -49,7 +49,7 @@ app-agent   the app's model at work, with no page: surface-kernel (capture, open
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it), surface-maker (one surface made or changed, for the builder or a panel saved as an app, its inputs tried), surface-change (what a panel changed for its app is to ask, and what is sent held to it), app-texts (one request for the words of an app saved from a workspace)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
-            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
+            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), saved-conversation (its conversation, kept and taken back), kept-answers (what a kept answer is held to), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
             surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); AppsPage.
             Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
@@ -445,11 +445,20 @@ nothing it left can answer into the next.
 Saving a workspace (`runtime/agent/saved-workspace.ts`, `definition/workspace-record.ts`, `workspace-store.ts`): the page asks the conversation for its content
 and keeps it under the signed-in owner. The map's part is the session's (`MapSession.saved`, `map/src/session/saved.ts`): the view as a center and a scale, so it is
 the same whatever room the map has; the layers shown otherwise than the web map opens them; each filter's condition as set, which names no result; the selection;
-the features marked, by id and name; every place found, as the geocoder gave it, and which one is marked. A filter near a place names it (`GeometrySource`'s `place`). A panel is its answer's surface, stable
+the features marked, by id and name; the sets shown apart, by their features' ids and words; every place found, as the geocoder gave it, and which one is marked. A filter near a place names it (`GeometrySource`'s `place`). A panel is its answer's surface, stable
 however often it was asked again, with each input as its results last ran with it (`setOf`). Opened, the view goes first, then layers, places,
 filters, selection and marks, the place marked with the view staying, then each panel through `openSurface`, its inputs given to its queries (`given`), and the layout, left as the hand left it (`Workspace.open`'s `hand`). A panel that fails is a
 closed slot with `failed`. An error outside any one panel or filter fails the opening (`WorkspaceStatus.failed`): `content` then throws, so the record is not overwritten. Unsaved is a comparison of the content now with the last kept, less the view and `hand`; a layout the page fitted to its room moves what it is compared with
-(`Workspace.onFitted`). The first save replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
+(`Workspace.onFitted`). The conversation is not in that comparison, only how many entries and choices it has.
+
+The conversation (`runtime/agent/saved-conversation.ts`) is kept as its transcript's entries; an answer drawn in the chat by its compiled components, one placed by its key,
+title and the ids it was answered with, a question which reading was meant by its place among those asked. The results are the session's to choose (`map/src/session/recall.ts`):
+with their rows, those a chat answer draws or its buttons name, what replies, "these", the sets shown apart and what is kept of earlier questions name, and the latest eight, but none a panel
+showed unless a chat answer draws it. Such a one is kept as lapsed (`LapsedResult`): what it was, how it was asked, and the id its panel showed since. Row conditions leave out the place
+they share. Opened, the results and the transcript go first, asking nothing; then the map; then each panel, whose queries take back their ids (`MapSession.replay`'s `as`). Ids are never
+given twice (`next`). An answer's data model is made again from its results, as it was at first, and its `/layers` from the record. The store holds a record to `checkKeptAnswers` as it reads and writes it.
+
+The first save replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
 
 Leaving a workspace (`web/navigation.ts`): once its user has asked something, or something is unsaved, `WorkspacePage` says what leaving loses
 (`useLeaveWarning`), and a link, another map, Back and Forward and Sign out ask first; a reload or closing the tab asks in the browser's words. Back

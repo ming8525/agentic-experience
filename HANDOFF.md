@@ -241,15 +241,15 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 ## Workspace first (agreed 2026-12-30)
 
 The product's main line is a workspace: choose a map, talk, place surfaces, save. Done: New workspace, `/workspace`, the
-apps list at `/apps`, Save (the workspace, not its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
+apps list at `/apps`, Save (the workspace and its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
 app: the open panels as a new app, one that cannot be saved fixed, a condition given to its users or removed.
 
 - Changing a panel for the app, left out so far: "in the last 30 days" made an input (it stays fixed or is removed), a number more than or
   less than one, a list of numbers, an OR taken apart, and changing a changed panel further (undo it and choose again).
 - Each save makes a new app: updating one waits for a workspace to remember the app it was saved as.
 - An app saved with no starters (none were written) cannot be saved in `/build` until it has one.
-- A workspace opens as it was saved, in two PRs: the map and the panels (places, marks, folds), then the conversation, with closed panels and
-  sets shown apart.
+- Opening a workspace shows its conversation only once the map has loaded (9.5 s measured live). Earlier answers do not need the map, so they could
+  show first, the map and the panels following; until the map is ready, their buttons and asking would be unavailable.
 - **Before a release: places.** This is a demo, and a saved workspace keeps what the geocoder answered, name and point, though it was asked
   without `forStorage`, which does not allow keeping it. Either ask with `forStorage: true` (it costs credits) or keep none of it.
 

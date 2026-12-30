@@ -15,6 +15,7 @@ import { setOf, type Inputs } from "./inputs.js";
 import { conditionText, placed, type Named } from "./named.js";
 import { NO_READINGS, questionText, type Neighbours } from "./readings.js";
 import { formatDate, sampleOf } from "./replies.js";
+import type { Recall } from "./recall.js";
 import type { Selection } from "./selection.js";
 import type { Earlier, Outcome, SessionContext } from "./context.js";
 import { sentBy } from "./stoppable.js";
@@ -66,13 +67,16 @@ async function eachLimited<T, R>(items: readonly T[], run: (item: T) => Promise<
 
 export function createQuery(
   s: SessionContext,
-  { selection, filters, named, values, neighbours, inputs }: { readonly selection: Selection; readonly filters: Filters; readonly named: Named; readonly values: Values; readonly neighbours: Neighbours; readonly inputs: Inputs },
+  { selection, filters, named, values, neighbours, inputs, recall }: {
+    readonly selection: Selection; readonly filters: Filters; readonly named: Named; readonly values: Values; readonly neighbours: Neighbours; readonly inputs: Inputs;
+    readonly recall: Recall;
+  },
 ) {
   const { port, results, options } = s;
   /** What each result was asked with, to ask it again. */
-  const askedWith = new Map<string, Record<string, unknown>>();
+  const askedWith = new Map<string, Readonly<Record<string, unknown>>>();
   /** How each result was asked, to be copied: its own arguments with what its inputs were set to (`definitionOf`). */
-  const definitions = new Map<string, Record<string, unknown>>();
+  const definitions = new Map<string, Readonly<Record<string, unknown>>>();
   const { select, selectedOf } = selection;
   const { layerNamed, spatialOf, filterText, within, keptFrom, keptText, hiddenNote } = named;
   const { unseenValues, refuseUnheld } = values;
@@ -81,10 +85,11 @@ export function createQuery(
 
   /**
    * `again`: the result this asks again, keeping what it kept and what its user set for its inputs, unless `given` sets
-   * others; `still`: the map is left alone, as it is by `again`.
+   * others; `still`: the map is left alone, as it is by `again`; `as`: the id a saved workspace's panel showed it under,
+   * which it takes again, unless an answer in the chat holds what it held then.
    */
   async function query(
-    called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, given: UserInputs = new Map(),
+    called: Record<string, unknown>, hooks: MapSessionHooks, earlier: Earlier, again?: MapResult, still = !!again, given: UserInputs = new Map(), as?: string,
   ): Promise<Outcome> {
     const layer = layerNamed(requiredString(called, "layer"));
     if (called["groupByArea"] !== undefined) {
@@ -293,9 +298,11 @@ export function createQuery(
     }
 
     // Asked by the model, or asked again as the app keeps it (`again`, `still`): only the first is a question.
-    const opened = again ? again.opened : still;
-    const kept = again ? again.kept ?? [] : keptFrom(earlier, args, own, undefined, still ? undefined : hooks.replacing?.());
-    const id = results.nextId();
+    const before = again ?? (as === undefined ? undefined : results.get(as) ?? results.lapsed(as));
+    const opened = before ? before.opened : still;
+    const kept = before ? before.kept ?? [] : keptFrom(earlier, args, own, undefined, still ? undefined : hooks.replacing?.());
+    const had = as !== undefined && results.lapsed(as) ? as : undefined;
+    const id = had ?? results.nextId();
     // A group of features with no value would be a row with no label, which a
     // surface cannot word: a template has no condition. It is shown as NO_VALUE,
     // and the reply says what that means; its ref still stands for those features.
@@ -353,10 +360,11 @@ export function createQuery(
       rows: presented,
       ...(Object.keys(formats).length > 0 ? { formats } : {}),
       ...(features ? { objectIdField: layer.objectIdField } : {}),
-    });
+    }, had);
     // As it was called: an input by its name, never by what was set for it.
     askedWith.set(result.id, called);
     definitions.set(result.id, definitionOf(args, layer.id, asked, onSelection, inputs));
+    if (still) recall.askedForPanel(result.id, { ...(again ? { again: again.id } : {}), ...(as !== undefined ? { as } : {}) });
     hooks.onResult?.(result);
 
     let mapNote = "";
@@ -448,5 +456,12 @@ export function createQuery(
     /** How a result was asked, for a model to copy (`definitionOf`). */
     definitionOf: (id: string): Readonly<Record<string, unknown>> | undefined => definitions.get(id),
     cutNote,
+    /** Takes back how a saved workspace's result was asked. */
+    recallAsked(id: string, asked: Readonly<Record<string, unknown>>, definition: Readonly<Record<string, unknown>>): void {
+      askedWith.set(id, asked);
+      definitions.set(id, definition);
+    },
   };
 }
+
+export type Queries = ReturnType<typeof createQuery>;

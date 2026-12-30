@@ -2,9 +2,8 @@
  * A workspace: the app's own page (`AppPage`) on the map its address names (`?webmap=`), or a saved one (`?id=`), set out
  * again with no model. Its title is the map's, and chooses another, which is another workspace.
  *
- * It is saved when its user says so, under a title they give the first time, its address then its own; the page stays as
- * it is, conversation and all. The conversation, closed panels and features shown apart are not saved, which Save says; leaving asks first while there is one, or
- * something unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
+ * It is saved when its user says so, conversation and all, under a title they give the first time, its address then its
+ * own; the page stays as it is. Leaving asks first while something is unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
  * unsaved as it was.
  */
 
@@ -12,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { DEFAULT_INTENT, definitionFromAddress, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WorkspaceOwner, WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
-import type { WorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
 import type { SavedWorkspace, WorkspaceStatus } from "@agentic-workspace/runtime/agent/saved-workspace.js";
 import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
@@ -20,8 +18,8 @@ import { navigate, useLeaveWarning } from "@agentic-workspace/web/navigation.js"
 import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
 import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
+import { workspaces as store } from "./workspaces.js";
 
-const NOT_KEPT = "The conversation, closed panels and features shown apart are not saved.";
 const BUSY = "Wait until it has answered and its panels are up to date.";
 const NOT_WHOLE = "Not opened whole, so it cannot be saved. Open it again.";
 const WORKSPACES = { to: "/workspaces", label: "All workspaces" };
@@ -29,12 +27,9 @@ const WORKSPACES = { to: "/workspaces", label: "All workspaces" };
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What leaving loses, in the words it is asked with; null for nothing. */
-function lossOf(saved: boolean, unsaved: boolean, asked: boolean): string | null {
-  if (!unsaved && !asked) return null;
-  if (!saved) return "Leave this workspace? Its conversation and panels are not saved, and will be lost.";
-  if (!asked) return "Leave this workspace? What changed since it was saved will be lost.";
-  return unsaved ? "Leave this workspace? What changed since it was saved will be lost, and so will its conversation, which is not saved."
-    : "Leave this workspace? Its conversation is not saved, and will be lost.";
+function lossOf(saved: boolean, unsaved: boolean): string | null {
+  if (!unsaved) return null;
+  return saved ? "Leave this workspace? What changed since it was saved will be lost." : "Leave this workspace? Its conversation and panels are not saved, and will be lost.";
 }
 
 /** What an address opens: a map to start on, or a saved workspace. */
@@ -44,7 +39,7 @@ interface Opened {
 }
 type Read = Opened | { readonly heading: string; readonly error: string } | "nothing";
 
-async function read(search: string, owner: WorkspaceOwner, store: WorkspaceStore): Promise<Read> {
+async function read(search: string, owner: WorkspaceOwner): Promise<Read> {
   const id = new URLSearchParams(search).get("id");
   if (id === null) {
     try {
@@ -67,40 +62,38 @@ async function read(search: string, owner: WorkspaceOwner, store: WorkspaceStore
 
 interface WorkspacePageProps {
   readonly search: string;
-  readonly store: WorkspaceStore;
   /** Where an app made of a workspace is saved. */
   readonly apps: AppStore;
   readonly owner: WorkspaceOwner;
   readonly connection: ModelConnection;
 }
 
-export function WorkspacePage({ search, store, apps, owner, connection }: WorkspacePageProps) {
+export function WorkspacePage({ search, apps, owner, connection }: WorkspacePageProps) {
   // As the page opened: saving gives it an address of its own, which opens nothing anew.
   const [address] = useState(search);
   const [opened, setOpened] = useState<Read>();
   useEffect(() => {
     let current = true;
-    void read(address, owner, store).then((next) => {
+    void read(address, owner).then((next) => {
       if (!current) return;
       if (next === "nothing") navigate("/", { replace: true });
       else setOpened(next);
     });
     return () => { current = false; };
-  }, [address, owner.portal, owner.username, store]);
+  }, [address, owner.portal, owner.username]);
   if (!opened || opened === "nothing") return null;
   if ("error" in opened) return <NoAppPage heading={opened.heading} back={WORKSPACES}><p>{opened.error}</p></NoAppPage>;
-  return <OpenWorkspace opened={opened} store={store} apps={apps} owner={owner} connection={connection} />;
+  return <OpenWorkspace opened={opened} apps={apps} owner={owner} connection={connection} />;
 }
 
 const IDLE: WorkspaceStatus = { busy: true, unsaved: false, lost: [] };
 
-function OpenWorkspace({ opened: { definition, record }, store, apps, owner, connection }: Omit<WorkspacePageProps, "search"> & { readonly opened: Opened }) {
+function OpenWorkspace({ opened: { definition, record }, apps, owner, connection }: Omit<WorkspacePageProps, "search"> & { readonly opened: Opened }) {
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
   const [saved, setSaved] = useState(record);
-  const [asked, setAsked] = useState(false);
   const subscribe = useCallback((listener: () => void) => workspace?.subscribe(listener) ?? (() => undefined), [workspace]);
   const status = useSyncExternalStore(subscribe, () => workspace?.getStatus() ?? IDLE);
-  useLeaveWarning(lossOf(saved !== undefined, status.unsaved, asked));
+  useLeaveWarning(lossOf(saved !== undefined, status.unsaved));
 
   /** Keeps the workspace as it is now; why not, when it was not. */
   async function keep(title?: string): Promise<string | undefined> {
@@ -133,7 +126,6 @@ function OpenWorkspace({ opened: { definition, record }, store, apps, owner, con
     <AppPage
       definition={definition}
       connection={connection}
-      onAsked={() => setAsked(true)}
       keeping={{ ...(saved ? { opening: saved } : {}), onStarted: setWorkspace }}
       notice={<Lost workspace={workspace} status={status} />}
       heading={(title) => <>
@@ -146,7 +138,7 @@ function OpenWorkspace({ opened: { definition, record }, store, apps, owner, con
   );
 }
 
-/** Save, with what there is to save, whether it was, and what it does not keep. */
+/** Save, with whether there is something to, and whether it was. */
 function Save({ title, status, workspace, keep }: {
   /** What it would be called, until it is first saved. */
   readonly title: string | undefined;
@@ -167,7 +159,7 @@ function Save({ title, status, workspace, keep }: {
     setUnsent(workspace?.unsent() ?? []);
     const why = await keep(name);
     setSaving(false);
-    setSaid(why === undefined ? { text: `Saved. ${NOT_KEPT}` } : { text: why, failed: true });
+    setSaid(why === undefined ? { text: "Saved." } : { text: why, failed: true });
     return why;
   }
 
@@ -176,7 +168,7 @@ function Save({ title, status, workspace, keep }: {
     <span className="workspace-save">
       <button
         type="button" className="primary-button" disabled={status.busy || saving || status.failed !== undefined}
-        title={status.failed !== undefined ? NOT_WHOLE : status.busy ? BUSY : `Save the map, panels and layout. ${NOT_KEPT}`}
+        title={status.failed !== undefined ? NOT_WHOLE : status.busy ? BUSY : "Save the map, panels, layout and conversation"}
         onClick={() => {
           if (title === undefined) { void save(); return; }
           setUnsent(workspace?.unsent() ?? []);
@@ -186,7 +178,7 @@ function Save({ title, status, workspace, keep }: {
       <span className={said?.failed ? "dialogue-error" : "subtle"} role={said?.failed ? "alert" : "status"} title={words}>{words}</span>
       {naming && (
         <TitleDialog heading="Save the workspace" title={title ?? ""} action="Save" onClose={() => setNaming(false)} onNamed={save}>
-          <p className="subtle">Its map, panels and layout are saved in this browser. {NOT_KEPT}</p>
+          <p className="subtle">Its map, panels, layout and conversation are saved in this browser.</p>
           {unsentWords && <p className="subtle">{unsentWords}</p>}
         </TitleDialog>
       )}

@@ -84,6 +84,8 @@ export interface OpenOptions {
   onAsked?(result: MapResult): void;
   /** What its user had set for its inputs, where a kept query is asked with it (a saved workspace's panel). */
   readonly given?: UserInputs;
+  /** The id a saved workspace's panel had each of its data's results under, by the data's id, which it takes again. */
+  readonly numbers?: ReadonlyMap<string, string>;
   /** Said when the surface and its `watch` do not fit, where whoever opens it cannot change `watch`. */
   watchKept?: string;
 }
@@ -607,7 +609,7 @@ export function filtersSet({ messages, shows }: Pick<DrawnSurface, "messages" | 
  * `sendUi`, as a turn's would be. Throws why, when a query or the surface no
  * longer holds.
  */
-export async function openSurface(surface: Surface, { session, sendUi, surfaceId, given, ask, onAsked, watchKept }: OpenOptions): Promise<DrawnSurface> {
+export async function openSurface(surface: Surface, { session, sendUi, surfaceId, given, numbers, ask, onAsked, watchKept }: OpenOptions): Promise<DrawnSurface> {
   const ids = surface.data.map(({ id }) => id);
   // Before any is asked, while an id it binds cannot yet be one just made.
   const unasked = resultsNamedIn(surface.ui).find((id) => !ids.includes(id));
@@ -615,7 +617,7 @@ export async function openSurface(surface: Surface, { session, sendUi, surfaceId
   const to = new Map<string, string>();
   for (const { id, query } of surface.data) {
     try {
-      const result = await (ask?.(query) ?? session.replay(query, given));
+      const result = await (ask?.(query) ?? session.replay(query, given, numbers?.get(id)));
       to.set(id, result.id);
       onAsked?.(result);
     } catch (error) {
