@@ -118,9 +118,10 @@ opening there, one closed there on demand, shown to still open and put back by h
 and opened by key by the preview's assistant; choosing a map with no model call, app ideas, and a
 draft request whose surface is made before its card; a layer lacking a baseline capability; quoting an earlier answer.
 
-**Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test, headed, against the dev server on
-:5175 (the registered callback; started if not running). You sign in in the popup; it then
-asks the real model about ChicagoCr and expects 134. Traces, videos and screenshots are off,
+**Live tier** (`E2E_LIVE=1 pnpm e2e`): one smoke test over the main line, headed, against the dev server on
+:5175 (the registered callback; started if not running). You sign in in the popup, or add
+`E2E_SIGN_IN=<absolute path to a git-ignored .env>` (below); it then chooses ChicagoCr on New workspace, asks the real
+model about it and expects 134, and checks that leaving the workspace asks first and, refused, keeps it. Traces, videos and screenshots are off,
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
