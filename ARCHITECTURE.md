@@ -237,8 +237,7 @@ its data and Express, or in words where they held a handle by row or features, o
 queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
 opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
 renumbered d1…dn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
-not ask, a comparison with a fixed date or an input starting at one, features (by a button or a where clause) or a row chosen by id, a found place — nor a
-result asked on the selection or in the view that no `watch` or Run asks again, so that it would stay as it opened (`unwatchedProblems`).
+not ask, a comparison with a fixed date or an input starting at one, features (by a button or a where clause) or a row chosen by id, a found place.
 Each surface accepted is measured on the results it opened with (`measureSurface`) and on its words bound to no data (`measureProse`): one that matched
 nothing, holds a single value, is mostly empty or says more than about one sentence is advised so, once, by handle and column or by its words
 (`SurfaceRun.advise`); words a later surface of the app says as an earlier one does flag it once the call's surfaces are all written (`repeated`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
@@ -275,10 +274,9 @@ A panel closes by the user's hand: its tab in a tab group, its header in a dock 
 slot with the answer it showed (`ClosedPanel.from`), never its data; placing on the key ends it, so a replaced panel is not kept. It opens again as it
 was made, on the map as it is then, never as it was: a turn's `send_ui` takes `reopen: key` instead of `ui`, and the agent makes it again, from the app's
 definition when the slot drew a saved surface (`Panel.saved`), else from the surface the turn was told for the slot (`capturePanel`, in `closedSlot`),
-whose data are asked again in order by the kernel (`openSurface`), the results a row of them names included. With no model, the chat's note of an
+whose data are asked again in order by the kernel (`openSurface`). With no model, the chat's note of an
 answer placed on the key does the same (`ChatRunner.show`, `SavedSurfaces.reopen`), at once, like Run, while a turn runs or not; a turn that then
-places on the key replaces it as on any key. One of the conversation's own is held to its queries first, as a panel asked again is: words stating
-a number it showed refuse it (`staleWords`), the model told to draw it anew, the chat's note saying why. Under every chat answer the Host
+places on the key replaces it as on any key. Its words were held to its queries as it was placed or changed (`panelProblems`). Under every chat answer the Host
 draws what its queries counted (`MapResult.counted`, worded by `conditions.ts`, drawn by `ui/conditions.ts`, folded under its heading), the answer that placed a panel
 too. A panel draws none, its title and labels saying what it shows: its queries name no earlier result, so nothing of one is kept by
 handle. A model's query or filter comparing a value that has other readings in its scope
@@ -322,13 +320,15 @@ surface and data model; the earlier one goes back to the chat as it was. Preferr
 A panel draws a surface of its own id, never a chat answer's, so a click names the panel and nothing put into a panel reaches the chat. It draws it
 less a top Heading that only repeats the title its header shows (`withoutTitle`, `a2ui/src/tree.ts`), and a rule that leaves first; the answer, what is captured and saved, keeps it. A change that kept the
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
-A panel asked again with no model, one that watches or has a Run, is refused by `send_ui` what it would get wrong once it is (`panelProblems`): words
+Every panel is asked again with no model, on what it watches, at its Run or, a plain one, as it is closed and opened again, so `send_ui` refuses, as it is placed or changed, what it would get wrong once it is (`panelProblems`): words
 stating a number its queries do not ask, and a button naming a row (`rN/k`) or features by handle or id, whose condition keeps the filter
-and place that result was asked under; a change is held to the same, and to the numbers alone where it keeps Express written for other results. A fixed
+and place that result was asked under. A chat answer, or one drawn with no workspace, is not held to it, as it never changes. A fixed
 date, a found place and object ids in a where clause hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
 from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did
-not ask for. A query's `num` is a cap, not a count: words stating it ("up to 10 of 6") are refused, there, on a reopened panel (`staleWords`) and in a
+not ask for. A query's `num` is a cap, not a count: words stating it ("up to 10 of 6") are refused, there and in a
 saved surface, unless another of its arguments asks the same number, and the refusal names the result's `shown` and `total` to bind.
+A live surface, placed, changed, drafted or opened, whose results are asked on the selection or in the view is refused unless its `watch` or a Run asks them
+again (`watchProblem`): it names the watch to give, or, where other results are not asked on it, a Run or separate surfaces. A chat answer is asked once.
 Panels that watch the filter: when `send_ui`'s `place` has `watch: ["layerFilter"]`, whenever the layer's filter changes (by the model, a click or any later entry point;
 the event comes from the map port), the runner asks the panel's results again with their original arguments under the new filter, as new results (a result never changes), put where the surface bound the old ones.
 While the map has a filter, the Host says it once, in the box at the map's bottom right (out of the way of what the map shows), not on each panel: a layer each, in its own words (`MapSession.filters`: the where clause by field labels and values, and its place), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model (`MapHeld`, `AppPage.tsx`), each a line cut to the box's width with the whole on hover; a launcher on that corner stands above it (`--map-held-height`). A panel may bind `/results/<id>/filter`, which names the filter as the model described it (`setLayerFilter`'s `description`), or the result or row it was set by (`RowCondition.label`), else its where clause (`MapResult.layerFilterWords`), and is empty without a filter; the chat's answer does not change. Only results queried inside the layer's filter

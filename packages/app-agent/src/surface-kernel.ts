@@ -15,10 +15,8 @@
  *   only the day it was made (`savedSurfaceProblems`): words that state a
  *   number its queries do not ask (its purpose may state a limit), a fixed
  *   date (in a condition, or as what an input starts at), features or a row
- *   chosen by id, a place found in that conversation; a result asked on the
- *   selection or within the view that nothing asks again as that changes
- *   (`unwatchedProblems`); and what a panel asked again
- *   with no model may not (`panelProblems`): the same numbers, and a
+ *   chosen by id, a place found in that conversation; and what a panel, asked again
+ *   with no model at the latest as it is opened again, may not (`panelProblems`): the same numbers, and a
  *   button's row or features named by handle or id, which keep the filter and
  *   place their result was asked under;
  * - **start**: what a surface made for the app starts from when its author
@@ -48,7 +46,7 @@ import { resultPath } from "@agentic-workspace/map/data-model.js";
 import { dataId, parseHandle, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
-import { unwatchedProblems, watchProblem } from "./answer-checks.js";
+import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
 
 export type { Surface, SurfaceData };
@@ -75,7 +73,7 @@ export interface OpenOptions {
   readonly surfaceId: string;
   /** How each query is asked: by default as the app asks a kept one; a surface's author asks as their own calls. */
   ask?(args: Readonly<Record<string, unknown>>, replacing?: Replacing): Promise<MapResult>;
-  /** Said when the surface would break `watch`, where whoever opens it cannot leave `watch` out. */
+  /** Said when the surface and its `watch` do not fit, where whoever opens it cannot change `watch`. */
   watchKept?: string;
 }
 
@@ -98,7 +96,12 @@ function numbersIn(text: string): string[] {
 
 /** Each number a text states, with what is just before it, and the words around it to quote. */
 function numbersAt(text: string): { readonly number: string; readonly before: string; readonly phrase: string }[] {
-  const plain = text.replace(/\$\{[^}]*\}/g, "…");
+  // What a template works out is not its words, a call's own arguments among it: `${formatNumber(value:${n}, decimals:2)}`.
+  let plain = text;
+  for (let inner = ""; inner !== plain;) {
+    inner = plain;
+    plain = inner.replace(/\$\{[^{}]*\}/g, "…");
+  }
   return [...plain.matchAll(/\d+(?:[.,]\d+)*/g)].map((match) => {
     const start = match.index, end = start + match[0].length;
     const from = Math.max(0, start - 24), to = Math.min(plain.length, end + 24);
@@ -122,26 +125,29 @@ function statedFreely(number: string, before: string, held: ReadonlySet<string>)
  */
 const EXPRESSION_KEYS = new Set(["calculate", "filter", "expr", "labelExpr", "test", "signal", "format", "timeFormat"]);
 
-/** Where a surface holds an address or a layer's id, not words: "https://…/2024/report" states no number anyone reads. */
-const ADDRESS_KEYS = new Set(["url", "layer"]);
+/** Where a surface holds an address, a layer's id or a glyph's path, not words: "https://…/2024/report" states no number anyone reads. */
+const UNREAD_KEYS = new Set(["url", "layer", "svgPath", "$schema"]);
+
+/** A colour as a chart's spec writes it, whose digits are no number. */
+const HEX_COLOUR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 
 /** The words a surface writes itself: literal strings, not names, bindings, expressions or what its buttons and filters send. */
 function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
   const words: string[] = [];
-  const walk = (node: unknown): void => {
+  const walk = (node: unknown, charted = false): void => {
     if (typeof node === "string") {
-      if (!/^[A-Za-z_][\w-]*$/.test(node)) words.push(node);
+      if (!/^[A-Za-z_][\w-]*$/.test(node) && !(charted && HEX_COLOUR.test(node))) words.push(node);
     } else if (Array.isArray(node)) {
-      node.forEach(walk);
+      node.forEach((each) => walk(each, charted));
     } else if (node && typeof node === "object" && !("@path" in node) && !("event" in node)
       // An Arcade expression's threshold is the author's rule for a tone, not a number anyone sees.
       && (node as Record<string, unknown>)["@call"] !== ARCADE) {
       for (const [key, value] of Object.entries(node)) {
-        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key) && !ADDRESS_KEYS.has(key)) walk(value);
+        if (key !== "id" && key !== "component" && key !== "action" && key !== "componentId" && key !== "path" && !EXPRESSION_KEYS.has(key) && !UNREAD_KEYS.has(key)) walk(value, charted || key === "spec");
       }
     }
   };
-  componentsOf(messages).forEach(walk);
+  componentsOf(messages).forEach((component) => walk(component));
   return words;
 }
 
@@ -164,8 +170,8 @@ const SAVED_KEPT: KeptWords = {
 };
 
 /** Why a condition kept by handle does not follow a panel asked again. */
-const keepsAsAsked = (handle: string) => `which keeps the filter and place ${resultOf(handle)} was asked under, so this panel would not follow what`
-  + " it is asked again on";
+const keepsAsAsked = (handle: string) => `which keeps the filter and place ${resultOf(handle)} was asked under, so it would not follow this`
+  + " panel once that is asked again";
 
 const LIVE_KEPT: KeptWords = {
   buttonRow: (button, handle) => `a "${button}" button names ${handle}, ${keepsAsAsked(handle)}; bind it to the row ($ref inside the row's template).`,
@@ -396,28 +402,19 @@ export function savedSurfaceProblems(surface: DrawnSurface, said: readonly strin
 }
 
 /**
- * A panel's words stating a number its queries do not ask, or a query's num as if it were how many it shows, which go
- * stale once it is asked again; `title` is its own words beside its Express. A panel opened again as it was made is held to it, as it was placed with none (`panelProblems`).
- */
-export function staleWords(drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession): string | undefined {
-  const { seen, capped } = statedNumbers(drawn, [title], askedBehind(drawn.shows, session).asked, session);
-  return [seen, capped].filter(Boolean).join("; ") || undefined;
-}
-
-/**
- * What in a panel would be wrong once it is asked again, on what it watches or at its Run, with no model to write it
- * again: words stating a number it showed, and, unless `wordsOnly`, a condition or features kept by handle or id from
- * an earlier result. A fixed date, a found place and object ids in a where clause hold for the conversation, and are
- * refused only where it is saved.
+ * What in a panel would be wrong once it is asked again, on what it watches, at its Run or, any panel, as it is closed
+ * and opened again, with no model to write it again: words stating a number it showed, or a query's num as if it were
+ * how many it shows, and a condition or features kept by handle or id from an earlier result. A fixed date, a found
+ * place and object ids in a where clause hold for the conversation, and are refused only where it is saved.
  * `title` is its own words beside its Express.
  */
 export function panelProblems(
-  drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession, { wordsOnly = false } = {},
+  drawn: Pick<DrawnSurface, "messages" | "shows">, title: string, session: MapSession,
 ): string[] {
   const { asked } = askedBehind(drawn.shows, session);
   const { seen: stated, capped } = statedNumbers(drawn, [title], asked, session);
   return [
-    ...wordsOnly ? [] : keptProblems(drawn, LIVE_KEPT),
+    ...keptProblems(drawn, LIVE_KEPT),
     ...capped ? [`${capped}.`] : [],
     ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`
       + " If the words should follow the results, bind the value from a result."
@@ -452,12 +449,12 @@ export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "message
 
 /**
  * The saved surface a drawn one makes, named by `meta`, or what in it would
- * be true only today, would stay as it opened, or would not open again.
+ * be true only today, or would not open again.
  */
 export function captureSavedSurface(
   drawn: DrawnSurface, meta: Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon">, session: MapSession,
 ): { readonly saved: SavedSurface } | { readonly problems: readonly string[] } {
-  const problems = [...savedSurfaceProblems(drawn, [meta.title], session, meta.purpose), ...unwatchedProblems(meta.watch, drawn.messages, session.results)];
+  const problems = savedSurfaceProblems(drawn, [meta.title], session, meta.purpose);
   if (problems.length > 0) return { problems };
   const { watch, ...named } = meta;
   try {
@@ -492,7 +489,7 @@ export async function openSurface(surface: Surface, { session, sendUi, surfaceId
   const messages = sendUi.parse({ ui }, surfaceId);
   const stray = boundResults(messages).find((id) => ![...to.values()].includes(id));
   if (stray) throw new Error(`the surface binds ${stray}, which none of its data makes: bind ${ids.join(", ")}, its data in order`);
-  const unrefreshable = watchProblem(surface.watch, messages, session.results, "watch", watchKept);
+  const unrefreshable = watchProblem(surface.watch, messages, session.results, { live: surface.mode === "live", field: "watch", kept: watchKept });
   if (unrefreshable) throw new Error(unrefreshable);
   return { ui, messages, shows: boundResults(messages) };
 }
@@ -553,8 +550,8 @@ export async function deriveSurface(
   try {
     const drawn = await openSurface(surface, {
       ...open,
-      // A derived surface keeps what its surface watches, so a change cannot leave it out.
-      watchKept: "A change keeps what the surface watches; to show this without it, draw a new surface.",
+      // A derived surface keeps what its surface watches, so a change cannot leave it out or add to it.
+      watchKept: "A change keeps what the surface watches; to watch something else, or nothing, draw a new surface.",
       ask: async (args) => {
         const { id } = surface.data[next++]!;
         const held = open.held?.get(id);

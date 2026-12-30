@@ -168,9 +168,12 @@ Checked by `tests/map-turns.test.ts` unless named.
   root, only one its parent alone refers to: `withoutTitle`), and a rule that leaves first; a change to it is a new answer on its key. Its buttons act on what it shows now: asked again, a whole result's
   as a row's acts on the newer result (`tests/map-turns.test.ts`;
   `e2e/tests/conversation.spec.ts`).
-- A panel asked again with no model, one that watches or has a Run, refuses what it would get wrong once it is: words stating
+- A live surface, a panel placed or changed or a saved one drafted or opened, with a result asked on the selection or in the
+  view is refused unless its `watch` or a Run asks it again as that changes, or it would stay as it was made; the layer's filter
+  needs none, nor does a chat answer, which never changes (`watchProblem`; `tests/surface-kernel.test.ts`, `tests/map-turns.test.ts`).
+- Any panel, placed or changed, refuses what it would get wrong asked again with no model, as it is on what it watches, at its Run or, watching nothing, closed and opened again: words stating
   a number its queries do not ask, or a query's `num` as if it were how many it shows (bind `shown` or `total`), and a button naming a row or features by handle or id, which keeps the filter and place
-  its result was asked under; a change keeping its words for other results refuses the numbers. A fixed date, a found place and
+  its result was asked under. A chat answer, which never changes, is not held to it. A fixed date, a found place and
   object ids in a where clause hold for the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
 - Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
@@ -210,8 +213,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   replaced is not kept. It opens again as it was made, asked again on the map as it is then, where a new panel goes unless `at`
   says: by the model with `send_ui`'s `reopen` (`saved` opens the app's saved surface, and each refusal names the other), or with no
   model by the chat's note of the answer placed on its key, at once as Run is, a turn running or not. One that drew a saved surface
-  opens from the app's definition, another from its answer's surface (`capturePanel`), refused, as a panel asked again is, when its
-  words state a number it showed (`staleWords`). In Design, a surface closed is on demand (`tests/map-turns.test.ts`,
+  opens from the app's definition, another from its answer's surface (`capturePanel`). In Design, a surface closed is on demand (`tests/map-turns.test.ts`,
   `e2e/tests/conversation.spec.ts`). A dock holds one panel or more, is part of the grid, sized and
   dragged like any part, and its rail is on its side away from the map. One at a side of the whole grid is at the app's edge,
   full height: the left at the app's far left, the right between the map with its panels and the chat, never right of it;
@@ -267,9 +269,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date (in a query's or a
   button's condition, or an input's `initial`), features or rows by id (a button's, or a where clause on its layer's object id
-  field; an id in another field is the author's to catch), a found place. It refuses too one that would stay as it opened: a
-  result asked on the selection or in the view that neither its `watch` nor a Run asks again as that changes; the layer's
-  filter needs none (`unwatchedProblems`; `tests/map-turns.test.ts`,
+  field; an id in another field is the author's to catch), a found place (`tests/map-turns.test.ts`,
   `tests/surface-kernel.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
   or closed, never an earlier instance, and the app's saved surface on it. A saved surface is always told, with its purpose,
