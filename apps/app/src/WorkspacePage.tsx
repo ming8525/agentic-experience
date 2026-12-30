@@ -3,7 +3,7 @@
  * again with no model. Its title is the map's, and chooses another, which is another workspace.
  *
  * It is saved when its user says so, under a title they give the first time, its address then its own; the page stays as
- * it is, conversation and all. The conversation is not saved, which Save says; leaving asks first while there is one, or
+ * it is, conversation and all. The conversation, closed panels and features shown apart are not saved, which Save says; leaving asks first while there is one, or
  * something unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
  * unsaved as it was.
  */
@@ -21,7 +21,7 @@ import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
 import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 
-const NOT_KEPT = "The conversation is not saved.";
+const NOT_KEPT = "The conversation, closed panels and features shown apart are not saved.";
 const BUSY = "Wait until it has answered and its panels are up to date.";
 const NOT_WHOLE = "Not opened whole, so it cannot be saved. Open it again.";
 const WORKSPACES = { to: "/workspaces", label: "All workspaces" };

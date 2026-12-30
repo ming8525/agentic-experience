@@ -144,7 +144,8 @@ export interface PlacePoint {
 /**
  * What the geocoder found for a name. A point, not a boundary: the extent is
  * only for showing it. Found with a single unstored request, so it may be shown
- * and used for this conversation, and is never kept beyond it.
+ * and used for this conversation; a saved workspace keeps it all the same, as a
+ * demo (`saved-state.ts`).
  */
 export interface PlaceCandidate {
   /** The geocoder's name for it: "Union Station, 225 S Canal St, Chicago, Illinois". */
@@ -300,11 +301,11 @@ export interface MapPort {
   /**
    * Candidates for one name from the portal's geocoder, best first, weighted
    * toward the view; absent when the portal names no geocoder. One name per
-   * request and never stored — a batch or a stored geocode costs credits.
+   * request, never asked for storage — a batch or a stored geocode costs credits.
    */
   readonly geocode?: (text: string) => Promise<readonly PlaceCandidate[]>;
-  /** Moves the view to a place and marks it there, replacing any earlier mark. */
-  showPlace(place: PlaceCandidate): Promise<void>;
+  /** Marks a place, replacing any marked before, and moves the view to it, unless told to `stay`. */
+  showPlace(place: PlaceCandidate, options?: { readonly stay?: boolean }): Promise<void>;
   /** Pins each feature with its name, apart from its layer and the place marked, in place of the marks drawn before. */
   setMarks(marks: readonly FeatureMark[]): Promise<void>;
   /** Draws each set's features apart from their layer, in its colour, in place of the sets drawn before; a set kept keeps its shapes. */

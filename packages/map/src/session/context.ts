@@ -35,8 +35,6 @@ export interface FoundPlace {
   /** What was asked for. */
   readonly asked: string;
   readonly candidate: PlaceCandidate;
-  /** The candidate's name as a workspace keeps it (`placeNameHash`). */
-  readonly nameHash: string;
 }
 
 /**

@@ -124,8 +124,7 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   expect(modelRequests, "leaving asks no model").toBe(finished);
 });
 
-/** A place is kept as the text looked up and a hash of the name taken: only the real geocoder says whether that finds it again. */
-test("live: a panel of what is within 1 km of a place, saved and opened again, has its place found by the same text, and opens showing the same with no model", async ({ page }) => {
+test("live: a panel of what is within 1 km of a place, saved and opened again, shows the same with no model and its place not looked up again", async ({ page }, testInfo) => {
   // What the geocoder was asked, and the names it gave.
   const looked: { readonly asked: string; readonly names: readonly string[] }[] = [];
   let modelRequests = 0;
@@ -143,7 +142,7 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, h
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
   const place = process.env["LIVE_PLACE"] ?? "Union Station, Chicago";
-  await composer.fill(`Put a list of the crimes within 1 km of ${place} in a panel beside the map, showing each one's case number and type.`);
+  await composer.fill(`Put a list of the crimes within 1 km of ${place} in a panel beside the map, showing each one's case number and type, and zoom the map to ${place} itself.`);
   await page.getByRole("button", { name: "Send" }).click();
   const log = page.getByTestId("chat-log");
   const panel = page.locator(".workspace-panel");
@@ -164,11 +163,16 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, h
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
   const before = { model: modelRequests, looked: looked.length };
+  // The place's marker is drawn by the map, so it is looked at rather than checked.
+  await page.waitForTimeout(8_000);
+  await page.screenshot({ path: testInfo.outputPath("place-saved.png") });
   await page.reload();
   await expect(save).toBeEnabled({ timeout: 120_000 });
-  console.log(`looked up again: ${JSON.stringify(looked.slice(before.looked))}\nnot put back: ${JSON.stringify(await page.locator(".workspace-lost").allTextContents())}`);
+  await page.waitForTimeout(8_000);
+  await page.screenshot({ path: testInfo.outputPath("place-reopened.png") });
+  console.log(`not put back: ${JSON.stringify(await page.locator(".workspace-lost").allTextContents())}`);
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
-  expect(looked.length, "its place is looked up again").toBeGreaterThan(before.looked);
+  expect(looked.length, "its place is not looked up again").toBe(before.looked);
   await expect(panel).toBeVisible();
   await expect.poll(words, { message: "asked again near the same place, the map answers the same" }).toBe(shown);
   await expect(log.getByRole("alert")).toHaveCount(0);

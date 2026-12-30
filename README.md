@@ -18,8 +18,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **New workspace** (`/`): pick one of your web maps, or paste an item id, and talk about it in a workspace of its own
   (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
   new workspace. Leaving one with a conversation, or something unsaved, asks first.
-- **Save** in a workspace keeps its map (view, filters, layers, selection), panels with what you set in them, and layout, in this
-  browser, for your account; not the conversation. It then has an address of its own, `/workspace?id=…`, and is under
+- **Save** in a workspace keeps its map (view, filters, layers, selection, marks, places), panels with what you set in them, and layout, in this
+  browser, for your account; not the conversation, closed panels or features shown apart. It then has an address of its own, `/workspace?id=…`, and is under
   **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, its data asked again; what could not
   be put back is said, to try again or remove.
 - **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
@@ -119,7 +119,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
@@ -131,7 +131,7 @@ draft request whose surface is made before its card; a layer lacking a baseline 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): a smoke test over the main line, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup, or add
 `E2E_SIGN_IN=<absolute path to a git-ignored .env>` (below); it then chooses ChicagoCr on New workspace, asks the real
-model about it and expects 134, places a panel with a button on its whole result, saves and reloads the workspace, checks that the button still zooms to what the panel shows, and that leaving the workspace asks first and, refused, keeps it. A second test saves and reloads a panel of what is within 1 km of a place (`LIVE_PLACE`, another than Union Station), looked up again by the real geocoder. A third saves two panels, one inside a filter, as an app, prints what was written for it, opens it in its own tab and asks about a panel closed there (`LIVE_REOPEN`, another question). Traces, videos and screenshots are off,
+model about it and expects 134, places a panel with a button on its whole result, saves and reloads the workspace, checks that the button still zooms to what the panel shows, and that leaving the workspace asks first and, refused, keeps it. A second test saves and reloads a panel of what is within 1 km of a place (`LIVE_PLACE`, another than Union Station), which is not looked up again, and leaves two screenshots in `e2e/test-results/` to compare its marker. A third saves two panels, one inside a filter, as an app, prints what was written for it, opens it in its own tab and asks about a panel closed there (`LIVE_REOPEN`, another question). Traces, videos and screenshots are off,
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
@@ -864,9 +864,9 @@ no purpose, so whether an accepted one stated its limit is not known.
 - **Save and reopen** (12-30, default model, `feat/save-workspace`, two runs, the same): asked for a list of the 2015 robberies in a panel with one button zooming to
   all of them, the model sent a surface accepted at once, its button on the panel's own result. Saved and reloaded, the panel showed the same, with no model
   call, and the button zoomed by the same condition. An earlier run asked for 2016, which has none: the surface was right, with nothing to zoom to.
-- **A place saved and found again** (12-30, default model, `feat/save-workspace`, one run): "a list of the crimes within 1 km of Union Station, Chicago"
-  was placed as a panel of one crime. The geocoder gave three candidates, all named "Union Station", taken as one place given more than once, when asked and again after
-  the reload; the panel opened showing the same, with nothing left out and no model call. One place only; no other text was tried.
+- **A place saved** (12-30, default model, `feat/save-conversation`, one run): "a list of the crimes within 1 km of Union Station, Chicago"
+  was placed as a panel of one crime. The geocoder was asked once, before the save; reloaded, the panel showed the same, with nothing left out, no model
+  call and the place not looked up again. Its marker stood where it had, in the same view (read from two screenshots, a second run).
 - **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
   the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each

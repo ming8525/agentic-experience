@@ -22,10 +22,10 @@
 
 import type { LayoutNode, Surface, Watch, SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
 import {
-  checkPanelAt, checkPanelSize, sharedPaneAt, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
+  checkPanelAt, checkPanelSize, controllersOf, sharedPaneAt, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, panesOf, resizedKeys,
   resizedPanel, sameLayout, withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
-import type { WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
+import type { WorkspaceHand, WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
 export { WATCH, type Watch } from "@agentic-workspace/definition/app-definition.js";
@@ -103,6 +103,8 @@ export interface WorkspaceState<S> {
    * once there is room.
    */
   readonly drawn?: LayoutNode;
+  /** The panel a launcher has open over the map, by its user's hand or placed or shown there: no turn is told it. */
+  readonly launcher?: string;
 }
 
 /** A move a turn's model asks of an open panel: to go where `at` says, or to take a width or height (`resizedPanel`). */
@@ -120,8 +122,17 @@ export interface Workspace<S> {
   place(panel: Panel<S>, at?: PanelAt): void;
   /** Moves open panels, in order; throws what to fix, naming what is open, and moves none then. */
   arrange(moves: readonly unknown[]): LayoutNode | undefined;
-  /** Shows `panels` at once, set out around the map as `layout` says: an app's surfaces as it opens. */
-  open(panels: readonly Panel<S>[], layout: LayoutNode): void;
+  /** Shows `panels` at once, set out around the map as `layout` says, and left as `hand` left them: an app's surfaces as it opens, a saved workspace's. */
+  open(panels: readonly Panel<S>[], layout: LayoutNode, hand?: WorkspaceHand): void;
+  /** How the user's hand left the open panels, to be saved. */
+  hand(): WorkspaceHand;
+  /**
+   * What the page draws of the docks and tab groups that is the user's alone, kept here so a saved workspace has it:
+   * `docks`, whether the hand last folded or expanded each dock, by `dockId`; `shown`, the panels their groups show now.
+   */
+  readonly drawing: { readonly docks: Map<string, boolean>; shown: readonly string[] };
+  /** Opens a launcher's panel over the map, or folds the one open. */
+  openLauncher(key: string | undefined): void;
   /**
    * The arrangement as the page shows it, after the user's hand moved, resized or closed something, or the page fitted it.
    * By hand, what is put where it is by the hand is the panels `dragged`, and those whose own size the hand changed.
@@ -147,6 +158,9 @@ export interface Workspace<S> {
   clear(): void;
 }
 
+/** A dock by the panels it holds, in order. */
+export const dockId = (keys: readonly string[]): string => keys.join("\n");
+
 /** `layout` with a new panel on `key` where the Host puts it (`withNewPanel`), beside the panels on its edge. */
 function placedNew(layout: LayoutNode | undefined, key: string, edge: Panel<unknown>["edge"], open: readonly Panel<unknown>[], focus: string | undefined): LayoutNode | undefined {
   return withNewPanel(layout, key, edge, open.filter((each) => each.edge === edge).map((each) => each.key), focus);
@@ -168,11 +182,16 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
   let focused: string | undefined;
   /** How many times the hand has put a panel where it is: the latest's `byHand`. */
   let hands = 0;
+  /** The launcher's panel open, while it is a panel. */
+  let launcher: string | undefined;
+  const drawing: Workspace<S>["drawing"] = { docks: new Map(), shown: [] };
   const listeners = new Set<() => void>();
   const focusListeners = new Set<(focus: PanelFocus) => void>();
   const fittedListeners = new Set<(was: LayoutNode | undefined, now: LayoutNode | undefined) => void>();
   function update(next: WorkspaceState<S>, focus?: PanelFocus): void {
-    state = next;
+    if (!next.panels.some(({ key }) => key === launcher)) launcher = undefined;
+    const { launcher: _, ...rest } = next;
+    state = launcher === undefined ? rest : { ...rest, launcher };
     if (focus) {
       focused = focus.key;
       for (const listener of focusListeners) listener(focus);
@@ -209,7 +228,35 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
         ...(layout ? { layout } : {}),
       }, { key: panel.key });
     },
-    open(panels, layout) {
+    drawing,
+    hand() {
+      const docks = panesOf(state.layout).flatMap(({ tabs }) => {
+        const folded = drawing.docks.get(dockId(tabs));
+        return folded === undefined ? [] : [{ panels: tabs, folded }];
+      });
+      const launched = controllersOf(state.layout).some(({ keys }) => keys.includes(state.launcher ?? ""));
+      return {
+        put: putByHand(state).map(({ key }) => key), ...(focused !== undefined ? { focused } : {}), docks,
+        shown: drawing.shown.filter((key) => state.panels.some((each) => each.key === key)), ...(launched ? { launcher: state.launcher! } : {}),
+      };
+    },
+    openLauncher(key) {
+      if (key === state.launcher) return;
+      launcher = key;
+      update(state);
+    },
+    open(given, layout, hand) {
+      const panels = given.map((panel) => {
+        const put = hand?.put.indexOf(panel.key) ?? -1;
+        return put < 0 ? panel : { ...panel, byHand: put + 1 };
+      });
+      if (hand) {
+        hands = hand.put.length;
+        focused = hand.focused;
+        launcher = hand.launcher;
+        for (const { panels: keys, folded } of hand.docks) drawing.docks.set(dockId(keys), folded);
+        drawing.shown = hand.shown;
+      }
       const keys = new Set(panels.map((panel) => panel.key));
       for (const before of state.panels) if (keys.has(before.key)) before.view.dispose();
       const open = [...state.panels.filter((each) => !keys.has(each.key)), ...panels];
@@ -316,9 +363,16 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (state.panels.length === 0 && state.closed.length === 0) return;
       for (const panel of state.panels) panel.view.dispose();
       focused = undefined;
+      drawing.docks.clear();
+      drawing.shown = [];
       update({ panels: [], closed: [] });
     },
   };
+}
+
+/** The panels the user's hand put where they are, in the order it did. */
+function putByHand<S>(state: WorkspaceState<S>): Panel<S>[] {
+  return state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
 }
 
 /** A panel no longer where the user's hand put it. */
@@ -329,7 +383,7 @@ function unmarked<S>({ byHand: _, ...panel }: Panel<S>): Panel<S> {
 /** Where the workspace's panels sit as a turn is told it, and which the user's hand put there; nothing while none is open. */
 export function describeArrangement(state: WorkspaceState<unknown>): string {
   if (state.panels.length === 0) return "";
-  const byHand = state.panels.filter((panel) => panel.byHand !== undefined).sort((a, b) => a.byHand! - b.byHand!);
+  const byHand = putByHand(state);
   return [
     `Arranged around the map: ${describeLayout(state.layout)}. A row sets its parts side by side, left to right; a column,`
       + " top to bottom; a percent is a part's share of its split; tabs(...) is one group showing one of its panels at a time."

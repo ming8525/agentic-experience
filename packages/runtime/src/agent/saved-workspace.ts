@@ -2,11 +2,11 @@
  * A conversation's workspace as it is saved and opened again (`definition/workspace-record.ts`), with no model.
  *
  * Kept: the map's state (`MapSession.saved`), each open panel by the surface it draws and what its queries were last
- * asked with, and the workspace's layout. A panel its user closed is not. Nothing is saved by itself: the page asks for
+ * asked with, the workspace's layout, and how its user's hand left the panels. A panel its user closed is not. Nothing is saved by itself: the page asks for
  * what the workspace holds now (`content`), and says when it was kept (`kept`).
  *
  * Opened: the map first, then each panel made again from its queries with what its user had set, through the same checks
- * as any surface (`saved-surfaces.ts`), then the layout. One that cannot be, or whose filter or place could not be put
+ * as any surface (`saved-surfaces.ts`), then the layout. One that cannot be, or whose filter could not be put
  * back, which would show other features than it did, stays in its slot saying why: kept as it was when saved again,
  * until it is opened, replaced or its user removes it. So does a filter (`map/src/session/saved.ts`).
  *
@@ -14,12 +14,12 @@
  * was saved, so nothing of it is kept (`content` throws why), and the record stays as it was, to be opened again.
  *
  * What is unsaved is told by comparing what the workspace holds with what was last kept: moving the view alone changes
- * nothing, nor does the page fitting the layout to the room it has.
+ * nothing, nor does folding a dock or showing another tab, which are kept with it, nor does the page fitting the layout to the room it has.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { Transcript } from "@agentic-workspace/chat/transcript.js";
-import { placesNamed, type WorkspaceContent, type WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
+import type { WorkspaceContent, WorkspaceHand, WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import type { ClosedPanel, Workspace } from "../ui/workspace.js";
 import { makeSurface } from "./saved-surfaces.js";
@@ -74,9 +74,18 @@ export interface KeptWorkspace extends SavedWorkspace {
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** What is told unsaved: all of it but the view, the layout apart, as the page may fit it. */
+/** What is told unsaved: all of it but the view and how the hand left the panels; the layout apart, as the page may fit it. */
 function comparable({ state: { view: _, ...state }, panels, layout }: WorkspaceContent): { readonly held: string; readonly layout: string } {
   return { held: JSON.stringify([state, panels]), layout: JSON.stringify(layout ?? null) };
+}
+
+/** How the hand left the panels that opened: a dock is known by its panels, so one is without those that did not. */
+function handOn({ put, focused, docks, shown, launcher }: WorkspaceHand, open: readonly string[]): WorkspaceHand {
+  const kept = (keys: readonly string[]) => keys.filter((key) => open.includes(key));
+  return {
+    put: kept(put), shown: kept(shown), docks: docks.map(({ panels, folded }) => ({ panels: kept(panels), folded })),
+    ...(focused !== undefined && open.includes(focused) ? { focused } : {}), ...(launcher !== undefined && open.includes(launcher) ? { launcher } : {}),
+  };
 }
 
 export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
@@ -111,7 +120,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       }),
       ...closed.flatMap(({ failed }) => (failed ? [failed.panel] : [])),
     ];
-    return structuredClone({ state: session.saved.capture(kept.flatMap(placesNamed)), panels: kept, ...(layout ? { layout } : {}) });
+    return structuredClone({ state: session.saved.capture(), panels: kept, ...(layout ? { layout } : {}), hand: workspace.hand() });
   }
 
   function lost(): LostItem[] {
@@ -150,10 +159,6 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   }
 
   async function reopen(panel: WorkspacePanel): Promise<string> {
-    const places = placesNamed(panel);
-    await session.saved.findPlaces(places);
-    const missing = places.map((id) => session.saved.lostPlace(id)).find((reason) => reason !== undefined);
-    if (missing) throw new Error(missing);
     // Asked without the filter it was in, it would count other features and not say so.
     const unfiltered = session.saved.lost().find(({ layerId }) => panel.surface.data.some(({ query }) => query["layer"] === layerId && query["ignoreFilter"] !== true));
     if (unfiltered) throw new Error(`it was asked inside the filter on “${unfiltered.title}”, which could not be set again; remove that filter to open it without`);
@@ -162,7 +167,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     });
   }
 
-  async function open({ state, panels: list, layout }: WorkspaceContent): Promise<void> {
+  async function open({ state, panels: list, layout, hand }: WorkspaceContent): Promise<void> {
     transcript.setBusy(true);
     try {
       await session.saved.restore(state);
@@ -178,7 +183,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       }
       if (disposed) return;
       const set = surfaces.flatMap((surfaceId) => panels.panelOf(surfaceId) ?? []);
-      if (set.length > 0) workspace.open(set, layout ?? { map: true });
+      if (set.length > 0) workspace.open(set, layout ?? { map: true }, handOn(hand, set.map(({ key }) => key)));
       workspace.lost(failed);
       for (const panel of set) {
         panels.drawAgain(panel);
@@ -199,7 +204,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
 
   const unfollow = [
     workspace.subscribe(changed), transcript.subscribe(changed), panels.onAsking(changed), session.saved.onChange(changed),
-    session.onSelectionChange(changed), session.port.onFilterChange(changed), session.port.onVisibilityChange(changed),
+    session.onSelectionChange(changed), session.port.onFilterChange(changed), session.port.onVisibilityChange(changed), session.onMarksChange(changed),
     workspace.onFitted((was, now) => { if (JSON.stringify(was ?? null) === last.layout) last = { ...last, layout: JSON.stringify(now ?? null) }; }),
   ];
   const ready = opening ? open(opening) : Promise.resolve();

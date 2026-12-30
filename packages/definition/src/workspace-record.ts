@@ -1,7 +1,7 @@
 /**
  * A saved workspace: what it takes to set it out again with no model, on its map: the map's state, each open panel as it
- * is made with what its user set for it, and where the panels sit. Never what a panel showed, the credential, or a place
- * the geocoder found (`map/src/saved-state.ts`).
+ * is made with what its user set for it, where the panels sit and how the user's hand left them. Never what a panel
+ * showed, nor the credential.
  *
  * Kept apart from the apps (`app-definition.ts`): nothing in it is held to what holds on any day, as a saved surface is,
  * nor to an app's limits. It is its user's alone, on their portal (`workspace-store.ts`).
@@ -10,7 +10,7 @@
  */
 
 import type { InputSet } from "@agentic-workspace/map/session.js";
-import { DRAW_TOOLS, type DrawnShape, type PlacePoint, type ViewExtent, type Viewpoint, type WebMapBinding } from "@agentic-workspace/map/port.js";
+import { DRAW_TOOLS, type DrawnShape, type PlaceCandidate, type PlacePoint, type ViewExtent, type Viewpoint, type WebMapBinding } from "@agentic-workspace/map/port.js";
 import { INPUT_NAME } from "@agentic-workspace/map/result-inputs.js";
 import type { SavedCondition, SavedFilter, SavedMapState, SavedPlace, SavedSource } from "@agentic-workspace/map/saved-state.js";
 import { DISTANCE_UNITS, SPATIAL_RELATIONS } from "@agentic-workspace/map/session-tools.js";
@@ -18,6 +18,7 @@ import {
   AppDefinitionError, checkArrangement, checkCatalogs, checkIcon, checkMade, checkPanelKey, checkPanelTitle, checkTitle, checkWatch, isRecord, ITEM_ID, parsePortal,
   type AppCatalogName, type LayoutNode, type Surface, type SurfaceIcon,
 } from "./app-definition.js";
+import { layoutKeys } from "./layout.js";
 
 /** An open panel, or one that could not be opened and is kept until its user removes it. */
 export interface WorkspacePanel {
@@ -36,6 +37,25 @@ export interface WorkspaceContent {
   readonly panels: readonly WorkspacePanel[];
   /** Where the open panels sit; one that could not be opened is in none. */
   readonly layout?: LayoutNode;
+  /** How the user's hand left the open panels. */
+  readonly hand: WorkspaceHand;
+}
+
+/**
+ * What the user's hand did to the open panels that their layout does not say, so they are drawn as they were: like the
+ * view, kept each time the workspace is saved and never itself unsaved. Panels are named by key.
+ */
+export interface WorkspaceHand {
+  /** Put where they are by the hand, in the order they were put, as a turn is told. */
+  readonly put: readonly string[];
+  /** The panel last brought forward: the next new one goes beside it. */
+  readonly focused?: string;
+  /** Docks folded or expanded by the hand, each by its panels. */
+  readonly docks: readonly { readonly panels: readonly string[]; readonly folded: boolean }[];
+  /** The panel each tab group or dock of several shows. */
+  readonly shown: readonly string[];
+  /** The launcher's panel open over the map. */
+  readonly launcher?: string;
 }
 
 /** Whose a workspace is: a portal's account. */
@@ -53,7 +73,7 @@ export interface WorkspaceRecord extends WorkspaceOwner, WorkspaceContent {
   readonly catalogs?: readonly AppCatalogName[];
 }
 
-export const WORKSPACE_VERSION = 1;
+export const WORKSPACE_VERSION = 2;
 
 const PLACE_ID = /^p[1-9]\d*$/;
 const PLACE_IN_EVENT = /\bplace["']?\s*:\s*["'](p[1-9]\d*)["']/g;
@@ -114,13 +134,14 @@ function ids(value: unknown, at: string): number[] {
   return list(value, at, (id, where) => (Number.isInteger(id) ? id as number : refuse(`${where} is not an object id.`)));
 }
 
+function point(value: unknown, at: string): PlacePoint {
+  const given = only(value, at, ["x", "y", "spatialReference"]);
+  return { x: number(given["x"], `${at}.x`), y: number(given["y"], `${at}.y`), spatialReference: reference(given["spatialReference"], `${at}.spatialReference`) };
+}
+
 function viewpoint(value: unknown, at: string): Viewpoint {
   const { center, scale, rotation } = only(value, at, ["center", "scale", "rotation"]);
-  const point = only(center, `${at}.center`, ["x", "y", "spatialReference"]);
-  const checked: PlacePoint = {
-    x: number(point["x"], `${at}.center.x`), y: number(point["y"], `${at}.center.y`), spatialReference: reference(point["spatialReference"], `${at}.center.spatialReference`),
-  };
-  return { center: checked, scale: number(scale, `${at}.scale`), rotation: number(rotation, `${at}.rotation`) };
+  return { center: point(center, `${at}.center`), scale: number(scale, `${at}.scale`), rotation: number(rotation, `${at}.rotation`) };
 }
 
 function extent(value: unknown, at: string): ViewExtent {
@@ -182,13 +203,20 @@ function filter(value: unknown, at: string): SavedFilter {
 }
 
 function place(value: unknown, at: string): SavedPlace {
-  const { id, asked, nameHash } = only(value, at, ["id", "asked", "nameHash"]);
-  if (typeof nameHash !== "string" || !/^[0-9a-f]{64}$/.test(nameHash)) refuse(`${at}.nameHash is not a hash.`);
-  return { id: placeId(id, `${at}.id`), asked: text(asked, `${at}.asked`), nameHash };
+  const { id, asked, candidate } = only(value, at, ["id", "asked", "candidate"]);
+  return { id: placeId(id, `${at}.id`), asked: text(asked, `${at}.asked`), candidate: found(candidate, `${at}.candidate`) };
+}
+
+function found(value: unknown, at: string): PlaceCandidate {
+  const given = only(value, at, ["name", "kind", "score", "point", "extent?", "acrossKm?"]);
+  return {
+    name: text(given["name"], `${at}.name`), kind: text(given["kind"], `${at}.kind`), score: number(given["score"], `${at}.score`), point: point(given["point"], `${at}.point`),
+    ...optional("extent", given["extent"], at, extent), ...optional("acrossKm", given["acrossKm"], at, number),
+  };
 }
 
 function mapState(value: unknown, at: string): SavedMapState {
-  const given = only(value, at, ["view", "layers", "filters", "selection", "places"]);
+  const given = only(value, at, ["view", "layers", "filters", "selection", "marks", "places", "placeShown?"]);
   const layered = (entry: Record<string, unknown>, where: string) => ({ layerId: text(entry["layerId"], `${where}.layerId`), title: text(entry["title"], `${where}.title`) });
   return {
     view: viewpoint(given["view"], `${at}.view`),
@@ -201,7 +229,27 @@ function mapState(value: unknown, at: string): SavedMapState {
       const layer = only(entry, where, ["layerId", "title", "objectIds"]);
       return { ...layered(layer, where), objectIds: ids(layer["objectIds"], `${where}.objectIds`) };
     }),
+    marks: list(given["marks"], `${at}.marks`, (entry, where) => {
+      const mark = only(entry, where, ["layerId", "title", "objectId", "name"]);
+      return { ...layered(mark, where), objectId: ids([mark["objectId"]], `${where}.objectId`)[0]!, name: text(mark["name"], `${where}.name`) };
+    }),
     places: list(given["places"], `${at}.places`, place),
+    ...optional("placeShown", given["placeShown"], at, placeId),
+  };
+}
+
+/** How the hand left `open`, the panels the layout holds. */
+function byHand(value: unknown, at: string, open: readonly string[]): WorkspaceHand {
+  const given = only(value, at, ["put", "focused?", "docks", "shown", "launcher?"]);
+  const key = (entry: unknown, where: string) => (open.includes(entry as string) ? entry as string : refuse(`${where} is ${JSON.stringify(entry)}, which is no open panel's key.`));
+  const keys = (entry: unknown, where: string) => { const read = list(entry, where, key); once(read, where); return read; };
+  return {
+    put: keys(given["put"], `${at}.put`), ...optional("focused", given["focused"], at, key),
+    docks: list(given["docks"], `${at}.docks`, (entry, where) => {
+      const dock = only(entry, where, ["panels", "folded"]);
+      return { panels: keys(dock["panels"], `${where}.panels`), folded: flag(dock["folded"], `${where}.folded`) };
+    }),
+    shown: keys(given["shown"], `${at}.shown`), ...optional("launcher", given["launcher"], at, key),
   };
 }
 
@@ -245,7 +293,7 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRecord {
   if (!isRecord(value)) refuse("The saved workspace is not an object.");
   if (value["version"] !== WORKSPACE_VERSION) refuse(`The saved workspace has format version ${JSON.stringify(value["version"])}; this page reads version ${WORKSPACE_VERSION}.`);
   const at = "workspace";
-  const given = only(value, at, ["version", "id", "title", "savedAt", "portal", "username", "map", "catalogs?", "state", "panels", "layout?"]);
+  const given = only(value, at, ["version", "id", "title", "savedAt", "portal", "username", "map", "catalogs?", "state", "panels", "layout?", "hand"]);
   const savedAt = given["savedAt"];
   if (typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) refuse(`${at}.savedAt is not a time.`);
   const map = only(given["map"], `${at}.map`, ["portal", "itemId"]);
@@ -257,13 +305,15 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRecord {
   once(panels.map(({ key }) => key), `${at}.panels`);
   once(state.places.map(({ id }) => id), `${at}.state.places`);
   once(state.filters.map(({ layerId }) => layerId), `${at}.state.filters`);
+  once(state.marks.map(({ layerId, objectId }) => `${layerId} ${objectId}`), `${at}.state.marks`);
   const near = state.filters.flatMap(({ condition: { spatial } }) => (spatial && "place" in spatial.source ? [spatial.source.place] : []));
-  const lacking = [...panels.flatMap(placesNamed), ...near].find((id) => !state.places.some((each) => each.id === id));
+  const lacking = [...panels.flatMap(placesNamed), ...near, ...(state.placeShown ? [state.placeShown] : [])].find((id) => !state.places.some((each) => each.id === id));
   if (lacking) refuse(`${at} names the place ${lacking}, which it does not hold.`);
   const layout = given["layout"] === undefined ? undefined : checkArrangement(given["layout"], panels.map(({ key }) => key), "the workspace's panels");
+  const hand = byHand(given["hand"], `${at}.hand`, layoutKeys(layout));
   return {
     version: WORKSPACE_VERSION, id: text(given["id"], `${at}.id`), title: checkWorkspaceTitle(given["title"]), savedAt,
     portal: parsePortal(given["portal"]), username: text(given["username"], `${at}.username`),
-    map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() }, ...(catalogs?.length ? { catalogs } : {}), state, panels, ...(layout ? { layout } : {}),
+    map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() }, ...(catalogs?.length ? { catalogs } : {}), state, panels, ...(layout ? { layout } : {}), hand,
   };
 }

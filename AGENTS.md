@@ -82,17 +82,18 @@ Each names its check; `(no check yet)` marks one without.
 Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - A workspace is saved only when its user says so, never while something is being asked, and what was not saved is never
-  said to be; the conversation is not saved, which Save says.
-- It holds how it is made: the map's state, each open panel's surface with what its queries were last asked with, and the layout. Never a
-  result's data, the credential, a panel its user closed, marks or sets shown apart, or what the geocoder answered: a place is
-  the text looked up and a hash of the name taken (`map/src/saved-state.ts`). It is not held to what a saved surface is
-  (fixed dates, ids and places stay) nor to an app's limits.
+  said to be; the conversation, closed panels and sets shown apart are not saved, which Save says.
+- It holds how it is made: the map's state, marks and places found among it, each open panel's surface with what its queries were last
+  asked with, the layout, and how the user's hand left the panels: put, folded, shown, a launcher's open. Never the credential, a
+  result's data, a panel its user closed or a set shown apart. It is not held to what a saved surface is (fixed dates, ids and places
+  stay) nor to an app's limits.
+- What it is opened with is never unsaved, nor is the view, a dock folded or a tab shown, each kept with it as it is saved.
 - It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or
   unknown, and listed and opened only for the portal and username it was saved under. That name comes with the token and is kept
   with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never overwritten or
   made again unasked.
-- It opens with no model, its queries asked again by the surface kernel alone. A place is found again as the one candidate of
-  its name, the same place given twice counted once; none or several is not guessed at, and it keeps its id.
+- It opens with no model, its queries asked again by the surface kernel alone. A place keeps its id, name and point as found, and is never
+  looked up again (`map/src/saved-state.ts`).
 - A panel or filter that cannot be put back is said to the user and each turn with why, and kept as it was when saved again until it is
   opened, replaced or its user removes it. A panel asked inside such a filter never opens without it until the filter is removed.
 - One whose opening itself failed part way is never saved over what it was opened from: it says why, and is only opened again.
@@ -272,7 +273,7 @@ Checked by `tests/map-turns.test.ts` unless named.
   full height: the left at the app's far left, the right between the map with its panels and the chat, never right of it;
   `{edge}` places into it, made there if there is none. How a dock opens, the panel it shows and whether it is collapsed to its
   rail, is set by `at`, `arrangeSurfaces` and `writeApp` and saved, and a layout read back from the screen keeps it; what the
-  user's hand shows or folds after, and which launcher panel is open, is the user's and never saved. A folded dock gives its
+  user's hand shows or folds after, and which launcher panel is open, is the user's: never saved with an app, only with a workspace. A folded dock gives its
   room to the map. A launcher, on a corner of the map or its bottom center, takes no room, so nothing goes beside it and it has
   no size (`tests/layout.test.ts`; `e2e/tests/conversation.spec.ts`).
 - A saved surface's icon is a name from the Host's set (`SURFACE_ICONS`), refused otherwise with the set; the Host draws it,
@@ -439,7 +440,8 @@ A reply must let the model repair a mistake and never let it believe something f
   title and fields in order, never the object id, and nothing where the SDK would make it (`popupOf`; `tests/map-session.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 - Places are named, never drawn by a model; a user may draw one for a panel's Run. Geocoding is one unstored request per name: batch and `forStorage:
-  true` cost credits (`map/src/port.ts`; `e2e/tests/conversation.spec.ts`).
+  true` cost credits (`map/src/port.ts`; `e2e/tests/conversation.spec.ts`). A saved workspace keeps what it answered all the same,
+  a demo's shortcut to settle before a release (`HANDOFF.md`).
 - View and paging rules come from the map, not constants (`tests/map-view-rules.test.ts`).
 - Only a tool's reply is evidence that the map changed.
 - Visibility is said, never assumed: showing a layer in a hidden group names the others it shows; a

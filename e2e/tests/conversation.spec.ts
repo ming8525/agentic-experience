@@ -1418,15 +1418,15 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await save.click();
   const naming = page.getByRole("dialog", { name: "Save the workspace" });
   await expect(naming.getByLabel("Title")).toHaveValue("ChicagoCr");
-  await expect(naming).toContainText("The conversation is not saved.");
+  await expect(naming).toContainText("The conversation, closed panels and features shown apart are not saved.");
   await expect(naming).toContainText("“Cases by type” has an input set but not run");
   await naming.getByLabel("Title").fill("By the station");
   await naming.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
-  await expect(said).toHaveText(/^Saved\. The conversation is not saved\./);
+  await expect(said).toHaveText(/^Saved\. The conversation, closed panels and features shown apart are not saved\./);
   await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
   const address = page.url();
-  // What is kept: nothing shown, no credential, and nothing the geocoder answered.
+  // What is kept: nothing a panel showed and no credential; a place as it was found.
   const records = () => page.evaluate(() => new Promise<string>((resolve, reject) => {
     const open = indexedDB.open("agentic-workspace");
     open.onerror = () => reject(open.error);
@@ -1436,7 +1436,8 @@ test("a workspace is saved when its user says so, under an address of its own, i
     };
   }));
   const kept = await records();
-  for (const absent of [STUB_TOKEN, "HY290547", "Union Station", "-9755900"]) expect(kept).not.toContain(absent);
+  for (const absent of [STUB_TOKEN, "HY290547"]) expect(kept).not.toContain(absent);
+  expect(kept).toContain("Union Station");
 
   // Reloaded: its conversation is asked about, being lost; the rest is set out again.
   const [models, asked, filter, height] = [stubs.modelRequests.length, stubs.queries.length, await held.textContent(), (await panel.boundingBox())!.height];
@@ -1454,7 +1455,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   expect(again.filter((params) => params.get("outFields") === "FID,Case_Numbe").map((params) => [params.get("where"), params.get("geometryType")]))
     .toEqual([["Primary_Ty = 'BATTERY'", "esriGeometryPolygon"]]);
   expect(stubs.modelRequests).toHaveLength(models);
-  expect(stubs.geocodes, "looked up again").toHaveLength(2);
+  expect(stubs.geocodes, "never looked up again").toHaveLength(1);
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
   await page.waitForTimeout(500);
   await expect(said, "opened, nothing is unsaved").toHaveText("");
@@ -1468,7 +1469,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(said).toHaveText("Unsaved changes");
   dialogs.length = 0;
   await save.click();
-  await expect(said).toHaveText("Saved. The conversation is not saved.");
+  await expect(said).toHaveText("Saved. The conversation, closed panels and features shown apart are not saved.");
   await expect(page).toHaveURL(address);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Workspaces" }).click();
@@ -1502,6 +1503,66 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await page.goto(address.replace("http://127.0.0.1:5186", ""));
   await expect(page.getByRole("heading", { name: "No such workspace" })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(models);
+});
+
+test("a workspace opened again is as its user's hand left it: a dock folded, the tab shown, the launcher's panel open, and a feature marked under its name, nothing unsaved; the dock unfolds at the width it had", async ({ page }) => {
+  const asks = { layer: LAYER_ID, ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" };
+  const placed = (key: string, index: number, at: object) => [
+    { call: "queryFeatures", args: { ...asks, description: key } },
+    { call: "send_ui", args: { ui: `row = Text($Case_Numbe)\nroot = List(_template($/results/r${index}/rows, row))`, say: `Placed ${key}.`, place: { key, title: `Cases ${key}`, at } } },
+  ];
+  const stubs = await openMap(page, {
+    model: [
+      { call: "findPlace", args: { text: "the station" } }, { call: "zoomTo", args: { place: "p1" } }, { call: "markFeatures", args: { how: "add", layer: LAYER_ID, objectIds: [1] } },
+      ...placed("docked", 1, { edge: "left" }), ...placed("launched", 2, { controller: "top-right" }),
+      ...placed("first", 3, { side: "bottom", of: "map", share: 30 }), ...placed("second", 4, { tabWith: "first" }),
+    ],
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+  for (const [index, text] of ["dock", "launcher", "below", "with it"].entries()) {
+    await ask(page, text);
+    await expect(page.locator(".chat-user")).toHaveCount(index + 1);
+    await expect(page.getByTestId("chat-pending")).toBeHidden();
+  }
+  await expect(page.locator(".chat-log").getByRole("alert")).toHaveCount(0);
+  const dock = page.locator(".workspace-pane");
+  const launched = page.locator(".map-controller-panel");
+  const first = page.locator('.workspace-panel[data-panel="first"]');
+  const second = page.locator('.workspace-panel[data-panel="second"]');
+  const held = page.locator(".map-held");
+  const said = page.locator(".workspace-save > [role]");
+  await expect(second).toBeVisible();
+  const width = (await dock.boundingBox())!.width;
+  await page.locator(".dv-tab", { hasText: "Cases first" }).click();
+  await dock.getByRole("button", { name: "Collapse the dock" }).click();
+  await expect(dock).toHaveAttribute("data-collapsed", "true");
+  const icon = page.getByRole("toolbar", { name: "Launcher, top right" }).getByRole("button", { name: "Cases launched" });
+  if (await launched.count() === 0) await icon.click();
+  const asLeft = async () => {
+    await expect(first).toBeVisible();
+    await expect(second).toBeHidden();
+    await expect(dock).toHaveAttribute("data-collapsed", "true");
+    await expect(launched).toBeVisible();
+    await expect(held).toContainText("Marked");
+  };
+  await asLeft();
+  const marked = await held.textContent();
+  await page.locator(".workspace-save > button").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(said).toHaveText(/^Saved/);
+  const [models, narrowed] = [stubs.modelRequests.length, (await dock.boundingBox())!.width];
+  expect(narrowed).toBeLessThan(width / 2);
+
+  await page.reload();
+  await expect(page.locator(".workspace-save > button")).toBeEnabled();
+  await asLeft();
+  await expect(held).toHaveText(marked!);
+  await page.waitForTimeout(500);
+  await expect(said, "opened, nothing is unsaved").toHaveText("");
+  expect(Math.abs((await dock.boundingBox())!.width - narrowed)).toBeLessThan(3);
+  expect([stubs.modelRequests.length, stubs.geocodes.length]).toEqual([models, 1]);
+  await dock.getByRole("button", { name: "Expand Cases docked" }).click();
+  await expect.poll(async () => Math.abs((await dock.boundingBox())!.width - width)).toBeLessThan(12);
 });
 
 test("a saved app, exported as a file of its definition and imported as a new app, opens with what its map holds and its starters, before any model call; a starter asks itself; a file that is no definition is refused, saying why", async ({ page }) => {

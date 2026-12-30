@@ -25,9 +25,8 @@
  * A controller, a launcher to the author, is a row of icons on a corner
  * of the map, drawn over the map by the map's own panel and never by dockview:
  * a click opens that panel over the map, one at a time, and its fold button or
- * its icon again folds it back. Which one is open is the user's, kept here
- * only; placed or shown again by a turn, a panel in a controller opens.
- *
+ * its icon again folds it back. Which one is open is the user's
+ * (`WorkspaceState.launcher`); placed or shown again by a turn, a panel in a controller opens.
  *
  * Panels draw with the `always` renderer, so moving one never re-mounts it: a
  * map view or a chart keeps its state wherever it is dragged. A panel is a
@@ -40,10 +39,10 @@ import { DockviewDefaultTab, DockviewReact, themeLight, type DockviewApi, type I
 import "dockview-react/dist/styles/dockview.css";
 
 import { distinctIcons, type LayoutNode, type LayoutTabs, type SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
-import { controllersOf, fittedLayout, mapSideOf, normalLayout, offGridKeys, panesOf, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
+import { controllersOf, fittedLayout, gridKeys, mapSideOf, normalLayout, offGridKeys, panesOf, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
 import { CONTAINER_ICON_PATHS, SURFACE_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
-import type { Workspace, Panel } from "./ui/workspace.js";
+import { dockId, type Workspace, type Panel } from "./ui/workspace.js";
 
 const MIN_BOTTOM_HEIGHT = 120;
 
@@ -60,9 +59,9 @@ interface Slots {
 interface Fold { readonly row: boolean; readonly extent: number; readonly least: number; readonly most: number }
 
 /**
- * The panes in the grid collapsed to their rail, by `paneId`. Only how they are drawn: the layout keeps each at the
+ * The panes in the grid collapsed to their rail, by `dockId`. Only how they are drawn: the layout keeps each at the
  * extent it had (`unfolded`), so a fold is never saved. A layout set out anew draws each as it opens, or as the user's
- * hand last left it in this conversation (`hand`), until a turn says again how it opens.
+ * hand last left it (`Workspace.drawing`), until a turn says again how it opens.
  */
 interface Folds {
   readonly get: () => ReadonlyMap<string, Fold>;
@@ -75,15 +74,12 @@ interface Folds {
   readonly wanted: () => ReadonlySet<string>;
   readonly want: (ids: readonly string[]) => void;
   readonly taken: (id: string) => void;
-  /** Whether the user's hand last collapsed (true) or expanded (false) each pane. */
-  readonly hand: Map<string, boolean>;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
 function createFolds(): Folds {
   let folds: ReadonlyMap<string, Fold> = new Map();
   let wanted: ReadonlySet<string> = new Set();
-  const hand = new Map<string, boolean>();
   const listeners = new Set<() => void>();
   // A new map each time, so a panel drawing from it draws again.
   const update = (next: ReadonlyMap<string, Fold>) => { folds = next; for (const listener of listeners) listener(); };
@@ -95,16 +91,13 @@ function createFolds(): Folds {
       update(next);
     },
     clear() { if (folds.size) update(new Map()); },
-    reset() { hand.clear(); wanted = new Set(); update(new Map()); },
+    reset() { wanted = new Set(); update(new Map()); },
     wanted: () => wanted,
     want(ids) { wanted = new Set(ids); update(new Map(folds)); },
     taken(id) { if (wanted.has(id)) wanted = new Set([...wanted].filter((each) => each !== id)); },
-    hand,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }
-
-const paneId = (keys: readonly string[]) => keys.join("\n");
 
 type GridNode = SerializedDockview["grid"]["root"];
 
@@ -121,7 +114,7 @@ function inRow(serialized: SerializedDockview, key: string): boolean | undefined
 /** `serialized` with each collapsed pane at the extent it had: a fold is the user's, never the layout's. */
 function unfolded(serialized: SerializedDockview, folds: ReadonlyMap<string, Fold>): SerializedDockview {
   if (folds.size === 0) return serialized;
-  const foldOf = (node: GridNode) => node.type === "leaf" ? folds.get(paneId((node.data as { views: readonly string[] }).views)) : undefined;
+  const foldOf = (node: GridNode) => node.type === "leaf" ? folds.get(dockId((node.data as { views: readonly string[] }).views)) : undefined;
   // A collapsed pane takes back the extent it had, from its neighbours, which took its room.
   const open = (node: GridNode): GridNode => {
     if (node.type === "leaf") return node;
@@ -188,7 +181,7 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
   const collapsing = useRef<(collapsed: boolean) => void>(undefined);
   const panel = state.panels.find((each) => each.key === params.key);
   const pane = panel && paneOf(state.drawn ?? state.layout, panel.key);
-  const id = pane && paneId(pane.tabs);
+  const id = pane && dockId(pane.tabs);
   // Set out to open folded: collapsed once drawn, by the panel it shows.
   useEffect(() => {
     if (!id || !folds.wanted().has(id) || containerApi.getPanel(params.key)?.group.activePanel?.id !== params.key) return;
@@ -198,7 +191,7 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
   // Brought forward, it is shown: its dock expands.
   useEffect(() => workspace.onFocus(({ key }) => {
     if (key !== params.key || !id || !folds.get().has(id)) return;
-    folds.hand.set(id, false);
+    workspace.drawing.docks.set(id, false);
     requestAnimationFrame(() => collapsing.current?.(false));
   }), [workspace, folds, id, params.key]);
   if (!panel) return null;
@@ -230,8 +223,8 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
     }
   };
   collapsing.current = collapse;
-  // The user's hand: kept for this conversation, never the layout's.
-  const byHand = (collapsed: boolean) => { folds.hand.set(id, collapsed); collapse(collapsed); };
+  // The user's hand: kept beside the layout, never in it.
+  const byHand = (collapsed: boolean) => { workspace.drawing.docks.set(id, collapsed); collapse(collapsed); };
   // Its rail on its outer side, away from the map: right of the map, on its right.
   const end = mapSideOf(state.drawn ?? state.layout, panel.key) === "right";
   return <div className="workspace-pane" data-collapsed={fold ? true : undefined} data-rail={end ? "end" : undefined}>
@@ -264,11 +257,12 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
 function Controllers() {
   const { workspace, close } = useContext(SlotsContext)!;
   const state = useSyncExternalStore(workspace.subscribe, workspace.getState);
-  const [open, setOpen] = useState<string>();
+  const { launcher: open } = state;
+  const setOpen = workspace.openLauncher;
   const controllers = controllersOf(state.layout);
   // Placed or shown again by a turn, it opens; what was focused before this map was drawn does not.
   useEffect(() => workspace.onFocus(({ key }) => {
-    if (controllersOf(workspace.getState().layout).some((controller) => controller.keys.includes(key))) setOpen(key);
+    if (controllersOf(workspace.getState().layout).some((controller) => controller.keys.includes(key))) workspace.openLauncher(key);
   }), [workspace]);
   if (controllers.length === 0) return null;
   return <div className="map-controllers">
@@ -352,13 +346,20 @@ function holdMap(api: DockviewApi): void {
  */
 interface Synced {
   focus?: string; arranging: boolean; readonly folds: Folds; fitted?: { readonly target: LayoutNode | undefined; readonly shown: LayoutNode | undefined };
-  /** How each dock opened when last set out, by `paneId`: a turn that changes it overrides the user's hand. */
+  /** How each dock opened when last set out, by `dockId`: a turn that changes it overrides the user's hand. */
   openings?: ReadonlyMap<string, boolean>;
 }
 
 /** The arrangement dockview shows, every panel kept, with the controllers the workspace has and its docks' openings. */
 const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>, folds: Folds) =>
   withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), () => true), workspace.getState().layout);
+
+/** Tells the workspace which panel each group of several shows, once all its panels are drawn. */
+function tellShown(api: DockviewApi, workspace: Workspace<unknown>): void {
+  const { panels, layout } = workspace.getState();
+  if (gridKeys(layout).some((key) => panels.some((panel) => panel.key === key) && !api.getPanel(key))) return;
+  workspace.drawing.shown = api.groups.flatMap(({ panels: held, activePanel }) => (held.length > 1 && activePanel ? [activePanel.id] : []));
+}
 
 /** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
 function target(api: DockviewApi, workspace: Workspace<unknown>) {
@@ -393,7 +394,9 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
       const laid = dockviewLayout(state.layout, open, { width: api.width, height: api.height });
       if (laid) {
         // Each group keeps the tab it shows; the map is moved, never mounted again.
-        const active = new Set(api.groups.flatMap((group) => group.activePanel?.id ?? []));
+        // The first set out, as in a saved workspace, shows those it was left with.
+        const first = api.panels.every((panel) => panel.id === MAP_PANEL);
+        const active = new Set([...api.groups.flatMap((group) => group.activePanel?.id ?? []), ...(first ? workspace.drawing.shown : [])]);
         const keep = (node: typeof laid.grid.root): void => {
           if (node.type === "branch") (node.data as (typeof laid.grid.root)[]).forEach(keep);
           else {
@@ -406,10 +409,10 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
         holdMap(api);
         // Set out anew, each pane is drawn as it opens, or as the user's hand left it until a turn says again how it opens.
         synced.folds.clear();
-        const openings = new Map(panesOf(fitted).map((pane) => [paneId(pane.tabs), pane.pane?.collapsed === true]));
-        for (const [id, collapsed] of openings) if (synced.openings?.has(id) && synced.openings.get(id) !== collapsed) synced.folds.hand.delete(id);
+        const openings = new Map(panesOf(fitted).map((pane) => [dockId(pane.tabs), pane.pane?.collapsed === true]));
+        for (const [id, collapsed] of openings) if (synced.openings?.has(id) && synced.openings.get(id) !== collapsed) workspace.drawing.docks.delete(id);
         synced.openings = openings;
-        synced.folds.want([...openings].filter(([id, collapsed]) => synced.folds.hand.get(id) ?? collapsed).map(([id]) => id));
+        synced.folds.want([...openings].filter(([id, collapsed]) => workspace.drawing.docks.get(id) ?? collapsed).map(([id]) => id));
         laidOut = true;
       }
     }
@@ -422,6 +425,7 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
     api.getPanel(synced.focus)?.api.setActive();
     synced.focus = undefined;
   }
+  tellShown(api, workspace);
   // What dockview could not keep as asked is what the user sees: the layout says so too, once it has settled. A fold
   // is only how it is drawn: the layout is kept, and the drawing told beside it.
   const report = () => {
@@ -481,7 +485,8 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       frame = requestAnimationFrame(() => sync(api, room, synced.current));
     });
     if (box) resized.observe(box);
-    return () => { unfocus(); unsubscribe(); resized.disconnect(); cancelAnimationFrame(frame); };
+    const active = api.onDidActivePanelChange(() => { if (!synced.current.arranging) tellShown(api, room); });
+    return () => { unfocus(); unsubscribe(); active.dispose(); resized.disconnect(); cancelAnimationFrame(frame); };
   }, [api, workspace, folds]);
 
   // A panel shown again is marked a moment, so asking for one already in view still answers.

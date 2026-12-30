@@ -203,15 +203,15 @@ unfolded, a launcher opened), closing the drawer when it is one.
 Two containers only arrange, so a surface stays data and Express. To the author and every model they are a dock and a launcher; the code
 and the saved format call them a pane and a controller. A pane (`{tabs, pane: {shown, collapsed?}}`) is a tab group drawn with no tabs: dockview draws its group
 headerless, and each of its panels draws the pane's icon rail on its side away from the map (`mapSideOf`), so it always shows one; a click on the icon
-shown collapses it to its rail by the user's hand, read back at the size it had, so never saved (`Folds`, `Workspace.tsx`); it folds like a tab group, a pane still, and its rail
+shown collapses it to its rail by the user's hand, read back at the size it had, so never in the layout (`Folds`, `Workspace.tsx`); it folds like a tab group, a pane still, and its rail
 adds to its least width (`PANE_RAIL`). It may hold one panel. `shown` and `collapsed` are how it opens: set out anew, the page folds the panes that open
-collapsed, or that the user's hand left folded in this conversation until a turn says again how they open, and a layout read back keeps each pane's
+collapsed, or that the user's hand left folded (`Workspace.drawing`) until a turn says again how they open, and a layout read back keeps each pane's
 `collapsed` (`withDockOpenings`). The map's group takes the room a split gains or loses first (its dockview priority, set in `holdMap`), so a folded pane
 gives its room to the map wherever it is. A pane at a side of the root row is at the app's edge, full height (`edgeDockOf`): `{edge, collapsed?}` places
 into it, made as the outermost part on that side if there is none (`withPanel`), or, for a panel already there, shows it and opens the pane as asked
 (`movedPanel`), as `{tabWith}` of its own pane does. An app saved with sidebars (`edges`), which this replaced, is refused. A controller (`controllers: [{corner, keys}]` on the map node) takes no room: dockview never sees its keys, and the
 map's own panel draws its icons on that corner and the one panel open over the map. Its surfaces open with the app, folded; which one is open, like which
-panel a pane shows after opening, is the user's and never saved (`sameLayout` ignores it). Read back from dockview, a layout gets the controllers from the
+panel a pane shows after opening, is the user's and never in the layout (`sameLayout` ignores it), kept only by a saved workspace (`Workspace.hand`). Read back from dockview, a layout gets the controllers from the
 workspace (`withOffGrid`). A key in a controller is the workspace's like any other: placed again it stays, and opens; nothing is set beside it, and it
 has no size. Every `at` (`place.at`, `arrangePanels`, `draftSurface`, `arrangeSurfaces`) also takes `pane: true` with a side, to
 start a pane there (others asked in the same call with the same `at` join it), `{tabWith, pane: true}` to make an open panel's group a
@@ -444,11 +444,11 @@ nothing it left can answer into the next.
 
 Saving a workspace (`runtime/agent/saved-workspace.ts`, `definition/workspace-record.ts`, `workspace-store.ts`): the page asks the conversation for its content
 and keeps it under the signed-in owner. The map's part is the session's (`MapSession.saved`, `map/src/session/saved.ts`): the view as a center and a scale, so it is
-the same whatever room the map has; the layers shown otherwise than the web map opens them; each filter's condition as set, which names no result; the selection.
-A filter near a place found names the place (`GeometrySource`'s `place`), whose point is put back once it is found. A panel is its answer's surface, stable
-however often it was asked again, with each input as its results last ran with it (`setOf`). Opened, the view goes first (the geocoder weighs by it), then layers, places,
-filters and selection, then each panel through `openSurface`, its inputs given to its queries (`given`), and the layout. A panel that fails is a
-closed slot with `failed`. An error outside any one panel or filter fails the opening (`WorkspaceStatus.failed`): `content` then throws, so the record is not overwritten. Unsaved is a comparison of the content now with the last kept, less the view; a layout the page fitted to its room moves what it is compared with
+the same whatever room the map has; the layers shown otherwise than the web map opens them; each filter's condition as set, which names no result; the selection;
+the features marked, by id and name; every place found, as the geocoder gave it, and which one is marked. A filter near a place names it (`GeometrySource`'s `place`). A panel is its answer's surface, stable
+however often it was asked again, with each input as its results last ran with it (`setOf`). Opened, the view goes first, then layers, places,
+filters, selection and marks, the place marked with the view staying, then each panel through `openSurface`, its inputs given to its queries (`given`), and the layout, left as the hand left it (`Workspace.open`'s `hand`). A panel that fails is a
+closed slot with `failed`. An error outside any one panel or filter fails the opening (`WorkspaceStatus.failed`): `content` then throws, so the record is not overwritten. Unsaved is a comparison of the content now with the last kept, less the view and `hand`; a layout the page fitted to its room moves what it is compared with
 (`Workspace.onFitted`). The first save replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
 
 Leaving a workspace (`web/navigation.ts`): once its user has asked something, or something is unsaved, `WorkspacePage` says what leaving loses

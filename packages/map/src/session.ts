@@ -190,7 +190,7 @@ export interface MapSession {
   shown(): readonly { readonly handle: string; readonly title: string; readonly words: string; readonly count: number; readonly color: string }[];
   /** The map's state as a saved workspace keeps it, and put back as one opens. */
   readonly saved: Saved;
-  /** Calls `listener` each time the marks or the sets shown apart change, whoever changed them. */
+  /** Calls `listener` each time the marks, the sets shown apart or the place marked change, whoever changed them. */
   onMarksChange(listener: () => void): () => void;
   /**
    * The rows of a result the map has chosen now, by position: a feature row
@@ -279,9 +279,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const neighbours = createNeighbours(s, values);
   const inputs = createInputs(s, names);
   const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
-  const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
+  const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent, showPlace: (place) => marks.showPlace(place) });
   const marks = createMarks(s, { named: names, featuresOf });
-  const saved = createSaved(s, { selection, filters, named: names });
+  const saved = createSaved(s, { selection, filters, named: names, marks });
   const { markFeatures, showOnMap } = marks;
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;

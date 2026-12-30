@@ -1,14 +1,14 @@
 /**
  * What the map holds apart from its layers and the selection, whoever changes it: features marked, each pinned with the
- * Host's name for it, and sets of features shown apart, each as found when it was shown. What a reply and a turn say of
- * them.
+ * Host's name for it, sets of features shown apart, each as found when it was shown, and the place last gone to. What a
+ * reply and a turn say of the first two.
  */
 
 import { parseHandle } from "../handles.js";
 import type { LayerInfo } from "../port.js";
 import { MARK_HOW, MAX_MARKS, MAX_SELECTED, MAX_SHOWN_SETS } from "../session-tools.js";
 import { objectIdsOf, optionalChoice, optionalString, quoteList, Refusal, requiredString } from "./args.js";
-import type { Outcome, SessionContext, Target } from "./context.js";
+import type { FoundPlace, Outcome, SessionContext, Target } from "./context.js";
 import type { Named } from "./named.js";
 
 /** A feature marked on the map: its name is the Host's (`namesOf`), never a model's. */
@@ -42,6 +42,8 @@ export function createMarks(s: SessionContext, { named, featuresOf }: {
   const { layerNamed, targetOf, referentOf } = named;
   let marks: readonly Mark[] = [];
   let shown: readonly ShownSet[] = [];
+  /** The place marked: one at a time, as the map draws it. */
+  let place: FoundPlace | undefined;
   const listeners = new Set<() => void>();
 
   const titleOf = (layerId: string) => port.layers.find((layer) => layer.id === layerId)?.title ?? layerId;
@@ -92,6 +94,21 @@ export function createMarks(s: SessionContext, { named, featuresOf }: {
   async function setShown(next: readonly ShownSet[]): Promise<void> {
     await port.setShown(next.map(({ handle, layerId, objectIds, color }) => ({ key: handle, layerId, objectIds, color })));
     shown = next;
+    for (const listener of listeners) listener();
+  }
+
+  /** Marks a place in place of the one before, and moves the view to it. */
+  async function showPlace(next: FoundPlace): Promise<void> {
+    // Marked at once, whether or not the view then gets there.
+    place = next;
+    for (const listener of listeners) listener();
+    await port.showPlace(next.candidate);
+  }
+
+  /** Marks a saved workspace's place again, the view staying where it was left, which may be elsewhere. */
+  async function putPlace(next: FoundPlace): Promise<void> {
+    await port.showPlace(next.candidate, { stay: true });
+    place = next;
     for (const listener of listeners) listener();
   }
 
@@ -195,7 +212,11 @@ export function createMarks(s: SessionContext, { named, featuresOf }: {
   }
 
   return {
-    markFeatures, showOnMap,
+    markFeatures, showOnMap, showPlace, putPlace,
+    /** The place marked now. */
+    placeShown: (): FoundPlace | undefined => place,
+    /** Marks a saved workspace's features again, under the names they had. */
+    putMarks: setMarks,
     /** The features marked now. */
     marks: (): readonly Mark[] => marks,
     /** The sets shown apart now. */
@@ -207,7 +228,7 @@ export function createMarks(s: SessionContext, { named, featuresOf }: {
         ...(shown.length > 0 ? [`Shown on the map apart from their layers (showOnMap), as found when shown: ${shown.map((set) => `${set.handle} — ${set.words}: ${set.objectIds.length} feature(s) of layer "${set.layerId}"`).join("; ")}.`] : []),
       ];
     },
-    /** Calls `listener` each time the marks or the sets shown apart change; the function returned stops it. */
+    /** Calls `listener` each time the marks, the sets shown apart or the place marked change; the function returned stops it. */
     onChange(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
