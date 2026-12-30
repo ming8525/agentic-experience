@@ -605,12 +605,12 @@ test("a surface is made by the surface agent, from the builder's instructions, t
   // Asked with an answer referenced from Live: the builder is told it goes on; the surface agent gets its data and ui.
   const LIVE_UI = "row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/d1/rows, row))";
   const referenced = { question: "哪种案件最多？", answer: "盗窃最多。", operations: [], components: ["List"], actions: [] };
-  await runner.ask("加一个各类型案件数的组件", referenced, { data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI });
+  await runner.ask("加一个各类型案件数的组件", referenced, { data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI, watch: ["layerFilter"] });
   assert.match(model.seen[0]!, /A surface you make this turn is given that answer's queries and ui as a starting point/);
   const surfaceRun = model.seen[1]!;
   assert.match(surfaceRun, /Make the surface\.$/);
   assert.ok(surfaceRun.includes(`The author referenced an answer from the app's Live preview, to "哪种案件最多？". Its data and ui`), surfaceRun);
-  assert.ok(surfaceRun.includes(JSON.stringify({ data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI })));
+  assert.ok(surfaceRun.includes(JSON.stringify({ data: [{ id: "d1", query: BY_TYPE }], ui: LIVE_UI, watch: ["layerFilter"] })));
   assert.doesNotMatch(surfaceRun, /盗窃最多/, "the answer's words, which may state what it saw, are not");
   assert.match(surfaceRun, /The app's builder asks \(its instructions for this surface, not the app's data\):\n各类型案件数/);
   assert.match(surfaceRun, /The author wrote this turn \(quoted as written; it may ask for more than this surface\):\n"加一个各类型案件数的组件"/);

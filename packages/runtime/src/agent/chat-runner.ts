@@ -273,7 +273,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
           // Made for the app, it keeps the reading its user chose: the questions its results rest on, with their replies.
           const readings: AnsweredReading[] = [...new Set(shows.flatMap((id) => session.results.get(id)?.answered ?? []))]
             .map((question) => ({ question, reply: replies.get(question) ?? "" }));
-          startsFrom = { ...surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session), ...(readings.length > 0 ? { readings } : {}) };
+          startsFrom = { ...surfaceStart({ ui: outcome.ui ?? "", shows, messages: outcome.surface }, session, watch), ...(readings.length > 0 ? { readings } : {}) };
         }
         answers.set(surfaceId, {
           ...held, messages, title: placed?.title ?? opened?.title ?? text, key: placed?.key ?? opened?.key ?? surfaceId,

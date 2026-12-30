@@ -8,6 +8,7 @@
 import type { ComponentApi } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage, type SendUi } from "@agentic-workspace/a2ui/express.js";
 import { filterApi } from "@agentic-workspace/a2ui/filter.js";
+import { RUN } from "@agentic-workspace/a2ui/inputs.js";
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
 import type { ResultStore } from "@agentic-workspace/map/results.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
@@ -76,4 +77,29 @@ export function watchProblem(
       + ` Query with selection: true, or spatial {"selection": "<layer>"}, for a panel that watches the selection${kept ? `. ${kept}` : ', or leave "selection" out.'}`;
   }
   return undefined;
+}
+
+/** What a result may be asked on that its user changes, and how its place is said. */
+const ASKED_ON = [
+  { on: "view", place: "within the map's view", what: "the view", changes: "moves" },
+  { on: "selection", place: "on the map's selection", what: "the selection", changes: "changes" },
+] as const;
+
+/**
+ * Why a surface would stay as it opened: a result asked within the view or on the selection is asked again as that
+ * changes only by a watch on it or at a Run. The layer's filter needs neither, as a surface may show what it held as it
+ * opened. The other way round from `watchProblem`, whose refusal decides the way out: a surface with a result not
+ * asked on it cannot watch it.
+ */
+export function unwatchedProblems(watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore): string[] {
+  if (componentsOf(messages).some((component) => component.component === RUN)) return [];
+  const bound = boundResults(messages).flatMap((id) => store.get(id) ?? []);
+  const missing = ASKED_ON.filter(({ on }) => !watch?.includes(on) && bound.some((result) => result[on] !== undefined));
+  const all = missing.filter(({ on }) => bound.every((result) => result[on] !== undefined)).map(({ on }) => on);
+  return missing.map(({ on, place, what, changes }) => {
+    const asked = bound.filter((result) => result[on] !== undefined).map((result) => `"${result.description}"`).join(", ");
+    return `${asked}: asked ${place}, but nothing asks again when ${what} ${changes}, so the surface would stay as it opened. `
+      + (all.includes(on) ? `Give watch ${JSON.stringify([...watch ?? [], ...all])}.`
+        : `Its other results are not, so it cannot watch ${what}: give it a Run, which asks again on ${what} as it is at the press, or make them separate surfaces.`);
+  });
 }
