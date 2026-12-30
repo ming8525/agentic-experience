@@ -14,15 +14,15 @@ type Token =
   | { readonly kind: "(" | ")" | "," };
 
 /** A value as a where clause writes it: a string, a number, or a date or timestamp literal. */
-type Value = { readonly string: string } | { readonly number: number } | { readonly date: string };
+export type WhereValue = { readonly string: string } | { readonly number: number } | { readonly date: string };
 
-type Node =
+export type WhereNode =
   | { readonly all: boolean }
-  | { readonly and: readonly Node[] } | { readonly or: readonly Node[] } | { readonly not: Node }
-  | { readonly field: FieldInfo; readonly upper: boolean; readonly op: string; readonly value: Value }
-  | { readonly field: FieldInfo; readonly upper: boolean; readonly negated: boolean; readonly values: readonly Value[] }
+  | { readonly and: readonly WhereNode[] } | { readonly or: readonly WhereNode[] } | { readonly not: WhereNode }
+  | { readonly field: FieldInfo; readonly upper: boolean; readonly op: string; readonly value: WhereValue }
+  | { readonly field: FieldInfo; readonly upper: boolean; readonly negated: boolean; readonly values: readonly WhereValue[] }
   | { readonly field: FieldInfo; readonly upper: boolean; readonly negated: boolean; readonly like: string }
-  | { readonly field: FieldInfo; readonly negated: boolean; readonly low: Value; readonly high: Value }
+  | { readonly field: FieldInfo; readonly negated: boolean; readonly low: WhereValue; readonly high: WhereValue }
   | { readonly field: FieldInfo; readonly negated: boolean; readonly empty: true };
 
 function tokens(where: string): Token[] | null {
@@ -57,7 +57,7 @@ function tokens(where: string): Token[] | null {
 }
 
 /** Parses the whole clause, or gives null where any part of it is not one this words. */
-function parse(where: string, layer: LayerInfo): Node | null {
+export function parseWhere(where: string, layer: LayerInfo): WhereNode | null {
   const list = tokens(where);
   if (!list) return null;
   let at = 0;
@@ -69,7 +69,7 @@ function parse(where: string, layer: LayerInfo): Node | null {
   const take = (kind: Token["kind"]) => (peek()?.kind === kind ? list[at++] : undefined);
   const fail = (): never => { throw new SyntaxError(); };
 
-  const value = (): Value => {
+  const value = (): WhereValue => {
     const token = peek();
     if (token?.kind === "string") { at += 1; return { string: token.text }; }
     if (token?.kind === "number") { at += 1; return { number: Number(token.text) }; }
@@ -89,7 +89,7 @@ function parse(where: string, layer: LayerInfo): Node | null {
     return { field, upper };
   };
 
-  const primary = (): Node => {
+  const primary = (): WhereNode => {
     if (take("(")) {
       const inner = or();
       if (!take(")")) fail();
@@ -144,13 +144,13 @@ function parse(where: string, layer: LayerInfo): Node | null {
     if (!op || negated) return fail();
     return { field, upper, op: op.text === "!=" ? "<>" : op.text, value: value() };
   };
-  const not = (): Node => (keyword("NOT") ? (at += 1, { not: not() }) : primary());
-  const and = (): Node => {
+  const not = (): WhereNode => (keyword("NOT") ? (at += 1, { not: not() }) : primary());
+  const and = (): WhereNode => {
     const parts = [not()];
     while (keyword("AND")) { at += 1; parts.push(not()); }
     return parts.length === 1 ? parts[0]! : { and: parts };
   };
-  function or(): Node {
+  function or(): WhereNode {
     const parts = [and()];
     while (keyword("OR")) { at += 1; parts.push(and()); }
     return parts.length === 1 ? parts[0]! : { or: parts };
@@ -164,7 +164,7 @@ function parse(where: string, layer: LayerInfo): Node | null {
 }
 
 /** Stands for a LIKE's `%` once its escapes are taken out. */
-const ANY = "\u0000";
+export const ANY = "\u0000";
 
 /**
  * A LIKE pattern with its escapes taken out and each `%` that is still a wildcard as `ANY`; undefined when it holds an
@@ -195,7 +195,7 @@ const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
 /** Grouped from five digits, so a year stays 2015. */
 const number = (value: number) => (Math.abs(value) >= 10_000 ? NUMBER.format(value) : String(value));
 
-function valueWords(field: FieldInfo, value: Value): string {
+function valueWords(field: FieldInfo, value: WhereValue): string {
   if ("date" in value) return value.date;
   const raw = "string" in value ? value.string : value.number;
   const code = field.codes?.find((entry) => String(entry.code) === String(raw));
@@ -209,14 +209,14 @@ const COMPARED: Record<string, readonly [number: string, date: string]> = {
   "<": ["is less than", "is before"], "<=": ["is at most", "is on or before"],
 };
 
-function words(node: Node, nested: boolean): string {
+export function nodeWords(node: WhereNode, nested: boolean): string {
   if ("all" in node) return node.all ? "every feature" : "no feature";
-  if ("and" in node) return node.and.map((part) => words(part, true)).join(" and ");
+  if ("and" in node) return node.and.map((part) => nodeWords(part, true)).join(" and ");
   if ("or" in node) {
-    const text = node.or.map((part) => words(part, true)).join(" or ");
+    const text = node.or.map((part) => nodeWords(part, true)).join(" or ");
     return nested ? `(${text})` : text;
   }
-  if ("not" in node) return `not (${words(node.not, false)})`;
+  if ("not" in node) return `not (${nodeWords(node.not, false)})`;
   const label = fieldLabel(node.field);
   const aside = "upper" in node && node.upper ? ", case aside" : "";
   if ("empty" in node) return `${label} ${node.negated ? "has a value" : "has no value"}`;
@@ -245,10 +245,10 @@ function words(node: Node, nested: boolean): string {
 export function whereWords(where: string | undefined, layer: LayerInfo): string | undefined {
   const clause = where?.trim();
   if (!clause) return undefined;
-  const node = parse(clause, layer);
+  const node = parseWhere(clause, layer);
   if (!node) return `where ${clause}`;
   if ("all" in node && node.all) return undefined;
-  return words(node, false);
+  return nodeWords(node, false);
 }
 
 /** An order as a person reads it: "Population, highest first", a field by its label and its direction by its type. */

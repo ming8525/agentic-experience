@@ -13,6 +13,7 @@ import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { dataId } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading } from "@agentic-workspace/map/results.js";
 import { describeSurfaces, RESULT, RULES, surfaceRules, systemPromptOf } from "./prompt-rules.js";
+import { changeWords, type ChangePlan } from "./surface-change.js";
 import { PROSE_WORDS, type SurfaceStart } from "./surface-kernel.js";
 
 /** How a saved surface draws, its examples binding its own data. */
@@ -108,6 +109,10 @@ export interface SurfaceRequest {
   readonly have: readonly SavedSurface[];
   /** The one to change, if any; it keeps its key. */
   readonly revise?: SavedSurface;
+  /** What its author chose of a panel they save as an app, its queries written by the Host: with `revise`, and in place of instructions. */
+  readonly change?: ChangePlan;
+  /** The one to change holds fixed days its author kept, which may stay. */
+  readonly holdsDays?: boolean;
   /** The A2UI surface it is drawn on while it is made. */
   readonly surfaceId: string;
 }
@@ -169,7 +174,7 @@ function briefOf({ authorSaid, planned, reads, referenced, beside, readings }: S
   ];
 }
 
-export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState, have, revise }: SurfaceRequest): string {
+export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState, have, revise, change, holdsDays }: SurfaceRequest): string {
   return [
     schema,
     "",
@@ -184,6 +189,14 @@ export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState,
       "",
     ] : []),
     ...(brief ? briefOf(brief) : []),
+    ...(holdsDays ? ["It holds a fixed day its author kept: that day may stay, compared as it is; add no other.", ""] : []),
+    ...(change ? [`The author is saving the panel "${revise?.key}" with an app, and asks to change this of it and nothing more:`, changeWords(change), "", "Change the surface."] : instructed({ instructions, brief, revise })),
+  ].join("\n");
+}
+
+/** The builder's instructions, and what stands beside them. */
+function instructed({ instructions, brief, revise }: Pick<SurfaceRequest, "instructions" | "brief" | "revise">): string[] {
+  return [
     "The app's builder asks (its instructions for this surface, not the app's data):",
     instructions,
     "",
@@ -191,5 +204,5 @@ export function buildSurfaceTurnMessage({ instructions, brief, schema, mapState,
       ? ["The builder's instructions say which surface this is; where the plan or the author's own words ask more of it, do that too.", ""]
       : []),
     revise ? "Change the surface." : "Make the surface.",
-  ].join("\n");
+  ];
 }

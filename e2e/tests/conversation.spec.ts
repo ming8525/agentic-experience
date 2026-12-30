@@ -1592,7 +1592,8 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   const purpose = (name: string) => card(name).getByRole("textbox", { name: "What it answers" });
   await expect(purpose("Cases by type")).toHaveValue("Counts the 2015 cases by type.");
   await expect(card("Cases by type").getByRole("radio", { name: /^Keep in the panel/ })).toBeChecked();
-  await expect(card("Cases by type").getByRole("list", { name: "Conditions" })).toHaveText("Fixed“ChicagoCr”: Year is 2015, counted per Primary_Ty");
+  await expect(card("Cases by type").getByRole("list", { name: "What it asks" })).toHaveText("“ChicagoCr”: Year is 2015, counted per Primary_Ty");
+  await expect(card("Cases by type").getByRole("combobox", { name: "“ChicagoCr”: Year is 2015" })).toHaveValue("fixed");
   await expect(card("All cases").getByRole("radio")).toHaveCount(0);
   await expect(dialog.getByRole("textbox", { name: "Starter question 2" })).toHaveValue("Where are the cases?");
   await purpose("All cases").fill("Lists all the cases there are.");
@@ -1624,6 +1625,81 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   expect(stubs.modelRequests, "opening asks no model").toHaveLength(models);
   await expect(page.locator(".chat-user"), "the workspace is as it was, unasked").toHaveCount(2);
   expect(dialogs).toEqual([]);
+});
+
+test("a panel that cannot be saved is fixed for the app, and another's condition given to its users, each shown before it is used; closing with either asks first; the workspace's own panels stay; the app opens on the same numbers, and another value picked there shows its own, with no model", async ({ page }) => {
+  const counts = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
+  const cases = { layer: LAYER_ID, outFields: ["Case_Numbe"], zoom: false, select: "none" };
+  const typesUi = (id: string, more = "") => `row = Row([Text($Primary_Ty), Text($count)])\nlist = List(_template($/results/${id}/rows, row))\n${more ? `year = ${more}\nroot = Column([year, list])` : "root = Column([list])"}`;
+  const casesUi = (id: string) => `row = Text($Case_Numbe)\nroot = List(_template($/results/${id}/rows, row))`;
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { ...counts, where: "Year = 2015" } },
+      { call: "send_ui", args: { ui: typesUi("r1"), say: "By type.", place: { key: "types", title: "Cases in 2015", at: { side: "left", of: "map", share: 30 } } } },
+      { call: "queryFeatures", args: { ...cases, description: "Those cases", where: "FID IN (1, 2)" } },
+      { call: "send_ui", args: { ui: casesUi("r2"), say: "Those.", place: { key: "cases", title: "Those cases", at: { side: "bottom", of: "map", share: 30 } } } },
+      { call: "writeAppTexts", args: { panels: [{ key: "types", purpose: "Counts the 2015 cases by type." }, { key: "cases", purpose: "Lists cases." }], intent: "Help its users explore cases.", starters: ["Which types are there?"] } },
+      // The surface agent, once for each panel.
+      { call: "send_ui", args: { key: "cases", title: "Recent cases", purpose: "Lists the cases since 2015.", data: [{ query: { ...cases, description: "Recent cases", where: "Year >= 2015" } }], ui: casesUi("d1"), say: "Since 2015." } },
+      { call: "send_ui", args: {
+        key: "types", title: "Cases by type", purpose: "Counts the cases of the year its user sets, by type.",
+        data: [{ query: { ...counts, description: "Cases per type, in the year set", inputs: { year: { field: "Year", operator: "is", initial: 2015 } } } }],
+        ui: typesUi("d1", 'AttributeInput(name="year", label="Year", none="Any year")'), say: "By the year set.",
+      } },
+    ],
+    statistics: (params) => [{ Primary_Ty: "ROBBERY", count: params.get("where")?.includes("Year = 2015") ? 31 : params.get("where")?.includes("Year = 2016") ? 47 : 99 }],
+  });
+  const types = (of: Page) => of.locator('.workspace-panel[data-panel="types"]');
+  await ask(page, "Count the 2015 cases by type.");
+  await expect(types(page).getByText("31")).toBeVisible();
+  await ask(page, "And list those two.");
+  await expect(page.locator('.workspace-panel[data-panel="cases"]')).toBeVisible();
+  const shown = await page.locator(".workspace-panel").allInnerTexts();
+  const said: string[] = [];
+  let agree = false;
+  page.on("dialog", (each) => { said.push(each.message()); void (agree ? each.accept() : each.dismiss()); });
+
+  await page.getByRole("button", { name: "Save as app" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as app" });
+  const card = (name: string) => dialog.getByRole("region", { name });
+  await expect(card("Those cases")).toContainText("Cannot be saved");
+  await expect(dialog.getByText(/were written from how the panels are made/)).toBeVisible();
+  await card("Those cases").getByRole("button", { name: "Fix" }).click();
+  await expect(card("Those cases").getByRole("figure").getByText("HY290547")).toBeVisible();
+  await expect(card("Those cases").getByRole("list", { name: "What changed" })).toContainText("Title: “Those cases” is now “Recent cases”.");
+  await expect(dialog.getByRole("button", { name: "Save app" })).toBeDisabled();
+  await card("Those cases").getByRole("button", { name: "Use this" }).click();
+  await expect(card("Recent cases")).toContainText("Ready");
+
+  await card("Cases in 2015").getByRole("combobox", { name: "“ChicagoCr”: Year is 2015" }).selectOption("Let users choose");
+  await expect(dialog.getByRole("button", { name: "Save app" }), "chosen, and not made").toBeDisabled();
+  await card("Cases in 2015").getByRole("button", { name: "Change the panel" }).click();
+  const preview = card("Cases in 2015").getByRole("figure");
+  await expect(preview.getByText("31")).toBeVisible();
+  // Set in the preview, it asks as it will in the app; Enter there saves nothing.
+  const year = (of: ReturnType<Page["locator"]>) => of.getByRole("spinbutton");
+  await year(preview).fill("2016");
+  await year(preview).press("Enter");
+  await expect(preview.getByText("47")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  for (const leave of [() => page.keyboard.press("Escape"), () => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Cancel", exact: true }).click()]) await leave();
+  expect(said).toEqual(Array(3).fill("Close without saving the app? What you changed here will be lost."));
+  await expect(dialog).toBeVisible();
+  await card("Cases in 2015").getByRole("button", { name: "Use this" }).click();
+  await dialog.getByRole("button", { name: "Save app" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.locator(".workspace-panel").allInnerTexts(), "the workspace's own panels").toEqual(shown);
+
+  const models = stubs.modelRequests.length;
+  const opening = page.context().waitForEvent("page");
+  await page.getByRole("link", { name: "Open app" }).click();
+  const app = await opening;
+  await expect(types(app).getByText("31")).toBeVisible();
+  await expect(app.locator('.workspace-panel[data-panel="cases"]').getByText("HY290547")).toBeVisible();
+  await year(types(app)).fill("2016");
+  await year(types(app)).press("Enter");
+  await expect(types(app).getByText("47")).toBeVisible();
+  expect(stubs.modelRequests, "opening it and setting a year ask no model").toHaveLength(models);
 });
 
 test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; one whose value has another reading is held on its row, Save waiting, until the author chooses; saved, the app opens with them made again from the service before any model call", async ({ page }) => {

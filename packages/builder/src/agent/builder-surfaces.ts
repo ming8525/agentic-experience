@@ -5,10 +5,10 @@
  */
 
 import { reportRefusal } from "@agentic-workspace/core/model/refusals.js";
-import { reportSurfaceTrial, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
+import type { SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
-import { createSurfaceAgent, measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
-import { trySurface } from "@agentic-workspace/app-agent/surface-trial.js";
+import { measureLines } from "@agentic-workspace/app-agent/surface-agent.js";
+import { makeSavedSurface } from "@agentic-workspace/app-agent/surface-maker.js";
 import {
   coverageOf, INTERACTION_KINDS, INTERACTION_WORDS, missingKinds, type Coverage, type InteractionKind,
 } from "@agentic-workspace/app-agent/surface-interactions.js";
@@ -20,10 +20,8 @@ import {
   checkPanelAt, describeLayout, gridKeys as gridKeysOf, layoutKeys, usableAt, movedPanel, surfaceAdded, surfaceReplaced, type PanelAt,
   type SurfacesAndLayout,
 } from "@agentic-workspace/definition/layout.js";
-import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
-import { createMapSession } from "@agentic-workspace/map/session.js";
 import { ASK_AUTHOR_TOOL } from "./builder-ask.js";
-import { DECLINE_INTERACTIONS_TOOL, DRAFT_SURFACE_TOOL, type BuilderMapContext } from "./builder-prompt.js";
+import { DECLINE_INTERACTIONS_TOOL, DRAFT_SURFACE_TOOL } from "./builder-prompt.js";
 import type { BuildRow, DraftParts, HeldSurface } from "./builder-changes.js";
 import { questionWords } from "@agentic-workspace/map/conditions.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
@@ -98,46 +96,15 @@ export function heldWritten(parts: SurfacesAndLayout, { made, at, replaces }: He
 export function createSurfaceDrafting(context: BuilderContext) {
   const { draft, options, report, surfaceKeys } = context;
 
-  /**
-   * The surface agent making one surface from `instructions` — or changing `revise` — for the app
-   * `app` says, told its surfaces `have`: the surface, and what it said; or why it made none.
-   */
-  async function makeSurface(
-    map: BuilderMapContext & { readonly port: MapPort }, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
+  /** The surface agent making one surface from `instructions`, or changing `revise`, for the app `app` says, told its surfaces `have`. */
+  const makeSurface = (
+    port: MapPort, app: Pick<DraftParts, "intent" | "guidance" | "catalogs">,
     instructions: string, brief: SurfaceBrief, revise: SavedSurface | undefined, have: readonly SavedSurface[], asked: readonly ReadingQuestion[],
-  ): Promise<{ readonly saved: SavedSurface; readonly said: string; readonly measure?: SurfaceMeasure; readonly advised?: readonly SurfaceFlag[]; readonly kept?: string; readonly unasked?: readonly ReadingQuestion[]; readonly tried?: readonly string[] } | { readonly problem: string }> {
-    const schema = createSchemaIndex(map.layers);
-    const catalog = answerCatalog(app.catalogs, [], options.arcade);
-    // Its own session, so nothing it asks is this conversation's, another run's, or moves the preview's map; let go once
-    // the surface is made. What was asked and answered before is not asked again.
-    const session = createMapSession(map.port, { describeFirst: schema.describeFirst, still: true, asked });
-    const agent = createSurfaceAgent({
-      catalog, session, intent: app.intent,
-      ...(app.guidance ? { guidance: app.guidance } : {}),
-      ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
-      onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
-    });
-    try {
-      const outcome = await agent.generate({
-        instructions, brief, schema: await schema.describe(instructions), mapState: await session.describeState(),
-        surfaceId: "builder-surface", have, ...(revise ? { revise } : {}),
-      });
-      if (!outcome.saved) return { problem: `The app's assistant said: ${outcome.text || "nothing"}` };
-      session.dispose();
-      // The agent's session let go, its inputs tried once, on the surface as saved, by the Host alone: what fails is the author's, on its row.
-      const trial = await trySurface(outcome.saved, { port: map.port, describeFirst: schema.describeFirst, catalog });
-      reportSurfaceTrial({ key: outcome.saved.key, title: outcome.saved.title, tried: trial.tried });
-      return {
-        saved: outcome.saved, said: outcome.text, ...(outcome.measure ? { measure: outcome.measure } : {}), ...(outcome.advised ? { advised: outcome.advised } : {}),
-        ...(outcome.kept ? { kept: outcome.kept } : {}), ...(outcome.unasked ? { unasked: outcome.unasked } : {}), ...(trial.lines.length > 0 ? { tried: trial.lines } : {}),
-      };
-    } catch (error) {
-      const detail = error instanceof Error && "detail" in error && error.detail ? ` (${String(error.detail)})` : "";
-      return { problem: `${error instanceof Error ? error.message : String(error)}${detail}` };
-    } finally {
-      session.dispose();
-    }
-  }
+  ) => makeSavedSurface({
+    port, catalog: answerCatalog(app.catalogs, [], options.arcade), intent: app.intent, asked, ...(app.guidance ? { guidance: app.guidance } : {}),
+    ...(options.connection ? { connection: options.connection } : {}), ...(options.model ? { model: options.model } : {}),
+    onCalled: report, ...(options.onActivity ? { onActivity: options.onActivity } : {}),
+  }, { instructions, brief, have, ...(revise ? { revise } : {}) });
 
   /**
    * Asks the app's assistant for each surface asked — new, or one to change by key — all at once, and writes each to
@@ -250,7 +217,7 @@ export function createSurfaceDrafting(context: BuilderContext) {
         ...(planned ? { planned: { name: planned.name, shows: planned.shows } } : {}), ...(reads.length > 0 ? { reads } : {}),
         ...(beside.length > 0 ? { beside } : {}), ...(readings.length > 0 ? { readings } : {}),
       };
-      const outcome = await makeSurface({ ...map!, port: port! }, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have, submission.answered);
+      const outcome = await makeSurface(port!, draft.get(), instructions, brief, have.find((surface) => surface.key === revised), have, submission.answered);
       if ("problem" in outcome) {
         setRow(index, { state: "notMade", name: submission.rows[slots[index]!]!.name, problem: outcome.problem });
         reportRefusal({ conversation: "builder", agent: "builder", tool, reason: `"${instructions}": ${outcome.problem}`, notMade: true });

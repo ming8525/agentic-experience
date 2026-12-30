@@ -23,7 +23,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, its data asked again; what could not
   be put back is said, to try again or remove.
 - **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
-  holds only here (a place looked up, features by id) is left out; one with a fixed date is kept once you say so. A map filter is
+  holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
+  condition stays fixed, is given to the app's users to choose, or is removed; you see the changed panel before it is used, and can undo it. A map filter is
   written into the panels asked inside it, or left out, as you choose. What each panel answers, what the app is for and its starter
   questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the workspace stays as it was.
 - **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
@@ -118,7 +119,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
@@ -871,6 +872,11 @@ no purpose, so whether an accepted one stated its limit is not known.
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each
   true of its queries. The app opened in a new tab, signed in, with the same numbers and no model call; its by-type panel closed, a question
   about both brought it back. The run before, on the first prompt, wrote "within the map's active filter", which the app has not: the prompt now says it has none.
+- **Panels changed for their app** (12-30, default model, `feat/fix-saved-app`, the final code, one run): a list of the crimes within 1 km of Union Station, Chicago, fixed, and a count by
+  type for 2015 whose year was given to the app's users, asked at once: 15.2 s and 15.8 s, one model request each. The place became a point its users draw, still 1 km, the
+  list of every crime until then; both titles and purposes were reworded, none still saying the place or 2015. The app opened on the same counts (4, 3, 2), and 2014 gave 10, 7, 2, with no
+  model call. In a later run a point drawn in the app cut its list from 134 crimes to 5, the same case numbers as those within 1 km of it by the layer's own
+  coordinates (the farthest 0.90 km), and drawn again it was asked again, with no model call. A run before gave the place a Draw with no point, which the Host now refuses.
 - **Two tabs, one sign-in** (12-30, devext): a tab opened with `rel="opener"` was signed in, one with `noopener` was not. The Portal gave no new refresh token as one was
   used, and the same one refreshed twice in each tab, the earlier access token still good. Signing out of one left the other.
 

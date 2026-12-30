@@ -26,8 +26,10 @@ import {
 import { bindsLayers } from "@agentic-workspace/map/data-model.js";
 import { dataId } from "@agentic-workspace/map/handles.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
+import type { UsageLabel } from "@agentic-workspace/core/model/model-usage.js";
 import { reportSurfaceMeasure, surfaceMeasuresWatched, type SurfaceFlag, type SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
-import { captureSavedSurface, measureDrawn, measureProse, MOSTLY_NULL_SHARE, openSurface, PROSE_WORDS, withProse } from "./surface-kernel.js";
+import { buttonProblems, drawProblems, newQuestions, numbersOf, queryProblems, stillSaid, writtenWhole } from "./surface-change.js";
+import { captureSavedSurface, daysHeld, measureDrawn, measureProse, MOSTLY_NULL_SHARE, openSurface, PROSE_WORDS, withProse } from "./surface-kernel.js";
 import { createSurfaceTurn, type SurfaceTurnOptions } from "./surface-turn.js";
 import { buildSurfaceSystemPrompt, buildSurfaceTurnMessage, type SurfaceRequest } from "./surface-prompt.js";
 
@@ -103,7 +105,10 @@ function namedOf(args: unknown): Pick<SavedSurface, "key" | "title" | "purpose" 
   };
 }
 
-export type SurfaceAgentOptions = SurfaceTurnOptions;
+export interface SurfaceAgentOptions extends SurfaceTurnOptions {
+  /** Whose requests its turns are, for the usage record: the builder's unless said. */
+  readonly usage?: UsageLabel;
+}
 
 /** A surface made, with what the model said of it; or only what it said, when it made none. */
 export interface SurfaceOutcome {
@@ -173,7 +178,7 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
   const { session } = options;
   // The map is the app's users': a still session offers nothing that moves it, nor a place it alone found.
   if (!session.still) throw new Error("A surface agent needs a still session (createMapSession's `still`).");
-  const agent = createSurfaceTurn(options, "a surface agent", { conversation: "builder", agent: "surface" });
+  const agent = createSurfaceTurn(options, "a surface agent", options.usage ?? { conversation: "builder", agent: "surface" });
   const { sendUi } = agent;
   const parameters = surfaceSendParameters(sendUi);
   const systemPrompt = buildSurfaceSystemPrompt({
@@ -185,8 +190,14 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
     async generate(request, signal) {
       // What the surface advice was given on held, before it was sent again.
       let firstFlags: readonly SurfaceFlag[] = [];
+      const { change, revise } = request;
+      const { layers } = session.port;
+      // A day the surface to change holds already stays; one its author's choice brings is theirs too.
+      const days = change?.days ?? (revise ? daysHeld(revise, layers) : new Set<string>());
+      const listed = (problems: readonly string[]) => problems.map((problem) => `- ${problem}`).join("\n");
+      const asksNew = (questions: readonly ReadingQuestion[]) => (change ? newQuestions(change, questions) : questions);
       const played = await agent.play<{ readonly saved: SavedSurface; readonly measure: SurfaceMeasure; readonly unasked: readonly ReadingQuestion[] }>({
-        message: buildSurfaceTurnMessage(request),
+        message: buildSurfaceTurnMessage(!change && days.size > 0 ? { ...request, holdsDays: true } : request),
         parameters,
         /** The surface the call makes, opened as the app will open it, its queries asked as the model's own calls would be: in one call. */
         accept: async (args, ask) => {
@@ -196,13 +207,14 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
           try {
             const { watch, ...meta } = namedOf(args);
             const ui = expressOf(args);
-            const drawn = await openSurface({ data: dataOf(args), ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" }, {
+            const data = dataOf(args);
+            const off = change ? queryProblems(change, data, layers) : [];
+            if (off.length > 0) throw new Error(`its queries are not those given:\n${listed(off)}`);
+            const drawn = await openSurface({ data, ui: typeof ui === "string" ? ui : "", ...(watch ? { watch } : {}), mode: "live" }, {
               session, sendUi, surfaceId: request.surfaceId,
-              ask: async (query, replacing) => {
-                const result = await ask(query, replacing);
-                named.set(result.id, dataId(named.size + 1));
-                return result;
-              },
+              // One the Host wrote is asked as the app will: no model's question, nor its to repair.
+              ask: (query, replacing) => (change && writtenWhole(change, named.size) ? undefined : ask(query, replacing)),
+              onAsked: (result) => { named.set(result.id, dataId(named.size + 1)); },
             });
             // A new surface takes a key of its own; a changed one keeps its own.
             const key = request.revise?.key ?? meta.key;
@@ -210,14 +222,18 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
               throw new Error(`key "${key}" is another surface's: choose one of its own`);
             }
             // A changed one keeps its icon unless it was given another.
-            const icon = meta.icon ?? request.revise?.icon;
-            const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session);
-            if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${taken.problems.map((problem) => `- ${problem}`).join("\n")}`);
+            const icon = (change && revise?.icon) ?? meta.icon ?? revise?.icon;
+            const taken = captureSavedSurface(drawn, { ...meta, key, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) }, session, { days, ...(change ? { stated: numbersOf(change) } : {}) });
+            if ("problems" in taken) throw new Error(`it would not hold as a saved surface:\n${listed(taken.problems)}`);
+            // Data its ui binds nowhere is not saved: a query left out.
+            const left = change ? [...queryProblems(change, taken.saved.data, layers), ...buttonProblems(change, drawn.messages, layers), ...drawProblems(change, drawn.messages),
+              ...(change.open.size === 0 && JSON.stringify(watch ?? []) !== JSON.stringify(revise?.watch ?? []) ? [`watch is to stay ${JSON.stringify(revise?.watch ?? [])}`] : [])] : [];
+            if (left.length > 0) throw new Error(`it is not the change asked:\n${listed(left)}`);
             const measure = withProse(measureDrawn(drawn, session), measureProse(taken.saved.ui));
             return {
               messages: drawn.messages, ui: drawn.ui, saved: taken.saved,
               measure: { ...measure, results: measure.results.map((result) => ({ ...result, id: ours(result.id) })) },
-              unasked: [...new Map(drawn.shows.flatMap((id) => session.results.get(id)?.unasked ?? []).map((question) => [JSON.stringify(question), question])).values()],
+              unasked: asksNew([...new Map(drawn.shows.flatMap((id) => session.results.get(id)?.unasked ?? []).map((question) => [JSON.stringify(question), question])).values()]),
             };
           } catch (error) {
             const said = ours(error instanceof Error ? error.message : String(error));
@@ -226,6 +242,11 @@ export function createSurfaceAgent(options: SurfaceAgentOptions): SurfaceAgent {
         },
         acceptedReply: (made) => `Surface "${made.saved.key}" accepted.`,
         advise: (made) => {
+          // One asked to change nothing else is not advised to show more: only of words that still say what is no longer fixed.
+          if (change) {
+            const said = stillSaid(change.values, { title: made.saved.title, purpose: made.saved.purpose, messages: made.messages });
+            return said.length === 0 ? undefined : `The surface would hold, but:\n${listed(said)}\nSend it again with those words changed. If one is right as it is, saying something else, answer in one sentence and it is kept as you sent it. This is the only advice you get.`;
+          }
           const advice = measureAdvice(made.measure);
           if (advice) firstFlags = made.measure.flags;
           return advice;

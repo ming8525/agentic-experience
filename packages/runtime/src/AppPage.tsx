@@ -145,6 +145,14 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
         ...(keeps.opening ? { opening: keeps.opening } : {}),
         drafting: {
           sendUiOn: (own) => answerSendUi(catalog, own),
+          createSurface: (onAction) => createAnswerSurface(drawn, { onAction }),
+          changeSurface: async ({ port, intent, revise, change, instructions, readings }, signal) => {
+            const settings = connection().read();
+            if (!settings) throw new Error("There is no model connection.");
+            const { makeSavedSurface } = await import("@agentic-workspace/app-agent/surface-maker.js");
+            return makeSavedSurface({ port, catalog, intent, connection: settings, asked: readings.map(({ question }) => question), usage: { conversation: "app", agent: "surface" } },
+              { instructions, change, revise, have: [], ...(readings.length > 0 ? { brief: { readings } } : {}) }, signal);
+          },
           writeTexts: async (panels, layers, signal) => {
             const settings = connection().read();
             if (!settings) throw new Error("There is no model connection.");
@@ -280,7 +288,7 @@ export interface MapAppProps {
 }
 
 /** A panel draws its answer whole: an action card's action sits under its body. */
-const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action) => <>{body}{action}</>);
+export const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action) => <>{body}{action}</>);
 
 /** The Host's own catalog for what it draws in fixed Express, whatever the app's catalogs. */
 let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
