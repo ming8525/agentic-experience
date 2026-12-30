@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AppDefinitionError, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import { AppDefinitionError, DEFAULT_INTENT, definitionFromAddress, parseDefinition, portalMismatch, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { appFile, createAppStore } from "@agentic-workspace/definition/app-store.js";
 
 const CHICAGO: MapAppDefinition = {
@@ -145,10 +145,10 @@ test("a damaged record is listed with what is wrong, and does not hide the other
   });
 });
 
-test("an address binds a map to try without saving, through the same checks", () => {
+test("a workspace's address binds its map, with nothing saved, through the same checks, and nothing else of an app", () => {
   assert.equal(definitionFromAddress("", "https://devext.arcgis.com"), null);
-  const tried = definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&intent=%E6%A1%88%E4%BB%B6", "https://devext.arcgis.com");
-  assert.deepEqual(tried, { map: { portal: "https://devext.arcgis.com", itemId: CHICAGO.map.itemId }, intent: "案件" });
+  const tried = definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&intent=Cases&title=Cases", "https://devext.arcgis.com");
+  assert.deepEqual(tried, { map: { portal: "https://devext.arcgis.com", itemId: CHICAGO.map.itemId }, intent: DEFAULT_INTENT });
   assert.throws(() => definitionFromAddress("?webmap=abc", "https://devext.arcgis.com"), /not a portal item id/);
   assert.deepEqual(definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&catalogs=format", "https://devext.arcgis.com")?.catalogs, ["format"]);
   assert.throws(() => definitionFromAddress("?webmap=6ff29945e7264bb8a07bf2f6668a0588&catalogs=format,video", "https://devext.arcgis.com"), /names "video"/);

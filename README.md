@@ -14,8 +14,11 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 
 ## What it does
 
-- **Sign in** (`/login`) once; the sign-in holds across the builder and apps.
-- **The builder** (`/build[?app=id]`): pick one of your web maps on the signed-in portal from the
+- **Sign in** (`/login`) once; the sign-in holds across every page.
+- **New workspace** (`/`): pick one of your web maps, or paste an item id, and talk about it in a workspace of its own
+  (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
+  new workspace. Nothing of a workspace is saved yet: once you have asked something, leaving it asks first.
+- **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
   header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the surfaces it would open
   with; picking one lets the builder write a draft or ask one question first. A draft is written
@@ -55,8 +58,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
   or ask a follow-up. A completed answer can be copied, or quoted into the next message so
   "locate them" refers to its features.
-- **Pages:** `/` saved apps, `/build[?app=id]` the builder, `/?app=id` an app,
-  `/?webmap=<item id>&intent=…` a map tried without saving.
+- **Pages:** `/` New workspace, `/workspace?webmap=<item id>` a workspace on a map (`&portal=`, `&catalogs=chart,format`),
+  `/apps` the saved apps (import, export, delete), `/?app=id` an app, `/build[?app=id]` the builder.
 
 Rules and package boundaries: [`AGENTS.md`](AGENTS.md).
 
@@ -66,7 +69,7 @@ Node `^20.19.0 || >=22.12.0`, pnpm only.
 
 ```sh
 pnpm install
-pnpm dev          # http://127.0.0.1:5175/ → sign in → New app
+pnpm dev          # http://127.0.0.1:5175/ → sign in → choose a web map
                   # http://127.0.0.1:5175/dev/gallery — recorded answers, drawn (dev only)
                   # console: modelUsage.table(), .summary() — each model request's tokens;
                   #          modelUsage.refusals — what the checks refused, and why (dev only)
@@ -80,8 +83,8 @@ pnpm preview      # http://127.0.0.1:4175
 The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
 (2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
 string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
-`6ff29945e7264bb8a07bf2f6668a0588`; pick it in the builder (or paste the id), or open
-`/?webmap=6ff29945e7264bb8a07bf2f6668a0588` to try it unsaved.
+`6ff29945e7264bb8a07bf2f6668a0588`; pick it on New workspace (or paste the id), or open
+`/workspace?webmap=6ff29945e7264bb8a07bf2f6668a0588`.
 
 Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
 host needs the same rewrite). Navigation inside the page never reloads it.
@@ -106,7 +109,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and

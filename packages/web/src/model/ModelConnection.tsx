@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CALLBACK_PATH, MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
+import { mayLeave } from "../navigation.js";
 import { BrandMark } from "./BrandMark.js";
 
 export function useModelConnection(onChange: (notice: string) => void) {
@@ -30,12 +31,13 @@ export type ModelConnection = ReturnType<typeof useModelConnection>;
 
 /**
  * Signing out, in the masthead. It is here because it is the one thing
- * someone looks for and would otherwise have to reload to find.
+ * someone looks for and would otherwise have to reload to find. It leaves the
+ * page shown, so a page that would lose something asks first.
  */
 export function ConnectionBadge({ connection }: { readonly connection: ModelConnection }) {
   return (
     <span className="connection-badge">
-      <button type="button" className="link-button" onClick={connection.disconnect}>Sign out</button>
+      <button type="button" className="link-button" onClick={() => { if (mayLeave()) connection.disconnect(); }}>Sign out</button>
     </span>
   );
 }

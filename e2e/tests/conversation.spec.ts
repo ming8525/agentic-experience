@@ -15,7 +15,7 @@ import { MODEL_URL, seedCredential, stub, STUB_TOKEN, THUMBNAIL_URL, toolOutputs
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
   const stubs = await stub(page, options);
   await seedCredential(page);
-  await page.goto(`/?webmap=${ITEM_ID}${catalogs ? `&catalogs=${catalogs}` : ""}`);
+  await page.goto(`/workspace?webmap=${ITEM_ID}${catalogs ? `&catalogs=${catalogs}` : ""}`);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
   return stubs;
 }
@@ -340,7 +340,7 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
     layer: (layer) => ({ ...layer, supportsStatistics: false, advancedQueryCapabilities: { ...layer.advancedQueryCapabilities, supportsStatistics: false } }),
   });
   await seedCredential(page);
-  await page.goto(`/?webmap=${ITEM_ID}`);
+  await page.goto(`/workspace?webmap=${ITEM_ID}`);
 
   await expect(page.getByRole("alert").filter({ hasText: "The map did not load" })).toHaveText(/The map did not load: this map cannot be used: "ChicagoCr" does not support statistics\./);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
@@ -920,7 +920,8 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   await expect(here.getByText("HY288269")).toHaveCount(0);
   await expect(page.locator('.workspace-panel[data-panel="here"]').getByRole("checkbox")).toHaveCount(6);
   const chat = page.getByRole("complementary", { name: "The app's chat" });
-  expect((await page.locator(".workspace").boundingBox())!.width).toBe(800);
+  // All of the page but its navigation.
+  expect((await page.locator(".workspace").boundingBox())!.width).toBe(800 - 48);
   expect((await chat.boundingBox())!.x).toBe(800 - 440);
   // Its note shows the panel, the drawer giving way to it.
   await here.locator(".chat-placed").click();
@@ -1299,6 +1300,77 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
+test("New workspace chooses a map with no model call; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
+  const stubs = await stub(page, { model: [{ say: "Theft is the most common." }], modelDelayMs: 1_500 });
+  await seedCredential(page);
+  // Each question asked, and how it is answered: refused until said otherwise.
+  const asked: string[] = [];
+  let leave = false;
+  page.on("dialog", (dialog) => { asked.push(dialog.type()); void (leave ? dialog.accept() : dialog.dismiss()); });
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  const choose = page.getByRole("heading", { name: "Choose a web map" });
+  const here = /\/workspace\?webmap=[0-9a-f]{32}$/;
+
+  await page.goto("/workspace");
+  await expect(page, "no map, no workspace").toHaveURL(/:\d+\/$/);
+  await page.locator(".map-card").first().click();
+  await expect(page).toHaveURL(here);
+  await expect(composer).toBeEnabled();
+  expect(stubs.modelRequests).toHaveLength(0);
+  // Its navigation is beside it: the app starts where that ends.
+  const [navBox, body] = [(await nav.boundingBox())!, (await page.locator(".map-app-body").boundingBox())!];
+  expect([navBox.width, body.x]).toEqual([48, 48]);
+
+  // Not started: left without a word, back again, and to another map from its title.
+  await nav.getByRole("link", { name: "New workspace" }).click();
+  await expect(choose).toBeVisible();
+  await page.goBack();
+  await expect(composer).toBeEnabled();
+  await page.getByRole("button", { name: /^Map: / }).click();
+  await page.getByRole("dialog").getByLabel("Web map item id").fill(OTHER_ITEM_ID);
+  await page.getByRole("dialog").getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(new RegExp(`webmap=${OTHER_ITEM_ID}$`));
+  await expect(page.getByRole("button", { name: "Map: ChicagoCr without arrests" })).toBeVisible();
+  await expect(composer).toBeEnabled();
+  expect(asked).toEqual([]);
+
+  // Asked, its answer still on its way.
+  await ask(page, "Which type of case is most common?");
+  await expect(page.locator(".chat-user")).toBeVisible();
+  await nav.getByRole("link", { name: "New workspace" }).click();
+  expect(asked).toEqual(["confirm"]);
+  await expect(page.getByText("Theft is the most common.")).toBeVisible();
+
+  // Back, another map, signing out and a reload ask too, and refused leave the page and its address as they were.
+  const stays = async (count: number, last: string) => {
+    await expect.poll(() => asked.length).toBe(count);
+    expect(asked.at(-1)).toBe(last);
+    await expect(page).toHaveURL(new RegExp(`webmap=${OTHER_ITEM_ID}$`));
+    await expect(page.getByText("Theft is the most common.")).toBeVisible();
+  };
+  await page.evaluate(() => history.back());
+  await stays(2, "confirm");
+  await page.getByRole("button", { name: /^Map: / }).click();
+  await page.locator('.map-card:not([aria-current="true"])').first().click();
+  await stays(3, "confirm");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await stays(4, "confirm");
+  await page.evaluate(() => location.reload());
+  await stays(5, "beforeunload");
+
+  // Agreed to, Back goes where it was going, and nothing asks after.
+  leave = true;
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(new RegExp(`webmap=${ITEM_ID}$`));
+  await expect(composer).toBeEnabled();
+  await expect(page.locator(".chat-user")).toHaveCount(0);
+  await nav.getByRole("link", { name: "Apps" }).click();
+  await expect(page.getByText("No apps are saved in this browser yet.", { exact: false })).toBeVisible();
+  expect(asked).toHaveLength(6);
+  expect(stubs.modelRequests).toHaveLength(1);
+});
+
 test("a saved app, exported as a file of its definition and imported as a new app, opens with what its map holds and its starters, before any model call; a starter asks itself; a file that is no definition is refused, saying why", async ({ page }) => {
   const stubs = await stub(page, { model: [{ say: "Theft is the most common." }] });
   await seedCredential(page);
@@ -1309,7 +1381,7 @@ test("a saved app, exported as a file of its definition and imported as a new ap
     definition: { map: { portal: PORTAL, itemId: ITEM_ID }, intent: "Help residents follow cases.", starters: ["Which type of case is most common?", "Where were the robberies?"] },
   };
   await page.addInitScript((stored) => localStorage.setItem(`agentic-workspace/app/${stored.id}`, JSON.stringify(stored)), app);
-  await page.goto("/");
+  await page.goto("/apps");
   const apps = page.locator(".apps-list > li");
   const downloaded = page.waitForEvent("download");
   await apps.getByRole("button", { name: "Export" }).click();

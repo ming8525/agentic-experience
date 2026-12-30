@@ -15,7 +15,7 @@ const SIGN_IN_MS = 180_000;
 test.use({ headless: false });
 
 test("live: after a human sign-in, a question about the sample map is answered from a query", async ({ page }) => {
-  await page.goto(`/?webmap=${SAMPLE}`);
+  await page.goto(`/workspace?webmap=${SAMPLE}`);
   await page.getByRole("button", { name: "Sign in to ArcGIS" }).click();
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });

@@ -146,14 +146,14 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   };
 }
 
-function ChatPanel({ stage, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
+function ChatPanel({ stage, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
   readonly stage: Stage<SurfaceRuntime, PageRun>;
   /** Shows the panel on a key, from the chat that says an answer was placed there. */
   readonly onShow: () => void;
 }) {
   if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
   if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
-  return <AppConversation runner={stage.run.runner} connection={connection} review={review} onShow={onShow} />;
+  return <AppConversation runner={stage.run.runner} connection={connection} review={review} onAsked={onAsked} onShow={onShow} />;
 }
 
 /** The Design view of a stage, and its state as it changes. */
@@ -182,13 +182,17 @@ export interface DesignStatus {
 
 const NONE: readonly never[] = [];
 
-function AppConversation({ runner, connection, review, onShow }: Pick<MapAppProps, "connection" | "review"> & {
+function AppConversation({ runner, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
   runner: ChatRunner<SurfaceRuntime>;
   onShow: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
   const selected = attachment?.runner === runner ? attachment.quote : undefined;
+  const asked = useSyncExternalStore(runner.subscribe, () => runner.getState().entries.some((entry) => entry.kind === "user"));
+  const reportAsked = useRef(onAsked);
+  reportAsked.current = onAsked;
+  useEffect(() => { if (asked) reportAsked.current?.(); }, [asked]);
   const select = (quote?: AnswerQuote) => { setAttachment(quote && { runner, quote }); input.current?.focus(); };
   return (<>
     <ChatView
@@ -230,6 +234,8 @@ export interface MapAppProps {
   readonly connection: ModelConnection;
   /** Called with the loaded map, e.g. for the builder to read its layers. */
   readonly onOpened?: (map: OpenedMap) => void;
+  /** Called once the conversation holds something its user asked, its answer still on its way or not. */
+  readonly onAsked?: (() => void) | undefined;
   /** The builder must not keep saying Loading, or use a map that failed. */
   readonly onLoadState?: (phase: MapState["phase"]) => void;
   /**
@@ -354,7 +360,7 @@ function MapHeld({ session }: { readonly session: MapSession }) {
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ source, connection, onOpened, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
+export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
   const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
   const opened = state.phase === "ready" ? state.opened : null;
@@ -455,7 +461,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
           </button>
         </div>}
         {talks && (opened
-          ? <ChatPanel review={review} stage={stage} connection={connection} onShow={showPanel} />
+          ? <ChatPanel review={review} stage={stage} connection={connection} onAsked={onAsked} onShow={showPanel} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>)}
       </aside>
     </div>
@@ -465,11 +471,14 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
 export interface AppPageProps {
   readonly definition: MapAppDefinition;
   readonly connection: ModelConnection;
-  /** Links in the masthead, e.g. back to the builder. */
+  /** Links in the masthead, e.g. to all apps. */
   readonly links?: ReactNode;
+  /** What the masthead draws for the title, where it does more than say it: a workspace's changes its map. */
+  readonly heading?: (title: string) => ReactNode;
+  readonly onAsked?: () => void;
 }
 
-export function AppPage({ definition, connection, links }: AppPageProps) {
+export function AppPage({ definition, connection, links, heading, onAsked }: AppPageProps) {
   const [mapTitle, setMapTitle] = useState<string | null>(null);
   const title = definition.title ?? mapTitle ?? definition.map.itemId;
   const mismatch = portalMismatch(definition.map.portal, connection.portal);
@@ -479,11 +488,11 @@ export function AppPage({ definition, connection, links }: AppPageProps) {
     <main className="map-app">
       <header className="map-app-head">
         <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">ax</span>Agentic Experience</a>
-        <span className="stage-label">{title}</span>
+        {heading ? heading(title) : <span className="stage-label">{title}</span>}
         {links}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
-      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} />
+      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} onAsked={onAsked} />
     </main>
   );
 }
@@ -495,7 +504,7 @@ export function NoAppPage({ heading, children }: { readonly heading: string; rea
       <section className="map-app-empty">
         <h1>{heading}</h1>
         {children}
-        <p><a href={addressOf("/")} onClick={followLink}>All apps</a></p>
+        <p><a href={addressOf("/apps")} onClick={followLink}>All apps</a></p>
       </section>
     </main>
   );

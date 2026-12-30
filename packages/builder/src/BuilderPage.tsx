@@ -52,6 +52,7 @@ import { drawsTable } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { addressOf, followLink, navigate } from "@agentic-workspace/web/navigation.js";
+import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
 import { sameParts, type DraftParts } from "./agent/builder-changes.js";
 import type { BuilderDraft } from "./agent/builder-agent.js";
 import { mapFit } from "./agent/map-fit.js";
@@ -59,7 +60,6 @@ import type { BuilderMapContext } from "./agent/builder-prompt.js";
 import { BUILDER_OPENING_ID, builderCatalog, builderOpening, CHOOSE_MAP_ACTION, openingMapUpdate } from "./agent/builder-opening.js";
 import { createBuilderRunner, type BuilderRunner } from "./agent/builder-runner.js";
 import { APP_CARD_ID, appCard, appCardUpdate, appSummary, PUT_BACK_ACTION, TOGGLE_STARTERS_ACTION } from "./agent/builder-app-card.js";
-import { MapPicker } from "./MapPicker.js";
 import { DefaultMap } from "./DefaultMap.js";
 
 /** What the app's `arcade` values run on as its surface agent makes a surface; the preview's page has its own (`pageCatalog`). */
@@ -204,7 +204,7 @@ export function BuilderPage({ connection, store, appId }: BuilderPageProps) {
         <section className="map-app-empty">
           <h1>This app cannot be edited</h1>
           <p>{loaded && "error" in loaded ? loaded.error : `There is no saved app "${appId}" in this browser.`}</p>
-          <p><a href={addressOf("/build")} onClick={followLink}>Start a new app</a> · <a href={addressOf("/")} onClick={followLink}>All apps</a></p>
+          <p><a href={addressOf("/build")} onClick={followLink}>Start a new app</a> · <a href={addressOf("/apps")} onClick={followLink}>All apps</a></p>
         </section>
       </main>
     );

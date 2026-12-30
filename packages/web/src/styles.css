@@ -397,6 +397,25 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .link-button { padding: 0; background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .link-button:hover { color: var(--accent); }
 
+/* The pages with the navigation beside them (`NavShell.tsx`), in a column of its own, so it covers nothing of a page. In a
+   workspace it is icons alone, and never opens: the workspace's width, which its layout goes by, stays as it is. */
+.nav-shell { display: flex; height: 100vh; overflow: clip; }
+.nav-shell > .map-app { flex: 1; min-width: 0; }
+.site-nav { display: flex; flex-direction: column; flex: none; gap: 4px; width: 200px; padding: 12px 8px; border-right: 1px solid var(--line); background: var(--paper); }
+.site-nav a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 6px; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.site-nav a:hover { background: var(--chat-bg); color: var(--accent); }
+.site-nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 10%, var(--paper)); color: var(--accent); font-weight: 600; }
+.site-nav a:focus-visible { outline-offset: -3px; }
+.site-nav svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.site-nav.is-narrow { width: 48px; padding: 12px 5px; }
+.site-nav.is-narrow span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 860px) {
+  .site-nav { width: 48px; padding: 12px 5px; }
+  .site-nav span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.new-workspace { display: flex; flex-direction: column; flex: 1; width: min(960px, 100%); min-height: 0; margin: 0 auto; }
+.new-workspace h1 { margin: 0; padding: 24px 20px 4px; font-size: 20px; }
+
 /* A map app: the map, and the conversation about it. */
 /* The app's and the builder's shells are the window: nothing in them makes the page scroll, not even a panel's
    content, which dockview draws in an overlay placed by hand, out of place for a moment as the panels are laid out. */
@@ -569,7 +588,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* How the app's assistant sees the open map, when not whole (`map-fit.ts`). */
 .builder-map-fit { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 /*
- * The builder's shell (`BuilderPage.tsx`, `MapPicker.tsx`): the answers' theme variables for its neutrals, the Builder's
+ * The builder's shell (`BuilderPage.tsx`): the answers' theme variables for its neutrals, the Builder's
  * theme for its accent. The app's own things on the left (its name, its map), what is done to it on the right (Live,
  * Save, open it).
  */
@@ -616,31 +635,32 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
   background: var(--builder-primary); display: none; }
 .save-button:is([data-state="new"], [data-state="dirty"]) .save-dot { display: block; }
 .save-button:disabled .save-dot { background: var(--a2ui-text-caption-color); }
-/* Choosing a map: a modal of cards. */
+/* Choosing a map: cards, on the New workspace page or in a modal, in the accent of whichever page holds them. */
 .map-picker { width: min(880px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 0; border: 1px solid var(--a2ui-color-border);
   border-radius: calc(var(--a2ui-border-radius) * 1.5); background: var(--a2ui-button-background); color: var(--a2ui-color-on-surface); font-size: 13px; }
 .map-picker::backdrop { background: color-mix(in srgb, var(--a2ui-color-on-surface) 32%, transparent); }
 .map-picker-content { display: flex; flex-direction: column; max-height: inherit; }
 .map-picker-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 0 20px; }
 .map-picker-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.map-picker form { display: flex; gap: 8px; }
+.map-choice { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--a2ui-color-on-surface); font-size: 13px; }
+.map-choice form { display: flex; gap: 8px; }
 .map-picker-search { padding: 12px 20px; }
-.map-picker input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: var(--a2ui-button-background); color: inherit; font-size: 13px; }
-.map-picker .secondary-button { padding: 7px 12px; }
-.map-picker .subtle { margin: 0; color: var(--a2ui-text-caption-color); font-size: 12px; }
+.map-choice input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: var(--a2ui-button-background); color: inherit; font-size: 13px; }
+.map-choice .secondary-button { padding: 7px 12px; }
+.map-choice .subtle { margin: 0; color: var(--a2ui-text-caption-color); font-size: 12px; }
 .map-picker-results { flex: 1; min-height: 120px; overflow-y: auto; padding: 4px 20px 16px; }
 .map-picker-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .map-card { position: relative; display: grid; gap: 2px; width: 100%; height: 100%; padding: 0 0 10px; overflow: hidden; text-align: left; border: 1px solid var(--a2ui-color-border);
   border-radius: var(--a2ui-border-radius); background: var(--a2ui-button-background); color: inherit; font: inherit; align-content: start; }
-.map-card:hover { border-color: var(--builder-primary); }
-.map-card[aria-current="true"] { border-color: var(--builder-primary); box-shadow: 0 0 0 1px var(--builder-primary); }
+.map-card:hover { border-color: var(--accent); }
+.map-card[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .map-card-thumbnail { display: block; width: 100%; aspect-ratio: 3 / 2; margin-bottom: 8px; object-fit: cover; background: var(--a2ui-color-secondary); border-bottom: 1px solid var(--a2ui-color-border); }
 .map-card-thumbnail.is-placeholder { background:
   linear-gradient(var(--a2ui-color-secondary-hover) 1px, transparent 1px) 0 0 / 24px 24px,
   linear-gradient(90deg, var(--a2ui-color-secondary-hover) 1px, transparent 1px) 0 0 / 24px 24px, var(--a2ui-color-secondary); }
 .map-card-title { padding: 0 10px; font-weight: 600; overflow-wrap: anywhere; }
 .map-card-meta { display: flex; justify-content: space-between; gap: 8px; padding: 0 10px; color: var(--a2ui-text-caption-color); font-size: 12px; }
-.map-card-current { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--a2ui-button-border-radius); background: var(--builder-primary); color: var(--builder-on-primary); font-size: 11px; font-weight: 600; }
+.map-card-current { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--a2ui-button-border-radius); background: var(--accent); color: var(--paper); font-size: 11px; font-weight: 600; }
 .map-picker-foot { display: grid; margin: 0; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--a2ui-color-border); }
 /* The app's chat opens and closes; closed, a button on the map brings it back. */
 .map-app-chat-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--a2ui-color-border); font-size: 12px; font-weight: 600; }
