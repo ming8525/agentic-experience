@@ -233,11 +233,11 @@ makes it (`captureSavedSurface`, the persistence gate), and derives a new surfac
 surface agent (`surface-agent.ts`) once per surface asked, side by side, each on a session of its own that moves nothing, given the definition and a brief the
 Host builds (`SurfaceBrief`): the builder's instructions, the author's own words that turn, a planned surface's plan entry,
 the values its fields were read to hold and an answer the author referenced from Live, as the kernel makes it again (`surfaceStart`:
-its data and Express, or in words where they held a handle by row or features, a found place), never the builder's transcript. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
+its data and Express, or in words where they held a handle by row or features, object ids, a found place), never the builder's transcript. Its `send_ui` carries the surface's `data`, its `ui` and its `key`, `title` and `purpose`, so a saved surface is one model request: the
 queries are asked through the run's own `queryFeatures` (a layer to describe first, a value the layer lacks, refused as a call would be) and the surface
 opened as the app will open it (`openSurface`). It is refused unless it makes a saved surface: the results it binds and the queries they depend on,
 renumbered d1…dn in order, and the Express the model sent, with nothing that holds only on the day it was made — a number in the words that the queries do
-not ask, a comparison with a fixed date, features or a row chosen by id, a found place.
+not ask, a comparison with a fixed date or an input starting at one, features (by a button or a where clause) or a row chosen by id, a found place.
 Each surface accepted is measured on the results it opened with (`measureSurface`) and on its words bound to no data (`measureProse`): one that matched
 nothing, holds a single value, is mostly empty or says more than about one sentence is advised so, once, by handle and column or by its words
 (`SurfaceRun.advise`); words a later surface of the app says as an earlier one does flag it once the call's surfaces are all written (`repeated`); the run goes on with it kept, and what the agent sends next, if accepted, is made instead, or
@@ -324,7 +324,7 @@ Express is put into the open panel in place (its new results where the drawn ans
 A panel asked again with no model, one that watches or has a Run, is refused by `send_ui` what it would get wrong once it is (`panelProblems`): words
 stating a number its queries do not ask, and a button naming a row (`rN/k`) or features by handle or id, whose condition keeps the filter
 and place that result was asked under; a change is held to the same, and to the numbers alone where it keeps Express written for other results. A fixed
-date and a found place hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
+date, a found place and object ids in a where clause hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
 from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did
 not ask for. A query's `num` is a cap, not a count: words stating it ("up to 10 of 6") are refused, there, on a reopened panel (`staleWords`) and in a
 saved surface, unless another of its arguments asks the same number, and the refusal names the result's `shown` and `total` to bind.
