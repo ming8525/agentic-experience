@@ -441,7 +441,9 @@ One without a thumbnail, or whose fetch fails, shows a plain placeholder.
 
 From `ExperienceBuilder/client/jimu-ai`. Its AI features are tied to widgets, so we took mechanisms, not structure:
 
-- **Results as handles.** A query result is kept as data with a description; rendering passes only its id.
+- **Results as handles.** A query result is kept as data with a description; rendering passes only its id. A query
+  names none, as it is asked again; a map action may (`result`, a statistics row's `ref`, as a click's `$ref`), as it
+  runs once and the session turns the handle into its condition then, so the filter or selection it leaves holds no handle.
 - **Queries act on the map.** A query selects and zooms by default, rather than being a separate step the model plans; the model may keep the selection instead.
 - **The shape of query arguments** follows the semantics of an ArcGIS query, named as the SDK's `Query` and `TopFeaturesQuery`
   (`orderByFields`, `num`, `outStatistics`, `groupByFieldsForStatistics`, `topFilter`), as is the port's own query (`PortQuery`). Ours where the SDK has none or reads
