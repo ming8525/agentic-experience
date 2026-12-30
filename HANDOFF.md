@@ -241,12 +241,17 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 ## Workspace first (agreed 2026-12-30)
 
 The product's main line is a workspace: choose a map, talk, place surfaces, save. Done: New workspace, `/workspace`, the
-apps list at `/apps`, Save (the workspace, not its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later; until Save as
-app, a new app comes only from Import or that address.
+apps list at `/apps`, Save (the workspace, not its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
+app, its first part: the open panels as a new app, conditions listed and all fixed.
 
-- Next: the conversation, saved in the workspace's record; then Save as app, each a PR of its own.
-- A sign-in that expires replaces the page with the sign-in, and what was not saved is lost with no
-  warning. Leaving and Sign out ask first; this cannot be refused.
+- Next for Save as app: Fix, a panel that cannot be saved changed by the surface agent, and a condition made an input or taken out. With
+  it, a fixed date its author kept: opening, arranging and saving such an app in `/build` never refuses it, but changing that
+  surface itself does, whatever the change, as the surface agent sends it whole through the gate, and may then lose the date. A day
+  already in the surface revised should pass, a new one still refused.
+- With Fix too: once something in the Save as app panel was changed, Cancel or Esc asks before closing it, as what was changed is lost.
+- Each save makes a new app: updating one waits for a workspace to remember the app it was saved as.
+- An app saved with no starters (none were written) cannot be saved in `/build` until it has one.
+- Then the conversation, saved in the workspace's record, a PR of its own.
 
 ## Parked
 

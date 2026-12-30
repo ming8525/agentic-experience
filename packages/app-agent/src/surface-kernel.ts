@@ -12,13 +12,15 @@
  *   results and its Express compiled through `send_ui`'s checks against the
  *   map as it is then (`openSurface`); one that no longer holds throws why;
  * - **check**: what a saved surface may not hold, because it would be true
- *   only the day it was made (`savedSurfaceProblems`): words that state a
+ *   only the day it was made (`captureSavedSurface`): words that state a
  *   number its queries do not ask (its purpose may state a limit), a fixed
  *   date (in a condition, or as what an input starts at), features or a row
  *   chosen by id, a place found in that conversation; and what a panel, asked again
  *   with no model at the latest as it is opened again, may not (`panelProblems`): the same numbers, and a
  *   button's row or features named by handle or id, which keep the filter and
  *   place their result was asked under, or a whole result it does not show;
+ * - **save a panel**: its queries with the filter each ran inside written in, as an app keeps none (`insideWritten`),
+ *   checked to show the same (`showsTheSame`); its author, and no model, may keep a fixed date (`SaveOptions`);
  * - **start**: what a surface made for the app starts from when its author
  *   refers to an answer (`surfaceStart`): what it watches, and its data and
  *   Express as a saved surface would hold them, or, where they hold what only that
@@ -39,13 +41,16 @@
 
 import { ARCADE } from "@agentic-workspace/a2ui/arcade.js";
 import type { SendUi, AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
+import { filterApi } from "@agentic-workspace/a2ui/filter.js";
 import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
 import { resultPath } from "@agentic-workspace/map/data-model.js";
 import { dataId, parseHandle, renamedResultsIn, resultOf, resultsNamedIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
-import { NO_VALUE, type MapSession, type UserInputs } from "@agentic-workspace/map/session.js";
+import type { Condition } from "@agentic-workspace/map/port.js";
+import { createMapSession, NO_VALUE, type MapSession, type UserInputs } from "@agentic-workspace/map/session.js";
+import { and } from "@agentic-workspace/map/session/where.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
 
@@ -153,6 +158,17 @@ function wordsOf(messages: readonly AgentToRendererMessage[]): string[] {
   return words;
 }
 
+/**
+ * Something that keeps a surface from being saved: `what` it is, for whoever reads it; `instead`, what a model is told to
+ * do, following on from it. A `date`, a fixed day, is the one kind an author saving their own panel may keep.
+ */
+interface Problem {
+  readonly what: string;
+  readonly instead?: string;
+  readonly kind?: "date";
+}
+const told = ({ what, instead = "" }: Problem): string => what + instead;
+
 /** What a query is asked as, in its own words. */
 const describedAs = (asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string) => String(asked.get(id)?.["description"] ?? id);
 
@@ -162,21 +178,23 @@ const describedAs = (asked: ReadonlyMap<string, Readonly<Record<string, unknown>
  * asked under.
  */
 interface KeptWords {
-  readonly buttonRow: (button: string, handle: string) => string;
-  readonly buttonIds: (button: string) => string;
+  readonly buttonRow: (button: string, handle: string) => Problem;
+  readonly buttonIds: (button: string) => Problem;
 }
 
 /**
  * Why a button may not name a whole result its surface does not show: only what it shows is asked again with it, so the
  * button would act on what was asked before, or, opened later, on another result.
  */
-const buttonUnshown = (button: string, result: string, shows: readonly string[]) => `a "${button}" button names result ${JSON.stringify(result)}, which this`
-  + " surface does not show, so it is not asked again with it: "
-  + (shows.length > 0 ? `name one it shows (${shows.join(", ")}), or bind what the button acts on in the surface too.` : "it shows no result, so leave the button out, or bind that result in the surface.");
+const buttonUnshown = (button: string, result: string, shows: readonly string[]): Problem => ({
+  what: `a "${button}" button names result ${JSON.stringify(result)}, which this surface does not show, so it is not asked again with it`,
+  instead: shows.length > 0 ? `: name one it shows (${shows.join(", ")}), or bind what the button acts on in the surface too.`
+    : ": it shows no result, so leave the button out, or bind that result in the surface.",
+});
 
 const SAVED_KEPT: KeptWords = {
-  buttonRow: (button, handle) => `a "${button}" button names row ${handle} by its position. Bind it to the row ($ref inside the row's template).`,
-  buttonIds: (button) => `a "${button}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`,
+  buttonRow: (button, handle) => ({ what: `a "${button}" button names row ${handle} by its position.`, instead: " Bind it to the row ($ref inside the row's template)." }),
+  buttonIds: (button) => ({ what: `a "${button}" button names features by their ids.`, instead: " Bind it to the row ($objectId inside the row's template)." }),
 };
 
 /** Why a condition kept by handle does not follow a panel asked again. */
@@ -184,9 +202,10 @@ const keepsAsAsked = (handle: string) => `which keeps the filter and place ${res
   + " panel once that is asked again";
 
 const LIVE_KEPT: KeptWords = {
-  buttonRow: (button, handle) => `a "${button}" button names ${handle}, ${keepsAsAsked(handle)}; bind it to the row ($ref inside the row's template).`,
-  buttonIds: (button) => `a "${button}" button names features by their ids, which this panel, asked again, may no longer show; bind it to the row`
-    + " ($objectId inside the row's template).",
+  buttonRow: (button, handle) => ({ what: `a "${button}" button names ${handle}, ${keepsAsAsked(handle)}`, instead: "; bind it to the row ($ref inside the row's template)." }),
+  buttonIds: (button) => ({
+    what: `a "${button}" button names features by their ids, which this panel, asked again, may no longer show`, instead: "; bind it to the row ($objectId inside the row's template).",
+  }),
 };
 
 /** A where clause as a surface sends it, with the layer it is asked of where that is written beside or around it. */
@@ -213,7 +232,7 @@ function wheresIn(node: unknown, around?: string): WrittenWhere[] {
 }
 
 /** What in a surface's queries and buttons names features by their object ids in a where clause; other fields' ids are its author's. */
-function idProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+function idProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): Problem[] {
   const byIds = (sent: unknown) => wheresIn(sent).find(({ where, layer }) => {
     const named = session.port.layers.find((each) => each.id === layer);
     return named !== undefined && comparesWithLiteral(where, [named.objectIdField]);
@@ -221,18 +240,18 @@ function idProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<
   return [
     ...[...asked].flatMap(([id, args]) => {
       const where = byIds(args);
-      return where === undefined ? [] : [`"${describedAs(asked, id)}" names features by their object ids (${where}). Ask on the selection, watching it, or by a condition on a field.`];
+      return where === undefined ? [] : [{ what: `"${describedAs(asked, id)}" names features by their object ids (${where}).`, instead: " Ask on the selection, watching it, or by a condition on a field." }];
     }),
     ...eventsOf(componentsOf(surface.messages)).flatMap(({ name, context }) => {
       const where = byIds(context);
-      return where === undefined ? [] : [`a "${name}" button names features by their object ids (${where}). Give it a condition on a field, or a result it shows.`];
+      return where === undefined ? [] : [{ what: `a "${name}" button names features by their object ids (${where}).`, instead: " Give it a condition on a field, or a result it shows." }];
     }),
   ];
 }
 
 /** What in a surface's buttons keeps an earlier result's row, or features, by handle or id rather than its own row's, or a result it does not show. */
-function keptProblems(surface: Pick<DrawnSurface, "messages" | "shows">, words: KeptWords): string[] {
-  const problems: string[] = [];
+function keptProblems(surface: Pick<DrawnSurface, "messages" | "shows">, words: KeptWords): Problem[] {
+  const problems: Problem[] = [];
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
       if (typeof value === "string" && parseHandle(value)?.row !== undefined) problems.push(words.buttonRow(name, value.trim()));
@@ -245,47 +264,47 @@ function keptProblems(surface: Pick<DrawnSurface, "messages" | "shows">, words: 
 }
 
 /** What in a surface is a place found in its conversation, which is not found again when the surface opens. */
-function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>): string[] {
-  const problems: string[] = [];
+function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Problem[] {
+  const problems: Problem[] = [];
   for (const [id, args] of asked) {
     if ((args["spatial"] as { place?: unknown } | undefined)?.place !== undefined) {
-      problems.push(`"${describedAs(asked, id)}" is near a place found in this conversation, which is not found again when the surface opens.`
-        + " Ask about an area of a layer instead, or let its user set the place with an input: a shape they draw, such as a point with a"
-        + " distance ({ spatial: { drawn: true, distance, units } }), or a feature of a layer, picked by a value ({ spatial: { layer, field } }).");
+      problems.push({ what: `"${describedAs(asked, id)}" is near a place found in this conversation, which is not found again when the surface opens.`, instead: " Ask about an area of a layer instead, or let its user set the place with an input: a shape they draw, such as a point with a"
+        + " distance ({ spatial: { drawn: true, distance, units } }), or a feature of a layer, picked by a value ({ spatial: { layer, field } })." });
     }
   }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     // Its own place, or the one its filter is near.
     if (typeof context?.["place"] === "string" || (context?.["spatial"] as { place?: unknown } | undefined)?.place !== undefined) {
-      problems.push(`a "${name}" button names a place found in this conversation, which is not found again when the surface opens.`);
+      problems.push({ what: `a "${name}" button names a place found in this conversation, which is not found again when the surface opens.` });
     }
   }
   return problems;
 }
 
 /** What in a surface only its conversation had, a place it found, features or rows by id or position, each with what to do instead. */
-function conversationProblems(surface: Pick<DrawnSurface, "messages" | "shows">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+function conversationProblems(surface: Pick<DrawnSurface, "messages" | "shows">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): Problem[] {
   return [...placeProblems(surface, asked), ...keptProblems(surface, SAVED_KEPT), ...idProblems(surface, asked, session)];
 }
 
 /** What in a surface holds a fixed day: a condition of its queries or buttons, or what an input starts at. */
-function dateProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
-  const problems: string[] = [];
+function dateProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): Problem[] {
+  const problems: Problem[] = [];
+  const date = (what: string, instead: string) => problems.push({ kind: "date", what: `${what}, which grows stale.`, instead });
   const dateFields = session.port.layers.flatMap((layer) => layer.fields.filter((field) => field.type === "date").map((field) => field.name));
   const dated = (sent: unknown) => wheresIn(sent).find(({ where }) => DATE_LITERAL.test(where) || comparesWithLiteral(where, dateFields))?.where;
-  const instead = "which grows stale. Ask relative to the current date, or let a Filter control choose.";
+  const instead = " Ask relative to the current date, or let a Filter control choose.";
   for (const [id, args] of asked) {
     const where = dated(args);
-    if (where !== undefined) problems.push(`"${describedAs(asked, id)}" compares a date to a fixed day (${where}), ${instead}`);
+    if (where !== undefined) date(`"${describedAs(asked, id)}" compares a date to a fixed day (${where})`, instead);
     for (const input of session.results.get(id)?.inputs ?? []) {
       if (input.form !== "field" || (input.editor !== "date" && input.editor !== "dates") || !input.initial) continue;
-      problems.push(`"${describedAs(asked, id)}" starts inputs.${input.name} at a fixed day (${input.initial.join(", ")}), which grows stale.`
-        + " Start it relative to the current date (isInTheLast), or with no initial.");
+      date(`"${describedAs(asked, id)}" starts inputs.${input.name} at a fixed day (${input.initial.join(", ")})`,
+        " Start it relative to the current date (isInTheLast), or with no initial.");
     }
   }
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     const where = dated(context);
-    if (where !== undefined) problems.push(`a "${name}" button compares a date to a fixed day (${where}), ${instead}`);
+    if (where !== undefined) date(`a "${name}" button compares a date to a fixed day (${where})`, instead);
   }
   return problems;
 }
@@ -340,12 +359,12 @@ function statedNumbers(
 /** What in a surface would be true only when it was made, each with what to do instead. */
 function frozenProblems(
   surface: DrawnSurface, said: readonly string[], asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession, purpose?: string,
-): string[] {
+): Problem[] {
   const { seen, capped } = statedNumbers(surface, said, asked, session, purpose);
   return [
     ...conversationProblems(surface, asked, session), ...dateProblems(surface, asked, session),
-    ...seen ? [`${seen}: a number seen when it was made. Bind the value from a result, or leave it out.`] : [],
-    ...capped ? [`${capped}.`] : [],
+    ...seen ? [{ what: `${seen}: a number seen when it was made.`, instead: " Bind the value from a result, or leave it out." }] : [],
+    ...capped ? [{ what: `${capped}.` }] : [],
   ];
 }
 
@@ -404,15 +423,6 @@ export function surfaceAsHeld({ surface, held }: HeldSurface): Pick<Surface, "da
 }
 
 /**
- * What in a drawn surface would not hold as a saved one: what cannot be asked again, or is true only today. `said` is its
- * own words, `purpose` what it answers.
- */
-export function savedSurfaceProblems(surface: DrawnSurface, said: readonly string[], session: MapSession, purpose?: string): string[] {
-  const { asked, problems } = askedBehind(surface.shows, session);
-  return [...new Set([...problems, ...frozenProblems(surface, said, asked, session, purpose)])];
-}
-
-/**
  * What in a panel would be wrong once it is asked again, on what it watches, at its Run or, any panel, as it is closed
  * and opened again, with no model to write it again: words stating a number it showed, or a query's num as if it were
  * how many it shows, a condition or features kept by handle or id from an earlier result, and a button on a result it does not show. A fixed date, a found
@@ -425,7 +435,7 @@ export function panelProblems(
   const { asked } = askedBehind(drawn.shows, session);
   const { seen: stated, capped } = statedNumbers(drawn, [title], asked, session);
   return [
-    ...keptProblems(drawn, LIVE_KEPT),
+    ...keptProblems(drawn, LIVE_KEPT).map(told),
     ...capped ? [`${capped}.`] : [],
     ...stated ? [`${stated}: a number seen now, which goes stale when this panel is asked again.`
       + " If the words should follow the results, bind the value from a result."
@@ -452,29 +462,103 @@ export type SurfaceStart = (
 export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession, watch?: Surface["watch"]): SurfaceStart {
   const { asked, problems } = askedBehind(drawn.shows, session);
   const watched = watch ? { watch } : {};
-  const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session)])];
+  const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session).map(told)])];
   if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held, ...watched };
   const { data, ui } = renumbered(asked, drawn.ui);
   return { data, ui, ...watched };
 }
 
+/** How a panel's author saves it, past what the surface agent may: nothing of it is a model's to ask for. */
+export interface SaveOptions {
+  /** Queries saved in place of those behind its results, by the result: with the filter each ran inside written in (`insideWritten`). */
+  readonly queries?: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+  /** Its author confirmed the fixed days in it: they alone are let through. */
+  readonly keepDates?: boolean;
+}
+
 /**
- * The saved surface a drawn one makes, named by `meta`, or what in it would
- * be true only today, or would not open again.
+ * The saved surface a drawn one makes, named by `meta`, or what in it would be true only today, or would not open again:
+ * `problems` as a model is told them, `dates` and `others` as an author reads them, a fixed day apart from the rest.
  */
 export function captureSavedSurface(
-  drawn: DrawnSurface, meta: Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon">, session: MapSession,
-): { readonly saved: SavedSurface } | { readonly problems: readonly string[] } {
-  const problems = savedSurfaceProblems(drawn, [meta.title], session, meta.purpose);
-  if (problems.length > 0) return { problems };
+  drawn: DrawnSurface, meta: Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon">, session: MapSession, { queries, keepDates = false }: SaveOptions = {},
+): { readonly saved: SavedSurface } | { readonly problems: readonly string[]; readonly dates: readonly string[]; readonly others: readonly string[] } {
+  const behind = askedBehind(drawn.shows, session);
+  const asked = new Map([...behind.asked].map(([id, query]) => [id, queries?.get(id) ?? query]));
+  const refused = (problems: readonly Problem[]) => {
+    const read = (kept: boolean) => [...new Set(problems.filter(({ kind }) => (kind === "date") === kept).map(({ what }) => what))];
+    return { problems: [...new Set(problems.map(told))], dates: read(true), others: read(false) };
+  };
+  const problems = [...behind.problems.map((what): Problem => ({ what })), ...frozenProblems(drawn, [meta.title], asked, session, meta.purpose)];
+  if (problems.some(({ kind }) => kind !== "date" || !keepDates)) return refused(problems);
   const { watch, ...named } = meta;
   try {
-    const { data, ui } = renumbered(askedBehind(drawn.shows, session).asked, drawn.ui);
+    const { data, ui } = renumbered(asked, drawn.ui);
     return { saved: checkSavedSurface({ ...named, mode: "live", data, ui, ...(watch ? { watch } : {}) }) };
   } catch (error) {
-    if (error instanceof AppDefinitionError) return { problems: [error.message] };
+    if (error instanceof AppDefinitionError) return refused([{ what: error.message }]);
     throw error;
   }
+}
+
+/**
+ * `query` asking by itself what it asked inside `filter`, its layer's, as a session merges the two (`within`): for an app,
+ * which keeps no filter. Only what a query can say exactly is written; why not, for the rest.
+ */
+export function insideWritten(query: Readonly<Record<string, unknown>>, filter: Condition): { readonly query: Readonly<Record<string, unknown>> } | { readonly why: string } {
+  const own = typeof query["where"] === "string" && query["where"].trim() ? query["where"].trim() : "1=1";
+  const where = and(filter.where, own);
+  const written = where === "1=1" ? query : { ...query, where };
+  if (!filter.spatial) return { query: written };
+  const { source, relation, distance } = filter.spatial;
+  const placed = (query["spatial"] !== undefined && query["spatial"] !== null)
+    || Object.values((query["inputs"] ?? {}) as Record<string, { spatial?: unknown }>).some((input) => input.spatial !== undefined);
+  if (placed) return { why: "the filter keeps features by a place, and the panel asks within a place of its own: a query has one" };
+  if ("point" in source) return { why: "the filter is near a place looked up in this workspace, which an app does not look up again" };
+  if ("extent" in source) return { why: "the filter keeps what was in the map's view when it was set, which an app does not have" };
+  if ("drawn" in source) return { why: "the filter keeps what is in a shape drawn in this workspace, which an app does not have" };
+  if (!("where" in source)) return { why: "the filter is near features selected in this workspace, which an app does not have" };
+  return { query: { ...written, spatial: { layer: source.layerId, where: source.where, relation, ...(distance ? { distance: distance.value, units: distance.units } : {}) } } };
+}
+
+/** What a result holds, however its session numbered it and in whatever order a service gave rows that tie. */
+const heldBy = ({ total, rows }: MapResult): string => JSON.stringify([total, rows.map(({ ref: _, ...row }) => JSON.stringify(row)).sort()]);
+
+/**
+ * Whether a surface saved from a panel shows what the panel does: its queries asked again as an app asks them, with no
+ * filter on any layer, on the view and the selection as they are, and with `given`, what the panel's user set. On a session
+ * of its own, which moves nothing. `shown`: the panel's results, by the surface's data. Throws why it does not open.
+ */
+export async function showsTheSame(
+  surface: Surface, shown: ReadonlyMap<string, MapResult>, given: UserInputs, { session, sendUiOn }: { readonly session: MapSession; readonly sendUiOn: (session: MapSession) => SendUi },
+): Promise<boolean> {
+  const port = Object.create(session.port, { filterOf: { value: () => null } }) as MapSession["port"];
+  const selected = session.selection();
+  const own = createMapSession(port, { still: true, ...(selected.length > 0 ? { selected } : {}) });
+  try {
+    await openSurface(surface, { session: own, sendUi: sendUiOn(own), surfaceId: "saved", given });
+    const made = own.results.list();
+    return surface.data.every(({ id }, index) => heldBy(made[index]!) === heldBy(shown.get(id)!));
+  } finally {
+    own.dispose();
+  }
+}
+
+/** The layers whose filter a surface's buttons and Filter controls set, by id: one bound to a row may set any its results count. */
+export function filtersSet({ messages, shows }: Pick<DrawnSurface, "messages" | "shows">, session: MapSession): string[] {
+  const layerOf = (id: string) => session.results.get(id)?.layerId;
+  // A Filter's clicks are the Host's, its clear naming the layer (`withFilterActions`).
+  const controls = componentsOf(messages).filter((component) => component.component === filterApi.name).flatMap((component) => {
+    const layer = (component["clear"] as { event?: { context?: { layer?: unknown } } } | undefined)?.event?.context?.layer;
+    return typeof layer === "string" ? [layer] : [];
+  });
+  const buttons = eventsOf(componentsOf(messages)).filter(({ name }) => name === "setLayerFilter").flatMap(({ context }) => {
+    const handle = context?.["ref"] ?? context?.["result"];
+    if (typeof context?.["layer"] === "string") return [context["layer"].trim()];
+    if (typeof handle === "string") return layerOf(resultOf(handle)) ?? [];
+    return shows.flatMap((id) => (session.results.get(id)?.kind === "statistics" ? layerOf(id)! : []));
+  });
+  return [...new Set([...controls, ...buttons])];
 }
 
 /**

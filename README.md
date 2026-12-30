@@ -22,6 +22,10 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   browser, for your account; not the conversation. It then has an address of its own, `/workspace?id=…`, and is under
   **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, its data asked again; what could not
   be put back is said, to try again or remove.
+- **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
+  holds only here (a place looked up, features by id) is left out; one with a fixed date is kept once you say so. A map filter is
+  written into the panels asked inside it, or left out, as you choose. What each panel answers, what the app is for and its starter
+  questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the workspace stays as it was.
 - **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
   header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the surfaces it would open
@@ -114,7 +118,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
@@ -126,7 +130,7 @@ draft request whose surface is made before its card; a layer lacking a baseline 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): a smoke test over the main line, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup, or add
 `E2E_SIGN_IN=<absolute path to a git-ignored .env>` (below); it then chooses ChicagoCr on New workspace, asks the real
-model about it and expects 134, places a panel with a button on its whole result, saves and reloads the workspace, checks that the button still zooms to what the panel shows, and that leaving the workspace asks first and, refused, keeps it. A second test saves and reloads a panel of what is within 1 km of a place (`LIVE_PLACE`, another than Union Station), looked up again by the real geocoder. Traces, videos and screenshots are off,
+model about it and expects 134, places a panel with a button on its whole result, saves and reloads the workspace, checks that the button still zooms to what the panel shows, and that leaving the workspace asks first and, refused, keeps it. A second test saves and reloads a panel of what is within 1 km of a place (`LIVE_PLACE`, another than Union Station), looked up again by the real geocoder. A third saves two panels, one inside a filter, as an app, prints what was written for it, opens it in its own tab and asks about a panel closed there (`LIVE_REOPEN`, another question). Traces, videos and screenshots are off,
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:
 it compares a population ranking before and after applying feedback on a different answer (a name ranking), changes only the purpose, and reopens the saved app before asking the population and total questions.
@@ -862,6 +866,13 @@ no purpose, so whether an accepted one stated its limit is not known.
 - **A place saved and found again** (12-30, default model, `feat/save-workspace`, one run): "a list of the crimes within 1 km of Union Station, Chicago"
   was placed as a panel of one crime. The geocoder gave three candidates, all named "Union Station", taken as one place given more than once, when asked and again after
   the reload; the panel opened showing the same, with nothing left out and no model call. One place only; no other text was tried.
+- **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
+  the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
+  2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each
+  true of its queries. The app opened in a new tab, signed in, with the same numbers and no model call; its by-type panel closed, a question
+  about both brought it back. The run before, on the first prompt, wrote "within the map's active filter", which the app has not: the prompt now says it has none.
+- **Two tabs, one sign-in** (12-30, devext): a tab opened with `rel="opener"` was signed in, one with `noopener` was not. The Portal gave no new refresh token as one was
+  used, and the same one refreshed twice in each tab, the earlier access token still good. Signing out of one left the other.
 
 Open: a legend may still type result values as words; a kept condition written differently (another
 date) is not detected.

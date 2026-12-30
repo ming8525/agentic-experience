@@ -16,7 +16,7 @@ import type { ResponsesErrorCode } from "./responses-protocol.js";
 /** Which conversation, and which of its agents, a model request is for. */
 export interface UsageLabel {
   readonly conversation: "app" | "builder";
-  /** "app", "surface", "builder", "ideas". */
+  /** "app", "surface", "texts", "builder", "ideas". */
   readonly agent: string;
 }
 

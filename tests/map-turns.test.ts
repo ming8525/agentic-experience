@@ -70,7 +70,7 @@ function listSurface(resultId = "r1", actionName = "zoomTo", say?: string): Scri
   };
 }
 
-function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null = CONNECTION, appCatalog = catalog, starters?: readonly string[],
+function setup(script: readonly ScriptStep[], connection: ConnectionSettings | null | (() => ConnectionSettings) = CONNECTION, appCatalog = catalog, starters?: readonly string[],
   room?: {
     readonly workspace?: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>;
     readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
@@ -97,7 +97,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
       surfaces.push(surface);
       return { ingest: (messages) => { ingested.push([...messages]); surface.ingest(messages); }, dispose: () => surface.dispose() };
     },
-    readConnection: () => connection,
+    readConnection: () => (typeof connection === "function" ? connection() : connection),
     createAgent: (settings, hooks) => {
       built.push(settings.model);
       return createAppAgent({ catalog: appCatalog, session, intent: "芝加哥案件", model, ...hooks });
@@ -205,15 +205,15 @@ test("what an answer drew is what \"these\" refers to next, not a query it asked
 });
 
 test("every answer keeps its own surface, a later one binds an earlier result without querying again, and the next turn is told what was said and, in the Host's words, what each answer drew, a surface alone too, its results listed with their columns, after a switch of model too", async () => {
-  const connection = { ...CONNECTION };
+  let connection = CONNECTION;
   const { runner, surfaces, model, ingested, built } = setup([
     ROBBERIES, listSurface("r1", "zoomTo", "找到 2 起。"),
     listSurface("r1", "zoomTo"),
     { says: "好的。" },
-  ], connection);
+  ], () => connection);
   await runner.ask("2015 年的抢劫案");
   // The user picks another model: the next turn is answered by it, with the conversation and the results as they were.
-  connection.model = "another";
+  connection = { ...CONNECTION, model: "another" };
   await runner.ask("再列一次");
   assert.deepEqual(built, ["scripted", "another"]);
 

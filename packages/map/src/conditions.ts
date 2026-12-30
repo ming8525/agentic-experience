@@ -291,6 +291,25 @@ export function countedLine(result: MapResult, layer: LayerInfo): string {
   return `“${layer.title}”: ${said || "every feature"}${by ? `, counted per ${by}` : ""}${cut ? `; ${cut}` : ""}`;
 }
 
+/** The filter a result ran inside, in the Host's words; undefined when it had none. */
+export function insideWords({ ranInside }: MapResult, layer: LayerInfo): string | undefined {
+  return ranInside && ([whereWords(ranInside.condition.where, layer), ranInside.placeWords].filter(Boolean).join(", ") || "every feature");
+}
+
+/**
+ * What a query kept with an app always asks, as one line: its own condition and place, never what its user set for an
+ * input, as an app opens with nothing set. `result` is what it last made; `inside`: with the filter that ran inside.
+ */
+export function fixedLine(query: Readonly<Record<string, unknown>>, result: MapResult, layer: LayerInfo, inside: boolean): string {
+  const own = typeof query["where"] === "string" ? whereWords(query["where"], layer) : undefined;
+  const { by, cut, place } = result.counted ?? {};
+  // The view and the selection are the app's when it is asked, not what they were here.
+  const near = query["spatial"] || query["selection"] === true
+    ? place?.replace(/\bthe \d+ selected features?\b/, "the selected features").replace(/^intersecting (the map's view) as it was then$/, "in $1") : undefined;
+  const where = [inside ? insideWords(result, layer) : undefined, own].filter(Boolean).join(" and ");
+  return countedLine({ ...result, counted: { ...(where ? { where } : {}), ...(near ? { place: near } : {}), ...(by ? { by } : {}), ...(cut ? { cut } : {}) } }, layer);
+}
+
 /**
  * The lines for `results`, each said once, at most `COUNTED_LINES` results and then how many more. Under a chat answer: a
  * result that counted every feature is how a user sees a question's condition unasked.

@@ -4,7 +4,8 @@
  * The builder and every app are one document, and the page that owns the
  * document makes the connection and hands it to whichever of them is showing,
  * so moving between them keeps it. The credential is kept in this tab's
- * session storage, so a reload stays signed in; a new tab signs in again.
+ * session storage, so a reload stays signed in; a new tab signs in again, but
+ * for one a page of ours opens with an opener, which the browser gives a copy.
  * The access token is refreshed before it expires while the refresh token lasts.
  *
  * Signing in is its own screen, shown before anything else: every page here
@@ -161,7 +162,7 @@ export function LoginPage({ connection, headline, blurb }: LoginPageProps) {
               <p className="connection-hint" id="connection-hint">
                 The authorization is kept in this tab's session storage, so a reload stays signed in, and
                 it is refreshed before it expires while the Portal's refresh token lasts. The builder and
-                every app share it; a new tab signs in for itself, and closing the tab forgets it. The client ID you sign in with
+                every app share it; a new tab signs in for itself, unless one of these pages opened it as its own, and closing the tab forgets it. The client ID you sign in with
                 is remembered in this browser. Changing the Portal or the client ID clears the authorization;
                 the model is chosen beside each conversation and changing it keeps the authorization. Signing out ends this
                 application's connection only; it does not sign you out of the Portal web session.

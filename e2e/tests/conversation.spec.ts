@@ -1548,6 +1548,84 @@ test("a saved app, exported as a file of its definition and imported as a new ap
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
+test("a workspace's open panels are saved as a new app with no builder: its filter written into the panel asked inside it, its texts written by one request that never has a row, one changed by hand; the workspace stays as unsaved as it was; the app opens in a tab of its own, signed in, with the same panels where they sat and the same numbers, and no model", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", description: "2015" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] } },
+      { call: "send_ui", args: {
+        ui: 'row = Row([Text($Primary_Ty), Text($count)])\nroot = List(_template($/results/r1/rows, row))', say: "By type.",
+        place: { key: "types", title: "Cases by type", watch: ["layerFilter"], at: { side: "left", of: "map", share: 30 } },
+      } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: { ui: "row = Text($Case_Numbe)\nroot = List(_template($/results/r2/rows, row))", say: "All of them.", place: { key: "cases", title: "All cases", at: { side: "bottom", of: "map", share: 30 } } } },
+      { call: "writeAppTexts", args: {
+        panels: [{ key: "types", purpose: "Counts cases by type.", withFixed: "Counts the 2015 cases by type." }, { key: "cases", purpose: "Lists every case by its number." }],
+        intent: "Help its users explore cases by type.", starters: ["Which types are there?", "Where are the cases?"],
+      } },
+    ],
+    // What the filter keeps, and what every feature is.
+    statistics: (params) => (params.get("where") === "Year = 2015" ? [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }] : [{ Primary_Ty: "ROBBERY", count: 77 }]),
+  });
+  const saveAs = page.getByRole("button", { name: "Save as app" });
+  await expect(saveAs).toBeDisabled();
+  await expect(saveAs).toHaveAttribute("title", /an app is made of the open panels/);
+  const types = (of: Page) => of.locator('.workspace-panel[data-panel="types"]');
+  const cases = (of: Page) => of.locator('.workspace-panel[data-panel="cases"]');
+  await ask(page, "Count the 2015 cases by type.");
+  await expect(types(page).getByText("ROBBERY")).toBeVisible();
+  await ask(page, "And list them all.");
+  await expect(cases(page).getByText("HY290547")).toBeVisible();
+  const shown = [await types(page).innerText(), await cases(page).innerText()];
+  const placed = async (of: Page) => {
+    const [left, below, map] = await Promise.all([types(of), cases(of), of.locator(".map-app-map")].map((each) => each.boundingBox()));
+    return [left!.x < map!.x, below!.y > map!.y + 100];
+  };
+  expect(await placed(page)).toEqual([true, true]);
+  const said = page.locator(".workspace-save > [role]");
+  await expect(said).toHaveText("Unsaved changes");
+
+  await saveAs.click();
+  const dialog = page.getByRole("dialog", { name: "Save as app" });
+  await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue("ChicagoCr");
+  const card = (name: string) => dialog.getByRole("region", { name });
+  const purpose = (name: string) => card(name).getByRole("textbox", { name: "What it answers" });
+  await expect(purpose("Cases by type")).toHaveValue("Counts the 2015 cases by type.");
+  await expect(card("Cases by type").getByRole("radio", { name: /^Keep in the panel/ })).toBeChecked();
+  await expect(card("Cases by type").getByRole("list", { name: "Conditions" })).toHaveText("Fixed“ChicagoCr”: Year is 2015, counted per Primary_Ty");
+  await expect(card("All cases").getByRole("radio")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox", { name: "Starter question 2" })).toHaveValue("Where are the cases?");
+  await purpose("All cases").fill("Lists all the cases there are.");
+  const texts = stubs.modelRequests.at(-1)!;
+  for (const absent of ["HY290547", "BATTERY", "Count the 2015", STUB_TOKEN]) expect(JSON.stringify(texts.body), "how they are made, never what they show").not.toContain(absent);
+  await dialog.getByRole("button", { name: "Save app" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".workspace-save-as")).toContainText("Saved as app.");
+  await expect(said, "the workspace itself was not saved").toHaveText("Unsaved changes");
+  expect(page.url()).toContain(`webmap=${ITEM_ID}`);
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(kept).toContain("Lists all the cases there are.");
+  for (const absent of [STUB_TOKEN, "HY290547", "ROBBERY", "Count the 2015"]) expect(kept).not.toContain(absent);
+
+  const [models, asked] = [stubs.modelRequests.length, stubs.queries.length];
+  const dialogs: string[] = [];
+  page.on("dialog", (each) => { dialogs.push(each.message()); void each.dismiss(); });
+  const opening = page.context().waitForEvent("page");
+  await page.getByRole("link", { name: "Open app" }).click();
+  const app = await opening;
+  await expect(types(app).getByText("ROBBERY")).toBeVisible();
+  await expect(cases(app).getByText("HY290547")).toBeVisible();
+  expect(new URL(app.url()).search).toMatch(/^\?app=\w+$/);
+  expect([await types(app).innerText(), await cases(app).innerText()], "the same numbers").toEqual(shown);
+  expect(await placed(app)).toEqual([true, true]);
+  await expect(app.locator(".map-held"), "the app has no filter of its own").toHaveCount(0);
+  expect(stubs.queries.slice(asked).filter((params) => params.get("outStatistics")).map((params) => params.get("where"))).toEqual(["Year = 2015"]);
+  await expect(app.getByRole("button", { name: "Which types are there?" })).toBeVisible();
+  expect(stubs.modelRequests, "opening asks no model").toHaveLength(models);
+  await expect(page.locator(".chat-user"), "the workspace is as it was, unasked").toHaveCount(2);
+  expect(dialogs).toEqual([]);
+});
+
 test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; one whose value has another reading is held on its row, Save waiting, until the author chooses; saved, the app opens with them made again from the service before any model call", async ({ page }) => {
   const key = "agentic-workspace/app/surfaces";
   const byType = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
