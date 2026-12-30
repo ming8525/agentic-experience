@@ -38,8 +38,9 @@ apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→
             builder ─→ app-agent (drafts surfaces); app-agent ─→ a2ui, chat (depend on no other package)
             dependency direction checked by tests/boundaries.test.ts
 
-apps/app    one deployment, one document: /login, / (the apps), /build, /?app=id, no reload between pages
-web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation, web map search
+apps/app    one deployment, one document: /login, / (New workspace), /workspace?webmap=…, /apps, /?app=id, /build (no page links to it), no reload between pages;
+            NavShell the navigation beside the first three, NewWorkspacePage, WorkspacePage (the app's page on a map, nothing saved)
+web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation (and asking before a page that would lose something is left), web map search and MapPicker (the user's maps as cards, on a page or in a modal)
 definition  checking (parseDefinition) and storing app definitions
 chat        the transcript and ChatView, shared by the app and the builder
 a2ui        the only entry to the official A2UI v1.0 packages: catalog composition, send_ui (Express), surfaces, charts, tables (no official Table; shaped as a2ui#2674: columns with key/label, bound rows), the Filter control
@@ -50,7 +51,7 @@ app-agent   the app's model at work, with no page: surface-kernel (capture, open
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
             saved-surfaces (the layout opened, reopened), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
-            surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); MapPicker (a modal of the author's maps as cards), AppsPage.
+            surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); AppsPage.
             Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
             whole builder-write.ts, what they share over a turn builder-context.ts. Takes only the app's page from runtime
 ```
@@ -441,8 +442,13 @@ Design, in the builder's composer) or by a builder write (shown in Design, never
 next starts once the one before is let go and idle: let go, its turn is abandoned and its session drops whatever a tool still running would do to the map, so
 nothing it left can answer into the next.
 
-Choosing a map (`MapPicker.tsx`, `web/portal/web-maps.ts`): a modal from the header's map chip, the author's web maps newest first as cards, with a search
-and an item id for any other. A card's thumbnail is fetched like the search, the token in the `X-Esri-Authorization` header and redirects refused, and
+Leaving a workspace (`web/navigation.ts`): nothing of one is saved, so once its user has asked something `WorkspacePage` says what leaving loses
+(`useLeaveWarning`), and a link, another map, Back and Forward and Sign out ask first; a reload or closing the tab asks in the browser's words. Back
+changes the browser's address before anyone can be asked, so the address the pages read is held by `navigation.ts`, and one refused sends the browser
+back to its entry. A sign-in that expires still replaces the page, and the workspace is lost.
+
+Choosing a map (`web/portal/MapPicker.tsx`, `web-maps.ts`): on New workspace (`MapChoice`), or a modal from the map chip in a workspace's or the Builder's
+header, the user's web maps newest first as cards, with a search and an item id for any other. A card's thumbnail is fetched like the search, the token in the `X-Esri-Authorization` header and redirects refused, and
 drawn from the image returned through an object URL; an `<img>` is never given a portal address, which a private item's thumbnail would need the token in.
 One without a thumbnail, or whose fetch fails, shows a plain placeholder.
 

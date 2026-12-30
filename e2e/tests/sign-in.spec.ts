@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stubs.js";
 
-const APP = `/?webmap=${ITEM_ID}`;
+const APP = `/workspace?webmap=${ITEM_ID}`;
 
 test("a stored credential opens a private web map and its private layers without another sign-in, the token only in a header to the portal's own server, and a reload keeps the authorization", async ({ page }) => {
   const stubs = await stub(page, { privateMap: true, privateLayers: true });
@@ -15,11 +15,11 @@ test("a stored credential opens a private web map and its private layers without
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).pathname).toBe("/workspace");
 
   await page.reload();
   await expect(composer).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).pathname).toBe("/workspace");
   expect(await page.evaluate((key) => sessionStorage.getItem(key), CREDENTIAL_KEY)).not.toBeNull();
   expect(stubs.modelRequests).toHaveLength(0);
   const itemRequests = stubs.requests.filter((request) => request.url.includes(`/content/items/${ITEM_ID}`));

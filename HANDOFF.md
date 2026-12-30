@@ -238,6 +238,16 @@ keeps its meaning; the app agent already prefers a live panel for what follows t
 promoting a chat answer (revisits #152), refusing chat numbers, address search or a time window, the opening line's
 wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 
+## Workspace first (agreed 2026-12-30)
+
+The product's main line is a workspace: choose a map, talk, place surfaces, save. Done: New workspace, `/workspace`, the
+apps list at `/apps`. `/build` keeps its function, code and tests, and may be an entry of its own later; until Save as
+app, a new app comes only from Import or that address.
+
+- Next: Save (the workspace itself), then Save as app, each a PR of its own.
+- For Save to settle: a sign-in that expires replaces the page with the sign-in, and the workspace is lost with no
+  warning. Leaving and Sign out ask first; this cannot be refused.
+
 ## Parked
 
 - Docks and launchers arranged by hand in Design.

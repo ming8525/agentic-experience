@@ -520,9 +520,9 @@ export function parseStoredApp(value: unknown): StoredApp {
 }
 
 /**
- * An app bound in the address — `?webmap=<item id>&intent=…&portal=…&title=…&catalogs=a,b` —
- * for trying a map without saving an app. Without a portal, the map is on
- * `portal`, the one signed in to. Null when the address binds nothing.
+ * A workspace's map, bound in the address — `?webmap=<item id>&portal=…&catalogs=a,b` —
+ * with nothing saved. Without a portal, the map is on `portal`, the one signed
+ * in to. Null when the address binds nothing.
  */
 export function definitionFromAddress(search: string, portal: string): MapAppDefinition | null {
   const params = new URLSearchParams(search);
@@ -530,8 +530,7 @@ export function definitionFromAddress(search: string, portal: string): MapAppDef
   if (itemId === null) return null;
   return parseDefinition({
     map: { portal: params.get("portal") ?? portal, itemId },
-    intent: params.get("intent") ?? DEFAULT_INTENT,
-    ...(params.get("title") ? { title: params.get("title") } : {}),
+    intent: DEFAULT_INTENT,
     ...(params.get("catalogs") ? { catalogs: params.get("catalogs")!.split(",").map((name) => name.trim()) } : {}),
   });
 }

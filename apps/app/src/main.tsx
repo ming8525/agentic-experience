@@ -1,10 +1,11 @@
 /**
- * One document: the apps list, the builder, and every app.
+ * One document: a new workspace, the workspaces, the apps list, every app and the builder.
  *
- *   /                 the apps saved in this browser
- *   /build[?app=id]   the builder, new or editing
+ *   /                 New workspace: choosing its map
+ *   /workspace?webmap=…  a workspace on a map, nothing of it saved (`&portal=`, `&catalogs=`)
+ *   /apps             the apps saved in this browser
  *   /?app=id          a saved app
- *   /?webmap=…        a map tried without saving an app (`&intent=`, `&portal=`, `&title=`)
+ *   /build[?app=id]   the builder, new or editing; no page links to it
  *   /login?next=…     signing in; every other page is shown signed in
  *   /dev/gallery      dev only: recorded answers, drawn (`dev/AnswerGallery.tsx`)
  *
@@ -23,12 +24,12 @@
 import { lazy, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
-import { definitionFromAddress } from "@agentic-workspace/definition/app-definition.js";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
-import { DEFAULT_PORTAL } from "@agentic-workspace/web/model/connection-config.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
+import { NavShell } from "./NavShell.js";
+import { NewWorkspacePage } from "./NewWorkspacePage.js";
 
 const store = createAppStore(localStorage);
 
@@ -36,6 +37,7 @@ const store = createAppStore(localStorage);
 // the model and A2UI are the app's and the builder's, not the sign-in's.
 const AppsPage = lazy(() => import("@agentic-workspace/builder/AppsPage.js").then((module) => ({ default: module.AppsPage })));
 const BuilderPage = lazy(() => import("@agentic-workspace/builder/BuilderPage.js").then((module) => ({ default: module.BuilderPage })));
+const WorkspacePage = lazy(() => import("./WorkspacePage.js").then((module) => ({ default: module.WorkspacePage })));
 const AppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.AppPage })));
 const NoAppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.NoAppPage })));
 
@@ -55,18 +57,9 @@ function SavedApp({ id, connection }: { readonly id: string; readonly connection
       key={id}
       definition={read.app.definition}
       connection={connection}
-      links={<a className="text-button" href={addressOf(`/build?app=${id}`)} onClick={followLink}>Edit</a>}
+      links={<a className="text-button" href={addressOf("/apps")} onClick={followLink}>All apps</a>}
     />
   );
-}
-
-function AddressApp({ search, connection }: { readonly search: string; readonly connection: ModelConnection }) {
-  try {
-    const definition = definitionFromAddress(search, connection.portal ?? DEFAULT_PORTAL)!;
-    return <AppPage key={search} definition={definition} connection={connection} />;
-  } catch (error) {
-    return <NoAppPage heading="This address does not bind a map"><p>{error instanceof Error ? error.message : String(error)}</p></NoAppPage>;
-  }
 }
 
 /**
@@ -111,13 +104,21 @@ function Shell() {
 
 function Page({ connection }: { readonly connection: ModelConnection }) {
   const address = useAddress();
-  const params = address.searchParams;
-  if (address.pathname === "/build") return <BuilderPage connection={connection} store={store} appId={params.get("app")} />;
-  if (address.pathname !== "/") return <NoAppPage heading="Not found"><p>Nothing is at {address.pathname}.</p></NoAppPage>;
-  const app = params.get("app");
-  if (app) return <SavedApp id={app} connection={connection} />;
-  if (params.has("webmap")) return <AddressApp search={address.search} connection={connection} />;
-  return <AppsPage store={store} connection={connection} />;
+  const app = address.searchParams.get("app");
+  switch (address.pathname) {
+    case "/":
+      if (app) return <SavedApp id={app} connection={connection} />;
+      return <NavShell at="/"><NewWorkspacePage connection={connection} /></NavShell>;
+    case "/workspace":
+      // Another map is another workspace, begun afresh.
+      return <NavShell at="/workspace"><WorkspacePage key={address.search} search={address.search} connection={connection} /></NavShell>;
+    case "/apps":
+      return <NavShell at="/apps"><AppsPage store={store} connection={connection} /></NavShell>;
+    case "/build":
+      return <BuilderPage connection={connection} store={store} appId={app} />;
+    default:
+      return <NoAppPage heading="Not found"><p>Nothing is at {address.pathname}.</p></NoAppPage>;
+  }
 }
 
 createRoot(document.getElementById("root")!).render(<Shell />);
