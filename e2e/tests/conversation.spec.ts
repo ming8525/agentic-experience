@@ -1371,6 +1371,139 @@ test("New workspace chooses a map with no model call; once something is asked, e
   expect(stubs.modelRequests).toHaveLength(1);
 });
 
+test("a workspace is saved when its user says so, under an address of its own, its conversation staying; reloaded, its map, panel, input and layout are set out again from the service with no model; it is listed, renamed, saved as another once deleted elsewhere, and gone once deleted", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "findPlace", args: { text: "the station" } },
+      { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", spatial: { place: "p1", distance: 40, units: "kilometers" }, description: "2015, near the station" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases of the type picked", inputs: { type: { field: "Primary_Ty", operator: "is" }, area: { spatial: { drawn: true } } }, ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "send_ui", args: {
+        ui: 'pick = AttributeInput(name="type", label="Type", none="All types")\narea = Draw(name="area", label="Area", none="No area drawn")\ngo = Run(label="Show cases")\nrow = Text($Case_Numbe)'
+          + '\nall = Button(Text("Zoom to all"), action=Event("zoomTo", {result: "r1"}))\nroot = Column([pick, area, go, all, List(_template($/results/r1/rows, row))])',
+        say: "Pick a type.", place: { key: "cases", title: "Cases by type", at: { side: "left", of: "map", share: 30 } },
+      } },
+    ],
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }],
+  });
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.accept(); });
+  const save = page.locator(".workspace-save > button");
+  const said = page.locator(".workspace-save > [role]");
+  const panel = page.locator('.workspace-panel[data-panel="cases"]');
+  const held = page.locator(".map-held");
+  await ask(page, "Let me pick a type.");
+  await expect(panel.getByText("HY290547")).toBeVisible();
+  await expect(said).toHaveText("Unsaved changes");
+
+  // A type picked and an area drawn, asked at Run; then another type picked, and not run.
+  await panel.getByRole("combobox", { name: "Type" }).selectOption("BATTERY");
+  const map = page.locator(".map-app-map");
+  await panel.getByRole("button", { name: /rectangle/i }).click();
+  await expect(panel.getByText("Drawing a rectangle on the map…")).toBeVisible();
+  const box = (await map.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 10 });
+  await page.mouse.up();
+  await expect(panel.getByText(/^Rectangle about/)).toBeVisible();
+  await panel.getByRole("button", { name: "Show cases" }).click();
+  const note = panel.locator(".workspace-note");
+  await expect(note).toHaveText(/^Primary_Ty is “BATTERY”; Drawn: rectangle about/);
+  const noted = await note.textContent();
+  await panel.getByRole("combobox", { name: "Type" }).selectOption("ROBBERY");
+  // Put below the map by hand.
+  await page.locator(".dv-tab", { hasText: "Cases by type" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
+
+  await save.click();
+  const naming = page.getByRole("dialog", { name: "Save the workspace" });
+  await expect(naming.getByLabel("Title")).toHaveValue("ChicagoCr");
+  await expect(naming).toContainText("The conversation is not saved.");
+  await expect(naming).toContainText("“Cases by type” has an input set but not run");
+  await naming.getByLabel("Title").fill("By the station");
+  await naming.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(said).toHaveText(/^Saved\. The conversation is not saved\./);
+  await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
+  const address = page.url();
+  // What is kept: nothing shown, no credential, and nothing the geocoder answered.
+  const records = () => page.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open("agentic-workspace");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction("workspaces").objectStore("workspaces").getAll();
+      all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)); };
+    };
+  }));
+  const kept = await records();
+  for (const absent of [STUB_TOKEN, "HY290547", "Union Station", "-9755900"]) expect(kept).not.toContain(absent);
+
+  // Reloaded: its conversation is asked about, being lost; the rest is set out again.
+  const [models, asked, filter, height] = [stubs.modelRequests.length, stubs.queries.length, await held.textContent(), (await panel.boundingBox())!.height];
+  await page.reload();
+  await expect(panel.getByText("HY290547")).toBeVisible();
+  await expect(note).toHaveText(noted!);
+  await expect(panel.getByRole("combobox", { name: "Type" })).toHaveValue("BATTERY");
+  await expect(panel.getByText(/^Rectangle about/)).toBeVisible();
+  await expect(held).toHaveText(filter!);
+  await expect(page.locator(".workspace-title")).toHaveText("By the station");
+  await expect(save).toBeEnabled();
+  expect(Math.abs((await panel.boundingBox())!.height - height)).toBeLessThan(12);
+  expect((await panel.boundingBox())!.y).toBeGreaterThan((await map.boundingBox())!.y + 100);
+  const again = stubs.queries.slice(asked);
+  expect(again.filter((params) => params.get("outFields") === "FID,Case_Numbe").map((params) => [params.get("where"), params.get("geometryType")]))
+    .toEqual([["Primary_Ty = 'BATTERY'", "esriGeometryPolygon"]]);
+  expect(stubs.modelRequests).toHaveLength(models);
+  expect(stubs.geocodes, "looked up again").toHaveLength(2);
+  await expect(page.locator(".workspace-lost")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(said, "opened, nothing is unsaved").toHaveText("");
+  // Its button is on what the panel shows now.
+  const zooms = stubs.queries.length;
+  await panel.getByRole("button", { name: "Zoom to all" }).click();
+  await expect.poll(() => stubs.queries.slice(zooms).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
+
+  // A change is unsaved, and leaving asks; saved, it is not.
+  await held.getByRole("button", { name: /^Clear the filter/ }).click();
+  await expect(said).toHaveText("Unsaved changes");
+  dialogs.length = 0;
+  await save.click();
+  await expect(said).toHaveText("Saved. The conversation is not saved.");
+  await expect(page).toHaveURL(address);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Workspaces" }).click();
+  const listed = page.locator(".apps-list li");
+  await expect(listed).toHaveCount(1);
+  expect(dialogs, "nothing lost, nothing asked").toEqual([]);
+  await listed.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Title").fill("Batteries");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await listed.getByRole("link", { name: "Batteries" }).click();
+  await expect(panel.getByText("HY290547")).toBeVisible();
+  await expect(held).toHaveCount(0);
+
+  // Deleted in another tab meanwhile: made again only as its user agrees, as another.
+  await expect(save).toBeEnabled();
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const open = indexedDB.open("agentic-workspace");
+    open.onsuccess = () => {
+      const change = open.result.transaction("workspaces", "readwrite");
+      change.objectStore("workspaces").clear();
+      change.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  }));
+  await save.click();
+  await expect(said).toHaveText(/^Saved/);
+  expect(dialogs).toEqual(["This workspace was deleted in another tab. Save it as a new one?"]);
+  expect(page.url()).not.toBe(address);
+  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await listed.getByRole("button", { name: "Delete" }).click();
+  await expect(listed).toHaveCount(0);
+  await page.goto(address.replace("http://127.0.0.1:5186", ""));
+  await expect(page.getByRole("heading", { name: "No such workspace" })).toBeVisible();
+  expect(stubs.modelRequests).toHaveLength(models);
+});
+
 test("a saved app, exported as a file of its definition and imported as a new app, opens with what its map holds and its starters, before any model call; a starter asks itself; a file that is no definition is refused, saying why", async ({ page }) => {
   const stubs = await stub(page, { model: [{ say: "Theft is the most common." }] });
   await seedCredential(page);

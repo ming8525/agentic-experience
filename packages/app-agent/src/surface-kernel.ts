@@ -45,7 +45,7 @@ import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface,
 import { resultPath } from "@agentic-workspace/map/data-model.js";
 import { dataId, parseHandle, renamedResultsIn, resultOf, resultsNamedIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
-import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
+import { NO_VALUE, type MapSession, type UserInputs } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
 
@@ -73,6 +73,8 @@ export interface OpenOptions {
   readonly surfaceId: string;
   /** How each query is asked: by default as the app asks a kept one; a surface's author asks as their own calls. */
   ask?(args: Readonly<Record<string, unknown>>, replacing?: Replacing): Promise<MapResult>;
+  /** What its user had set for its inputs, where a kept query is asked with it (a saved workspace's panel). */
+  readonly given?: UserInputs;
   /** Said when the surface and its `watch` do not fit, where whoever opens it cannot change `watch`. */
   watchKept?: string;
 }
@@ -480,7 +482,7 @@ export function captureSavedSurface(
  * `sendUi`, as a turn's would be. Throws why, when a query or the surface no
  * longer holds.
  */
-export async function openSurface(surface: Surface, { session, sendUi, surfaceId, ask = (args) => session.replay(args), watchKept }: OpenOptions): Promise<DrawnSurface> {
+export async function openSurface(surface: Surface, { session, sendUi, surfaceId, given, ask = (args) => session.replay(args, given), watchKept }: OpenOptions): Promise<DrawnSurface> {
   const ids = surface.data.map(({ id }) => id);
   // Before any is asked, while an id it binds cannot yet be one just made.
   const unasked = resultsNamedIn(surface.ui).find((id) => !ids.includes(id));

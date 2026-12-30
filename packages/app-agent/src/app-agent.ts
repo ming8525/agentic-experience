@@ -275,7 +275,7 @@ function openedOf(args: unknown, surfaces: readonly SavedSurface[], told: readon
 function reopenOf(args: unknown, told: readonly TurnSurface[], surfaces: readonly SavedSurface[]): TurnSurface | undefined {
   const { reopen: key, ui } = (args as { reopen?: unknown; ui?: unknown } | null) ?? {};
   if (key === undefined || key === null) return undefined;
-  const closed = told.find((each) => each.key === key && each.slot && !each.slot.open);
+  const closed = told.find((each) => each.key === key && each.slot && !each.slot.open && each.slot.failed === undefined);
   if (!closed) {
     const keys = closedKeys(told);
     throw new Error(`reopen ${JSON.stringify(key)} is not a panel the user closed: ${keys.map((each) => `"${each}"`).join(", ") || "none is"}`

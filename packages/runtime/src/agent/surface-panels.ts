@@ -41,7 +41,7 @@ import type { Surface, SurfaceIcon } from "@agentic-workspace/definition/app-def
 import type { DrawnShape, DrawTool, ViewExtent } from "@agentic-workspace/map/port.js";
 import { inputPath, layersPath, resultDataModel, resultPath } from "@agentic-workspace/map/data-model.js";
 import { picksValues, shapeWords, type ResultInput } from "@agentic-workspace/map/result-inputs.js";
-import type { InputSet, MapSession, UserInputs } from "@agentic-workspace/map/session.js";
+import { setOf, type InputSet, type MapSession, type UserInputs } from "@agentic-workspace/map/session.js";
 import type { PanelAt } from "@agentic-workspace/definition/layout.js";
 import { bindsLayerRows, boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import type { HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
@@ -52,6 +52,8 @@ import { watchingOf, type Workspace, type Panel } from "../ui/workspace.js";
 /** The renderer's runtime, as far as a turn needs it. Structural, so a headless one satisfies it. */
 export interface SurfaceRenderer {
   ingest(messages: readonly AgentToRendererMessage[]): void;
+  /** What its data model holds at `path`, where it can tell. */
+  read?(path: string): unknown;
   dispose(): void;
 }
 
@@ -104,6 +106,15 @@ export interface SurfacePanels<S extends SurfaceRenderer> {
    * where it shows them, the latest typing's alone. False when no panel draws it.
    */
   suggest(surfaceId: string, name: unknown, typed: unknown): boolean;
+  /** What each of a panel's inputs was last asked with, by name, null for nothing: what asking its queries again so takes. */
+  inputsSet(panel: Panel<S>): Record<string, InputSet | null>;
+  /** Whether the panel's user set or drew something it was not asked with yet: held for its Run, or being typed. */
+  hasUnsent(panel: Panel<S>): boolean;
+  /** Draws again on the map the shapes a panel's results were asked within, on a panel opened again with them, for its Draw. */
+  drawAgain(panel: Panel<S>): void;
+  /** Whether a panel is being asked again now; `onAsking` tells each time one starts or ends. */
+  asking(): boolean;
+  onAsking(listener: () => void): () => void;
   /** Stops watching the map: its panels' conversation is over. */
   dispose(): void;
 }
@@ -185,6 +196,8 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   /** Per panel, the refresh running, and whether another was asked for meanwhile: one at a time, the latest wins. */
   const running = new Set<string>();
   const queued = new Set<string>();
+  const askingListeners = new Set<() => void>();
+  const tellAsking = () => { for (const listener of askingListeners) listener(); };
   /** Per panel, what its Run or its inputs last sent for each input by name (null for nothing set), until a refresh asks with it. */
   const pressed = new Map<string, UserInputs>();
   /** Per panel and input, the distance from its shape its user last asked with (null: the queries' own), for a shape drawn after. */
@@ -197,9 +210,11 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
   function refresh(key: string): void {
     if (running.has(key)) { queued.add(key); return; }
     running.add(key);
+    tellAsking();
     void refreshPanel(key).finally(() => {
       running.delete(key);
       if (queued.delete(key)) refresh(key);
+      else tellAsking();
     });
   }
 
@@ -495,7 +510,31 @@ export function createSurfacePanels<S extends SurfaceRenderer>(options: {
       void suggestFor(panel, name, typeof typed === "string" ? typed : "");
       return true;
     },
+    inputsSet: (panel) => Object.fromEntries([...inputsOf(panel)].map(([name, { input }]) => [name, setOf(input)])),
+    hasUnsent: (panel) => [...inputsOf(panel)].some(([name, { input }]) => {
+      if (input.form !== "drawn") return !sameSet(panel.view.read?.(inputPath(name, "value")) ?? input.values, input.values);
+      if (JSON.stringify(drawnShapes.get(drawKey(panel.key, name))) !== JSON.stringify(input.shape)) return true;
+      const far = panel.view.read?.(inputPath(name, "distance"));
+      return input.distance !== undefined && typeof far === "string" && far.trim() !== "" && Number(far) !== input.distance.value;
+    }),
+    drawAgain(panel) {
+      for (const [name, { input }] of inputsOf(panel)) {
+        if (input.form !== "drawn") continue;
+        const at = drawKey(panel.key, name);
+        if (input.distance) distances.set(at, input.distance.value);
+        if (!input.shape) continue;
+        drawnShapes.set(at, input.shape);
+        session.port.drawAgain(at, input.shape);
+        putDrawn(panel, name, capitalized(shapeWords(input.shape)));
+      }
+    },
+    asking: () => running.size > 0,
+    onAsking(listener) {
+      askingListeners.add(listener);
+      return () => { askingListeners.delete(listener); };
+    },
     dispose: () => {
+      askingListeners.clear();
       unfollow.forEach((stop) => stop());
       for (const at of [...drawnShapes.keys()]) session.port.undraw(at);
       drawnShapes.clear();
@@ -512,6 +551,13 @@ function edgeOf(messages: readonly AgentToRendererMessage[]): Panel<unknown>["ed
 function iconOf(messages: readonly AgentToRendererMessage[]): SurfaceIcon {
   const drawn = new Set(componentsOf(messages).map((component) => component.component));
   return drawn.has(vegaChartApi.name) ? "chart" : drawn.has(tableApi.name) ? "table" : drawn.has("List") ? "list" : "stat";
+}
+
+/** Whether two of what an input's control may hold set the same: nothing is none, however it is held. */
+function sameSet(one: unknown, other: unknown): boolean {
+  const held = (value: unknown) => JSON.stringify((Array.isArray(value) ? value : [value])
+    .flatMap((each) => { const text = String(each ?? "").replace(/\s+/g, " ").trim(); return text ? [text] : []; }).sort());
+  return held(one) === held(other);
 }
 
 function capitalized(text: string): string {

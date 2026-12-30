@@ -356,6 +356,13 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       if (drawing?.key === key) dropDrawing();
       drawnLayer.removeMany(drawnUnder(key));
     },
+    drawAgain(key, shape) {
+      port.undraw(key);
+      const point = shape.tool === "point";
+      drawnLayer.add(new Graphic({
+        geometry: point ? Point.fromJSON(shape.geometry) : Polygon.fromJSON(shape.geometry), symbol: point ? sketch.pointSymbol : sketch.polygonSymbol, attributes: { key },
+      }));
+    },
     async shapeAround(layerId, objectId) {
       const geometry = await shapeOf({ layerId, objectIds: [objectId] }).catch(() => undefined);
       const point = geometry?.type === "point" ? geometry as Point : undefined;
@@ -504,6 +511,12 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
         extent: [geographic.xmin, geographic.ymin, geographic.xmax, geographic.ymax],
         scale: view.scale,
       };
+    },
+    viewpoint() {
+      return { center: view.center.toJSON() as PlacePoint, scale: view.scale, rotation: view.rotation };
+    },
+    async setViewpoint({ center, scale, rotation }) {
+      await view.goTo({ center: Point.fromJSON(center), scale, rotation }, { animate: false });
     },
     viewExtent() {
       return view.extent.toJSON() as ViewExtent;

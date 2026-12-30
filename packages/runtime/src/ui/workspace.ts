@@ -9,7 +9,9 @@
  *
  * Panels belong to one conversation and live as long as it does: nothing here
  * is stored with the app, whose surfaces are made again as they open
- * (`app-agent/surface-kernel.ts`).
+ * (`app-agent/surface-kernel.ts`). A saved workspace keeps how each open one is
+ * made and the layout (`agent/saved-workspace.ts`); one of them that could not
+ * be opened again is a closed slot saying why (`ClosedPanel.failed`).
  *
  * Where each panel sits is a layout (`LayoutNode`) held here, the one truth of
  * the arrangement: the page draws it and reads the user's hand back into it
@@ -23,6 +25,7 @@ import {
   checkPanelAt, checkPanelSize, sharedPaneAt, describeContainers, describeLayout, layoutKeys, usableAt, movedPanel, normalLayout, resizedKeys,
   resizedPanel, sameLayout, withNewPanel, withPanel, type PanelAt, type PanelSize,
 } from "@agentic-workspace/definition/layout.js";
+import type { WorkspacePanel } from "@agentic-workspace/definition/workspace-record.js";
 
 /** What a panel may be asked again on: its layers' filters, the map's view. */
 export { WATCH, type Watch } from "@agentic-workspace/definition/app-definition.js";
@@ -83,7 +86,10 @@ export function watchingOf(panel: Pick<Panel<unknown>, "surface" | "shows">, lay
  * A panel the user closed: what was there, and the answer it showed (`from`), whose surface is how it is made again when
  * it is opened again; never its data.
  */
-export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved" | "from">;
+export type ClosedPanel = Pick<Panel<unknown>, "key" | "title" | "shows" | "saved" | "from"> & {
+  /** Not closed by the user: a saved workspace's panel that could not be opened, how it is made, and why not. */
+  readonly failed?: { readonly panel: WorkspacePanel; readonly reason: string };
+};
 
 export interface WorkspaceState<S> {
   readonly panels: readonly Panel<S>[];
@@ -121,6 +127,12 @@ export interface Workspace<S> {
    * By hand, what is put where it is by the hand is the panels `dragged`, and those whose own size the hand changed.
    */
   arranged(layout: LayoutNode | undefined, by: "hand" | "page", dragged?: readonly string[]): void;
+  /** Tells `listener` the layout before and after the page, not a hand or a turn, changed it to what it can draw. */
+  onFitted(listener: (was: LayoutNode | undefined, now: LayoutNode | undefined) => void): () => void;
+  /** Keeps panels of a saved workspace that could not be opened, each in its key's slot until it is opened, replaced or removed. */
+  lost(panels: readonly ClosedPanel[]): void;
+  /** Lets go of a closed panel's slot. */
+  forget(key: string): void;
   /** How the layout is drawn: folded for lack of room, or `undefined` once it is drawn as it is. */
   drew(layout: LayoutNode | undefined): void;
   /** Brings an open panel forward, as placing it again would: in a dock, shown there and expanded. */
@@ -158,6 +170,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
   let hands = 0;
   const listeners = new Set<() => void>();
   const focusListeners = new Set<(focus: PanelFocus) => void>();
+  const fittedListeners = new Set<(was: LayoutNode | undefined, now: LayoutNode | undefined) => void>();
   function update(next: WorkspaceState<S>, focus?: PanelFocus): void {
     state = next;
     if (focus) {
@@ -245,8 +258,20 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       // The drag may be told after the layout it made was read.
       if (sameLayout(next, state.layout) && marks.size === 0) return;
       const panels = marks.size ? state.panels.map((each) => (marks.has(each.key) ? { ...each, byHand: marks.get(each.key)! } : each)) : state.panels;
-      const { layout: _, ...rest } = state;
+      const { layout: was, ...rest } = state;
+      if (by === "page") for (const listener of fittedListeners) listener(was, next);
       update({ ...rest, ...(next ? { layout: next } : {}), panels });
+    },
+    onFitted(listener) {
+      fittedListeners.add(listener);
+      return () => fittedListeners.delete(listener);
+    },
+    lost(given) {
+      const lost = given.filter(({ key }) => !state.panels.some((each) => each.key === key));
+      if (lost.length > 0) update({ ...state, closed: [...lost, ...state.closed.filter((each) => !lost.some(({ key }) => key === each.key))] });
+    },
+    forget(key) {
+      if (state.closed.some((each) => each.key === key)) update({ ...state, closed: state.closed.filter((each) => each.key !== key) });
     },
     drew(layout) {
       const drawn = layout && !sameLayout(layout, state.layout) ? normalLayout(layout) : undefined;

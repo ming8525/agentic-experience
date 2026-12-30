@@ -1501,7 +1501,7 @@ test("a place the geocoder found is a point: near it takes a distance, in it is 
   map.rows = [[{ FID: 5 }]];
   const near = await call("queryFeatures", { layer: "crimes", description: "x", spatial: { place: "p1", distance: 2, units: "kilometers" } });
   assert.deepEqual(map.calls.at(-1), { method: "goTo", args: ["crimes", { objectIds: [5], around: STATION.point }] }, "zoomed with the place, not away from it");
-  assert.deepEqual(map.queries().at(-1)!.spatial, { source: { point: STATION.point }, relation: "intersects", distance: { value: 2, units: "kilometers" } });
+  assert.deepEqual(map.queries().at(-1)!.spatial, { source: { point: STATION.point, place: "p1" }, relation: "intersects", distance: { value: 2, units: "kilometers" } });
   assert.match(near, /Only features within 2 kilometers of Union Station, 225 S Canal St.* \(place p1\)\./);
   assert.match(await call("queryFeatures", { layer: "crimes", description: "x", spatial: { place: "p1" } }),
     /is a point the geocoder found, not a boundary\. For features near it, give a distance.*spatial \{ layer, where \}/);

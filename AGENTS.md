@@ -72,6 +72,26 @@ Each names its check; `(no check yet)` marks one without.
   is imported only through `parseDefinition`, saved under a new id, never replacing an app (`tests/app-store.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 
+### Saved workspaces
+
+Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
+
+- A workspace is saved only when its user says so, never while something is being asked, and what was not saved is never
+  said to be; the conversation is not saved, which Save says.
+- It holds how it is made: the map's state, each open panel's surface with what its queries were last asked with, and the layout. Never a
+  result's data, the credential, a panel its user closed, marks or sets shown apart, or what the geocoder answered: a place is
+  the text looked up and a hash of the name taken (`map/src/saved-state.ts`). It is not held to what a saved surface is
+  (fixed dates, ids and places stay) nor to an app's limits.
+- It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or
+  unknown, and listed and opened only for the portal and username it was saved under. That name comes with the token and is kept
+  with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never overwritten or
+  made again unasked.
+- It opens with no model, its queries asked again by the surface kernel alone. A place is found again as the one candidate of
+  its name, the same place given twice counted once; none or several is not guessed at, and it keeps its id.
+- A panel or filter that cannot be put back is said to the user and each turn with why, and kept as it was when saved again until it is
+  opened, replaced or its user removes it. A panel asked inside such a filter never opens without it until the filter is removed.
+- One whose opening itself failed part way is never saved over what it was opened from: it says why, and is only opened again.
+
 ### Surfaces
 
 Checked by `tests/map-turns.test.ts` unless named.

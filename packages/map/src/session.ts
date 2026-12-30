@@ -45,6 +45,7 @@ import { createMoves } from "./session/moves.js";
 import { createNamed } from "./session/named.js";
 import { createQuery } from "./session/query.js";
 import { createNeighbours } from "./session/readings.js";
+import { createSaved, type Saved } from "./session/saved.js";
 import { createSelection } from "./session/selection.js";
 import type { Earlier, Outcome, Referent, SessionContext } from "./session/context.js";
 import { createFilters } from "./session/filters.js";
@@ -53,10 +54,11 @@ import { fieldNamed } from "./session/terms.js";
 import { createValues } from "./session/values.js";
 import { and, inputCondition } from "./session/where.js";
 
-export { LEAST_SUGGESTED, MAX_OPTIONS, MAX_SUGGESTIONS } from "./session/inputs.js";
+export { LEAST_SUGGESTED, MAX_OPTIONS, MAX_SUGGESTIONS, setOf } from "./session/inputs.js";
 export { NO_VALUE } from "./session/query.js";
 export { SAMPLE_CELL_CHARACTERS } from "./session/replies.js";
 export type { Mark } from "./session/marks.js";
+export type { LostFilter } from "./session/saved.js";
 
 /**
  * The actions a generated button may run without asking the model. `panTo` and `showPopup` are clicks alone, never the
@@ -168,9 +170,9 @@ export interface MapSession {
   askedOf(id: string): Readonly<Record<string, unknown>> | undefined;
   /**
    * Runs a query the app kept, as the model would call it, as a new result;
-   * nothing on the map moves. A refusal or a failure is thrown.
+   * nothing on the map moves; `given`: what its surface's user had set for its inputs. A refusal or a failure is thrown.
    */
-  replay(args: Readonly<Record<string, unknown>>): Promise<MapResult>;
+  replay(args: Readonly<Record<string, unknown>>, given?: UserInputs): Promise<MapResult>;
   /** Whether a result ran inside its layer's filter, and the view it followed, as they are now. */
   isCurrent(id: string): boolean;
   /**
@@ -186,6 +188,8 @@ export interface MapSession {
   marks(): readonly Mark[];
   /** The sets shown on the map apart from their layers (`showOnMap`), each by the handle it was shown from, in its colour. */
   shown(): readonly { readonly handle: string; readonly title: string; readonly words: string; readonly count: number; readonly color: string }[];
+  /** The map's state as a saved workspace keeps it, and put back as one opens. */
+  readonly saved: Saved;
   /** Calls `listener` each time the marks or the sets shown apart change, whoever changed them. */
   onMarksChange(listener: () => void): () => void;
   /**
@@ -277,6 +281,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
   const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
   const marks = createMarks(s, { named: names, featuresOf });
+  const saved = createSaved(s, { selection, filters, named: names });
   const { markFeatures, showOnMap } = marks;
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;
@@ -437,9 +442,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       return await optionsIn(layer, field, [filter?.where ?? "1=1", own].reduce(and), filter?.spatial);
     },
     askedOf,
-    async replay(args) {
+    async replay(args, given) {
       let found: MapResult | undefined;
-      await query({ ...args }, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, undefined, true);
+      await query({ ...args }, { onResult: (result) => { found = result; } }, { results: new Set(), places: new Set() }, undefined, true, given);
       return found!;
     },
     isCurrent(id) {
@@ -475,12 +480,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     onSelectionChange: (listener) => selection.onChange(listener),
     marks: () => marks.marks(),
     shown: () => marks.shown().map(({ handle, layerId, words, objectIds, color }) => ({ handle, title: layerNamed(layerId).title, words, count: objectIds.length, color })),
+    saved,
     onMarksChange: (listener) => marks.onChange(listener),
     dispose() {
       disposed = true;
       unfollowClicks();
       selection.unfollow();
       marks.unfollow();
+      saved.unfollow();
     },
     async idle() {
       while (moving.size > 0) await Promise.allSettled([...moving]);
@@ -518,7 +525,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       for (const { layerId, objectIds, from } of selection.current()) {
         lines.push(`Selected: ${objectIds.length} feature(s) of layer "${layerId}"${from ? ` (${from})` : ""}.`);
       }
-      lines.push(...marks.stateLines());
+      lines.push(...marks.stateLines(), ...saved.stateLines());
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }

@@ -14,11 +14,17 @@ const SAMPLE = "6ff29945e7264bb8a07bf2f6668a0588";
 
 test.use({ headless: false });
 
-test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, and the workspace is kept until its user agrees to leave it", async ({ page }) => {
+test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its button on what the panel shows then, and it is kept until its user agrees to leave it", async ({ page }) => {
   // Each question the page asks, refused until said otherwise.
   const asked: string[] = [];
   let leave = false;
   page.on("dialog", (dialog) => { asked.push(dialog.type()); void (leave ? dialog.accept() : dialog.dismiss()); });
+  // Where the map was asked for the extent of features: what a zoom goes to.
+  const extents: string[] = [];
+  page.on("request", (request) => {
+    const params = new URLSearchParams(request.postData() ?? new URL(request.url()).search);
+    if (/\/query(\/|$|\?)/.test(request.url()) && params.get("returnExtentOnly") === "true") extents.push(params.get("where") ?? "");
+  });
   let modelRequests = 0;
   page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/responses")) modelRequests += 1; });
 
@@ -47,9 +53,54 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   // The sample map's one layer has 134 features (README, checked against the service).
   await expect(answer).toContainText("134", { timeout: 120_000 });
 
-  // Refused, each way out leaves the workspace and its address as they were.
-  const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New workspace" });
+  // A panel with a button on its whole result: written right at once, or refused with what to fix and then right.
+  await composer.fill("Put a list of the 2015 robberies in a panel beside the map, showing each one's case number, with one button that zooms the map to all of them.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const panel = page.locator(".workspace-panel");
+  const zoom = panel.getByRole("button", { name: /zoom/i }).first();
+  await expect(zoom).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 120_000 });
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  const steps = await log.locator(".chat-steps li", { hasText: /^send_ui/ }).allTextContents();
+  test.info().annotations.push({ type: "send_ui", description: steps.join("\n") || "accepted at once" });
+  console.log(`send_ui steps: ${JSON.stringify(steps)}`);
+  const shown = (await panel.innerText()).replace(/\s+/g, " ");
+  const pressed = async () => {
+    const before = extents.length;
+    await zoom.click();
+    await expect.poll(() => extents.length, { timeout: 60_000 }).toBeGreaterThan(before);
+    return extents.at(-1);
+  };
+  const target = await pressed();
+  expect(target, "it zooms to what the panel asked").toMatch(/2015/);
+
+  const save = page.locator(".workspace-save > button");
+  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await save.click();
+  await page.getByRole("dialog").getByLabel("Title").fill("Live smoke run");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  const saved = page.url();
   const answered = modelRequests;
+  leave = true;
+  await page.reload();
+  await expect(zoom).toBeVisible({ timeout: 120_000 });
+  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await expect(page.locator(".workspace-lost")).toHaveCount(0);
+  expect((await panel.innerText()).replace(/\s+/g, " "), "asked again, the same map answers the same").toBe(shown);
+  expect(await pressed(), "its button is on what the panel shows now").toBe(target);
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  expect(modelRequests, "opening asks no model").toBe(answered);
+
+  // Refused, each way out leaves the workspace and its address as they were.
+  leave = false;
+  asked.length = 0;
+  await composer.fill("Which year has the most robberies?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(log.locator(".chat-user")).toHaveCount(1);
+  await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
+  const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New workspace" });
+  const finished = modelRequests;
   const ways: [string, () => Promise<unknown>][] = [
     ["confirm", () => leaving.click()],
     ["confirm", () => page.evaluate(() => history.back())],
@@ -59,11 +110,72 @@ test("live: after signing in, a map is chosen on New workspace, a question about
     await go();
     await expect.poll(() => asked.length).toBe(index + 1);
     expect(asked.at(-1)).toBe(kind);
-    await expect(page).toHaveURL(new RegExp(`/workspace\\?webmap=${SAMPLE}$`));
-    await expect(answer).toContainText("134");
+    await expect(page).toHaveURL(saved);
+    await expect(log.locator(".chat-user")).toHaveCount(1);
   }
   leave = true;
   await leaving.click();
   await expect(choose).toBeVisible();
-  expect(modelRequests, "leaving asks no model").toBe(answered);
+  // What the run saved goes with it.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  const own = page.locator(".apps-list li", { hasText: "Live smoke run" });
+  await own.getByRole("button", { name: "Delete" }).click();
+  await expect(own).toHaveCount(0);
+  expect(modelRequests, "leaving asks no model").toBe(finished);
+});
+
+/** A place is kept as the text looked up and a hash of the name taken: only the real geocoder says whether that finds it again. */
+test("live: a panel of what is within 1 km of a place, saved and opened again, has its place found by the same text, and opens showing the same with no model", async ({ page }) => {
+  // What the geocoder was asked, and the names it gave.
+  const looked: { readonly asked: string; readonly names: readonly string[] }[] = [];
+  let modelRequests = 0;
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/responses")) modelRequests += 1; });
+  page.on("response", async (response) => {
+    if (!/findAddressCandidates/.test(response.url()) || response.request().method() === "OPTIONS") return;
+    const params = new URLSearchParams(response.request().postData() ?? new URL(response.url()).search);
+    const body = await response.json().catch(() => ({})) as { candidates?: { address: string }[] };
+    looked.push({ asked: params.get("SingleLine") ?? params.get("singleLine") ?? "", names: (body.candidates ?? []).map(({ address }) => address) });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  await page.goto(`/workspace?webmap=${SAMPLE}`);
+  await signIn(page);
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
+  const place = process.env["LIVE_PLACE"] ?? "Union Station, Chicago";
+  await composer.fill(`Put a list of the crimes within 1 km of ${place} in a panel beside the map, showing each one's case number and type.`);
+  await page.getByRole("button", { name: "Send" }).click();
+  const log = page.getByTestId("chat-log");
+  const panel = page.locator(".workspace-panel");
+  await expect(panel).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 120_000 });
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  const words = async () => (await panel.innerText()).replace(/\s+/g, " ");
+  const shown = await words();
+  console.log(`steps: ${JSON.stringify(await log.locator(".chat-steps li").allTextContents())}`);
+  console.log(`looked up: ${JSON.stringify(looked)}\nshown: ${shown}`);
+  expect(looked.length, "the place was looked up").toBeGreaterThan(0);
+  await expect(panel.getByText("No results.")).toHaveCount(0);
+
+  const save = page.locator(".workspace-save > button");
+  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await save.click();
+  await page.getByRole("dialog").getByLabel("Title").fill("Live place run");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  const before = { model: modelRequests, looked: looked.length };
+  await page.reload();
+  await expect(save).toBeEnabled({ timeout: 120_000 });
+  console.log(`looked up again: ${JSON.stringify(looked.slice(before.looked))}\nnot put back: ${JSON.stringify(await page.locator(".workspace-lost").allTextContents())}`);
+  await expect(page.locator(".workspace-lost")).toHaveCount(0);
+  expect(looked.length, "its place is looked up again").toBeGreaterThan(before.looked);
+  await expect(panel).toBeVisible();
+  await expect.poll(words, { message: "asked again near the same place, the map answers the same" }).toBe(shown);
+  await expect(log.getByRole("alert")).toHaveCount(0);
+  expect(modelRequests, "opening asks no model").toBe(before.model);
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  const own = page.locator(".apps-list li", { hasText: "Live place run" });
+  await own.getByRole("button", { name: "Delete" }).click();
+  await expect(own).toHaveCount(0);
 });

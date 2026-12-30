@@ -26,6 +26,7 @@ export interface HeadlessSurface {
   readonly actions: ActionPayload[];
   readonly errors: string[];
   ingest(messages: readonly AgentToRendererMessage[]): void;
+  read(path: string): unknown;
   /** The resolved tree, or undefined when there is no surface or root. */
   tree(): Record<string, unknown> | undefined;
   /** Every resolved node, depth first, including template-spawned copies. */
@@ -104,6 +105,7 @@ export function createHeadlessSurface(catalog: Catalog<ComponentApi>): HeadlessS
     actions,
     errors,
     ingest: (messages) => answer.ingest(messages),
+    read: (path) => answer.read(path),
     tree: () => withTreeSync((root) => root?.toJSON()),
     nodes: () => withTreeSync((root) => flatten(root).map(describe)),
     click(componentId, dataPath) {

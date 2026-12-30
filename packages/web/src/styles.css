@@ -422,6 +422,25 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-app { display: flex; flex-direction: column; height: 100vh; overflow: clip; }
 .map-app-head { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .map-app-head .connection-badge { margin-left: auto; }
+.workspace-title { max-width: 220px; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* Save, and what it says beside it, cut to the room the masthead has. */
+.workspace-save { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; }
+.workspace-save > .primary-button { flex: none; min-height: 32px; padding: 0 14px; }
+.workspace-save > [role] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-save > .subtle { color: var(--muted); }
+/* What of a saved workspace could not be put back. */
+.workspace-lost { flex: none; max-height: 25vh; overflow-y: auto; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--chat-bg); font-size: 12px; }
+.workspace-lost ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.workspace-lost li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.title-dialog { width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--a2ui-color-border); border-radius: calc(var(--a2ui-border-radius) * 1.5);
+  background: var(--a2ui-button-background); color: var(--a2ui-color-on-surface); font-size: 13px; }
+.title-dialog::backdrop { background: color-mix(in srgb, var(--a2ui-color-on-surface) 32%, transparent); }
+.title-dialog form { display: grid; gap: 12px; }
+.title-dialog h2, .title-dialog p { margin: 0; }
+.title-dialog h2 { font-size: 16px; font-weight: 600; }
+.title-dialog label { display: grid; gap: 6px; }
+.title-dialog input { padding: 7px 10px; border: 1px solid var(--a2ui-color-border); border-radius: var(--a2ui-border-radius); background: inherit; color: inherit; font-size: 13px; }
+.title-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* The chat's column is as wide as the chat, which is none where it is a drawer (below). Queried by its own width, which the
    builder's preview narrows. */
 .map-app-body { container: map-app / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1; min-height: 0; }

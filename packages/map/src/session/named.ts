@@ -7,6 +7,7 @@
 import { whereWords } from "../conditions.js";
 import type { Condition, DistanceUnit, DrawnShape, GeometrySource, LayerInfo, PlaceCandidate, SpatialCondition, SpatialRelation } from "../port.js";
 import { parseHandle, resultOf } from "../handles.js";
+import { placeNameHash, type SavedPlace } from "../saved-state.js";
 import { shapeWords } from "../result-inputs.js";
 import type { KeptCondition, MapResult, Replacing } from "../results.js";
 import { bestFields, DESCRIBE_LIMIT, describeLayer, fieldWords, searchFields } from "../schema-index.js";
@@ -45,14 +46,33 @@ export function drawnText(shape: DrawnShape): string {
   return `the shape a user drew (${shapeWords(shape)})`;
 }
 
+/**
+ * The places a geocoder's candidates are, best first. A candidate of the same name inside the best one's extent is the
+ * same place again (another entrance of one station, found live). One of another name is an alternative even inside it:
+ * a canyon's extent holds a village.
+ */
+function distinctPlaces(candidates: readonly PlaceCandidate[]): readonly PlaceCandidate[] {
+  const [first, ...rest] = candidates;
+  if (!first) return [];
+  const box = first.extent;
+  return [first, ...rest.filter((candidate) => candidate.name !== first.name || !box || candidate.point.x < box.xmin
+    || candidate.point.x > box.xmax || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
+}
+
 export function createNamed(s: SessionContext, selection: Selection, filters: Filters) {
   const { port, results } = s;
   const { selectedOf, selectionText } = selection;
   /** Places found in this conversation: kept in memory only, as an unstored geocode allows. */
   const places: FoundPlace[] = [];
+  /** Places of the workspace opened that could not be found again, by id, and why. */
+  const lostPlaces = new Map<string, { readonly saved: SavedPlace; readonly reason: string }>();
+  /** The last id given: a place kept by a workspace has the id its panels name it by, so new ones follow it. */
+  let lastPlace = 0;
 
   function placeNamed(id: string): FoundPlace {
     const found = places.find((entry) => entry.id === id.trim());
+    const lost = found ? undefined : lostPlaces.get(id.trim());
+    if (lost) throw new Refusal(lost.reason);
     if (!found) {
       throw new Refusal(`there is no place "${id}". ${places.length ? `Places found so far: ${quoteList(places.map((entry) => entry.id))}` : "Find one with findPlace first."}`);
     }
@@ -138,7 +158,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
         throw new Refusal(`${placeText(place)} is a point the geocoder found, not a boundary. For features near it, give a`
           + " distance and units; for features in an area, use a layer whose features are that area: spatial { layer, where }.");
       }
-      source = { point: place.candidate.point };
+      source = { point: place.candidate.point, place: place.id };
       what = placeText(place);
       words = place.candidate.name;
     } else if (given[0] === "drawn") {
@@ -250,15 +270,10 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
       throw new Refusal(`the geocoder failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (candidates.length === 0) return { text: `The geocoder found nothing for "${text}". Ask the user for a fuller name or an address.` };
-    // A candidate of the same name inside the best one's extent is the same
-    // place again (another entrance of one station, found live). One of another
-    // name is an alternative even inside it: a canyon's extent holds a village.
-    const [first, ...rest] = candidates as [PlaceCandidate, ...PlaceCandidate[]];
-    const box = first.extent;
-    const distinct = [first, ...rest.filter((candidate) => candidate.name !== first.name || !box || candidate.point.x < box.xmin
-      || candidate.point.x > box.xmax || candidate.point.y < box.ymin || candidate.point.y > box.ymax)];
-    const found = distinct.map((candidate) => {
-      const place: FoundPlace = { id: `p${places.length + 1}`, asked: text, candidate };
+    const distinct = distinctPlaces(candidates);
+    const hashes = await Promise.all(distinct.map((candidate) => placeNameHash(candidate.name)));
+    const found = distinct.map((candidate, index) => {
+      const place: FoundPlace = { id: `p${++lastPlace}`, asked: text, candidate, nameHash: hashes[index]! };
       places.push(place);
       return place;
     });
@@ -274,6 +289,46 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
         + ` { place: "${best.id}", distance, units }. To show it: zoomTo { place: "${best.id}" }.`,
       ].join("\n"),
     };
+  }
+
+  /** The places a workspace names, found or not found again, as it keeps them: what was looked up, and which was taken. */
+  function placesSaved(ids: readonly string[]): SavedPlace[] {
+    return [...new Set(ids)].flatMap((id) => {
+      const found = places.find((place) => place.id === id);
+      const saved = found ? { id, asked: found.asked, nameHash: found.nameHash } : lostPlaces.get(id)?.saved;
+      return saved ? [saved] : [];
+    });
+  }
+
+  /**
+   * Finds a workspace's places again, each under its own id, one request per text looked up: the candidate of the same
+   * name, the same place given twice counted once. None of that name, or several, is not guessed at: the place is lost,
+   * and whatever names it is refused with why.
+   */
+  async function findAgain(saved: readonly SavedPlace[]): Promise<void> {
+    lastPlace = Math.max(lastPlace, ...saved.map((place) => Number(place.id.slice(1))));
+    const wanted = saved.filter((place) => !places.some((each) => each.id === place.id));
+    await Promise.all([...new Set(wanted.map((place) => place.asked))].map(async (asked) => {
+      let candidates: readonly { readonly candidate: PlaceCandidate; readonly nameHash: string }[] = [];
+      let failed: string | undefined;
+      try {
+        if (!port.geocode) throw new Error("this portal names no geocoder");
+        const found = distinctPlaces(await port.geocode(asked));
+        candidates = await Promise.all(found.map(async (candidate) => ({ candidate, nameHash: await placeNameHash(candidate.name) })));
+      } catch (error) {
+        failed = error instanceof Error ? error.message : String(error);
+      }
+      for (const place of wanted.filter((each) => each.asked === asked)) {
+        const same = candidates.filter((each) => each.nameHash === place.nameHash);
+        if (same.length === 1) {
+          lostPlaces.delete(place.id);
+          if (!places.some((each) => each.id === place.id)) places.push({ id: place.id, asked, ...same[0]! });
+        } else {
+          lostPlaces.set(place.id, { saved: place, reason: `the place “${asked}” could not be found again: `
+            + (failed ?? (same.length === 0 ? "the geocoder no longer gives the one that was taken" : "the geocoder gives more than one of the name that was taken")) });
+        }
+      }
+    }));
   }
 
   /**
@@ -411,7 +466,9 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
     /** The places found so far, in order. */
     places: found,
     placeNamed, placeText, layerNamed, spatialOf, filterText, within, keptFrom, keptText, findPlace, targetOf, handleOf,
-    referentOf, hiddenNote, describe,
+    referentOf, hiddenNote, describe, placesSaved, findAgain,
+    /** Why a place of the workspace opened is not found again; undefined while it is. */
+    lostPlace: (id: string): string | undefined => lostPlaces.get(id)?.reason,
   };
 }
 

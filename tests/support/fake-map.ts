@@ -8,7 +8,7 @@
  */
 
 import { compileArcade } from "@agentic-workspace/map/arcgis/arcade.js";
-import type { Condition, DrawnShape, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, ViewState } from "@agentic-workspace/map/port.js";
+import type { Condition, DrawnShape, LayerInfo, LegendEntry, MapPort, PlaceCandidate, PortQuery, Row, ViewExtent, Viewpoint, ViewState } from "@agentic-workspace/map/port.js";
 
 /** A layer shaped like the ChicagoCr sample: truncated names, a date, a string boolean. */
 export const CRIMES: LayerInfo = {
@@ -53,6 +53,8 @@ export interface FakeMap extends MapPort {
   queries(): PortQuery[];
   /** The view comes to rest on `extent`, as a pan would leave it. */
   moveView(extent: ViewExtent): void;
+  /** Where the view is, as it is saved and put back. */
+  at: Viewpoint;
   /** The user clicks the map, on a feature or on nothing. */
   click(hit: { readonly layerId: string; readonly objectId: number } | null): void;
   /** How many follow the user's clicks now. */
@@ -173,6 +175,12 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       return true;
     },
     viewState: () => view,
+    at: { center: { x: -87.73, y: 41.83, spatialReference: { wkid: 4326 } }, scale: 144_448, rotation: 0 },
+    viewpoint: () => fake.at,
+    async setViewpoint(viewpoint) {
+      calls.push({ method: "setViewpoint", args: [viewpoint] });
+      fake.at = viewpoint;
+    },
     viewExtent: () => extent,
     onViewChange(listener) {
       viewListeners.add(listener);
@@ -205,6 +213,10 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
       const shape = fake.drawNext && { ...fake.drawNext, tool };
       if (shape) fake.drawnShapes.set(key, shape);
       return shape;
+    },
+    drawAgain(key, shape) {
+      calls.push({ method: "drawAgain", args: [key] });
+      fake.drawnShapes.set(key, shape);
     },
     undraw(key) {
       calls.push({ method: "undraw", args: [key] });

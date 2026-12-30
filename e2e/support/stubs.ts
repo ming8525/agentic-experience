@@ -56,7 +56,7 @@ export async function seedCredential(page: Page, refreshToken?: string): Promise
   await page.addInitScript(({ key, token, portal, clientId, model, refreshToken }) => {
     if (sessionStorage.getItem("e2e/seeded")) return;
     sessionStorage.setItem("e2e/seeded", "1");
-    sessionStorage.setItem(key, JSON.stringify({ portal, clientId, model, accessToken: token, expiresAt: Date.now() + 3_600_000, ...(refreshToken ? { refreshToken } : {}) }));
+    sessionStorage.setItem(key, JSON.stringify({ portal, clientId, username: "stub_user", model, accessToken: token, expiresAt: Date.now() + 3_600_000, ...(refreshToken ? { refreshToken } : {}) }));
   }, { key: CREDENTIAL_KEY, token: STUB_TOKEN, portal: PORTAL, clientId: CLIENT_ID, model: MODEL, refreshToken });
 }
 

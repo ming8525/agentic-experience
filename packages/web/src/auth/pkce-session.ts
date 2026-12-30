@@ -34,6 +34,8 @@ export function normalizeClientId(value: string): string | null {
 export interface ConnectionSnapshot {
   readonly portalInput: string;
   readonly portal: string | null;
+  /** The account signed in, by its name on the portal; null while none is. */
+  readonly username: string | null;
   readonly clientIdInput: string;
   readonly clientId: string | null;
   /**
@@ -98,8 +100,10 @@ class TokenResponseError extends Error {}
 function invalidToken(): never { throw new TokenResponseError(); }
 const validToken = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= AUTH_LIMITS.tokenCharacters && !/[^\x21-\x7e]/.test(value);
+/** An account's name, as a portal gives it with a token. */
+const validUsername = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256 && value.trim() === value;
 const validSeconds = (value: unknown, max: number): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
-interface TokenGrant { value: string; lifetime: number; refresh?: { value: string; lifetime?: number }; }
+interface TokenGrant { value: string; lifetime: number; username?: string; refresh?: { value: string; lifetime?: number }; }
 /** Read a bounded body, including error envelopes; never keep remote errors. */
 async function readToken(response: Response, signal: AbortSignal): Promise<TokenGrant> {
   if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(); }
@@ -132,7 +136,8 @@ async function readToken(response: Response, signal: AbortSignal): Promise<Token
     const expires = raw.refresh_token_expires_in;
     const refresh = validToken(raw.refresh_token) && (expires === undefined || validSeconds(expires, AUTH_LIMITS.refreshLifetimeSeconds))
       ? { value: raw.refresh_token, lifetime: expires === undefined ? undefined : expires * 1000 } : undefined;
-    return { value: raw.access_token, lifetime: raw.expires_in * 1000, refresh };
+    if (raw.username !== undefined && !validUsername(raw.username)) invalidToken();
+    return { value: raw.access_token, lifetime: raw.expires_in * 1000, refresh, username: raw.username };
   } catch { return invalidToken(); }
   finally { signal.removeEventListener("abort", cancel); if (!complete) cancel(); reader.releaseLock(); }
 }
@@ -154,6 +159,8 @@ interface Credential {
   readonly portal: PortalURLs;
   /** A refresh token is bound to the client that was issued it. */
   readonly clientId: string;
+  /** Whose it is: the name the sign-in gave, which a refresh keeps. */
+  readonly username: string;
   readonly value: string;
   readonly expiresAt: number;
   readonly refresh?: string;
@@ -165,10 +172,13 @@ const refreshable = (c: Credential, now: number) => !!c.refresh && (c.refreshExp
 const usable = (c: Credential, now: number) => Number.isFinite(now) && (now < c.expiresAt || refreshable(c, now));
 function credentialFrom(portal: PortalURLs, clientId: string, token: TokenGrant, started: number, previous?: Credential, retried = false): Credential {
   // A public client's refresh token may rotate: keep the newest one.
-  return { portal, clientId, value: token.value, expiresAt: started + token.lifetime, retried, refresh: token.refresh?.value ?? previous?.refresh,
+  // A refresh names no one, or the one it refreshes: a token of another account's is not this sign-in's.
+  const username = token.username ?? previous?.username;
+  if (username === undefined || (previous && username !== previous.username)) invalidToken();
+  return { portal, clientId, username, value: token.value, expiresAt: started + token.lifetime, retried, refresh: token.refresh?.value ?? previous?.refresh,
     refreshExpiresAt: token.refresh ? (token.refresh.lifetime === undefined ? undefined : started + token.refresh.lifetime) : previous?.refreshExpiresAt };
 }
-const storedKeys = ["portal", "clientId", "model", "accessToken", "expiresAt", "refreshToken", "refreshExpiresAt"];
+const storedKeys = ["portal", "clientId", "username", "model", "accessToken", "expiresAt", "refreshToken", "refreshExpiresAt"];
 /** Storage is untrusted: the exact shape, a canonical portal, bounded times, and something still usable, or nothing. */
 function parseStored(text: string | null, now: number, fixedClientId: string | null): { credential: Credential; model: ModelId } | undefined {
   if (text === null || text.length > AUTH_LIMITS.responseBytes || !Number.isFinite(now)) return undefined;
@@ -180,10 +190,10 @@ function parseStored(text: string | null, now: number, fixedClientId: string | n
     const model = MODEL_PROFILES.find((profile) => profile.model === raw.model)?.model;
     const before = (value: unknown, seconds: number): value is number => typeof value === "number" && Number.isFinite(value) && value <= now + seconds * 1000;
     const clientId = typeof raw.clientId === "string" ? normalizeClientId(raw.clientId) : null;
-    if (!portal || portal.root !== raw.portal || !clientId || clientId !== raw.clientId || (fixedClientId !== null && (clientId !== fixedClientId || portal.root !== DEFAULT_PORTAL)) || !model || !validToken(raw.accessToken) || !before(raw.expiresAt, AUTH_LIMITS.lifetimeSeconds)
+    if (!portal || portal.root !== raw.portal || !clientId || clientId !== raw.clientId || (fixedClientId !== null && (clientId !== fixedClientId || portal.root !== DEFAULT_PORTAL)) || !model || !validUsername(raw.username) || !validToken(raw.accessToken) || !before(raw.expiresAt, AUTH_LIMITS.lifetimeSeconds)
       || (raw.refreshToken !== undefined && !validToken(raw.refreshToken))
       || (raw.refreshExpiresAt !== undefined && (raw.refreshToken === undefined || !before(raw.refreshExpiresAt, AUTH_LIMITS.refreshLifetimeSeconds)))) return undefined;
-    const credential: Credential = { portal, clientId, value: raw.accessToken, expiresAt: raw.expiresAt,
+    const credential: Credential = { portal, clientId, username: raw.username, value: raw.accessToken, expiresAt: raw.expiresAt,
       refresh: raw.refreshToken as string | undefined, refreshExpiresAt: raw.refreshExpiresAt as number | undefined };
     return usable(credential, now) ? { credential, model } : undefined;
   } catch { return undefined; }
@@ -208,15 +218,15 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   const fixedClientId = normalizeClientId(env.builtInClientId ?? "");
   let rememberedClientId: string | null = fixedClientId;
   if (!fixedClientId) try { rememberedClientId = normalizeClientId(env.remembered.getItem(CLIENT_ID_KEY) ?? ""); } catch { /* Typed again. */ }
-  let state: ConnectionSnapshot = Object.freeze({ portalInput: DEFAULT_PORTAL, portal: DEFAULT_PORTAL,
+  let state: ConnectionSnapshot = Object.freeze({ portalInput: DEFAULT_PORTAL, portal: DEFAULT_PORTAL, username: null,
     clientIdInput: rememberedClientId ?? "", clientId: rememberedClientId, fixedSignIn: !!fixedClientId, model: DEFAULT_MODEL, phase: "signed_out", expiresAt: null, error: null });
 
   function emit(patch: Partial<ConnectionSnapshot>) {
-    state = Object.freeze({ ...state, ...patch });
+    state = Object.freeze({ ...state, ...patch, username: credential?.username ?? null });
     for (const listener of [...listeners]) { try { listener(); } catch { /* Observers do not own auth. */ } }
   }
   function publish(patch: Partial<ConnectionSnapshot>, notice: string) {
-    state = Object.freeze({ ...state, ...patch });
+    state = Object.freeze({ ...state, ...patch, username: credential?.username ?? null });
     // The caller resets both dialogues before a view can use the new connection.
     onChange(`${notice}${preserved}`);
     emit({});
@@ -231,7 +241,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   function signOut() { clearCredential(); forget(); }
   function persist(c: Credential) {
     try {
-      env.storage.setItem(CREDENTIAL_KEY, JSON.stringify({ portal: c.portal.root, clientId: c.clientId, model: state.model, accessToken: c.value,
+      env.storage.setItem(CREDENTIAL_KEY, JSON.stringify({ portal: c.portal.root, clientId: c.clientId, username: c.username, model: state.model, accessToken: c.value,
         expiresAt: c.expiresAt, refreshToken: c.refresh, refreshExpiresAt: c.refreshExpiresAt }));
     } catch { forget(); /* Without room, a reload signs in again. */ }
   }
@@ -265,7 +275,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   function fallBack(c: Credential) {
     if (disposed || credential !== c) return;
     if (!Number.isFinite(env.now()) || env.now() >= c.expiresAt) { expire(c); return; }
-    const plain = { portal: c.portal, clientId: c.clientId, value: c.value, expiresAt: c.expiresAt };
+    const plain = { portal: c.portal, clientId: c.clientId, username: c.username, value: c.value, expiresAt: c.expiresAt };
     credential = plain; forget(); schedule(plain);
   }
   function schedule(c: Credential) {
@@ -351,7 +361,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
   if (restored) {
     const c = restored.credential, live = env.now() < c.expiresAt;
     credential = c;
-    state = Object.freeze({ ...state, portalInput: c.portal.root, portal: c.portal.root, clientIdInput: c.clientId, clientId: c.clientId, model: restored.model,
+    state = Object.freeze({ ...state, portalInput: c.portal.root, portal: c.portal.root, username: c.username, clientIdInput: c.clientId, clientId: c.clientId, model: restored.model,
       phase: live ? "connected" : "exchanging", expiresAt: live ? c.expiresAt : null });
     if (live) schedule(c);
     else void refresh(c).then((next) => { if (!next) expire(c); });
@@ -451,7 +461,7 @@ export function createPKCESession(onChange: (notice: string) => void, env: AuthE
     dispose() {
       if (disposed) return;
       disposed = true; generation++; stopAttempt(); clearCredential(); listeners.clear();
-      state = Object.freeze({ ...state, phase: "signed_out", expiresAt: null, error: null });
+      state = Object.freeze({ ...state, username: null, phase: "signed_out", expiresAt: null, error: null });
     },
   };
 }

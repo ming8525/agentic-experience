@@ -164,6 +164,8 @@ export interface TurnSlot {
    * opening it again makes anew. Absent where it cannot be held.
    */
   readonly made?: HeldSurface;
+  /** Not closed by the user: a panel of the saved workspace opened that could not be, and why. Its user may try it again, no turn. */
+  readonly failed?: string;
 }
 
 /** A workspace panel with what it shows now, by the handles the turn sees for its results. */
@@ -179,7 +181,7 @@ export function changeablePanels(surfaces: readonly TurnSurface[]): PanelSurface
 
 /** The keys of the panels the user closed, which a turn may open again. */
 export function closedKeys(surfaces: readonly TurnSurface[]): string[] {
-  return surfaces.flatMap(({ key, slot }) => slot && !slot.open ? [key] : []);
+  return surfaces.flatMap(({ key, slot }) => slot && !slot.open && slot.failed === undefined ? [key] : []);
 }
 
 /** How many closed panels of the conversation's own a turn is told in full; a saved surface's is always told. */
@@ -198,7 +200,8 @@ function watchText(watch: TurnSlot["watch"]): string {
  */
 function surfaceEntry({ key, slot, saved, failed, inChat }: TurnSurface, placing: boolean): string[] {
   const state = slot
-    ? `${JSON.stringify(slot.title)}, ${slot.open ? "a panel" : "closed by the user"}`
+    ? `${JSON.stringify(slot.title)}, ${slot.open ? "a panel" : slot.failed !== undefined ? `did not open with the saved workspace: ${slot.failed}. Its user may try it again or remove it; a panel placed on its key replaces it`
+      : "closed by the user"}`
       + (slot.shows.length && !(slot.drawsSaved && !slot.open) ? `, showing ${slot.shows.join(", ")}` : "")
       + (slot.open ? watchText(slot.watch) : "")
     : `${JSON.stringify(saved!.title)}, ${failed !== undefined ? `did not open with the app: ${failed}` : inChat && !placing ? "in the chat" : "not opened"}`;
@@ -222,7 +225,7 @@ function surfaceEntry({ key, slot, saved, failed, inChat }: TurnSurface, placing
  * panels of the conversation's own are told to a bound, the rest counted; a saved surface's key always is.
  */
 function describeKeys(surfaces: readonly TurnSurface[], placing: boolean): string {
-  const ownClosed = surfaces.filter(({ slot, saved }) => slot && !slot.open && !saved);
+  const ownClosed = surfaces.filter(({ slot, saved }) => slot && !slot.open && slot.failed === undefined && !saved);
   const left = new Set(ownClosed.slice(CLOSED_TOLD));
   const told = surfaces.filter((each) => !left.has(each));
   return [
