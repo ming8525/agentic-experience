@@ -39,7 +39,7 @@ export function surfaceTargets(messages: readonly AgentToRendererMessage[], stor
     return typeof ref === "string" ? ref : named.id;
   });
   const actions = eventsOf(components).flatMap(({ name, context }) => {
-    if (name !== "zoomTo" && name !== "panTo" && name !== "setLayerFilter") return [];
+    if (name !== "zoomTo" && name !== "panTo" && name !== "showOnMap" && name !== "setLayerFilter") return [];
     const handle = context?.ref ?? context?.result;
     if (typeof handle !== "string") return [];
     const named = parseHandle(handle);

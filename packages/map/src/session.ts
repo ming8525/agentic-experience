@@ -40,6 +40,7 @@ import {
 import { OFFERED_STILL, toolContracts, type MapToolName } from "./session-tools.js";
 import { optionalWhere, record, Refusal } from "./session/args.js";
 import { createInputs, LEAST_SUGGESTED, MAX_SUGGESTIONS, MAX_TYPED_CHARACTERS } from "./session/inputs.js";
+import { createMarks, type Mark } from "./session/marks.js";
 import { createMoves } from "./session/moves.js";
 import { createNamed } from "./session/named.js";
 import { createQuery } from "./session/query.js";
@@ -55,12 +56,14 @@ import { and, inputCondition } from "./session/where.js";
 export { LEAST_SUGGESTED, MAX_OPTIONS, MAX_SUGGESTIONS } from "./session/inputs.js";
 export { NO_VALUE } from "./session/query.js";
 export { SAMPLE_CELL_CHARACTERS } from "./session/replies.js";
+export type { Mark } from "./session/marks.js";
 
 /**
  * The actions a generated button may run without asking the model. `panTo` and `showPopup` are clicks alone, never the
- * model's tools: what they leave is the user's to see for a moment, and no model is told it.
+ * model's tools: what they leave is the user's to see for a moment, and no model is told it. Marks and sets shown apart
+ * stay, so each turn is told them, as the selection.
  */
-export const MAP_ACTIONS = ["zoomTo", "panTo", "showPopup", "selectFeatures", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
+export const MAP_ACTIONS = ["zoomTo", "panTo", "showPopup", "selectFeatures", "markFeatures", "showOnMap", "setLayerFilter", "clearLayerFilter", "setLayerVisibility"] as const;
 export type MapActionName = (typeof MAP_ACTIONS)[number];
 
 export function isMapAction(name: string): name is MapActionName {
@@ -179,6 +182,12 @@ export interface MapSession {
   selection(): readonly LayerSelection[];
   /** Calls `listener` each time the selection changes, whoever changed it. */
   onSelectionChange(listener: () => void): () => void;
+  /** The features marked on the map, each with the Host's name for it (`markFeatures`). */
+  marks(): readonly Mark[];
+  /** The sets shown on the map apart from their layers (`showOnMap`), each by the handle it was shown from, in its colour. */
+  shown(): readonly { readonly handle: string; readonly title: string; readonly words: string; readonly count: number; readonly color: string }[];
+  /** Calls `listener` each time the marks or the sets shown apart change, whoever changed them. */
+  onMarksChange(listener: () => void): () => void;
   /**
    * The rows of a result the map has chosen now, by position: a feature row
    * whose feature is selected (`selection`), a statistics row
@@ -266,7 +275,9 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
   const neighbours = createNeighbours(s, values);
   const inputs = createInputs(s, names);
   const { query, askedOf, definitionOf, cutNote } = createQuery(s, { selection, filters, named: names, values, neighbours, inputs });
-  const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
+  const { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf } = createMoves(s, { selection, filters, named: names, values, neighbours, referent: () => referent });
+  const marks = createMarks(s, { named: names, featuresOf });
+  const { markFeatures, showOnMap } = marks;
   const { select, selectedOf } = selection;
   const { layerNamed, filterText, findPlace, describe, places } = names;
   const { fieldValues } = values;
@@ -300,6 +311,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     panTo,
     showPopup,
     selectFeatures,
+    markFeatures,
+    showOnMap,
     setLayerFilter: setFilter,
     clearLayerFilter: clearFilter,
     setLayerVisibility: setVisibility,
@@ -355,6 +368,8 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
         clearLayerFilter: action("clearLayerFilter"),
         zoomTo: action("zoomTo"),
         selectFeatures: action("selectFeatures"),
+        markFeatures: action("markFeatures"),
+        showOnMap: action("showOnMap"),
         setLayerVisibility: action("setLayerVisibility"),
         findPlace,
       };
@@ -458,10 +473,14 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
     },
     layersData: (followed) => layersDataModel(port.layers, port, followed),
     onSelectionChange: (listener) => selection.onChange(listener),
+    marks: () => marks.marks(),
+    shown: () => marks.shown().map(({ handle, layerId, words, objectIds, color }) => ({ handle, title: layerNamed(layerId).title, words, count: objectIds.length, color })),
+    onMarksChange: (listener) => marks.onChange(listener),
     dispose() {
       disposed = true;
       unfollowClicks();
       selection.unfollow();
+      marks.unfollow();
     },
     async idle() {
       while (moving.size > 0) await Promise.allSettled([...moving]);
@@ -499,6 +518,7 @@ export function createMapSession(given: MapPort, options: MapSessionOptions = {}
       for (const { layerId, objectIds, from } of selection.current()) {
         lines.push(`Selected: ${objectIds.length} feature(s) of layer "${layerId}"${from ? ` (${from})` : ""}.`);
       }
+      lines.push(...marks.stateLines());
       if (places.length > 0) {
         lines.push(`Places found (spatial.place with a distance, zoomTo place): ${places.slice(-6).map((place) => `${place.id} — ${place.candidate.name}`).join("; ")}.`);
       }

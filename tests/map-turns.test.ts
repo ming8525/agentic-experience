@@ -171,7 +171,7 @@ test("binding a result the conversation does not hold, or anything but results, 
   assert.match(model.seen[2]!, /it binds \/results\/r7, which this conversation has no result for/);
   assert.match(model.seen[2]!, /The results so far are \$\/results\/r1\./);
   assert.match(model.seen[3]!, /a button's event is "showDetails", which nothing answers/);
-  assert.match(model.seen[3]!, /Use one of zoomTo, panTo, showPopup, selectFeatures, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
+  assert.match(model.seen[3]!, /Use one of zoomTo, panTo, showPopup, selectFeatures, markFeatures, showOnMap, setLayerFilter, clearLayerFilter, setLayerVisibility, ask/);
   assert.match(model.seen[4]!, /a "showPopup" button names "crimes", which has no pop-up/);
   assert.match(model.seen[4]!, /No layer of this map has a pop-up/);
   assert.equal(surfaces.length, 1);

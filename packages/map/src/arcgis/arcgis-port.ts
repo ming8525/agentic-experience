@@ -54,6 +54,7 @@ import { layerEndpoint, layerInfo, queriedLayers, serviceOf, subtypeClause, type
 import { legendOf } from "./legend.js";
 import { addMapTools } from "./map-tools.js";
 import { authorizePortal, type PortalCredential } from "./portal-request.js";
+import { createMarkLayers } from "./marks.js";
 import { createQueries, namedColumns, within } from "./queries.js";
 
 export interface OpenedMap {
@@ -212,7 +213,10 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   });
   // Shapes users draw, each kept under the key it was drawn for, on a layer of their own that no layer list shows.
   const drawnLayer = new GraphicsLayer({ title: "Drawn", listMode: "hide" });
-  map.add(drawnLayer);
+  // Under them, what the session marks and shows apart, then the place found.
+  const marks = createMarkLayers(view, layerOf, scoped);
+  const placeLayer = new GraphicsLayer({ title: "Place", listMode: "hide" });
+  map.addMany([...marks.layers, placeLayer, drawnLayer]);
   const sketch = new SketchViewModel({ view, layer: drawnLayer, updateOnGraphicClick: false });
   /** The drawing under way, and when the last one ended: the clicks that draw select nothing. */
   let drawing: { readonly key: string; readonly tool: DrawTool; readonly done: (shape: DrawnShape | undefined) => void } | undefined;
@@ -331,10 +335,12 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     } : {}),
     async showPlace(place) {
       const point = Point.fromJSON(place.point);
-      view.graphics.removeAll();
-      view.graphics.add(new Graphic({ geometry: point, symbol: marker }));
+      placeLayer.removeAll();
+      placeLayer.add(new Graphic({ geometry: point, symbol: marker }));
       await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
+    setMarks: marks.setMarks,
+    setShown: marks.setShown,
     draw(key, tool, ready) {
       // One drawing at a time: another started lets the earlier go, as drawing nothing.
       dropDrawing();
@@ -365,7 +371,8 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
       dropDrawing();
       drawnLayer.removeAll();
       view.selectionManager.clear();
-      view.graphics.removeAll();
+      placeLayer.removeAll();
+      await marks.clear();
       await Promise.all([...filters.keys()].map((layerId) => port.setFilter(layerId, null)));
       for (const [layer, visible] of shownAtStart) layer.visible = visible;
       await view.goTo(start);
@@ -475,7 +482,9 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
     },
     async openPopup(layerId, objectId) {
       const layer = layerOf(layerId);
-      const { features: [feature] } = await layer.queryFeatures({ objectIds: [objectId], outFields: ["*"], returnGeometry: true, outSpatialReference: view.spatialReference });
+      // As its scope keeps it, whether or not the map's filter on the layer draws it.
+      const query = new Query({ objectIds: [objectId], where: scoped(layer, "1=1"), outFields: ["*"], returnGeometry: true, outSpatialReference: view.spatialReference });
+      const { features: [feature] } = await executeQueryJSON(layerEndpoint(layer), query);
       const geometry = feature?.geometry;
       if (!feature || !geometry) return false;
       // The layer's own pop-up, as a click on the feature would show it; a sublayer's feature may not carry it.

@@ -644,7 +644,13 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.getByText("Cases per type,", { exact: true })).toBeVisible();
   await expect(panel.locator(".answer-conditions")).toHaveCount(0);
-  await expect(page.locator(".chat-log .answer-conditions")).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  const conditions = page.locator(".chat-log .answer-conditions");
+  await expect(conditions).toHaveText(/^\s*Counted\s*“ChicagoCr”: every feature, counted per Primary_Ty\s*$/);
+  // Folded under its heading until its user opens it.
+  const countedLine = conditions.getByText("“ChicagoCr”: every feature, counted per Primary_Ty");
+  await expect(countedLine).toBeHidden();
+  await conditions.getByText("Counted", { exact: true }).click();
+  await expect(countedLine).toBeVisible();
   const filters = page.getByRole("group", { name: "Map filters" });
   await expect(filters, "no filter, none said").toHaveCount(0);
 
@@ -654,10 +660,10 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await expect(panel.locator(".workspace-note")).toHaveCount(0);
   await expect(panel.locator(".answer-conditions")).toHaveCount(0);
   await expect(panel.getByText("Cases per type, Year = 2015")).toBeVisible();
-  // The filter, once over the map in the Host's words, whatever follows it.
+  // The filter, once at the map's bottom right in the Host's words, whatever follows it.
   await expect(filters).toHaveText(/^\s*Filtered\s*“ChicagoCr”: Year is 2015\s*$/);
 
-  // Beside a launcher on a top corner, open, and in the narrow page, it is drawn clear of the launcher, inside the map.
+  // With a launcher open on a corner, and in the narrow page, it is drawn clear of the launcher, inside the map.
   await ask(page, "Keep the types in a launcher.");
   const launcher = page.getByRole("toolbar", { name: "Launcher, top right" });
   await expect(launcher).toBeVisible();
@@ -726,6 +732,55 @@ test("a table placed in the workspace goes below the map, scrolls under its head
   const before = stubs.queries.length;
   await table.getByRole("row", { name: /HY288269/ }).click();
   await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnExtentOnly") === "true")).toBe(true);
+  expect(stubs.modelRequests).toHaveLength(2);
+});
+
+test("a row's button marks its feature and another shows a result apart, each said at the map's bottom right in the Host's words, under a launcher there, and each cleared there, all without the model", async ({ page }) => {
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Robberies in 2015", where: "Year = 2015 AND Primary_Ty = 'ROBBERY'", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      {
+        call: "send_ui",
+        args: {
+          ui: [
+            `row = Row([Text($Case_Numbe), IconButton("mark", formatString("Mark \${Case_Numbe}"), Event("markFeatures", {how: "add", layer: "${LAYER_ID}", objectId: $objectId}))])`,
+            `show = Button(Text("Show them all"), action=Event("showOnMap", {how: "add", result: "r1"}))`,
+            "root = Column([List(_template($/results/r1/rows, row)), show])",
+          ].join("\n"),
+          say: "The robberies of 2015.",
+          place: { key: "robberies", title: "Robberies", at: { controller: "bottom-right" } },
+        },
+      },
+    ],
+  });
+  await ask(page, "List the robberies of 2015.");
+  const answer = page.locator(".map-controller-panel");
+  const marks = page.getByRole("group", { name: "Map marks" });
+  const shown = page.getByRole("group", { name: "Shown apart" });
+  await expect(marks).toHaveCount(0);
+
+  const before = stubs.queries.length;
+  await answer.getByRole("button", { name: "Mark HY288269" }).click();
+  await expect(marks).toHaveText(/^\s*Marked\s*“[^”]+”\s*$/);
+  // Its pin is drawn where the feature is, asked by its id with its shape.
+  await expect.poll(() => stubs.queries.slice(before).some((params) => params.get("objectIds") === "2" && params.get("returnGeometry") !== "false")).toBe(true);
+  await answer.getByRole("button", { name: "Show them all" }).click();
+  await expect(shown).toHaveText(/^\s*Shown\s*Robberies in 2015\s*$/);
+  // At the map's bottom right, the launcher on that corner above it, nothing over it.
+  const box = page.locator(".map-held");
+  const launcher = page.getByRole("toolbar", { name: "Launcher, bottom right" });
+  const placed = async () => {
+    const [held, map] = [(await box.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
+    const above = await Promise.all([launcher, answer].map(async (each) => (await each.boundingBox())!.y + (await each.boundingBox())!.height <= held.y));
+    return map.x + map.width - (held.x + held.width) < 30 && map.y + map.height - (held.y + held.height) < 50 && above.every(Boolean);
+  };
+  await expect.poll(placed).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("marks-and-shown.png") });
+
+  await marks.getByRole("button", { name: "Take every mark off the map" }).click();
+  await expect(marks).toHaveCount(0);
+  await shown.getByRole("button", { name: "Take “Robberies in 2015” off the map" }).click();
+  await expect(shown).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(2);
 });
 

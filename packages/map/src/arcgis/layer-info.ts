@@ -167,6 +167,9 @@ export function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
   // decide what the model may use.
   const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
   const shows = popupOf(layer);
+  // A sublayer is named as its group's features are.
+  const named = (layer as { displayField?: string | null }).displayField ?? (layer.parent as { displayField?: string | null } | undefined)?.displayField;
+  const displayField = named && named !== layer.objectIdField && (layer.fields ?? []).some((field) => field.name === named) ? named : undefined;
   return {
     id: layer.id,
     title: layer.title ?? layer.id,
@@ -180,6 +183,7 @@ export function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
     // Its group's layer view draws one place filter for all its sublayers alike.
     ...(layer.type === "subtype-sublayer" ? { placeFilters: false as const } : {}),
     ...(shows ? { popup: shows } : {}),
+    ...(displayField ? { displayField } : {}),
     ...(layer.capabilities?.data?.supportsAttachment ? { attachments: true as const } : {}),
   };
 }

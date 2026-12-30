@@ -67,6 +67,8 @@ export interface LayerInfo {
   readonly placeFilters?: false;
   /** What the web map's pop-up shows of a feature, when it has one the map's author set. */
   readonly popup?: PopupInfo;
+  /** The field the service names a feature by (its `displayField`), where it names one other than the object id. */
+  readonly displayField?: string;
   /** Whether its features may hold files attached to them (`supportsAttachment`), such as photos. */
   readonly attachments?: true;
 }
@@ -77,6 +79,22 @@ export interface PopupInfo {
   readonly title?: string;
   /** The fields it shows, in order, by name. */
   readonly fields: readonly string[];
+}
+
+/** A feature pinned on the map with the Host's name for it. */
+export interface FeatureMark {
+  readonly layerId: string;
+  readonly objectId: number;
+  readonly name: string;
+}
+
+/** Features drawn apart from their layer, as a set: `key` names it while it stays drawn. */
+export interface ShownFeatures {
+  readonly key: string;
+  readonly layerId: string;
+  readonly objectIds: readonly number[];
+  /** A CSS colour, `#rrggbb`. */
+  readonly color: string;
 }
 
 /** One entry of a layer's legend: what the map's author called a class of its symbols, and the symbol as an image. */
@@ -276,6 +294,10 @@ export interface MapPort {
   readonly geocode?: (text: string) => Promise<readonly PlaceCandidate[]>;
   /** Moves the view to a place and marks it there, replacing any earlier mark. */
   showPlace(place: PlaceCandidate): Promise<void>;
+  /** Pins each feature with its name, apart from its layer and the place marked, in place of the marks drawn before. */
+  setMarks(marks: readonly FeatureMark[]): Promise<void>;
+  /** Draws each set's features apart from their layer, in its colour, in place of the sets drawn before; a set kept keeps its shapes. */
+  setShown(sets: readonly ShownFeatures[]): Promise<void>;
   /**
    * Lets the user draw a shape on the map with `tool`, kept drawn under `key` in place of the one it held; undefined when
    * the drawing is cancelled (Escape, or another drawing started). `ready` is called once the map takes the drawing, so
@@ -298,7 +320,7 @@ export interface MapPort {
   readonly compileArcade?: (expression: string) => Promise<ArcadeRun>;
   /**
    * The map as it opened, for a new conversation: no filter, selection,
-   * place mark or drawn shape, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
+   * place mark, feature marks, features shown apart or drawn shape, the web map's own view and layers shown, its tools closed. Each layer keeps its scope.
    */
   reset(): Promise<void>;
 }

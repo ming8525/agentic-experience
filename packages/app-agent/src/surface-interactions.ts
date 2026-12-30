@@ -33,6 +33,7 @@ export const INTERACTION_WORDS: Readonly<Record<InteractionKind, { readonly does
 export const SIGNAL_WORDS = {
   typed: "a box to type in", picked: "a value picked", drawn: "an area drawn", filter: "a filter", layers: "the map's layers",
   zoomsOne: "rows that zoom to their feature", selectsOne: "rows that select their feature", popupOne: "rows that open their feature's pop-up",
+  marksOne: "rows that mark their feature", showsCounted: "rows that show apart what they counted",
   zoomsCounted: "rows that zoom to what they counted", selectsCounted: "rows that select what they counted",
   onSelection: "asked on the selection", followsSelection: "keeps up with the selection", inView: "asked in the view", followsView: "keeps up with the view",
 } as const;
@@ -68,6 +69,8 @@ export function interactionsOf(surface: SavedSurface): Map<InteractionKind, stri
     const one = context !== undefined && ("objectId" in context || "objectIds" in context);
     if (name === "zoomTo" || name === "panTo") offer(one ? "find" : "orient", one ? "zoomsOne" : "zoomsCounted");
     if (name === "showPopup") offer("find", "popupOne");
+    if (name === "markFeatures") offer("find", "marksOne");
+    if (name === "showOnMap") offer("orient", "showsCounted");
     if (name === "selectFeatures") offer(one ? "find" : "orient", one ? "selectsOne" : "selectsCounted");
     if (name === "setLayerFilter" || name === "clearLayerFilter") offer("narrow", "filter");
     if (name === "setLayerVisibility") offer("orient", "layers");

@@ -6,7 +6,7 @@ import { askedTwiceIfTransient } from "../transient.js";
 import { Refusal } from "./args.js";
 
 /** What a session may do to the map. */
-type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "select" | "goTo" | "openPopup" | "showPlace">;
+type MapMoves = Pick<MapPort, "setFilter" | "setVisible" | "select" | "goTo" | "openPopup" | "showPlace" | "setMarks" | "setShown">;
 
 /** What the service was sent, by the error it failed with: a rejected query is reported with it (`refusals.ts`). */
 export const sentBy = new WeakMap<object, Record<string, unknown>>();
@@ -38,6 +38,8 @@ export function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set
       return opened;
     },
     showPlace: (place) => track(() => port.showPlace(place)),
+    setMarks: (marks) => track(() => port.setMarks(marks)),
+    setShown: (sets) => track(() => port.setShown(sets)),
   };
   const asks: Pick<MapPort, "query" | "count"> = {
     // Every answer read under the names its query asked by, or refused where it cannot be: a column drawn blank says nothing.
