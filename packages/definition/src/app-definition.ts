@@ -19,7 +19,7 @@
 
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 import { bindsLayers } from "@agentic-workspace/map/data-model.js";
-import { dataId, parseDataId, resultsBoundIn } from "@agentic-workspace/map/handles.js";
+import { dataId, parseDataId, resultsNamedIn } from "@agentic-workspace/map/handles.js";
 
 export interface MapAppDefinition {
   readonly title?: string;
@@ -308,8 +308,8 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     return { id, query: entry["query"] };
   });
   if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);
-  const unknown = resultsBoundIn(ui).find((id) => (parseDataId(id) ?? Infinity) > checkedData.length);
-  if (unknown) throw new AppDefinitionError(`${at}.ui binds ${unknown}, which its data does not make.`);
+  const unknown = resultsNamedIn(ui).find((id) => (parseDataId(id) ?? Infinity) > checkedData.length);
+  if (unknown) throw new AppDefinitionError(`${at}.ui names ${unknown}, which its data does not make.`);
   return { key, title, purpose, mode: "live", data: checkedData, ui, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) };
 }
 

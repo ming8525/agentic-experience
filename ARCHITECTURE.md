@@ -322,7 +322,7 @@ A panel draws a surface of its own id, never a chat answer's, so a click names t
 less a top Heading that only repeats the title its header shows (`withoutTitle`, `a2ui/src/tree.ts`), and a rule that leaves first; the answer, what is captured and saved, keeps it. A change that kept the
 Express is put into the open panel in place (its new results where the drawn answer bound the old, `surface-panels.ts`); anything else is drawn afresh.
 Every panel is asked again with no model, on what it watches, at its Run or, a plain one, as it is closed and opened again, so `send_ui` refuses, as it is placed or changed, what it would get wrong once it is (`panelProblems`): words
-stating a number its queries do not ask, and a button naming a row (`rN/k`) or features by handle or id, whose condition keeps the filter
+stating a number its queries do not ask, and a button naming a whole result the panel does not show, or a row (`rN/k`) or features by handle or id, whose condition keeps the filter
 and place that result was asked under. A chat answer, or one drawn with no workspace, is not held to it, as it never changes. A fixed
 date, a found place and object ids in a where clause hold for the conversation, and only the persistence gate refuses them. The refusal of a number says where it goes instead: bound
 from a result where the words follow the results, the chat's sentence where they record what was seen, and never made asked by a condition the user did

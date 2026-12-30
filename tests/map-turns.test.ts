@@ -714,7 +714,7 @@ test("a turn changes a panel in the handles it sees: refused with what to fix, t
   assert.match(model.seen[4]!, /panel "types" was not changed: watch: r1 ran ignoring the layer's filter[^\n]*Bind results queried inside the layer's filter\. A change keeps what the surface watches; to watch something else, or nothing, draw a new surface\./);
   assert.doesNotMatch(model.seen[4]!, /leave watch out/);
   // r2 is the result the refused attempt just made, which neither this change nor the panel makes.
-  assert.match(model.seen[5]!, /panel "types" was not changed: the ui binds r2, which neither the change nor the surface makes: bind r1/);
+  assert.match(model.seen[5]!, /panel "types" was not changed: the ui names r2, bound or in a button, which neither the change nor the surface makes: name r1/);
   const changed = runner.getState().entries.at(-1)!;
   assert.ok(changed.kind === "assistant");
   assert.deepEqual(keptOf(changed), ["Kept from an earlier question: “ChicagoCr” where Year is 2015"], "what the changed query keeps is drawn under it");
