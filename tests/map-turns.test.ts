@@ -91,6 +91,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   const runner = createChatRunner({
     session,
     schema: createSchemaIndex([CRIMES]),
+    captureExamples: true,
     createSurface: () => {
       const surface = createHeadlessSurface(appCatalog.catalog);
       surfaces.push(surface);
@@ -1001,6 +1002,9 @@ test("a panel of what is selected watches the selection: asked again whenever it
   map.counts["FID IN (4)"] = 1;
   await runner.ask("选中的详情");
   assert.match(model.seen[4]!, /place\.watch: r1 did not run on the map's selection/);
+  // Referenced for the app, it takes what it watches with it.
+  const shown = runner.getState().entries.filter((entry) => entry.kind === "assistant").at(-1);
+  assert.deepEqual(shown?.kind === "assistant" && shown.example && runner.startOf(shown.example)?.watch, ["selection"]);
   const picked = surfaces.at(-1)!;
   const rows = () => (picked.nodes().find((node) => node["type"] === "Table")!["rows"] as { objectId: number }[]).map((row) => row.objectId);
   // Where its rows would be the Host says what they wait on, and says nothing once they come: in place of the table, and

@@ -40,7 +40,7 @@ const SAVED_RULES = (sendTool: string): readonly string[] => [
   "A surface about what the map draws — a breakdown or rows of a layer the user may filter — watches the layer's filter:"
   + ' watch ["layerFilter"]; the app shows on it the filter it is under, so do not type the filter. One about what is'
   + ' in view, queried with spatial view, watches ["view"]. One of details of what the user picks, queried with selection'
-  + ' (or spatial selection), watches ["selection"]; until something is selected, the app says what to select where its rows would be. A surface with a Filter control or a button that sets a filter'
+  + ' (or spatial selection), watches ["selection"]; until something is selected, the app says what to select where its rows would be. Where only some of its results are asked on either, give it a Run instead, or make them separate surfaces. A surface with a Filter control or a button that sets a filter'
   + " does not watch the filter: the app marks the group the filter is set to.",
   `Its words that bind no data, each Text and note longer than a label, come to ${PROSE_WORDS} words at most between them:`
   + " one short sentence, or none; its title and labels say what it shows.",
@@ -136,11 +136,12 @@ function readLine({ layer, field, values, more }: ValuesRead): string {
 /** An answer the author referenced, as a starting point: its data and ui, or, where they held what only its conversation had, what it asked. */
 function referencedLines({ question, start }: NonNullable<SurfaceBrief["referenced"]>): string[] {
   const asked = `The author referenced an answer from the app's Live preview, to ${JSON.stringify(question)}`;
+  const watched = start.watch ? { watch: start.watch } : {};
   return "data" in start
     ? [`${asked}. Its data and ui, as a saved surface would hold them (its data is d1, d2… in this order, not this run's results),`
-      + " a starting point where it is what this surface should show:", JSON.stringify({ data: start.data, ui: start.ui }), ""]
+      + " a starting point where it is what this surface should show:", JSON.stringify({ data: start.data, ui: start.ui, ...watched }), ""]
     : [`${asked}. Its queries are not given: they held what only that conversation had (${start.problems.join(" ")}). What it asked:`
-      + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.`, ""];
+      + ` ${start.asked.map((each) => JSON.stringify(each)).join("; ")}.${start.watch ? ` It was asked again on what it watches: watch ${JSON.stringify(start.watch)}.` : ""}`, ""];
 }
 
 function briefOf({ authorSaid, planned, reads, referenced, beside, readings }: SurfaceBrief): string[] {

@@ -78,10 +78,13 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
   return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
 }
 
-test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why; saved, it holds no fixed day, feature by id or found place, wherever written, each refused with a way out, where a panel may, but for a button's ids", async () => {
+test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why; saved, it holds no fixed day, feature by id or found place, wherever written, each refused with a way out, where a panel may, but for a button's ids; nor does it take the selection or the view without being asked again on it", async () => {
   const { map, session, sendUi } = await answered();
   const ui = LIST.replace("d1", "r3");
   assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
+  // What it is asked again on goes with it, or the surface made from it would stay as it opened.
+  assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session, ["layerFilter"]),
+    { data: [{ id: "d1", query: BY_TYPE }], ui: LIST, watch: ["layerFilter"] });
   // Within one row of that answer, its definition copied with the row's values: a query of its own, starting the surface alone.
   map.rows = [[{ FID: 1, Primary_Ty: "ROBBERY" }]];
   const copied = { layer: "crimes", description: "其中的案件", where: "Primary_Ty = 'ROBBERY'", outFields: ["Primary_Ty"] };
@@ -91,8 +94,9 @@ test("an answer the author refers to starts a surface as its data and Express, r
     { data: [{ id: "d1", query: copied }], ui: within.replace("r4", "d1") });
   // A button naming a row of that answer by its position holds what only its conversation had: it starts in words, saying why.
   const pinned = `${within.replace("root = ", "rows = ")}\nzoom = Button(Text("Zoom"), action=Event("zoomTo", {ref: "r3/1"}))\nroot = Column([rows, zoom])`;
-  const start = surfaceStart({ ui: pinned, shows: ["r4"], messages: sendUi.parse({ ui: pinned }, "turn-3") }, session);
+  const start = surfaceStart({ ui: pinned, shows: ["r4"], messages: sendUi.parse({ ui: pinned }, "turn-3") }, session, ["layerFilter"]);
   assert.ok("problems" in start, JSON.stringify(start));
+  assert.deepEqual(start.watch, ["layerFilter"]);
   assert.deepEqual(start.asked, ["其中的案件"]);
   assert.match(start.problems.join(" "), /a "zoomTo" button names row r3\/1 by its position/);
 
@@ -149,6 +153,30 @@ test("an answer the author refers to starts a surface as its data and Express, r
     assert.match(button[0], /button names a place found in this conversation/, event);
     assert.equal(button[1], "");
   }
+
+  // On the selection or in the view, it is asked again as that changes: by its watch, or its Run, or it would stay as it opened.
+  const SELECTED = { description: "选中的", selection: true }, IN_VIEW = { description: "视图内的", spatial: { view: true }, zoom: false, select: "none" };
+  /** What the gate says of a surface over these queries, each a list, with a Run or none, watching this. */
+  const kept = async (queries: readonly object[], watch?: Surface["watch"], run = false) => {
+    const ids: string[] = [];
+    for (const query of queries) { await ask(query); ids.push(talk.results.list().at(-1)!.id); }
+    const lists = ids.map((id) => `List(_template($/results/${id}/rows, row))`);
+    const ui = `row = Text($Primary_Ty)\nroot = Column([${[...lists, ...run ? ['Run("查询")'] : []].join(", ")}])`;
+    const captured = captureSavedSurface({ ui, shows: ids, messages: send.parse({ ui }, `turn-${turn += 1}`) },
+      { key: "k", title: "案件", purpose: "案件", ...(watch ? { watch } : {}) }, talk);
+    return "problems" in captured ? captured.problems.join("\n") : "saved";
+  };
+  assert.match(await kept([SELECTED]), /^"选中的": asked on the map's selection, .* Give watch \["selection"\]\.$/);
+  assert.match(await kept([{ ...SELECTED, selection: false, spatial: { selection: "crimes", distance: 1, units: "kilometers" } }]), /Give watch \["selection"\]/);
+  assert.match(await kept([IN_VIEW], ["layerFilter"]), /^"视图内的": asked within the map's view, .* Give watch \["layerFilter","view"\]\.$/);
+  // Beside a result not asked on it, a watch would be refused: Run, or a surface each.
+  const mixed = await kept([SELECTED, {}]);
+  assert.match(mixed, /Its other results are not, so it cannot watch the selection: give it a Run, .*or make them separate surfaces/);
+  assert.doesNotMatch(mixed, /Give watch/);
+  assert.equal(await kept([SELECTED], ["selection"]), "saved");
+  assert.equal(await kept([IN_VIEW], ["view"]), "saved");
+  assert.equal(await kept([SELECTED, IN_VIEW, {}], undefined, true), "saved");
+  assert.equal(await kept([{}]), "saved", "the layer's filter needs no watch");
 });
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {

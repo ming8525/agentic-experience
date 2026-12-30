@@ -267,7 +267,9 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date (in a query's or a
   button's condition, or an input's `initial`), features or rows by id (a button's, or a where clause on its layer's object id
-  field; an id in another field is the author's to catch), a found place (`tests/map-turns.test.ts`,
+  field; an id in another field is the author's to catch), a found place. It refuses too one that would stay as it opened: a
+  result asked on the selection or in the view that neither its `watch` nor a Run asks again as that changes; the layer's
+  filter needs none (`unwatchedProblems`; `tests/map-turns.test.ts`,
   `tests/surface-kernel.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
   or closed, never an earlier instance, and the app's saved surface on it. A saved surface is always told, with its purpose,
@@ -321,7 +323,8 @@ Checked by `tests/builder-agent.test.ts` and `e2e/tests/conversation.spec.ts`.
   planned surface's entry in the plan built; the others asked in the same call, each by name with its plan entry or else
   the builder's instructions; the values read of the fields it rests on, without counts, cut and said;
   an answer the author referenced from Live, by its question and as the surface kernel makes it again (`surfaceStart`:
-  its data and Express, or, where they held what only its conversation had, why and what it asked, in words), never its
+  its data and Express, or, where they held what only its conversation had, why and what it asked, in words; and what it
+  watches), never its
   sentence; a changed one's surface. Never the builder's transcript, its replies or tool output (also
   `tests/map-session.test.ts`).
 - Choosing a map or opening an app makes no model request. Nothing done in Live reaches the draft

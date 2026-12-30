@@ -15,13 +15,15 @@
  *   only the day it was made (`savedSurfaceProblems`): words that state a
  *   number its queries do not ask (its purpose may state a limit), a fixed
  *   date (in a condition, or as what an input starts at), features or a row
- *   chosen by id, a place found in that conversation; and what a panel asked again
+ *   chosen by id, a place found in that conversation; a result asked on the
+ *   selection or within the view that nothing asks again as that changes
+ *   (`unwatchedProblems`); and what a panel asked again
  *   with no model may not (`panelProblems`): the same numbers, and a
  *   button's row or features named by handle or id, which keep the filter and
  *   place their result was asked under;
  * - **start**: what a surface made for the app starts from when its author
- *   refers to an answer (`surfaceStart`): the answer's data and Express as a
- *   saved surface would hold them, or, where they hold what only that
+ *   refers to an answer (`surfaceStart`): what it watches, and its data and
+ *   Express as a saved surface would hold them, or, where they hold what only that
  *   conversation had, why not and what it asked, in words;
  * - **measure**: how much a drawn surface's results hold (`measureSurface`):
  *   rows, distinct values, nulls, and flags for what is likely weak; and how
@@ -46,7 +48,7 @@ import { resultPath } from "@agentic-workspace/map/data-model.js";
 import { dataId, parseHandle, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
-import { watchProblem } from "./answer-checks.js";
+import { unwatchedProblems, watchProblem } from "./answer-checks.js";
 import { boundResults } from "./result-bindings.js";
 
 export type { Surface, SurfaceData };
@@ -433,26 +435,29 @@ export type SurfaceStart = (
   | Pick<Surface, "data" | "ui">
   | { readonly asked: readonly string[]; readonly problems: readonly string[] }
 ) & {
+  /** What the answer was asked again on. */
+  readonly watch?: Surface["watch"];
   /** What its conversation asked its user before it was answered, and the reply: its choice of reading stands. */
   readonly readings?: readonly AnsweredReading[];
 };
 
-export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession): SurfaceStart {
+export function surfaceStart(drawn: Pick<DrawnSurface, "ui" | "shows" | "messages">, session: MapSession, watch?: Surface["watch"]): SurfaceStart {
   const { asked, problems } = askedBehind(drawn.shows, session);
+  const watched = watch ? { watch } : {};
   const held = [...new Set([...problems, ...conversationProblems(drawn, asked, session)])];
-  if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held };
+  if (held.length > 0) return { asked: [...asked.keys()].map((id) => describedAs(asked, id)), problems: held, ...watched };
   const { data, ui } = renumbered(asked, drawn.ui);
-  return { data, ui };
+  return { data, ui, ...watched };
 }
 
 /**
  * The saved surface a drawn one makes, named by `meta`, or what in it would
- * be true only today, or would not open again.
+ * be true only today, would stay as it opened, or would not open again.
  */
 export function captureSavedSurface(
   drawn: DrawnSurface, meta: Pick<SavedSurface, "key" | "title" | "purpose" | "watch" | "icon">, session: MapSession,
 ): { readonly saved: SavedSurface } | { readonly problems: readonly string[] } {
-  const problems = savedSurfaceProblems(drawn, [meta.title], session, meta.purpose);
+  const problems = [...savedSurfaceProblems(drawn, [meta.title], session, meta.purpose), ...unwatchedProblems(meta.watch, drawn.messages, session.results)];
   if (problems.length > 0) return { problems };
   const { watch, ...named } = meta;
   try {
