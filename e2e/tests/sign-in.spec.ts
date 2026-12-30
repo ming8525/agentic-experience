@@ -187,7 +187,7 @@ test("a Portal 498 refreshes a locally unexpired credential once; a second rejec
     refreshes += 1;
     accepted = `${STUB_TOKEN}-${refreshes + 1}`;
     if (holdRefresh) await held;
-    return route.fulfill({ headers, json: { access_token: accepted, expires_in: 3600, token_type: "bearer" } });
+    return route.fulfill({ headers, json: { access_token: accepted, expires_in: 3600, token_type: "bearer", username: "stub_user" } });
   });
 
   await page.goto(APP);

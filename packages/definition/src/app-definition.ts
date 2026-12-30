@@ -212,16 +212,16 @@ export const MAX_STARTER_CHARACTERS = 160;
 export const DEFAULT_INTENT = "Answer questions about this map's data, and show the answers on the map.";
 
 /** A portal item id: 32 hexadecimal characters. */
-const ITEM_ID = /^[0-9a-f]{32}$/i;
+export const ITEM_ID = /^[0-9a-f]{32}$/i;
 
 export class AppDefinitionError extends Error {}
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** An https origin with nothing after it, which is what `esriConfig.portalUrl` is given. */
-function parsePortal(value: unknown): string {
+export function parsePortal(value: unknown): string {
   if (typeof value !== "string") throw new AppDefinitionError("map.portal is missing.");
   let url: URL;
   try {
@@ -288,9 +288,16 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
   if (mode !== "live") throw new AppDefinitionError(`${at}.mode must be "live": a saved surface is made again from its data each time it opens.`);
   const watch = checkWatch(value["watch"], `${at}.watch`);
   const icon = checkIcon(value["icon"], `${at}.icon`);
+  if (typeof ui === "string" && ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);
+  if (Array.isArray(data) && data.length > MAX_SURFACE_DATA) throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries.`);
+  return { key, title, purpose, mode: "live", ...checkMade(data, ui, at), ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) };
+}
+
+/** How a surface is made, its queries and its Express naming no data but its own, checked alike for an app's and a workspace's. */
+export function checkMade(data: unknown, ui: unknown, at: string): Pick<Surface, "data" | "ui"> {
   // A surface shows what it asks, or the map's layers, which are never asked.
-  if (!Array.isArray(data) || data.length < (typeof ui === "string" && bindsLayers(ui) ? 0 : 1) || data.length > MAX_SURFACE_DATA) {
-    throw new AppDefinitionError(`${at}.data must be a list of 1 to ${MAX_SURFACE_DATA} queries: a surface shows what it asks, or the map's layers.`);
+  if (!Array.isArray(data) || data.length < (typeof ui === "string" && bindsLayers(ui) ? 0 : 1)) {
+    throw new AppDefinitionError(`${at}.data must be a list of at least 1 query: a surface shows what it asks, or the map's layers.`);
   }
   const checkedData = data.map((entry, index): SurfaceData => {
     const id = dataId(index + 1);
@@ -307,10 +314,10 @@ export function checkSavedSurface(value: unknown, at = "surface"): SavedSurface 
     }
     return { id, query: entry["query"] };
   });
-  if (typeof ui !== "string" || !ui.trim() || ui.length > MAX_SURFACE_UI) throw new AppDefinitionError(`${at}.ui must be A2UI Express of at most ${MAX_SURFACE_UI} characters.`);
+  if (typeof ui !== "string" || !ui.trim()) throw new AppDefinitionError(`${at}.ui must be A2UI Express.`);
   const unknown = resultsNamedIn(ui).find((id) => (parseDataId(id) ?? Infinity) > checkedData.length);
   if (unknown) throw new AppDefinitionError(`${at}.ui names ${unknown}, which its data does not make.`);
-  return { key, title, purpose, mode: "live", data: checkedData, ui, ...(watch ? { watch } : {}), ...(icon ? { icon } : {}) };
+  return { data: checkedData, ui };
 }
 
 // What names a panel and what it watches, checked alike for a surface saved, a surface drafted and a turn's placement;
@@ -361,13 +368,28 @@ export function checkWatch(value: unknown, at: string): Watch[] | undefined {
  * edge panes, which are docks now, is refused.
  */
 export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): LayoutNode {
+  const layout = checkArrangement(value, surfaces.map((surface) => surface.key), "the app's surfaces");
+  const open = layoutSize(layout);
+  if (open > MAX_OPEN_SURFACES) throw new AppDefinitionError(`layout: ${tooManyOpen(open)}`);
+  return layout;
+}
+
+/** How many panels a layout sets out. */
+function layoutSize(layout: LayoutNode): number {
+  if ("tabs" in layout) return layout.tabs.length;
+  if ("split" in layout) return layout.parts.reduce((sum, part) => sum + layoutSize(part), 0);
+  return (layout.controllers ?? []).reduce((sum, { keys }) => sum + keys.length, 0);
+}
+
+/** A layout of `panels`, by key, `of` what they are said to be, however many: a workspace's holds as many as are open. */
+export function checkArrangement(value: unknown, panels: readonly string[], of: string): LayoutNode {
   let maps = 0;
   const seen = new Set<string>();
   const keysAt = (keys: unknown, at: string): string[] => {
     if (!Array.isArray(keys) || keys.length === 0) throw new AppDefinitionError(`${at} must list at least one surface's key.`);
     for (const key of keys) {
-      if (typeof key !== "string" || !surfaces.some((surface) => surface.key === key)) {
-        throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of the app's surfaces.`);
+      if (typeof key !== "string" || !panels.includes(key)) {
+        throw new AppDefinitionError(`layout names ${JSON.stringify(key)}, which is not one of ${of}.`);
       }
       if (seen.has(key)) throw new AppDefinitionError(`layout names "${key}" more than once.`);
       seen.add(key);
@@ -427,7 +449,6 @@ export function checkLayout(value: unknown, surfaces: readonly SavedSurface[]): 
   };
   const layout = check(value, "layout", false);
   if (maps !== 1) throw new AppDefinitionError(`layout must have the map once; it has it ${maps} times.`);
-  if (seen.size > MAX_OPEN_SURFACES) throw new AppDefinitionError(`layout: ${tooManyOpen(seen.size)}`);
   if (!("split" in layout) && !("map" in layout && layout.controllers)) {
     throw new AppDefinitionError("layout must set out at least one surface: split from the map, or in a launcher on it.");
   }

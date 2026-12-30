@@ -182,7 +182,8 @@ export type GeometrySource =
   | { readonly layerId: string; readonly where: string }
   | { readonly layerId: string; readonly objectIds: readonly number[] }
   | { readonly extent: ViewExtent }
-  | { readonly point: PlacePoint }
+  /** `place`: the place found it is the point of, by its id, so it may be kept as that and found again, never as the point. */
+  | { readonly point: PlacePoint; readonly place?: string }
   | { readonly drawn: DrawnShape };
 
 export interface SpatialCondition {
@@ -235,6 +236,13 @@ export interface ArcadeRun {
   run(row: Row, fields?: readonly FieldInfo[]): unknown;
 }
 
+/** Where the view is, to be put back there whatever room the map then has. */
+export interface Viewpoint {
+  readonly center: PlacePoint;
+  readonly scale: number;
+  readonly rotation: number;
+}
+
 /** The current view, in WGS84, rounded for a prompt rather than for geometry. */
 export interface ViewState {
   readonly extent: readonly [xmin: number, ymin: number, xmax: number, ymax: number];
@@ -282,6 +290,9 @@ export interface MapPort {
    */
   openPopup(layerId: string, objectId: number): Promise<boolean>;
   viewState(): ViewState;
+  viewpoint(): Viewpoint;
+  /** Puts the view back where `viewpoint` said it was. */
+  setViewpoint(viewpoint: Viewpoint): Promise<void>;
   /** The view's extent now, to keep as a spatial source. */
   viewExtent(): ViewExtent;
   /** Calls `listener` each time the view comes to rest somewhere new, whoever moved it. */
@@ -304,6 +315,8 @@ export interface MapPort {
    * nothing says to draw before a drag would draw. While a drawing is under way, a click on the map selects nothing.
    */
   draw(key: string, tool: DrawTool, ready?: () => void): Promise<DrawnShape | undefined>;
+  /** Draws a shape a user drew before under `key`, as `draw` left it. */
+  drawAgain(key: string, shape: DrawnShape): void;
   /** Takes away the shape drawn under `key`, or the drawing under way for it. */
   undraw(key: string): void;
   /**

@@ -24,7 +24,7 @@ async function until(check: () => boolean) {
   }
 }
 const tokenResponse = (token = TOKEN, seconds = 3600, refresh: string | null = REFRESH, extra: object = {}) =>
-  new Response(JSON.stringify({ access_token: token, expires_in: seconds, token_type: "bearer", ...(refresh ? { refresh_token: refresh } : {}), ...extra }));
+  new Response(JSON.stringify({ access_token: token, expires_in: seconds, token_type: "bearer", username: "stub_user", ...(refresh ? { refresh_token: refresh } : {}), ...extra }));
 /** sessionStorage across a reload: pass the same one to the next harness. */
 function memoryStorage() {
   const items = new Map<string, string>();
@@ -174,6 +174,8 @@ test("a token response is parsed strictly and bounded, its lifetime counted from
     ...[0, "60", AUTH_LIMITS.lifetimeSeconds + 1].map((expires_in) => ({ access_token: TOKEN, expires_in })),
     { access_token: TOKEN, expires_in: 60, token_type: "mac" }, { access_token: TOKEN, expires_in: 60, error: { code: 498, message: TOKEN } },
     { error: { message: TOKEN, details: [REFRESH] } },
+    // Whose it is: a sign-in that does not say keeps no one's workspaces apart.
+    { access_token: TOKEN, expires_in: 60 }, { access_token: TOKEN, expires_in: 60, username: " " },
   ];
   for (const data of bad) {
     const h = harness(t); await h.start(); h.emit(); h.requests[0].response.resolve(new Response(JSON.stringify(data)));
@@ -275,7 +277,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   const first = harness(t, { storage });
   await first.connect();
   assert.deepEqual([...storage.items.keys()], [CREDENTIAL_KEY]);
-  assert.deepEqual(Object.keys(JSON.parse(storage.items.get(CREDENTIAL_KEY)!)).sort(), ["accessToken", "clientId", "expiresAt", "model", "portal", "refreshToken"]);
+  assert.deepEqual(Object.keys(JSON.parse(storage.items.get(CREDENTIAL_KEY)!)).sort(), ["accessToken", "clientId", "expiresAt", "model", "portal", "refreshToken", "username"]);
 
   // The reload: connected before any request, so nothing sends the page to the sign-in.
   const h = harness(t, { storage }, undefined, 2000);
@@ -301,9 +303,11 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   const both = Promise.all([settings.onCredentialRejected!("TOKEN-2"), settings.onCredentialRejected!("TOKEN-2")]);
   await until(() => h.requests.length === 2);
   assert.equal(new URLSearchParams(h.requests[1].init.body as URLSearchParams).get("refresh_token"), "REFRESH-2");
-  h.requests[1].response.resolve(tokenResponse("TOKEN-3", 3600, null));
+  // A refresh may name no one: it is still the account that signed in.
+  h.requests[1].response.resolve(tokenResponse("TOKEN-3", 3600, null, { username: undefined }));
   assert.deepEqual(await both, [true, true]);
   assert.equal(await settings.getToken!(), "TOKEN-3");
+  assert.equal(h.auth.getSnapshot().username, "stub_user");
   assert.equal(await settings.onCredentialRejected!("TOKEN-2"), true, "an older token's refusal retries with the newer one");
   assert.equal(await settings.onCredentialRejected!("TOKEN-3"), false);
   assert.equal(h.requests.length, 2);
@@ -313,7 +317,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
 
   // Expired at reload, with a refresh token: restoring, then a failed refresh signs out and forgets it.
   const now = 1000;
-  const record = { portal: DEFAULT_PORTAL, clientId: PORTAL_CLIENT_ID, model: MODEL_PROFILES[0].model, accessToken: TOKEN, expiresAt: now - 1, refreshToken: REFRESH };
+  const record = { portal: DEFAULT_PORTAL, clientId: PORTAL_CLIENT_ID, username: "stub_user", model: MODEL_PROFILES[0].model, accessToken: TOKEN, expiresAt: now - 1, refreshToken: REFRESH };
   storage.setItem(CREDENTIAL_KEY, JSON.stringify(record));
   const late = harness(t, { storage });
   assert.equal(late.auth.getSnapshot().phase, "exchanging");
@@ -324,7 +328,7 @@ test("a reload restores the stored credential; it is refreshed before expiry and
   // Storage is untrusted: another shape, a non-canonical portal, an unknown model, a spent credential.
   for (const bad of ["{", "[]", JSON.stringify({ ...record, expiresAt: now + 60_000, extra: 1 }),
     JSON.stringify({ ...record, portal: `${DEFAULT_PORTAL}/sharing/rest` }), JSON.stringify({ ...record, portal: "http://portal.example" }),
-    JSON.stringify({ ...record, model: "other" }), JSON.stringify({ ...record, clientId: undefined }), JSON.stringify({ ...record, clientId: "a b" }), JSON.stringify({ ...record, refreshToken: undefined }),
+    JSON.stringify({ ...record, model: "other" }), JSON.stringify({ ...record, username: undefined }), JSON.stringify({ ...record, clientId: undefined }), JSON.stringify({ ...record, clientId: "a b" }), JSON.stringify({ ...record, refreshToken: undefined }),
     JSON.stringify({ ...record, refreshExpiresAt: now - 1 }), JSON.stringify({ ...record, accessToken: "x\n" })]) {
     storage.setItem(CREDENTIAL_KEY, bad);
     const r = harness(t, { storage });

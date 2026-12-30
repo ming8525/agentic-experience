@@ -66,6 +66,11 @@ export function useAddress(): URL {
   return url;
 }
 
+/** Which of the tab's history entries is shown: the same as its address is replaced, another once one is left for it. */
+export function useEntry(): number {
+  return useSyncExternalStore(subscribe, () => place);
+}
+
 /** Go to an app path, e.g. `/build?app=…`, asking first where that loses something; a `replace`, the page's own move, asks no one. */
 export function navigate(href: string, options: { readonly replace?: boolean } = {}): void {
   if (options.replace) history.replaceState({ place }, "", withBase(href));

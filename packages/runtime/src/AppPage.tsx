@@ -35,6 +35,8 @@ import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.j
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
+import type { SavedWorkspace } from "./agent/saved-workspace.js";
+import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
 import { openingSurface } from "./ui/opening.js";
@@ -108,7 +110,7 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
 }
 
 /** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
-function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean): PageRun {
+function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: WorkspaceContent }): PageRun {
   const { catalog, drawn } = pageCatalog(definition.catalogs, mapPictures(opened.port));
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
@@ -138,6 +140,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
     workspace,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
+    ...(keeps ? { keeps } : {}),
   });
   const chat = runner;
   return {
@@ -255,6 +258,11 @@ export interface MapAppProps {
     /** A surface to bring into view, as a tab, an edge pane or a controller shows one; a new `seq` shows it again. */
     readonly show?: { readonly key: string; readonly seq: number } | undefined;
   };
+  /**
+   * The workspace may be saved: told how each time its conversation starts on its map, null while none runs. `opening`:
+   * the saved workspace it starts as.
+   */
+  readonly keeping?: { readonly opening?: WorkspaceContent; readonly onStarted: (workspace: SavedWorkspace | null) => void } | undefined;
   /** The builder's preview: a new number is a new run of the app, from the app as it is then. */
   readonly run?: number;
 }
@@ -360,19 +368,24 @@ function MapHeld({ session }: { readonly session: MapSession }) {
 }
 
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, design, run = 0 }: MapAppProps) {
+export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, design, keeping, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
   const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
   const opened = state.phase === "ready" ? state.opened : null;
-  const latest = useRef({ definition, connection });
-  latest.current = { definition, connection };
+  const latest = useRef({ definition, connection, keeping });
+  latest.current = { definition, connection, keeping };
   // A Design view's surfaces are compiled by the app's catalogs: others are another Design view.
   const name = !definition ? "map" : design ? `design:${(definition.catalogs ?? []).join(",")}` : `run:${run}`;
   const stage = useStage<SurfaceRuntime, PageRun>(opened, name, !!definition && !design, (workspace) => {
-    const { definition: app } = latest.current;
-    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review) : null;
+    const { definition: app, keeping: keeps } = latest.current;
+    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review, keeps) : null;
   });
   const { workspace } = stage;
+  const saved = stage.run?.kind === "chat" ? stage.run.runner.savedWorkspace ?? null : null;
+  useEffect(() => {
+    latest.current.keeping?.onStarted(saved);
+    return () => latest.current.keeping?.onStarted(null);
+  }, [saved]);
   // Written again as the builder writes: what is open and unchanged stays.
   const view = stage.run?.kind === "design" ? stage.run.view : null;
   const surfaces = JSON.stringify(definition?.surfaces ?? []), layout = JSON.stringify(definition?.layout ?? null);
@@ -476,9 +489,12 @@ export interface AppPageProps {
   /** What the masthead draws for the title, where it does more than say it: a workspace's changes its map. */
   readonly heading?: (title: string) => ReactNode;
   readonly onAsked?: () => void;
+  readonly keeping?: MapAppProps["keeping"];
+  /** Said under the masthead, above the map. */
+  readonly notice?: ReactNode;
 }
 
-export function AppPage({ definition, connection, links, heading, onAsked }: AppPageProps) {
+export function AppPage({ definition, connection, links, heading, onAsked, keeping, notice }: AppPageProps) {
   const [mapTitle, setMapTitle] = useState<string | null>(null);
   const title = definition.title ?? mapTitle ?? definition.map.itemId;
   const mismatch = portalMismatch(definition.map.portal, connection.portal);
@@ -492,19 +508,22 @@ export function AppPage({ definition, connection, links, heading, onAsked }: App
         {links}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
-      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} onAsked={onAsked} />
+      {notice}
+      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} onAsked={onAsked} keeping={keeping} />
     </main>
   );
 }
 
 /** A page that could not open an app, saying why. */
-export function NoAppPage({ heading, children }: { readonly heading: string; readonly children: ReactNode }) {
+export function NoAppPage({ heading, children, back = { to: "/apps", label: "All apps" } }: {
+  readonly heading: string; readonly children: ReactNode; readonly back?: { readonly to: string; readonly label: string };
+}) {
   return (
     <main className="map-app">
       <section className="map-app-empty">
         <h1>{heading}</h1>
         {children}
-        <p><a href={addressOf("/apps")} onClick={followLink}>All apps</a></p>
+        <p><a href={addressOf(back.to)} onClick={followLink}>{back.label}</a></p>
       </section>
     </main>
   );

@@ -45,6 +45,8 @@ import { boundResults, withResults } from "@agentic-workspace/app-agent/result-b
 import { createSurfacePanels, showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
+import { createSavedWorkspace, type SavedWorkspace } from "./saved-workspace.js";
+import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
 import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
 export type { SurfaceRenderer };
@@ -66,9 +68,13 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readonly workspace?: Workspace<S>;
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
+  /** The workspace may be saved (`saved-workspace.ts`), as a user's own is and an app's is not; `opening`: the saved one it starts as. */
+  readonly keeps?: { readonly opening?: WorkspaceContent };
 }
 
 export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends ChatSource<S> {
+  /** The workspace as it is saved, where it may be. */
+  readonly savedWorkspace?: SavedWorkspace;
   ask(text: string, replyTo?: AnswerQuote): Promise<void>;
   /** Something the page saw that belongs in the transcript, such as a render error. */
   report(entry: ChatEntry<S> & { readonly kind: "note" | "error" }): void;
@@ -133,6 +139,10 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     ...(options.saved ? { saved: options.saved } : {}),
   });
 
+  const kept = options.keeps && workspace && options.saved ? createSavedWorkspace({
+    session, workspace, panels, answers, transcript, sendUi: options.saved.sendUi, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
+  }) : undefined;
+
   /** The agent for the model chosen now: a conversation carries sentences, not an agent's state, so a switch loses nothing. */
   function agentFor(connection: ConnectionSettings): Promise<AppAgent> {
     if (agent?.model !== connection.model) {
@@ -191,7 +201,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
 
   /** `said`: what the next turns are told instead of `text`, the Host's words for a choice on its question. */
   async function ask(text: string, replyTo?: AnswerQuote, said?: string): Promise<void> {
-    await saved.ready();
+    await Promise.all([saved.ready(), kept?.ready()]);
     if (transcript.getState().busy || life.signal.aborted) return;
     // A question stands until the user's next message, chosen on it or not.
     for (const [on, card] of asking) {
@@ -315,7 +325,29 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     }
   }
 
+  async function show(key: string): Promise<void> {
+    if (!workspace || life.signal.aborted) return;
+    const { panels: open, closed } = workspace.getState();
+    if (open.some((panel) => panel.key === key)) { workspace.show(key); return; }
+    const slot = closed.find((each) => each.key === key);
+    if (!slot) return;
+    // Placed on its key, closed again or removed meanwhile: it is no longer this one's to set out.
+    const still = () => !life.signal.aborted && workspace.getState().closed.some((each) => each.key === key && each.from === slot.from);
+    try {
+      const reopening = slot.failed && kept ? kept.reopen(slot.failed.panel) : saved.reopen(slot);
+      const surfaceId = await (kept ? kept.during(reopening) : reopening);
+      if (!still()) return;
+      const panel = panels.place(surfaceId);
+      if (slot.failed && panel) panels.drawAgain(panel);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (slot.failed && still()) workspace.lost([{ ...slot, failed: { ...slot.failed, reason } }]);
+      append({ kind: "note", text: `"${slot.title}" could not be opened again: ${reason}` });
+    }
+  }
+
   return {
+    ...(kept ? { savedWorkspace: kept } : {}),
     getState: transcript.getState,
     subscribe: transcript.subscribe,
     ask,
@@ -364,7 +396,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         // A row's ref is read from the rows it shows, so is already the newer one's.
         const at = panel && typeof context["result"] === "string" ? panel.boundAt.indexOf(context["result"]) : -1;
         const current = at >= 0 ? { ...context, result: panel!.shows[at]! } : context;
-        const outcome = await session.act(name, { ...current, ...keep }, { stay });
+        const acting = session.act(name, { ...current, ...keep }, { stay });
+        const outcome = await (kept ? kept.during(acting) : acting);
         // A move and a pop-up are seen on the map, and a panel shows the choice it made; a filter set from the chat changes
         // what later answers are about, so it is said there; a failure always is.
         if (!outcome.ok) append({ kind: "error", text: outcome.text });
@@ -381,24 +414,10 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     },
     dispose() {
       life.abort();
+      kept?.dispose();
       panels.dispose();
     },
-    async show(key) {
-      if (!workspace || life.signal.aborted) return;
-      const { panels: open, closed } = workspace.getState();
-      if (open.some((panel) => panel.key === key)) { workspace.show(key); return; }
-      const slot = closed.find((each) => each.key === key);
-      if (!slot) return;
-      try {
-        const surfaceId = await saved.reopen(slot);
-        // Placed on its key or closed again meanwhile: it is no longer this one's to set out.
-        const now = workspace.getState();
-        if (life.signal.aborted || !now.closed.some((each) => each.key === key && each.from === slot.from)) return;
-        panels.place(surfaceId);
-      } catch (error) {
-        append({ kind: "note", text: `"${slot.title}" could not be opened again: ${error instanceof Error ? error.message : String(error)}` });
-      }
-    },
+    show,
     placedAs: (surfaceId) => {
       const answer = answers.get(surfaceId);
       return answer?.placed ? { key: answer.key, title: answer.title } : undefined;

@@ -23,6 +23,8 @@ export interface AnswerSurface<T extends ComponentApi = ComponentApi> {
   readonly catalog: Catalog<T>;
   readonly processor: MessageProcessor<T>;
   ingest(messages: readonly AgentToRendererMessage[]): void;
+  /** What its data model holds at `path`, such as what its user set and has not sent. */
+  read(path: string): unknown;
   /** The surface the messages created, once they have. */
   readonly surface: SurfaceModel<T> | undefined;
   dispose(): void;
@@ -47,6 +49,7 @@ export function createAnswerSurface<T extends ComponentApi>(catalog: Catalog<T>,
         handlers.onError?.(error.message);
       }
     },
+    read: (path) => [...processor.getSurfaces().values()][0]?.dataModel.get(path),
     get surface() {
       return [...processor.getSurfaces().values()][0];
     },

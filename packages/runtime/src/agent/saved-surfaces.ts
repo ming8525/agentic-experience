@@ -19,7 +19,7 @@ import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { ChatEntry, Transcript } from "@agentic-workspace/chat/transcript.js";
 import type { LayoutNode, SavedSurface, Surface } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
-import type { MapSession } from "@agentic-workspace/map/session.js";
+import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { capturePanel, captureSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { ClosedPanel, Workspace } from "../ui/workspace.js";
@@ -40,19 +40,21 @@ export interface SurfaceFailure {
   readonly reason: string;
 }
 
-interface MakeOptions {
+export interface MakeOptions {
   readonly session: MapSession; readonly sendUi: SendUi; readonly answers: Map<string, ConversationSurface>; next(): string;
+  /** What its user had set for its inputs, for a panel of a saved workspace. */
+  readonly given?: UserInputs;
 }
 
 /**
  * A surface made again as an answer under `as`, with no model, under the surface id `next` gives: through the session's
  * and `send_ui`'s checks, as a turn's are. Throws why, when it no longer holds.
  */
-async function makeSurface(
-  surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon">, { session, sendUi, answers, next }: MakeOptions,
+export async function makeSurface(
+  surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon">, { session, sendUi, answers, next, given }: MakeOptions,
 ): Promise<string> {
   const surfaceId = next();
-  const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId });
+  const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId, ...(given ? { given } : {}) });
   const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
   // The live surface it draws, as the session holds the results it was just made with.
   const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });

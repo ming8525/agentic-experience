@@ -2,7 +2,9 @@
  * One document: a new workspace, the workspaces, the apps list, every app and the builder.
  *
  *   /                 New workspace: choosing its map
- *   /workspace?webmap=…  a workspace on a map, nothing of it saved (`&portal=`, `&catalogs=`)
+ *   /workspace?webmap=…  a new workspace on a map (`&portal=`, `&catalogs=`)
+ *   /workspace?id=…   a saved workspace, the signed-in account's own
+ *   /workspaces       the workspaces that account saved in this browser
  *   /apps             the apps saved in this browser
  *   /?app=id          a saved app
  *   /build[?app=id]   the builder, new or editing; no page links to it
@@ -25,19 +27,22 @@ import { lazy, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "@arcgis/core/assets/esri/themes/light/main.css";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
+import { browserRecords, createWorkspaceStore } from "@agentic-workspace/definition/workspace-store.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { addressOf, followLink, navigate, useAddress } from "@agentic-workspace/web/navigation.js";
+import { addressOf, followLink, navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
 import { NavShell } from "./NavShell.js";
 import { NewWorkspacePage } from "./NewWorkspacePage.js";
 
 const store = createAppStore(localStorage);
+const workspaces = createWorkspaceStore(browserRecords(indexedDB));
 
 // Each page loads when it is first shown, so signing in waits for none of them: the map SDK,
 // the model and A2UI are the app's and the builder's, not the sign-in's.
 const AppsPage = lazy(() => import("@agentic-workspace/builder/AppsPage.js").then((module) => ({ default: module.AppsPage })));
 const BuilderPage = lazy(() => import("@agentic-workspace/builder/BuilderPage.js").then((module) => ({ default: module.BuilderPage })));
 const WorkspacePage = lazy(() => import("./WorkspacePage.js").then((module) => ({ default: module.WorkspacePage })));
+const WorkspacesPage = lazy(() => import("./WorkspacesPage.js").then((module) => ({ default: module.WorkspacesPage })));
 const AppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.AppPage })));
 const NoAppPage = lazy(() => import("@agentic-workspace/runtime/AppPage.js").then((module) => ({ default: module.NoAppPage })));
 
@@ -104,14 +109,19 @@ function Shell() {
 
 function Page({ connection }: { readonly connection: ModelConnection }) {
   const address = useAddress();
+  const entry = useEntry();
+  // Signed in, both are known.
+  const owner = { portal: connection.portal!, username: connection.username! };
   const app = address.searchParams.get("app");
   switch (address.pathname) {
     case "/":
       if (app) return <SavedApp id={app} connection={connection} />;
       return <NavShell at="/"><NewWorkspacePage connection={connection} /></NavShell>;
     case "/workspace":
-      // Another map is another workspace, begun afresh.
-      return <NavShell at="/workspace"><WorkspacePage key={address.search} search={address.search} connection={connection} /></NavShell>;
+      // Another map is another workspace, begun afresh; one just saved, whose address is replaced, is the same.
+      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} store={workspaces} owner={owner} connection={connection} /></NavShell>;
+    case "/workspaces":
+      return <NavShell at="/workspaces"><WorkspacesPage store={workspaces} owner={owner} connection={connection} /></NavShell>;
     case "/apps":
       return <NavShell at="/apps"><AppsPage store={store} connection={connection} /></NavShell>;
     case "/build":
