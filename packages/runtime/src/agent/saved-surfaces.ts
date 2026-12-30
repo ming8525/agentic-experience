@@ -21,7 +21,7 @@ import type { LayoutNode, SavedSurface, Surface } from "@agentic-workspace/defin
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { capturePanel, captureSurface, openSurface, staleWords } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { capturePanel, captureSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { ClosedPanel, Workspace } from "../ui/workspace.js";
 import { showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
 
@@ -46,17 +46,13 @@ interface MakeOptions {
 
 /**
  * A surface made again as an answer under `as`, with no model, under the surface id `next` gives: through the session's
- * and `send_ui`'s checks, as a turn's are, and, with `wordsHold`, its words held to its queries (`staleWords`). Throws
- * why, when it no longer holds.
+ * and `send_ui`'s checks, as a turn's are. Throws why, when it no longer holds.
  */
 async function makeSurface(
   surface: Surface, as: Pick<ConversationSurface, "key" | "title" | "saved" | "icon">, { session, sendUi, answers, next }: MakeOptions,
-  { wordsHold = false } = {},
 ): Promise<string> {
   const surfaceId = next();
   const surfaceMade = await openSurface(surface, { session, sendUi, surfaceId });
-  const stale = wordsHold ? staleWords(surfaceMade, as.title, session) : undefined;
-  if (stale) throw new Error(`${stale}, so asked again on the map as it is now they would be wrong`);
   const results = surfaceMade.shows.flatMap((id) => session.results.get(id) ?? []);
   // The live surface it draws, as the session holds the results it was just made with.
   const held = captureSurface(surfaceMade, session, { mode: "live", ...(surface.watch ? { watch: surface.watch } : {}) });
@@ -177,8 +173,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
       const answer = answers.get(closed.from);
       const held = answer && capturePanel(answer, showsOf(answer), closed.shows, session);
       if (!held || "problems" in held) throw new Error(held && "problems" in held ? held.problems.join("; ") : "what it showed is no longer held");
-      // Placed with nothing to ask it again, its words were never held to the map as it is now.
-      return await makeSurface(held.surface, { key: closed.key, title: closed.title, ...(answer.icon ? { icon: answer.icon } : {}) }, make, { wordsHold: true });
+      return await makeSurface(held.surface, { key: closed.key, title: closed.title, ...(answer.icon ? { icon: answer.icon } : {}) }, make);
     },
   };
 }

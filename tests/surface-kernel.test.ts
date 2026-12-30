@@ -12,7 +12,7 @@ import test from "node:test";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSavedSurface, captureSurface, deriveSurface, measureSurface, panelProblems, surfaceStart, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSavedSurface, captureSurface, deriveSurface, measureSurface, openSurface, panelProblems, surfaceStart, type Surface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { MapResult } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, createMapSession } from "@agentic-workspace/map/session.js";
 import { CRIMES, STATION, createFakeMap } from "./support/fake-map.js";
@@ -78,7 +78,7 @@ function held(kind: MapResult["kind"], columns: readonly string[], rows: readonl
   return { id: "r1", layerId: "0", description: "d", kind, condition: { where: "1=1" }, total, columns, rows };
 }
 
-test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why; saved, it holds no fixed day, feature by id or found place, wherever written, each refused with a way out, where a panel may, but for a button's ids; nor does it take the selection or the view without being asked again on it", async () => {
+test("an answer the author refers to starts a surface as its data and Express, renumbered as a saved surface's; one holding what only its conversation had starts it in words, saying why; saved, it holds no fixed day, feature by id or found place, wherever written, each refused with a way out, where a panel may, but for a button's ids", async () => {
   const { map, session, sendUi } = await answered();
   const ui = LIST.replace("d1", "r3");
   assert.deepEqual(surfaceStart({ ui, shows: ["r3"], messages: sendUi.parse({ ui }, "turn-1") }, session), { data: [{ id: "d1", query: BY_TYPE }], ui: LIST });
@@ -153,30 +153,38 @@ test("an answer the author refers to starts a surface as its data and Express, r
     assert.match(button[0], /button names a place found in this conversation/, event);
     assert.equal(button[1], "");
   }
+});
 
-  // On the selection or in the view, it is asked again as that changes: by its watch, or its Run, or it would stay as it opened.
-  const SELECTED = { description: "选中的", selection: true }, IN_VIEW = { description: "视图内的", spatial: { view: true }, zoom: false, select: "none" };
-  /** What the gate says of a surface over these queries, each a list, with a Run or none, watching this. */
-  const kept = async (queries: readonly object[], watch?: Surface["watch"], run = false) => {
-    const ids: string[] = [];
-    for (const query of queries) { await ask(query); ids.push(talk.results.list().at(-1)!.id); }
-    const lists = ids.map((id) => `List(_template($/results/${id}/rows, row))`);
-    const ui = `row = Text($Primary_Ty)\nroot = Column([${[...lists, ...run ? ['Run("查询")'] : []].join(", ")}])`;
-    const captured = captureSavedSurface({ ui, shows: ids, messages: send.parse({ ui }, `turn-${turn += 1}`) },
-      { key: "k", title: "案件", purpose: "案件", ...(watch ? { watch } : {}) }, talk);
-    return "problems" in captured ? captured.problems.join("\n") : "saved";
+test("a live surface asked on the selection or in the view is refused unless its watch or a Run asks it again, saying which it can have; a change, which keeps the watch, is told so; a slice is asked once", async () => {
+  const { map, session, sendUi, current } = await answered();
+  map.rows = [[{ FID: 4, Primary_Ty: "ROBBERY", count: 59 }]];
+  const WHOLE = { layer: "crimes", description: "案件", zoom: false, select: "none" };
+  const SELECTED = { ...WHOLE, description: "选中的", selection: true }, IN_VIEW = { ...WHOLE, description: "视图内的", spatial: { view: true } };
+  let opens = 0;
+  /** What opening says of a surface over these queries, a list each, with a Run or none. */
+  const opened = async (queries: readonly Record<string, unknown>[], { watch, run = false, mode = "live" }: { watch?: Surface["watch"]; run?: boolean; mode?: Surface["mode"] } = {}) => {
+    const parts = [...queries.map((_, index) => `List(_template($/results/d${index + 1}/rows, row))`), ...run ? ['Run("查询")'] : []];
+    const surface: Surface = {
+      data: queries.map((query, index) => ({ id: `d${index + 1}`, query })), ui: `row = Text($Primary_Ty)\nroot = Column([${parts.join(", ")}])`, mode, ...(watch ? { watch } : {}),
+    };
+    return await openSurface(surface, { session, sendUi, surfaceId: `open-${opens += 1}` }).then(() => "opened", (error: Error) => error.message);
   };
-  assert.match(await kept([SELECTED]), /^"选中的": asked on the map's selection, .* Give watch \["selection"\]\.$/);
-  assert.match(await kept([{ ...SELECTED, selection: false, spatial: { selection: "crimes", distance: 1, units: "kilometers" } }]), /Give watch \["selection"\]/);
-  assert.match(await kept([IN_VIEW], ["layerFilter"]), /^"视图内的": asked within the map's view, .* Give watch \["layerFilter","view"\]\.$/);
+  assert.match(await opened([SELECTED]), /^watch: r\d+ ran on the map's selection, but nothing asks again .* Give watch \["selection"\], or a Run/);
+  assert.match(await opened([{ ...WHOLE, spatial: { selection: "crimes", distance: 1, units: "kilometers" } }]), /Give watch \["selection"\]/);
+  assert.match(await opened([IN_VIEW], { watch: ["layerFilter"] }), /^watch: r\d+ ran inside the view, .* Give watch \["layerFilter","view"\]/);
   // Beside a result not asked on it, a watch would be refused: Run, or a surface each.
-  const mixed = await kept([SELECTED, {}]);
-  assert.match(mixed, /Its other results are not, so it cannot watch the selection: give it a Run, .*or make them separate surfaces/);
+  const mixed = await opened([SELECTED, WHOLE]);
+  assert.match(mixed, /Its other results did not, so it cannot watch the selection: give it a Run, .*or make them separate surfaces/);
   assert.doesNotMatch(mixed, /Give watch/);
-  assert.equal(await kept([SELECTED], ["selection"]), "saved");
-  assert.equal(await kept([IN_VIEW], ["view"]), "saved");
-  assert.equal(await kept([SELECTED, IN_VIEW, {}], undefined, true), "saved");
-  assert.equal(await kept([{}]), "saved", "the layer's filter needs no watch");
+  assert.equal(await opened([SELECTED], { watch: ["selection"] }), "opened");
+  assert.equal(await opened([IN_VIEW], { watch: ["view"] }), "opened");
+  assert.equal(await opened([SELECTED, IN_VIEW, WHOLE], { run: true }), "opened");
+  assert.equal(await opened([WHOLE]), "opened", "the layer's filter needs no watch");
+  assert.equal(await opened([SELECTED], { mode: "slice" }), "opened");
+
+  const changed = await deriveSurface(current, { data: [{ id: "d1", query: { ...BY_TYPE, spatial: { view: true } } }] }, { session, sendUi, surfaceId: "changed" });
+  assert.ok("problems" in changed);
+  assert.match(changed.problems.join(), /^watch: d1 ran inside the view, .* Give it a Run, .* A change keeps what the surface watches; to watch something else, or nothing, draw a new surface\.$/);
 });
 
 test("a surface's results are measured, and what is likely weak flagged as advice: nothing matched, one group, one value, mostly null", () => {

@@ -44,12 +44,14 @@ export function answerSendUi(catalog: AnswerCatalog<ComponentApi>, session: Pick
 }
 
 /**
- * Why a surface cannot be asked again on what it watches, or undefined when it can: it would show nothing the change changes.
- * `field` is what the model wrote it as. `kept`: said instead of leaving `field` out, where the model cannot.
+ * Why a surface and what it watches do not fit, or undefined when they do: it would show nothing the change changes, or,
+ * `live`, it is asked on what its user changes and nothing asks it again (`unwatchedProblem`); a chat answer never
+ * changes, so asking once is right there. `field` is what the model wrote it as. `kept`: said instead of changing
+ * `field`, where the model cannot.
  */
 export function watchProblem(
-  watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore, field = "place.watch",
-  kept?: string,
+  watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore,
+  { live, field, kept }: { readonly live: boolean; readonly field: string; readonly kept?: string | undefined },
 ): string | undefined {
   const bound = boundResults(messages).map((id) => store.get(id));
   const fixed = watch?.includes("layerFilter") ? bound.filter((result) => result && result.layerFilter === undefined) : [];
@@ -76,30 +78,30 @@ export function watchProblem(
     return `${field}: ${unselected.map((result) => result!.id).join(", ")} did not run on the map's selection, so selecting cannot change it.`
       + ` Query with selection: true, or spatial {"selection": "<layer>"}, for a panel that watches the selection${kept ? `. ${kept}` : ', or leave "selection" out.'}`;
   }
-  return undefined;
+  return live ? unwatchedProblem(watch, messages, store, field, kept) : undefined;
 }
 
-/** What a result may be asked on that its user changes, and how its place is said. */
+/** What a result may be asked on that its user changes, and how it is said. */
 const ASKED_ON = [
-  { on: "view", place: "within the map's view", what: "the view", changes: "moves" },
-  { on: "selection", place: "on the map's selection", what: "the selection", changes: "changes" },
+  { on: "view", ran: "inside the view", what: "the view", changes: "moves" },
+  { on: "selection", ran: "on the map's selection", what: "the selection", changes: "changes" },
 ] as const;
 
 /**
- * Why a surface would stay as it opened: a result asked within the view or on the selection is asked again as that
- * changes only by a watch on it or at a Run. The layer's filter needs neither, as a surface may show what it held as it
- * opened. The other way round from `watchProblem`, whose refusal decides the way out: a surface with a result not
- * asked on it cannot watch it.
+ * Why a live surface would stay as it was made: a result asked in the view or on the selection is asked again as that
+ * changes only by a watch on it or at a Run. The layer's filter needs neither. A result not asked on it keeps the
+ * surface from watching it, which decides the way out.
  */
-export function unwatchedProblems(watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore): string[] {
-  if (componentsOf(messages).some((component) => component.component === RUN)) return [];
+function unwatchedProblem(watch: readonly Watch[] | undefined, messages: readonly AgentToRendererMessage[], store: ResultStore, field: string, kept?: string): string | undefined {
+  if (componentsOf(messages).some((component) => component.component === RUN)) return undefined;
   const bound = boundResults(messages).flatMap((id) => store.get(id) ?? []);
   const missing = ASKED_ON.filter(({ on }) => !watch?.includes(on) && bound.some((result) => result[on] !== undefined));
   const all = missing.filter(({ on }) => bound.every((result) => result[on] !== undefined)).map(({ on }) => on);
-  return missing.map(({ on, place, what, changes }) => {
-    const asked = bound.filter((result) => result[on] !== undefined).map((result) => `"${result.description}"`).join(", ");
-    return `${asked}: asked ${place}, but nothing asks again when ${what} ${changes}, so the surface would stay as it opened. `
-      + (all.includes(on) ? `Give watch ${JSON.stringify([...watch ?? [], ...all])}.`
-        : `Its other results are not, so it cannot watch ${what}: give it a Run, which asks again on ${what} as it is at the press, or make them separate surfaces.`);
-  });
+  return missing.map(({ on, ran, what, changes }) => {
+    const asked = bound.filter((result) => result[on] !== undefined).map((result) => result.id).join(", ");
+    const run = `a Run, which asks again on ${what} as it is at the press`;
+    return `${field}: ${asked} ran ${ran}, but nothing asks again when ${what} ${changes}, so the surface would stay as it was made. `
+      + (!all.includes(on) ? `Its other results did not, so it cannot watch ${what}: give it ${run}, or make them separate surfaces.`
+        : kept ? `Give it ${run}. ${kept}` : `Give ${field} ${JSON.stringify([...watch ?? [], ...all])}, or ${run}.`);
+  }).join(" ") || undefined;
 }

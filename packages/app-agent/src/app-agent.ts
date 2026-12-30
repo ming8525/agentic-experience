@@ -36,7 +36,7 @@ import {
 import { bindsLayerRows, boundResults, surfaceTargets } from "./result-bindings.js";
 import { drawsCheck } from "./row-check.js";
 import { drawsInputs } from "./surface-inputs.js";
-import { deriveSurface, openSurface, panelProblems, staleWords } from "./surface-kernel.js";
+import { deriveSurface, openSurface, panelProblems, type DrawnSurface } from "./surface-kernel.js";
 import { createSurfaceTurn, type Ask, type SurfaceTurnOptions } from "./surface-turn.js";
 import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 
@@ -377,9 +377,13 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         return {};
       };
 
-      /** Throws what a panel asked again with no model would get wrong. */
-      const stillHolds = (problems: readonly string[]) => {
-        if (problems.length > 0) throw new Error(`asked again, this panel would be wrong: ${problems.join("; ")}`);
+      /** Throws what a panel would get wrong once asked again with no model, as any is when it is closed and opened again. */
+      const stillHolds = (drawn: Pick<DrawnSurface, "messages" | "shows">, title: string) => {
+        const problems = panelProblems(drawn, title, session);
+        if (problems.length > 0) {
+          throw new Error("a panel is asked again without you, at the latest when its user closes it and opens it again, and this one would then be"
+            + ` wrong: ${problems.join("; ")}`);
+        }
       };
 
       /** An answer: the surface the call writes, and the panel it asks for. */
@@ -387,14 +391,13 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         const place = placementOf(args, turn.layout);
         await sendUi.prepare(args);
         const messages = sendUi.parse(args, turn.surfaceId);
-        // A panel asked again on a change shows nothing that the change would not change.
-        const unrefreshable = watchProblem(place?.watch, messages, session.results);
+        // A panel asked again on a change shows nothing that the change would not change, and one asked on what its user
+        // changes is asked again; with no workspace to place it in, it is a chat answer, asked once.
+        const unrefreshable = watchProblem(place?.watch, messages, session.results, { live: place !== undefined && turn.workspace !== undefined, field: "place.watch" });
         if (unrefreshable) throw new Error(unrefreshable);
         const ui = expressOf(args);
         const set = placed(place, messages);
-        if (set.place && (set.place.watch !== undefined || drawsInputs(messages))) {
-          stillHolds(panelProblems({ messages, shows: boundResults(messages) }, set.place.title, session));
-        }
+        if (set.place) stillHolds({ messages, shows: boundResults(messages) }, set.place.title);
         return { messages, ...(typeof ui === "string" ? { ui } : {}), ...set };
       }
 
@@ -424,9 +427,6 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         const drawn = await openSurface(made.surface, { session, sendUi, surfaceId: turn.surfaceId }).catch((error: unknown) => {
           throw new Error(`the panel "${key}" could not be made again: ${error instanceof Error ? error.message : String(error)}`);
         });
-        // Placed with nothing to ask it again, its words were never held to the map as it is now.
-        const stale = staleWords(drawn, slot!.title, session);
-        if (stale) throw new Error(`the panel "${key}" cannot be opened again as it was made: ${stale}, so asked again on the map as it is now they would be wrong. Draw it anew and place it on its key`);
         const place = { key, title: slot!.title, ...(made.surface.watch ? { watch: made.surface.watch } : {}), ...at };
         return { messages: drawn.messages, ui: drawn.ui, ...placed(place, drawn.messages) };
       }
@@ -442,11 +442,7 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         if ("problems" in derived) throw new Error(`panel "${panel.key}" was not changed: ${derived.problems.join("; ")}`);
         const place = { key: panel.key, title: title ?? panel.title, ...(panel.surface.watch ? { watch: panel.surface.watch } : {}) };
         const set = placed(place, derived.drawn.messages);
-        // Kept Express was written for the results it replaced: its words are checked as a panel asked again.
-        const again = panel.surface.watch !== undefined || drawsInputs(derived.drawn.messages);
-        if (set.place && (again || (ui === undefined && data))) {
-          stillHolds(panelProblems(derived.drawn, set.place.title, session, { wordsOnly: !again }));
-        }
+        if (set.place) stillHolds(derived.drawn, set.place.title);
         return { messages: derived.drawn.messages, ui: derived.drawn.ui, changed: { key: panel.key, keptUi: ui === undefined }, ...set };
       }
 

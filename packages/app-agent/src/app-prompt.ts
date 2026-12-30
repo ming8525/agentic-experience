@@ -51,6 +51,8 @@ const PANEL_RULES: readonly string[] = [
   + " the workspace beside the map: give place {key, title}. The key names what the panel is for; placing on a key the"
   + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
   + " something else. Words, a question back or a set of choices stay in the chat, without place.",
+  "Every panel is asked again without you, if only when its user closes it and opens it again: its words state no number seen"
+  + " now, which is bound or said in your sentence, and its buttons name the row they are in, not one by its handle or id.",
   "Where a panel goes is yours to choose when it matters: place.at puts it on a side of the map or of an open panel, with"
   + " the share of that part it takes, in a new dock, as a tab beside one, in the dock at an edge of the app, or in a launcher on the map;"
   + " without at, the app puts it. arrangePanels moves open panels, into and out of docks and launchers, folds or expands a dock,"
@@ -63,7 +65,8 @@ const PANEL_RULES: readonly string[] = [
   + " watches changes, the panel updates itself: do not draw it again. One about what is in view — queried with spatial"
   + ' view — keeps up with the user\'s panning with watch ["view"], or both. One of details of what the user picks — on the map,'
   + " with a row's Check or a button — is queried with selection (or spatial selection for what is near it) and keeps up with"
-  + ' watch ["selection"]; until something is selected, the app says what to select where its rows would be.',
+  + ' watch ["selection"]; until something is selected, the app says what to select where its rows would be. A panel with only some'
+  + " of its results asked in the view or on the selection cannot watch it: give it a Run, or place them as separate panels.",
   "When the user wants to choose which group of a breakdown the map draws, and come back to it, answer with a Filter over"
   + ' the breakdown and place it in the workspace, without watch ["layerFilter"]; the app marks the group the filter is set to.',
   "When the user wants a variation of what a panel shows — only some of it, another grouping, another form — prefer changing"
