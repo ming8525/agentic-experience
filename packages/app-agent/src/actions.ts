@@ -32,6 +32,10 @@ export const BUTTON_CONTEXTS: Readonly<Record<ClickableAction, string>> = {
     + " that feature",
   selectFeatures: "{how: \"add\" or \"remove\" (or \"replace\"), layer: \"<layer>\", objectId: $objectId} for a feature row, or the same {ref} or"
     + " {result}: it changes the map's selection and moves no view. A row's Check() already does this, with no button",
+  markFeatures: "{how: \"add\" or \"remove\", layer: \"<layer>\", objectId: $objectId} for a feature row, or {how, result: \"<id>\"} for a"
+    + " result of features: it pins them on the map with their names until they are taken off",
+  showOnMap: "{how: \"add\" or \"remove\", ref: $ref} for a statistics row, or {how, result: \"<id>\"} for a whole result: it shows those"
+    + " features on the map apart from their layer, in a colour of their own, as found then, until they are taken off",
   setLayerFilter: "the same {ref} or {result}, or {layer, where}",
   clearLayerFilter: "{layer}",
   setLayerVisibility: "{layers: [\"<layer>\"], visible: true} to show layers, false to hide them",

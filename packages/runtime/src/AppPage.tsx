@@ -260,8 +260,8 @@ const renderPanel = (view: SurfaceRuntime) => renderSurface(view, (body, action)
 let hostCatalog: ReturnType<typeof pageCatalog> | undefined;
 
 /**
- * What an answer's queries counted (`conditions.ts`): fixed Express, drawn on its own surface, the lines put in as its
- * data. An answer in the chat never changes, so neither do they.
+ * What an answer's queries counted (`conditions.ts`), folded under its heading until its user opens it: fixed Express,
+ * drawn on its own surface, the lines put in as its data. An answer in the chat never changes, so neither do they.
  */
 function ConditionsView({ block, of }: { readonly block: ConditionsBlock; readonly of: string }) {
   const surfaceId = `${of}-counted`;
@@ -272,32 +272,84 @@ function ConditionsView({ block, of }: { readonly block: ConditionsBlock; readon
     return surface;
   }, [surfaceId]);
   useEffect(() => () => view.dispose(), [view]);
-  return <div className="answer-conditions" data-conditions={block.heading}>{renderSurface(view, (body) => body)}</div>;
+  return (
+    <details className="answer-conditions" data-conditions={block.heading}>
+      <summary>{block.heading}</summary>
+      {renderSurface(view, (body) => body)}
+    </details>
+  );
 }
 
 const renderConditions = (block: ConditionsBlock, of: string) => <ConditionsView key={of} block={block} of={of} />;
 
+const CLEAR_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>;
+/** Marks named before the rest are counted. */
+const MARKS_NAMED = 3;
+
 /**
- * The filters this conversation set on the map's layers, in the Host's words, one row over the map whatever follows them,
- * each cleared with a click that runs the map's own action, with no model; the next turn reads it from the map's state.
- * The web map's own expressions are its layers' scope, never shown here.
+ * What this conversation left on the map, in the Host's words, in one small box at its bottom right, out of the way of
+ * what the map shows: the filters it set on the map's layers, the features it marked and the sets it showed apart, a line
+ * each, cut to its width with the whole on hover. Each is cleared with a click that runs the map's own action, with no
+ * model; the next turn reads it from the map's state. The web map's own expressions are its layers' scope, never shown here.
+ * A launcher on that corner stands above it (`--map-held-height`).
  */
-function MapFilters({ session }: { readonly session: MapSession }) {
+function MapHeld({ session }: { readonly session: MapSession }) {
   const [filters, setFilters] = useState(() => session.filters());
+  const [marks, setMarks] = useState(() => session.marks());
+  const [shown, setShown] = useState(() => session.shown());
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setFilters(session.filters());
     return session.port.onFilterChange(() => setFilters(session.filters()));
   }, [session]);
-  if (filters.length === 0) return null;
-  return <div className="map-filters" role="group" aria-label="Map filters">
-    <span className="map-filters-label">Filtered</span>
-    {filters.map(({ layerId, title, words }) => <span key={layerId} className="map-filter" title={`“${title}”: ${words}`}>
-      <span className="map-filter-words">“{title}”: {words}</span>
-      <button type="button" className="map-filter-clear" aria-label={`Clear the filter on “${title}”`}
-        onClick={() => void session.act("clearLayerFilter", { layer: layerId })}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
-      </button>
-    </span>)}
+  useEffect(() => {
+    const read = () => { setMarks(session.marks()); setShown(session.shown()); };
+    read();
+    return session.onMarksChange(read);
+  }, [session]);
+  const held = filters.length > 0 || marks.length > 0 || shown.length > 0;
+  useEffect(() => {
+    const element = box.current;
+    const map = element?.closest<HTMLElement>(".workspace-map");
+    if (!element || !map) return;
+    const observer = new ResizeObserver(() => map.style.setProperty("--map-held-height", `${element.offsetHeight}px`));
+    observer.observe(element);
+    return () => { observer.disconnect(); map.style.removeProperty("--map-held-height"); };
+  }, [held]);
+  if (!held) return null;
+  const named = marks.slice(0, MARKS_NAMED).map((mark) => `“${mark.name}”`).join(", ") + (marks.length > MARKS_NAMED ? ` and ${marks.length - MARKS_NAMED} more` : "");
+  return <div ref={box} className="map-held">
+    {filters.length > 0 && <div className="map-held-group" role="group" aria-label="Map filters">
+      <span className="map-held-label">Filtered</span>
+      <span className="map-held-items">
+        {filters.map(({ layerId, title, words }) => <span key={layerId} className="map-held-item" title={`“${title}”: ${words}`}>
+          <span className="map-held-words">“{title}”: {words}</span>
+          <button type="button" className="map-held-clear" aria-label={`Clear the filter on “${title}”`}
+            onClick={() => void session.act("clearLayerFilter", { layer: layerId })}>{CLEAR_ICON}</button>
+        </span>)}
+      </span>
+    </div>}
+    {marks.length > 0 && <div className="map-held-group" role="group" aria-label="Map marks">
+      <span className="map-held-label">Marked</span>
+      <span className="map-held-items">
+        <span className="map-held-item" title={marks.map((mark) => mark.name).join(", ")}>
+          <span className="map-held-words">{named}</span>
+          <button type="button" className="map-held-clear" aria-label="Take every mark off the map"
+            onClick={() => void session.act("markFeatures", { how: "clear" })}>{CLEAR_ICON}</button>
+        </span>
+      </span>
+    </div>}
+    {shown.length > 0 && <div className="map-held-group" role="group" aria-label="Shown apart">
+      <span className="map-held-label">Shown</span>
+      <span className="map-held-items">
+        {shown.map(({ handle, title, words, count, color }) => <span key={handle} className="map-held-item" title={`${words}: ${count} of “${title}”`}>
+          <span className="map-held-swatch" style={{ background: color }} aria-hidden="true" />
+          <span className="map-held-words">{words}</span>
+          <button type="button" className="map-held-clear" aria-label={`Take “${words}” off the map`}
+            onClick={() => void session.act("showOnMap", { how: "remove", [handle.includes("/") ? "ref" : "result"]: handle })}>{CLEAR_ICON}</button>
+        </span>)}
+      </span>
+    </div>}
   </div>;
 }
 
@@ -379,7 +431,7 @@ export function MapApp({ source, connection, onOpened, onLoadState, review, chat
         onChange: (arranged) => { view.arranged(arranged); design.onArranged(arranged); },
       } : undefined} map={<div className="map-app-map">
         <div ref={container} className="map-app-view" data-testid="map" />
-        {stage.run?.kind === "chat" && <MapFilters session={stage.run.session} />}
+        {stage.run?.kind === "chat" && <MapHeld session={stage.run.session} />}
         {state.phase === "loading" && <p className="map-app-status">Loading the map…</p>}
         {state.phase === "failed" && (
           <p className="map-app-status dialogue-error" role="alert">

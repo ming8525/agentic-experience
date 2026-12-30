@@ -191,6 +191,12 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
     async showPlace(place) {
       calls.push({ method: "showPlace", args: [place] });
     },
+    async setMarks(marks) {
+      calls.push({ method: "setMarks", args: [marks.map(({ layerId, objectId, name }) => [layerId, objectId, name])] });
+    },
+    async setShown(sets) {
+      calls.push({ method: "setShown", args: [sets.map(({ key, layerId, objectIds, color }) => [key, layerId, objectIds, color])] });
+    },
     drawNext: DRAWN_RECTANGLE,
     drawnShapes: new Map(),
     async draw(key, tool, ready) {

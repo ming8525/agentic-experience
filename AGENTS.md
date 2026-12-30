@@ -177,7 +177,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
   binds; under a text answer, "Asked this turn", its turn's every query; a result that counted every feature is the sign a
   condition was not asked. A panel draws none, whether the builder made it or the chat placed it: its title and labels say
-  what it shows, and the chat's answer that placed one keeps its block. Fixed Express (`runtime/src/ui/conditions.ts`),
+  what it shows, and the chat's answer that placed one keeps its block. Folded under its heading until its user opens it;
+  its lines fixed Express (`runtime/src/ui/conditions.ts`),
   outside what an answer copies or quotes, and no model is told it (`tests/map-turns.test.ts`, `tests/map-session.test.ts`,
   `e2e/tests/conversation.spec.ts`).
 - A model's query or filter comparing a string value that has other readings in its scope (below) is not answered on one: no
@@ -226,7 +227,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 ### The map
 
 - In a conversation the map changes only through tools, the click actions (`MAP_ACTIONS`: `zoomTo`, `panTo`, `showPopup`,
-  `selectFeatures`, `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's
+  `selectFeatures`, `markFeatures`, `showOnMap`, `setLayerFilter`, `clearLayerFilter`, `setLayerVisibility`, run with no model) and the user's
   hand; the model learns of changes only from tool replies and each turn's map state. `panTo` and `showPopup` are clicks
   alone, never a model's tools, and a pop-up opened is told to no model. The Host
   resets it between conversations (`runtime/src/app-stage.ts`); an ended turn changes nothing more
@@ -237,13 +238,22 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A subtype group's sublayers are layers, each its group's features of one subtype, which scopes every query of it; its
   filter is a where clause alone, as its group's layer view would keep every sublayer by a place (`LayerInfo.placeFilters`;
   `tests/map-session.test.ts`; that the group draws each sublayer's filter: no check yet).
-- The filters a conversation set are said once, over the map, never on each panel: a layer each, in the Host's words
-  (`MapSession.filters`), never the web map's own expression, each with a clear that runs `clearLayerFilter` with no model;
-  plain chrome, clear of the launchers (`tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
+- The filters a conversation set are said once, in a small box at the map's bottom right, out of the way of what the map
+  shows, never on each panel: a layer each, in the Host's words (`MapSession.filters`), never the web map's own expression,
+  each with a clear that runs `clearLayerFilter` with no model; plain chrome, a launcher on that corner above it (`tests/map-session.test.ts`, `tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 - The map has one selection, whoever makes it: the user's click, a button, a row's Check, a model's tool all change it through the
   session's `select`, as asked (replace, add, remove, clear), and the reply says what it held before. The SDK's
   `selectionManager` draws it; a table and a row's Check mark it. Asking a result again, opening a saved surface or a query on
   the selection never changes it (`tests/map-session.test.ts`, `tests/map-turns.test.ts`).
+- Marks and sets shown apart are the map's, apart from its layers and the selection, whoever makes them: a button, a model's
+  tool (`markFeatures`, `showOnMap`) or a clear over the map change them through the session, as asked (add, remove, clear),
+  and the reply says what they held before; each turn is told them. A mark is one feature's, named by the Host (its pop-up's
+  title as its author wrote it, where it names fields, else the field the service names it by, else its layer and id), never
+  by a model; a set is a statistics row's or a result's features
+  as found when shown, never asked again. Past `MAX_MARKS`, `MAX_SHOWN_SETS` or `MAX_SELECTED` a set, or a mark of what a row
+  counts, is refused, leaving them as they were. Asking a result again or opening a saved surface never changes them. They are
+  said once in that box, under the filters, in the Host's words, each with a clear that runs its action with no model
+  (`session/marks.ts`; `tests/map-session.test.ts`, `e2e/tests/conversation.spec.ts`).
 - The selection is a source, never ids: a query asks for a layer's selected features (`selection`) or what is near them
   (`spatial.selection`), holding nothing when nothing is, and a panel watching `"selection"` is asked again whenever it changes. Such a
   panel holds only results asked on the selection; what selects in it narrows it to what is selected, and its zoom leaves the

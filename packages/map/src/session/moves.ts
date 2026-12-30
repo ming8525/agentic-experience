@@ -209,5 +209,5 @@ export function createMoves(
     return { ...(aimed ? { referent: aimed } : {}), text };
   }
 
-  return { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures };
+  return { setFilter, clearFilter, setVisibility, zoomTo, panTo, showPopup, selectFeatures, featuresOf };
 }

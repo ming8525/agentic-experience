@@ -22,6 +22,13 @@ export const MAX_SELECTED = 1000;
 /** Fields one `getFieldValues` call reads at most: a model names every field it needs at once, as each call is a round. */
 export const MAX_FIELDS_READ = 8;
 
+/** Features the map marks at most: pins to find again, not a set to count. */
+export const MAX_MARKS = 20;
+/** Sets of features the map shows apart at once, each in a colour of its own. */
+export const MAX_SHOWN_SETS = 5;
+/** How marks or sets shown apart change: these join them or leave them; or they are emptied. */
+export const MARK_HOW = ["add", "remove", "clear"] as const;
+
 /** How the selection changes: these features become it, join it or leave it; or it is emptied. */
 export const SELECT_HOW = ["replace", "add", "remove", "clear"] as const;
 export type SelectHow = (typeof SELECT_HOW)[number];
@@ -36,7 +43,7 @@ const SELECT_FOUND_SCHEMA = {
     + " features found the selection; add keeps what was selected and adds them; none leaves it as it is.",
 };
 
-export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "selectFeatures" | "setLayerVisibility" | "findPlace";
+export type MapToolName = "describeLayer" | "queryFeatures" | "getFieldValues" | "setLayerFilter" | "clearLayerFilter" | "zoomTo" | "selectFeatures" | "markFeatures" | "showOnMap" | "setLayerVisibility" | "findPlace";
 
 /**
  * Whether a still session (`MapSessionOptions.still`) offers a tool: only what leaves the map as it is and needs
@@ -50,6 +57,8 @@ export const OFFERED_STILL: Readonly<Record<MapToolName, boolean>> = {
   clearLayerFilter: false,
   zoomTo: false,
   selectFeatures: false,
+  markFeatures: false,
+  showOnMap: false,
   setLayerVisibility: false,
   // A place found is the session's own: nothing asked later finds it again.
   findPlace: false,
@@ -311,6 +320,35 @@ export function toolContracts(geocode: boolean, catalog = false): MapToolContrac
         properties: {
           how: { type: "string", enum: [...SELECT_HOW], description: "clear needs nothing else." },
           layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, ref: REF, result: RESULT,
+        },
+        required: ["how"],
+      },
+    ),
+    contract(
+      "markFeatures",
+      "Pin features on the map with their names, apart from the selection, for the user to find them again when they ask"
+      + " to mark or keep them in sight: add marks, take some off, or clear them. By layer and objectIds, or the features of"
+      + ` an earlier result of features (result). The map marks at most ${MAX_MARKS}; marks stay until taken off.`,
+      {
+        type: "object",
+        properties: {
+          how: { type: "string", enum: [...MARK_HOW], description: "clear needs nothing else." },
+          layer: LAYER, objectIds: { type: "array", items: { type: "integer" } }, result: RESULT,
+        },
+        required: ["how"],
+      },
+    ),
+    contract(
+      "showOnMap",
+      "Show the features of a statistics row (ref) or an earlier result (result) on the map apart from their layer, in a"
+      + " colour of their own, when the user asks to see them drawn or to compare sets: as found now, never asked again, until"
+      + ` taken off. remove takes off the set shown from that ref or result; clear takes off all. At most ${MAX_SHOWN_SETS} sets`
+      + ` of ${MAX_SELECTED} features each.`,
+      {
+        type: "object",
+        properties: {
+          how: { type: "string", enum: [...MARK_HOW], description: "clear needs nothing else." },
+          ref: REF, result: RESULT,
         },
         required: ["how"],
       },

@@ -884,6 +884,70 @@ test("the map has one selection, whoever makes it: a button, a click on the map 
   assert.doesNotMatch(await session.describeState(), /Selected/);
 });
 
+test("marks and sets shown apart are the map's, apart from the selection: a click or a model's tool adds, takes off or clears them, a mark named by the Host, a reply says what they held before, each turn is told them, past their bounds or of what they cannot hold nothing changes, and asking a result again leaves them", async () => {
+  const map = createFakeMap([{ ...CRIMES, popup: { title: "{Primary_Ty} case", fields: ["Date"] } }]);
+  const session = createMapSession(map);
+  const tools = Object.fromEntries(session.tools().map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown>) => String(await tools[name]!.invoke(args));
+  let told = 0;
+  session.onMarksChange(() => { told += 1; });
+
+  // Named by the pop-up's title as its author wrote it, else, missing a value, by the layer and the id.
+  map.rows = [[{ FID: 12, Primary_Ty: "THEFT" }, { FID: 13, Primary_Ty: null }]];
+  assert.equal(await call("markFeatures", { how: "add", layer: "crimes", objectIds: [12, 13] }),
+    'Marked 2 feature(s) of "ChicagoCr": “THEFT case” (objectId 12), “ChicagoCr 13” (objectId 13). The map now marks 2 feature(s) of "ChicagoCr".');
+  assert.deepEqual(map.calls.at(-1), { method: "setMarks", args: [[["crimes", 12, "THEFT case"], ["crimes", 13, "ChicagoCr 13"]]] });
+  // A title naming no field tells no feature apart: the field the service names a feature by does, else its layer and id.
+  const fixed = createFakeMap([{ ...CRIMES, popup: { title: "Cases", fields: ["Date"] }, displayField: "Location_D" }]);
+  fixed.rows = [[{ FID: 1, Location_D: "STREET" }, { FID: 2, Location_D: null }]];
+  await createMapSession(fixed).act("markFeatures", { how: "add", layer: "crimes", objectIds: [1, 2] });
+  assert.deepEqual(fixed.calls.at(-1), { method: "setMarks", args: [[["crimes", 1, "STREET"], ["crimes", 2, "ChicagoCr 2"]]] });
+  assert.deepEqual(session.selection(), [], "marking selects nothing");
+  assert.match(await session.describeState(), /Marked on the map \(markFeatures\), apart from the selection: “THEFT case” \(objectId 12 of layer "crimes"\); “ChicagoCr 13” \(objectId 13 of layer "crimes"\)\./);
+  // A click marks one more; an id the layer lacks, or past the bound, leaves them as they were.
+  map.rows = [[{ FID: 7, Primary_Ty: "ASSAULT" }]];
+  assert.match((await session.act("markFeatures", { how: "add", layer: "crimes", objectId: "7" })).text, /“ASSAULT case” \(objectId 7\)\. The map now marks 3 feature\(s\) of "ChicagoCr"\. It marked 2 feature\(s\) of "ChicagoCr" before\./);
+  map.rows = [[]];
+  assert.match(await call("markFeatures", { how: "add", layer: "crimes", objectIds: [99] }), /"ChicagoCr" holds no feature with objectId 99; the marks were left as they were/);
+  assert.match(await call("markFeatures", { how: "add", layer: "crimes", objectIds: Array.from({ length: 18 }, (_, at) => 100 + at) }),
+    /the map marks at most 20 features and marks 3 now: take some off first/);
+
+  // A statistics row counts features: never marked, but shown apart, as found now, in a colour of its own.
+  map.rows = [[{ Primary_Ty: "ROBBERY", count: 2 }]];
+  await call("queryFeatures", { layer: "crimes", description: "各类型案件数", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] });
+  assert.match((await session.act("markFeatures", { how: "add", ref: "r1/1" })).text, /a mark is one feature's, and row 1 of result r1 \(各类型案件数\) counts features rather than holding them/);
+  assert.match(await call("showOnMap", { how: "add", layer: "crimes", objectIds: [3] }), /showOnMap shows the features of a statistics row \(ref\) or a result \(result\); to pin features by id, use markFeatures/);
+  map.counts["Primary_Ty = 'ROBBERY'"] = 2;
+  map.rows = [[{ FID: 4 }, { FID: 9 }]];
+  assert.equal(await call("showOnMap", { how: "add", ref: "r1/1" }),
+    'Showed the 2 feature(s) of "ChicagoCr" in row 1 of result r1 (各类型案件数) on the map apart from their layer, as found now; they are not asked again.');
+  assert.deepEqual(map.calls.at(-1), { method: "setShown", args: [[["r1/1", "crimes", [4, 9], "#e8590c"]]] });
+  // A result of features may be marked and shown too.
+  map.counts["1=1"] = 2;
+  map.rows = [[{ FID: 3 }, { FID: 5 }], [{ FID: 3 }, { FID: 5 }], [{ FID: 3, Primary_Ty: "BATTERY" }, { FID: 5, Primary_Ty: "BATTERY" }], [{ FID: 3 }, { FID: 5 }]];
+  await call("queryFeatures", { layer: "crimes", description: "全部", select: "none", zoom: false });
+  assert.match(await call("markFeatures", { how: "add", result: "r2" }), /^Marked 2 feature\(s\) of "ChicagoCr": “BATTERY case” \(objectId 3\), “BATTERY case” \(objectId 5\)\. The map now marks 5/);
+  assert.match(await call("showOnMap", { how: "add", result: "r2" }), /as found now; they are not asked again\. Shown apart before: r1\/1 \(2 feature\(s\) of "ChicagoCr"\)\./);
+  assert.deepEqual(session.shown().map(({ handle, words, count, color }) => [handle, words, count, color]), [["r1/1", "各类型案件数: ROBBERY", 2, "#e8590c"], ["r2", "全部", 2, "#6741d9"]]);
+  assert.match(await session.describeState(), /Shown on the map apart from their layers \(showOnMap\), as found when shown: r1\/1 — 各类型案件数: ROBBERY: 2 feature\(s\) of layer "crimes"; r2 — 全部: 2 feature\(s\) of layer "crimes"\./);
+
+  // Asked again, a result changes neither.
+  const changes = told;
+  await session.replay(session.askedOf("r2")!);
+  assert.equal(told, changes);
+  assert.equal(session.marks().length, 5);
+
+  assert.equal((await session.act("showOnMap", { how: "remove", ref: "r1/1" })).text, 'r1/1 was taken off the map; shown apart now: r2 (2 feature(s) of "ChicagoCr").');
+  assert.equal(await call("markFeatures", { how: "remove", layer: "crimes", objectIds: [12] }), '1 mark(s) taken off; the map now marks 4 feature(s) of "ChicagoCr". It marked 5 feature(s) of "ChicagoCr" before.');
+  assert.equal(await call("markFeatures", { how: "clear" }), 'Every mark was taken off the map; it marked 4 feature(s) of "ChicagoCr".');
+  assert.equal(await call("showOnMap", { how: "clear" }), 'Every set shown apart was taken off the map: r2 (2 feature(s) of "ChicagoCr").');
+  assert.deepEqual(map.calls.slice(-2).map((entry) => [entry.method, ...entry.args]), [["setMarks", []], ["setShown", []]]);
+  assert.equal(told, changes + 4);
+  assert.doesNotMatch(await session.describeState(), /Marked|Shown on the map/);
+  // A still session's map is someone else's: it offers neither.
+  assert.ok(!createMapSession(map, { still: true }).tools().some((tool) => tool.name === "markFeatures" || tool.name === "showOnMap"));
+});
+
 test("the state a turn is told: view, filter with its counts, hidden layers, selection, earlier results", async () => {
   const { map, session, call } = setup();
   map.rows = [[{ FID: 3 }]];
