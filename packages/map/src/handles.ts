@@ -38,9 +38,12 @@ export function resultOf(handle: string): string {
 const RESULT_IN_PATH = /(\/results\/)([rd]\d+)(?![\w])/g;
 const QUOTED_RESULT = /(["'])([rd]\d+)\1/g;
 
-/** The results a surface's source binds at their paths, by the session's ids or its own data ids. */
-export function resultsBoundIn(ui: string): string[] {
-  return [...new Set([...ui.matchAll(RESULT_IN_PATH)].map((match) => match[2]!))];
+/** A whole result a button names. */
+const BUTTON_RESULT = /\bresult["']?\s*:\s*(["'])([rd]\d+)\1/g;
+
+/** The results a surface's source names, bound at their paths or whole in a button, by the session's ids or its own data ids. */
+export function resultsNamedIn(ui: string): string[] {
+  return [...new Set([RESULT_IN_PATH, BUTTON_RESULT].flatMap((pattern) => [...ui.matchAll(pattern)].map((match) => match[2]!)))];
 }
 
 /** A surface's source with the results it binds, and the ones its events name, called by the ids `to` gives them. */

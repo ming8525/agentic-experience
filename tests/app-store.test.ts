@@ -98,10 +98,11 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "d2" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, base: "d2" } }, { id: "d2", query: {} }] }] }, /names another result \(base, spatial\.result or spatial\.ref\): a query is asked by its own conditions alone/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, query: { ...entry.query, groupBy: ["Primary_Ty"], limit: 5 } }] }] }, /names limit, groupBy: a query's arguments are named as the SDK's Query \(orderByFields, num, outStatistics, groupByFieldsForStatistics, topFilter\)/);
-  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/d2/rows, row))" }] }, /binds d2, which its data does not make/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/d2/rows, row))" }] }, /names d2, which its data does not make/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: `all = Button(Text("All"), action=Event("zoomTo", {result: "d2"}))\n${surface.ui}` }] }, /names d2, which its data does not make/);
   // A surface names its own data d1, d2…; one saved numbering it as the session's results were, r1, r2…, is not read.
   refused({ ...CHICAGO, surfaces: [{ ...surface, data: [{ ...entry, id: "r1" }] }] }, /surfaces\[0\]\.data\[0\] must have id "d1"/);
-  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/r1/rows, row))" }] }, /binds r1, which its data does not make/);
+  refused({ ...CHICAGO, surfaces: [{ ...surface, ui: "root = List(_template($/results/r1/rows, row))" }] }, /names r1, which its data does not make/);
   refused({ ...CHICAGO, surfaces: [{ ...surface, mode: "slice" }] }, /mode must be "live"/);
   // The format before surfaces is not read, nor dropped: no versioning in development.
   refused({ ...CHICAGO, widgets: [{ ...surface, mode: undefined }] }, /widgets is not read/);

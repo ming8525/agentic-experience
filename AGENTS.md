@@ -173,8 +173,8 @@ Checked by `tests/map-turns.test.ts` unless named.
   needs none, nor does a chat answer, which never changes (`watchProblem`; `tests/surface-kernel.test.ts`, `tests/map-turns.test.ts`).
 - Any panel, placed or changed, refuses what it would get wrong asked again with no model, as it is on what it watches, at its Run or, watching nothing, closed and opened again: words stating
   a number its queries do not ask, or a query's `num` as if it were how many it shows (bind `shown` or `total`), and a button naming a row or features by handle or id, which keeps the filter and place
-  its result was asked under. A chat answer, which never changes, is not held to it. A fixed date, a found place and
-  object ids in a where clause hold for the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`).
+  its result was asked under, or a whole result the panel does not show, refused naming those it does. A chat answer, which never changes, is not held to it. A fixed date, a found place and
+  object ids in a where clause hold for the conversation and are refused only when saved (`panelProblems`; `tests/map-turns.test.ts`, `tests/surface-kernel.test.ts`).
 - Under every chat answer the Host draws what its queries counted, in its own words and never a model's: each
   result's where clause by field labels (alias, then pop-up label, else the name) and values, its place, the map's filter it ran
   inside, and what it keeps of an earlier question (`MapResult.counted`, `map/src/conditions.ts`). "Counted" is what a surface
@@ -269,7 +269,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 - A saved surface refuses what is true only the day it was made: a number its queries do not ask, its `num` stated as
   how many it shows (its purpose, which describes it as made, may state it), a fixed date (in a query's or a
   button's condition, or an input's `initial`), features or rows by id (a button's, or a where clause on its layer's object id
-  field; an id in another field is the author's to catch), a found place (`tests/map-turns.test.ts`,
+  field; an id in another field is the author's to catch), a button's whole result it does not show, a found place (`tests/map-turns.test.ts`,
   `tests/surface-kernel.test.ts`).
 - A turn is told each key once, read once from the app and the conversation (`AppState`): its slot as it stands now, open
   or closed, never an earlier instance, and the app's saved surface on it. A saved surface is always told, with its purpose,

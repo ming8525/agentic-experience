@@ -18,7 +18,7 @@
  *   chosen by id, a place found in that conversation; and what a panel, asked again
  *   with no model at the latest as it is opened again, may not (`panelProblems`): the same numbers, and a
  *   button's row or features named by handle or id, which keep the filter and
- *   place their result was asked under;
+ *   place their result was asked under, or a whole result it does not show;
  * - **start**: what a surface made for the app starts from when its author
  *   refers to an answer (`surfaceStart`): what it watches, and its data and
  *   Express as a saved surface would hold them, or, where they hold what only that
@@ -43,7 +43,7 @@ import { componentsOf, eventsOf } from "@agentic-workspace/a2ui/tree.js";
 import type { ColumnMeasure, ProseMeasure, ResultMeasure, SurfaceFlag, SurfaceMeasure } from "@agentic-workspace/core/model/surface-measures.js";
 import { AppDefinitionError, checkSavedSurface, type SavedSurface, type Surface, type SurfaceData } from "@agentic-workspace/definition/app-definition.js";
 import { resultPath } from "@agentic-workspace/map/data-model.js";
-import { dataId, parseHandle, renamedResultsIn, resultOf, resultsBoundIn } from "@agentic-workspace/map/handles.js";
+import { dataId, parseHandle, renamedResultsIn, resultOf, resultsNamedIn } from "@agentic-workspace/map/handles.js";
 import type { AnsweredReading, MapResult, Replacing } from "@agentic-workspace/map/results.js";
 import { NO_VALUE, type MapSession } from "@agentic-workspace/map/session.js";
 import { watchProblem } from "./answer-checks.js";
@@ -164,6 +164,14 @@ interface KeptWords {
   readonly buttonIds: (button: string) => string;
 }
 
+/**
+ * Why a button may not name a whole result its surface does not show: only what it shows is asked again with it, so the
+ * button would act on what was asked before, or, opened later, on another result.
+ */
+const buttonUnshown = (button: string, result: string, shows: readonly string[]) => `a "${button}" button names result ${JSON.stringify(result)}, which this`
+  + " surface does not show, so it is not asked again with it: "
+  + (shows.length > 0 ? `name one it shows (${shows.join(", ")}), or bind what the button acts on in the surface too.` : "it shows no result, so leave the button out, or bind that result in the surface.");
+
 const SAVED_KEPT: KeptWords = {
   buttonRow: (button, handle) => `a "${button}" button names row ${handle} by its position. Bind it to the row ($ref inside the row's template).`,
   buttonIds: (button) => `a "${button}" button names features by their ids. Bind it to the row ($objectId inside the row's template).`,
@@ -220,12 +228,13 @@ function idProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<
   ];
 }
 
-/** What in a surface's buttons keeps an earlier result's row, or features, by handle or id rather than its own row's. */
-function keptProblems(surface: Pick<DrawnSurface, "messages">, words: KeptWords): string[] {
+/** What in a surface's buttons keeps an earlier result's row, or features, by handle or id rather than its own row's, or a result it does not show. */
+function keptProblems(surface: Pick<DrawnSurface, "messages" | "shows">, words: KeptWords): string[] {
   const problems: string[] = [];
   for (const { name, context } of eventsOf(componentsOf(surface.messages))) {
     for (const [key, value] of Object.entries(context ?? {})) {
       if (typeof value === "string" && parseHandle(value)?.row !== undefined) problems.push(words.buttonRow(name, value.trim()));
+      else if (key === "result" && typeof value === "string" && !surface.shows.includes(value)) problems.push(buttonUnshown(name, value, surface.shows));
       // Written as text, an id is read as one all the same (`objectIdsOf`).
       else if ((key === "objectId" || key === "objectIds") && (typeof value === "number" || typeof value === "string" || Array.isArray(value))) problems.push(words.buttonIds(name));
     }
@@ -253,7 +262,7 @@ function placeProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyM
 }
 
 /** What in a surface only its conversation had, a place it found, features or rows by id or position, each with what to do instead. */
-function conversationProblems(surface: Pick<DrawnSurface, "messages">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
+function conversationProblems(surface: Pick<DrawnSurface, "messages" | "shows">, asked: ReadonlyMap<string, Readonly<Record<string, unknown>>>, session: MapSession): string[] {
   return [...placeProblems(surface, asked), ...keptProblems(surface, SAVED_KEPT), ...idProblems(surface, asked, session)];
 }
 
@@ -404,7 +413,7 @@ export function savedSurfaceProblems(surface: DrawnSurface, said: readonly strin
 /**
  * What in a panel would be wrong once it is asked again, on what it watches, at its Run or, any panel, as it is closed
  * and opened again, with no model to write it again: words stating a number it showed, or a query's num as if it were
- * how many it shows, and a condition or features kept by handle or id from an earlier result. A fixed date, a found
+ * how many it shows, a condition or features kept by handle or id from an earlier result, and a button on a result it does not show. A fixed date, a found
  * place and object ids in a where clause hold for the conversation, and are refused only where it is saved.
  * `title` is its own words beside its Express.
  */
@@ -474,8 +483,8 @@ export function captureSavedSurface(
 export async function openSurface(surface: Surface, { session, sendUi, surfaceId, ask = (args) => session.replay(args), watchKept }: OpenOptions): Promise<DrawnSurface> {
   const ids = surface.data.map(({ id }) => id);
   // Before any is asked, while an id it binds cannot yet be one just made.
-  const unasked = resultsBoundIn(surface.ui).find((id) => !ids.includes(id));
-  if (unasked) throw new Error(`the surface binds ${unasked}, which none of its data makes: bind ${ids.join(", ")}, its data in order`);
+  const unasked = resultsNamedIn(surface.ui).find((id) => !ids.includes(id));
+  if (unasked) throw new Error(`the surface names ${unasked}, which none of its data makes: bind ${ids.join(", ")}, its data in order`);
   const to = new Map<string, string>();
   for (const { id, query } of surface.data) {
     try {
@@ -532,8 +541,8 @@ export async function deriveSurface(
   if (changes.length === 0 && change.ui === undefined) return { problems: ["it changes nothing: give a new query for its data, new ui, or both"] };
   const problems: string[] = [];
   // Checked as the change names them, before any is asked: an id it binds is never taken for one just made.
-  const unbound = change.ui === undefined ? undefined : resultsBoundIn(change.ui).find((id) => !idOf.has(id));
-  if (unbound) problems.push(`the ui binds ${unbound}, which neither the change nor the surface makes: bind ${named.join(", ")}`);
+  const unbound = change.ui === undefined ? undefined : resultsNamedIn(change.ui).find((id) => !idOf.has(id));
+  if (unbound) problems.push(`the ui names ${unbound}, bound or in a button, which neither the change nor the surface makes: name ${named.join(", ")}`);
   if (problems.length > 0) return { problems };
 
   const changed = new Map(changes.map(({ id: name, query }) => [idOf.get(name)!, query]));

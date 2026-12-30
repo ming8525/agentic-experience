@@ -143,6 +143,13 @@ test("an answer the author refers to starts a surface as its data and Express, r
   assert.match(asText[0], /a "zoomTo" button names features by their ids/);
   assert.match(asText[1], /a "zoomTo" button names features by their ids, which this panel, asked again, may no longer show/);
 
+  // A whole result: one it shows holds; one asked earlier is not asked again with it, and once opened its number may be another's.
+  const shown = `r${talk.results.list().length + 1}`;
+  assert.deepEqual(await held({}, `Event("zoomTo", {result: "${shown}"})`), ["saved", ""]);
+  const next = `r${talk.results.list().length + 1}`;
+  const unshown = await held({}, 'Event("zoomTo", {result: "r1"})');
+  for (const said of unshown) assert.equal(said, `a "zoomTo" button names result "r1", which this surface does not show, so it is not asked again with it: name one it shows (${next}), or bind what the button acts on in the surface too.`);
+
   // A place found: its user sets one instead, by drawing it or picking a feature.
   await talk.tools().find((tool) => tool.name === "findPlace")!.invoke({ text: "station" });
   const near = await held({ spatial: { place: "p1", distance: 1, units: "kilometers" } });
