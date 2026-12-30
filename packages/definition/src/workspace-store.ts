@@ -82,10 +82,10 @@ export function createWorkspaceStore(table: RecordTable, options: { readonly now
           // Renamed since, it keeps that name.
           title = "workspace" in before ? before.workspace.title : id;
         }
-        const { state, panels, layout, map, catalogs } = content;
+        const { state, panels, layout, hand, map, catalogs } = content;
         // Held to what reading it back is: one that could not be opened again is never written.
         saved = parseWorkspaceRecord({
-          version: WORKSPACE_VERSION, id, title, savedAt: now().toISOString(), ...owner, map, ...(catalogs?.length ? { catalogs } : {}), state, panels, ...(layout ? { layout } : {}),
+          version: WORKSPACE_VERSION, id, title, savedAt: now().toISOString(), ...owner, map, ...(catalogs?.length ? { catalogs } : {}), state, panels, ...(layout ? { layout } : {}), hand,
         });
         return saved;
       });

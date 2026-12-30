@@ -37,7 +37,7 @@ export function stoppablePort(port: MapPort, stopped: () => boolean, moving: Set
       await track(async () => { opened = await port.openPopup(layerId, objectId); });
       return opened;
     },
-    showPlace: (place) => track(() => port.showPlace(place)),
+    showPlace: (place, options) => track(() => port.showPlace(place, options)),
     setViewpoint: (viewpoint) => track(() => port.setViewpoint(viewpoint)),
     setMarks: (marks) => track(() => port.setMarks(marks)),
     setShown: (sets) => track(() => port.setShown(sets)),

@@ -1,22 +1,22 @@
 /**
  * The map's state as a saved workspace keeps it, apart from what the web map already says: the view, the layers shown or
- * hidden otherwise, the filters, the selection, and the places those and the panels name. What it was asked by, never
- * what it found: no row and no count.
+ * hidden otherwise, the filters, the selection, the features marked, and the places found. Of its features, only their
+ * ids and the names of those marked: no row and no count.
  *
- * A place found by name is kept as the text looked up and a hash of the name taken, and found again when the workspace
- * opens: a geocode is asked unstored (`port.ts`), so neither its point nor its name is kept. Coordinates the user made
- * are kept: the view, a shape drawn, a view a filter was set by.
+ * A place found by name is kept as the geocoder gave it, so it is the same place when the workspace opens, never looked
+ * up again. The geocoder is asked unstored (`port.ts`), which does not allow keeping its answer: this is a demo's, to be
+ * settled before a release (`HANDOFF.md`).
  */
 
-import type { GeometrySource, SpatialCondition, Viewpoint } from "./port.js";
+import type { GeometrySource, PlaceCandidate, SpatialCondition, Viewpoint } from "./port.js";
 
 export interface SavedPlace {
-  /** The id panels and filters name it by, kept. */
+  /** The id panels, filters and turns name it by, kept. */
   readonly id: string;
   /** The text that was looked up. */
   readonly asked: string;
-  /** Which candidate was taken, by its name (`placeNameHash`). */
-  readonly nameHash: string;
+  /** What the geocoder gave for it. */
+  readonly candidate: PlaceCandidate;
 }
 
 export type SavedSource = Exclude<GeometrySource, { readonly point: unknown }> | { readonly place: string };
@@ -32,7 +32,7 @@ export interface SavedFilter {
   /** The layer's title, to say which it is once the map no longer has it. */
   readonly title: string;
   readonly condition: SavedCondition;
-  /** How it is said (`session/filters.ts`); of a place found, said anew once it is found again. */
+  /** How it is said (`session/filters.ts`). */
   readonly place?: string;
   readonly placeWords?: string;
   readonly words?: string;
@@ -44,11 +44,10 @@ export interface SavedMapState {
   readonly layers: readonly { readonly layerId: string; readonly title: string; readonly visible: boolean }[];
   readonly filters: readonly SavedFilter[];
   readonly selection: readonly { readonly layerId: string; readonly title: string; readonly objectIds: readonly number[] }[];
+  /** The features marked, each under the name it was marked with. */
+  readonly marks: readonly { readonly layerId: string; readonly title: string; readonly objectId: number; readonly name: string }[];
+  /** Every place found, in order. */
   readonly places: readonly SavedPlace[];
-}
-
-/** A place's name as a workspace keeps it: enough to know it again, not to read it. */
-export async function placeNameHash(name: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  /** The id of the place marked on the map (`zoomTo` a place), if one is. */
+  readonly placeShown?: string;
 }

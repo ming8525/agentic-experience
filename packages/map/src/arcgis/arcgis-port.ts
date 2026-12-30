@@ -45,6 +45,7 @@ import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 
 import { baselineProblem } from "../baseline.js";
 import { fetchUpTo } from "../paging.js";
+import { placeCandidate } from "../place-candidate.js";
 import type {
   Condition, DrawnShape, DrawTool, MapPort, PlaceCandidate, PlacePoint, ViewExtent, WebMapBinding,
 } from "../port.js";
@@ -320,24 +321,16 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
           outSpatialReference: view.spatialReference,
           forStorage: false,
         });
-        return candidates.flatMap((candidate) => {
-          if (!candidate.location) return [];
-          const attributes = (candidate.attributes ?? {}) as Record<string, unknown>;
-          return [{
-            name: String(attributes["Match_addr"] ?? candidate.address ?? text),
-            kind: String(attributes["Addr_type"] ?? "unknown"),
-            score: candidate.score ?? 0,
-            point: candidate.location.toJSON() as PlacePoint,
-            ...(candidate.extent ? { extent: candidate.extent.toJSON() as ViewExtent, acrossKm: acrossKm(candidate.extent) } : {}),
-          }];
-        });
+        return candidates.flatMap(({ address, attributes, score, location, extent }) => placeCandidate(text, {
+          address, attributes, score, location: location?.toJSON(), ...(extent ? { extent: extent.toJSON(), acrossKm: acrossKm(extent) } : {}),
+        }) ?? []);
       },
     } : {}),
-    async showPlace(place) {
+    async showPlace(place, options) {
       const point = Point.fromJSON(place.point);
       placeLayer.removeAll();
       placeLayer.add(new Graphic({ geometry: point, symbol: marker }));
-      await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
+      if (!options?.stay) await view.goTo(place.extent ? Extent.fromJSON(place.extent) : point);
     },
     setMarks: marks.setMarks,
     setShown: marks.setShown,

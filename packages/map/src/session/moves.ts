@@ -8,15 +8,17 @@ import type { Filters } from "./filters.js";
 import { conditionText, type Named } from "./named.js";
 import { NO_READINGS, questionText, type Neighbours } from "./readings.js";
 import type { Selection } from "./selection.js";
-import type { Earlier, Outcome, Referent, SessionContext, Target } from "./context.js";
+import type { Earlier, FoundPlace, Outcome, Referent, SessionContext, Target } from "./context.js";
 import type { Values } from "./values.js";
 
 export function createMoves(
   s: SessionContext,
-  { selection, filters, named, values, neighbours, referent }: {
+  { selection, filters, named, values, neighbours, referent, showPlace }: {
     readonly selection: Selection; readonly filters: Filters; readonly named: Named; readonly values: Values; readonly neighbours: Neighbours;
     /** What "these" refers to now, which the session keeps from each operation's outcome. */
     readonly referent: () => Referent | null;
+    /** Marks a place and moves the view to it (`session/marks.ts`). */
+    readonly showPlace: (place: FoundPlace) => Promise<void>;
   },
 ) {
   const { port } = s;
@@ -133,7 +135,7 @@ export function createMoves(
     if (placeId !== undefined) {
       if (keepScale) throw new Refusal("panTo centres features; zoomTo moves to a place");
       const place = placeNamed(placeId);
-      await port.showPlace(place.candidate);
+      await showPlace(place);
       return { text: `Moved the view to ${placeText(place)} and marked it.` };
     }
     const selecting = optionalChoice(args, "select", SELECT_FOUND) ?? "replace";

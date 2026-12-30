@@ -17,12 +17,13 @@ import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import { parseWorkspaceRecord, type WorkspaceContent, type WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
 import { createWorkspaceStore, type RecordTable } from "@agentic-workspace/definition/workspace-store.js";
 import type { LayerInfo, PlaceCandidate } from "@agentic-workspace/map/port.js";
+import { placeCandidate } from "@agentic-workspace/map/place-candidate.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import type { DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import type { SurfaceRenderer } from "@agentic-workspace/runtime/agent/surface-panels.js";
-import { createWorkspace } from "@agentic-workspace/runtime/ui/workspace.js";
+import { createWorkspace, dockId } from "@agentic-workspace/runtime/ui/workspace.js";
 import { createFakeMap, CRIMES, STATION } from "./support/fake-map.js";
 import { createHeadlessSurface, type HeadlessSurface } from "./support/headless-surface.js";
 import { ScriptedModel, type ScriptStep } from "./support/scripted-model.js";
@@ -121,13 +122,15 @@ async function made() {
   one.workspace.close("closed");
   await one.session.act("selectFeatures", { how: "replace", layer: "crimes", objectIds: [9, 4] });
   await one.session.act("setLayerVisibility", { layers: ["beats"], visible: false });
+  await one.session.act("markFeatures", { how: "add", layer: "crimes", objectIds: [4] });
+  await one.session.act("zoomTo", { place: "p1" });
   assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
   assert.deepEqual(one.panel("typed").shows, ["r2"]);
   assert.deepEqual(one.panel("drawn").shows, ["r4"]);
   return one;
 }
 
-const recordOf = (content: WorkspaceContent): WorkspaceRecord => parseWorkspaceRecord({ version: 1, id: "w1", title: "Station", savedAt: "2026-12-30T10:00:00Z", ...OWNER, map: MAP, ...content });
+const recordOf = (content: WorkspaceContent): WorkspaceRecord => parseWorkspaceRecord({ version: 2, id: "w1", title: "Station", savedAt: "2026-12-30T10:00:00Z", ...OWNER, map: MAP, ...content });
 /** What a panel's queries asked of the map since `from`, by their where clause and place. */
 const askedOf = (map: ReturnType<typeof createFakeMap>) => map.queries().filter((each) => each.outFields.includes("Primary_Ty")).map(({ where, spatial }) => ({ where, spatial }));
 
@@ -151,7 +154,7 @@ function memoryRecords() {
   return { table, held };
 }
 
-test("a workspace saved holds how it is made and nothing it showed: no row, no token, no place's name or point; opened again, with no model, the filter, selection, layers, inputs and shape are as they were, each panel asked once with them, where it sat, and its button on what it shows; its panels change as any do, and a new place follows the ids kept", async () => {
+test("a workspace saved holds how it is made and nothing it showed: no row and no token; opened again, with no model and no place looked up again, the filter, selection, marks, place marked, layers, inputs and shape are as they were, each panel asked once with them, where it sat, and its button on what it shows; its panels change as any do, and a new place follows the ids kept", async () => {
   const one = await made();
   assert.equal(one.saved.getStatus().unsaved, true);
   const content = one.saved.content();
@@ -163,8 +166,8 @@ test("a workspace saved holds how it is made and nothing it showed: no row, no t
   const record = recordOf(content);
   assert.deepEqual(record.panels.map(({ key }) => key), ["typed", "drawn"], "one its user closed is not kept");
   const text = JSON.stringify(record);
-  for (const absent of ["SECRET-ROW", TOKEN, STATION.name, "-87.64", "41.879", "r1", "r2", "r4"]) assert.ok(!text.includes(absent), absent);
-  assert.match(text, /"asked":"union station"/);
+  for (const absent of ["SECRET-ROW", TOKEN, "r1", "r2", "r4"]) assert.ok(!text.includes(absent), absent);
+  assert.deepEqual(record.state.places, [{ id: "p1", asked: "union station", candidate: STATION }], "a place is kept as it was found");
 
   const two = room([
     { calls: "findPlace", args: { text: "union station" } },
@@ -185,7 +188,9 @@ test("a workspace saved holds how it is made and nothing it showed: no row, no t
   assert.deepEqual([...two.map.drawnShapes.values()], [...one.map.drawnShapes.values()]);
   assert.deepEqual(two.map.at, record.state.view);
   assert.deepEqual(layoutKeys(two.workspace.getState().layout), layoutKeys(record.layout));
-  assert.equal(two.map.calls.filter((call) => call.method === "geocode").length, 2, "one to open, one the turn's");
+  assert.equal(two.map.calls.filter((call) => call.method === "geocode").length, 1, "the turn's alone");
+  assert.deepEqual([one.session.marks(), two.session.marks()].map((marks) => marks.map(({ layerId, objectId, name }) => [layerId, objectId, name])), [[["crimes", 4, "ChicagoCr 4"]], [["crimes", 4, "ChicagoCr 4"]]]);
+  assert.deepEqual(two.map.calls.filter(({ method }) => method === "showPlace" || method === "setViewpoint").map(({ method, args }) => [method, args]), [["setViewpoint", [record.state.view]], ["showPlace", [STATION, { stay: true }]]], "marked where it is, the view as it was left");
   // The turn was told the panels as any others; the place it found has an id no panel names.
   assert.match(two.model.seen[0]!, /- key "typed": "Typed", a panel, showing r1/);
   assert.match(two.model.seen[1]!, /^[^]*Place p2 — Union Station/);
@@ -218,49 +223,123 @@ test("opened again untouched it is unsaved of nothing; its button acts on the re
   assert.equal(two.saved.getStatus().unsaved, true);
 });
 
-test("a place not found again, or found twice, loses its filter and the panels asked inside it, never opened without it; one ignoring it opens; each is told the user and the next turn, and kept as it was when saved again, unlike a panel closed; once its user removes the filter, the panel opens without it", async () => {
+test("a filter that cannot be set again is lost, and the panels asked inside it with it, never opened without it; one ignoring it opens; each is told the user and the next turn, and kept as it was when saved again, unlike a panel closed; tried again once it can be, both are put back; once its user removes the filter, the panel opens without it", async () => {
   const one = await made();
   const record = recordOf(one.saved.content());
-  const elsewhere: PlaceCandidate = { ...STATION, point: { ...STATION.point, x: -90 } };
-  for (const [geocoder, why] of [[[{ ...STATION, name: "Another" }], /no longer gives the one that was taken/], [[STATION, elsewhere], /gives more than one of the name/]] as const) {
-    const two = room([{ says: "They did not open." }], record, geocoder);
-    await two.runner.ask("what is here?");
-    const { lost, unsaved } = two.saved.getStatus();
-    assert.deepEqual([lost.map(({ kind, id }) => [kind, id]), unsaved], [[["filter", "crimes"], ["panel", "typed"]], false]);
-    assert.match(lost[0]!.reason, why);
-    assert.match(lost[0]!.title, /within 2 kilometers of “union station”/);
-    assert.match(lost[1]!.reason, /asked inside the filter on “ChicagoCr”/);
-    assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["drawn"]);
-    assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Date >= DATE '2015-01-01'"]);
-    assert.match(two.model.seen[0]!, /Layer "crimes": the filter this workspace was saved with could not be set again/);
-    assert.match(two.model.seen[0]!, /- key "typed": "Typed", did not open with the saved workspace: it was asked inside the filter/);
-    assert.equal(two.runner.getState().entries.filter((entry) => entry.kind === "note" && /was not put back/.test(entry.text)).length, 2);
+  /** Opened on a map whose layer refuses the filter until told otherwise. */
+  const broken = (script: readonly ScriptStep[]) => {
+    const two = room(script, record);
+    const { count } = two.map;
+    two.map.count = async (layerId, where, spatial) => { if (where === "Year = 2015") throw new Error("no field Year"); return await count(layerId, where, spatial); };
+    return { ...two, mend: () => { two.map.count = count; } };
+  };
+  const two = broken([{ says: "They did not open." }]);
+  await two.runner.ask("what is here?");
+  const { lost, unsaved } = two.saved.getStatus();
+  assert.deepEqual([lost.map(({ kind, id }) => [kind, id]), unsaved], [[["filter", "crimes"], ["panel", "typed"]], false]);
+  assert.match(lost[0]!.reason, /no field Year/);
+  assert.match(lost[0]!.title, /within 2 kilometers of Union Station, 225 S Canal St/);
+  assert.match(lost[1]!.reason, /asked inside the filter on “ChicagoCr”/);
+  assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["drawn"]);
+  assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Date >= DATE '2015-01-01'"]);
+  assert.match(two.model.seen[0]!, /Layer "crimes": the filter this workspace was saved with could not be set again/);
+  assert.match(two.model.seen[0]!, /- key "typed": "Typed", did not open with the saved workspace: it was asked inside the filter/);
+  assert.equal(two.runner.getState().entries.filter((entry) => entry.kind === "note" && /was not put back/.test(entry.text)).length, 2);
 
-    two.workspace.close("drawn");
-    const again = recordOf(two.saved.content());
-    assert.deepEqual([again.panels, again.state.filters, again.state.places], [[record.panels[0]], record.state.filters, record.state.places]);
+  two.workspace.close("drawn");
+  const again = recordOf(two.saved.content());
+  assert.deepEqual([again.panels, again.state.filters, again.state.places], [[record.panels[0]], record.state.filters, record.state.places]);
 
-    await two.saved.retry(lost[1]!);
-    assert.deepEqual(two.workspace.getState().panels, [], "still inside a filter that is lost");
-    two.saved.remove(lost[0]!);
-    await two.saved.retry(lost[1]!);
-    assert.deepEqual([two.workspace.getState().panels.map(({ key }) => key), two.saved.getStatus().lost], [["typed"], []]);
-    assert.deepEqual(askedOf(two.map).at(-1), { where: "UPPER(Primary_Ty) LIKE '%ROB%'", spatial: undefined });
-    assert.deepEqual(recordOf(two.saved.content()).state.filters, []);
-  }
+  await two.saved.retry(lost[1]!);
+  assert.deepEqual(two.workspace.getState().panels, [], "still inside a filter that is lost");
+  two.saved.remove(lost[0]!);
+  await two.saved.retry(lost[1]!);
+  assert.deepEqual([two.workspace.getState().panels.map(({ key }) => key), two.saved.getStatus().lost], [["typed"], []]);
+  assert.deepEqual(askedOf(two.map).at(-1), { where: "UPPER(Primary_Ty) LIKE '%ROB%'", spatial: undefined });
+  assert.deepEqual(recordOf(two.saved.content()).state.filters, []);
 
-  // Found again once tried again, the filter is set, and the panel opens inside it. A layer gone is a filter lost too.
-  const candidates: PlaceCandidate[] = [];
-  const three = room([], record, candidates);
+  // Set once tried again, the panel opens inside it. A layer gone is a filter lost too, and its marks are left out and said.
+  const three = broken([]);
   await settled(three);
-  candidates.push(STATION);
+  three.mend();
   await three.saved.retry(three.saved.getStatus().lost[0]!);
   await three.saved.retry(three.saved.getStatus().lost[0]!);
   assert.deepEqual(three.saved.getStatus().lost, []);
   assert.deepEqual(three.map.filters.get("crimes"), one.map.filters.get("crimes"));
-  const four = room([], { ...record, panels: [] , layout: undefined }, [STATION], [BEATS]);
+  const four = room([], { ...record, panels: [], layout: undefined, hand: { put: [], docks: [], shown: [] } }, [STATION], [BEATS]);
   await settled(four);
   assert.match(four.saved.getStatus().lost[0]!.reason, /the map no longer has the layer/);
+  assert.deepEqual(four.session.marks(), []);
+  assert.match(JSON.stringify(four.runner.getState().entries), /the 1 mark\(s\) on “ChicagoCr”: the map no longer has the layer/);
+});
+
+test("marks the map fails to draw again stop nothing: the panels open, the user and the next turn are told why, nothing is unsaved, and it can be saved", async () => {
+  const one = await made();
+  await one.session.act("markFeatures", { how: "add", layer: "beats", objectIds: [4] });
+  const record = recordOf(one.saved.content());
+  const two = room([{ says: "They could not be drawn." }], record);
+  const { setMarks } = two.map;
+  two.map.setMarks = async (marks) => { if (marks.some(({ layerId }) => layerId === "crimes")) throw new Error("no shapes"); await setMarks(marks); };
+  two.map.showPlace = async () => { throw new Error("no marker"); };
+  await two.runner.ask("what is here?");
+  assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["typed", "drawn"]);
+  assert.deepEqual(two.saved.getStatus(), { busy: false, unsaved: false, lost: [] });
+  const told = JSON.stringify(two.runner.getState().entries);
+  for (const each of [/the 1 mark\(s\) on “ChicagoCr”: no shapes/, /the mark on “Union Station, 225 S Canal St[^”]*”: no marker/]) {
+    assert.match(told, each);
+    assert.match(two.model.seen[0]!, each);
+  }
+  assert.deepEqual(two.session.marks().map(({ layerId }) => layerId), ["beats"], "another layer's are marked");
+  const again = recordOf(two.saved.content());
+  assert.deepEqual([again.panels.length, again.state.marks.length, again.state.placeShown, again.state.places], [2, 1, undefined, record.state.places]);
+});
+
+test("whatever a geocoder leaves empty or adds, a place found can be saved", async () => {
+  const wkid = { wkid: 102100 };
+  const bare = placeCandidate("the station", { address: " ", attributes: { Match_addr: "", Addr_type: "" }, score: null, location: { x: 1, y: 2, z: 3, m: 4, spatialReference: wkid } });
+  assert.deepEqual(bare, { name: "the station", kind: "unknown", score: 0, point: { x: 1, y: 2, spatialReference: wkid } });
+  const full = placeCandidate("the station", {
+    address: "Union Station", attributes: { Match_addr: "", Addr_type: "POI" }, score: 98, acrossKm: 1.4,
+    location: { x: 1, y: 2, spatialReference: wkid }, extent: { xmin: 0, ymin: 1, xmax: 2, ymax: 3, zmin: 0, zmax: 9, spatialReference: wkid },
+  });
+  assert.deepEqual(full, { name: "Union Station", kind: "POI", score: 98, point: { x: 1, y: 2, spatialReference: wkid }, extent: { xmin: 0, ymin: 1, xmax: 2, ymax: 3, spatialReference: wkid }, acrossKm: 1.4 });
+  assert.equal(placeCandidate("nowhere", { location: { x: "NaN", y: "NaN", spatialReference: wkid } }), undefined);
+  const one = room([{ calls: "findPlace", args: { text: "the station" } }, { says: "Found." }], undefined, [bare!, full!]);
+  await one.runner.ask("find it");
+  assert.deepEqual(recordOf(one.saved.content()).state.places.map(({ candidate }) => candidate), [bare, full]);
+});
+
+test("the panels are left as their user's hand left them: which it put where they are, in order, docks folded, the tab each group shows and the launcher's panel open; none of it is unsaved, and a panel that does not open is in none of it", async () => {
+  const at = [{ side: "left", of: "map", share: 30 }, { tabWith: "a" }, { side: "bottom", of: "map", share: 30 }, { tabWith: "c" }] as const;
+  const one = room([
+    ...["a", "b", "c", "d"].flatMap((key, index) => [query({ description: key, ...(key === "b" ? { where: "Year = 2016" } : {}) }), place(key, key.toUpperCase(), `r${index + 1}`, {}, at[index])]),
+  ]);
+  for (const text of ["one", "two", "three", "four"]) await one.runner.ask(text);
+  assert.deepEqual(one.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
+  const layout = { split: "row", parts: [{ tabs: ["a", "b"], pane: { shown: "a" }, share: 30 }, { map: true, controllers: [{ corner: "top-left", keys: ["c", "d"] }], share: 70 }] } as const;
+  one.workspace.arranged(layout, "hand", ["d", "a"]);
+  one.saved.kept(one.saved.content());
+  one.workspace.drawing.docks.set(dockId(["a", "b"]), true);
+  one.workspace.drawing.shown = ["b"];
+  one.workspace.show("a");
+  one.workspace.openLauncher("d");
+  assert.equal(one.saved.getStatus().unsaved, false);
+  const record = recordOf(one.saved.content());
+  assert.deepEqual(record.hand, { put: ["d", "a"], focused: "a", docks: [{ panels: ["a", "b"], folded: true }], shown: ["b"], launcher: "d" });
+
+  const two = room([{ says: "So it is." }], record);
+  await settled(two);
+  assert.deepEqual([two.workspace.hand(), two.saved.getStatus().unsaved], [record.hand, false]);
+  await two.runner.ask("what did I put?");
+  assert.match(two.model.seen[0]!, /Put where they are by the user's hand: "d", "a"\./);
+
+  const three = room([], record);
+  const { query: asking } = three.map;
+  three.map.query = async (layerId, spec) => { if (spec.where === "Year = 2016") throw new Error("gone"); return await asking(layerId, spec); };
+  await settled(three);
+  assert.deepEqual(three.saved.getStatus().lost.map(({ id }) => id), ["b"]);
+  assert.deepEqual(three.workspace.hand(), { ...record.hand, docks: [{ panels: ["a"], folded: true }], shown: [] });
+  assert.doesNotThrow(() => recordOf(three.saved.content()));
 });
 
 test("an opening that fails part way is never saved over what it was opened from: what was not reached is not in what the workspace holds, so none of it is given to be kept, with why, and opened again it is whole", async () => {
@@ -326,14 +405,18 @@ test("a record is its owner's, read strictly and refused with why; one saved or 
   const [typed, drawn] = good.panels;
   const { state } = good;
   const bad: [unknown, RegExp][] = [
-    [null, /not an object/], [{ ...good, version: 2 }, /format version 2/], [{ ...good, token: TOKEN }, /has "token", which is not read/],
+    [null, /not an object/], [{ ...good, version: 1 }, /format version 1/], [{ ...good, token: TOKEN }, /has "token", which is not read/],
     [{ ...good, username: undefined }, /username is missing/], [{ ...good, savedAt: "soon" }, /savedAt is not a time/],
     [{ ...good, panels: [typed, typed] }, /"typed" more than once/], [{ ...good, panels: [typed] }, /layout names "drawn", which is not one of the workspace's panels/],
     [{ ...good, panels: [{ ...typed, rows: [] }, drawn] }, /panels\[0\] has "rows"/],
     [{ ...good, panels: [{ ...typed, surface: { ...typed!.surface, ui: typed!.surface.ui.replaceAll("d1", "d2") } }, drawn] }, /names d2, which its data does not make/],
     [{ ...good, panels: [{ ...typed, inputs: { type: { values: [{}] } } }, drawn] }, /inputs\.type\.values\[0\] is not a value/],
     [{ ...good, state: { ...state, places: [] } }, /names the place p1, which it does not hold/],
-    [{ ...good, state: { ...state, places: [{ ...state.places[0], point: STATION.point }] } }, /places\[0\] has "point"/],
+    [{ ...good, state: { ...state, places: [{ ...state.places[0], candidate: { ...STATION, point: undefined } }] } }, /candidate\.point is missing/],
+    [{ ...good, state: { ...state, places: [{ id: "p1", asked: "union station", nameHash: "0".repeat(64) }] } }, /places\[0\] has "nameHash"/],
+    [{ ...good, state: { ...state, placeShown: "p7" } }, /names the place p7, which it does not hold/],
+    [{ ...good, state: { ...state, marks: [state.marks[0], state.marks[0]] } }, /marks has "crimes 4" more than once/],
+    [{ ...good, hand: { ...good.hand, launcher: "elsewhere" } }, /hand\.launcher is "elsewhere", which is no open panel's key/],
     [{ ...good, state: { ...state, filters: [{ ...state.filters[0], condition: { where: "1=1", spatial: { source: { point: STATION.point }, relation: "intersects" } } }] } }, /has "point", which is not read/],
     [{ ...good, id: "elsewhere" }, /another workspace's/],
   ];

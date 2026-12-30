@@ -196,8 +196,8 @@ export function createFakeMap(layers: readonly LayerInfo[] = [CRIMES], geocoder?
         return geocoder;
       },
     } : {}),
-    async showPlace(place) {
-      calls.push({ method: "showPlace", args: [place] });
+    async showPlace(place, options) {
+      calls.push({ method: "showPlace", args: options ? [place, options] : [place] });
     },
     async setMarks(marks) {
       calls.push({ method: "setMarks", args: [marks.map(({ layerId, objectId, name }) => [layerId, objectId, name])] });

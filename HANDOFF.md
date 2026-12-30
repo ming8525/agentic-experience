@@ -248,7 +248,10 @@ app: the open panels as a new app, one that cannot be saved fixed, a condition g
   less than one, a list of numbers, an OR taken apart, and changing a changed panel further (undo it and choose again).
 - Each save makes a new app: updating one waits for a workspace to remember the app it was saved as.
 - An app saved with no starters (none were written) cannot be saved in `/build` until it has one.
-- Then the conversation, saved in the workspace's record, a PR of its own.
+- A workspace opens as it was saved, in two PRs: the map and the panels (places, marks, folds), then the conversation, with closed panels and
+  sets shown apart.
+- **Before a release: places.** This is a demo, and a saved workspace keeps what the geocoder answered, name and point, though it was asked
+  without `forStorage`, which does not allow keeping it. Either ask with `forStorage: true` (it costs credits) or keep none of it.
 
 ## Parked
 
