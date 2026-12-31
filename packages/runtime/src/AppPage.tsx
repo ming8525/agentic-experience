@@ -22,9 +22,9 @@ import type { PictureSource } from "@agentic-workspace/a2ui/picture.js";
 import { holdButtons, renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
-import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
+import type { AnswerExample, AnswerQuote, ChatEntry } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
-import { foldedKeys } from "@agentic-workspace/definition/layout.js";
+import { foldedKeys, layoutKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
 import type { MapPort, Viewpoint, WebMapBinding } from "@agentic-workspace/map/port.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
@@ -160,7 +160,7 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
 }
 
 /** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
-function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: SavedWorkspaceOpening }, earlier?: EarlierChat | null): PageRun {
+function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, onAsk: () => void, keeps?: { readonly opening?: SavedWorkspaceOpening }, earlier?: EarlierChat | null): PageRun {
   const goesOn = earlier?.goOn(opened.port);
   const drawing = goesOn?.drawing ?? chatDrawing(definition, mapPictures(opened.port));
   const { catalog, drawn, createSurface, questionCard, catalogId } = drawing;
@@ -178,7 +178,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
   const { intent, guidance } = definition;
   const chat = createChatRunner({
     session,
-    schema, captureExamples, createSurface, questionCard,
+    schema, captureExamples, createSurface, questionCard, onAsk,
     readConnection: () => connection().read(),
     // The model's code loads with the first question, not with the map.
     createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
@@ -324,10 +324,15 @@ export interface MapAppProps {
   /** The builder must not keep saying Loading, or use a map that failed. */
   readonly onLoadState?: (phase: MapState["phase"]) => void;
   /**
-   * Whether the app's chat is open as each run starts: open on an app's own page (the default), and in the builder
-   * as Live is entered. The user opens and closes it either way; closed, it keeps its conversation.
+   * Whether the chat is open as each run starts: in a workspace (the default), and in the builder as Live is entered.
+   * The user opens and closes it either way; closed, it keeps its conversation, and a button that asks opens it.
    */
   readonly chatOpen?: boolean;
+  /**
+   * The app's own page, for someone who may never have seen it made: with panels to open with it starts on them, the
+   * chat folded to a row that says they may ask (`AskRow`), which says too what fails while the chat is folded.
+   */
+  readonly own?: boolean;
   /**
    * The builder's Design view, instead of the conversation: the app's surfaces set out as it opens them, for the
    * author to arrange; what their hand arranges is the app's layout, told each time it changes. The workspace takes
@@ -449,8 +454,46 @@ function MapHeld({ session }: { readonly session: MapSession }) {
   </div>;
 }
 
+const NEVER = () => () => undefined;
+const NOTHING_SAID: ReturnType<ShownChat["getState"]> = { entries: [], busy: true };
+
+/**
+ * In place of an app's folded chat, under its masthead and over nothing: until something is asked, that its user may,
+ * with the app's starters; and what did not work since they last saw the chat, which alone would say it.
+ */
+function AskRow({ runner, starters, ready, asked, seen, chatId, onOpen, onStarter }: {
+  readonly runner: ChatRunner<SurfaceRuntime> | undefined;
+  readonly starters: readonly string[];
+  readonly ready: boolean;
+  readonly asked: boolean;
+  /** The last entry shown before the chat was folded. */
+  readonly seen: ChatEntry<SurfaceRuntime> | undefined;
+  readonly chatId: string;
+  onOpen(): void;
+  onStarter(text: string): void;
+}) {
+  const { entries, busy } = useSyncExternalStore(runner?.subscribe ?? NEVER, runner?.getState ?? (() => NOTHING_SAID));
+  const failed = entries.slice(seen ? entries.lastIndexOf(seen) + 1 : 0).flatMap((entry) => ((entry.kind === "note" || entry.kind === "error") && entry.failed ? [entry.failed] : []));
+  if (asked && failed.length === 0) return null;
+  return (
+    <div className="map-app-ask a2ui-light">
+      {!asked && <div className="map-app-ask-row" role="group" aria-label="Ask">
+        <button type="button" className="primary-button" aria-expanded={false} aria-controls={chatId} onClick={onOpen}>Ask about this map</button>
+        {starters.length > 0 && <div className="map-app-ask-starters">
+          {starters.map((text) => <button key={text} type="button" className="secondary-button" disabled={!ready || busy} onClick={() => onStarter(text)}>{text}</button>)}
+        </div>}
+      </div>}
+      {failed.length > 0 && <div role="alert">
+        <button type="button" className="map-app-failed" title={`${failed.join("\n")}\nOpen the conversation`} onClick={onOpen}>
+          <span>{failed.at(-1)}</span><strong>{failed.length > 1 ? `${failed.length - 1} more` : "Details"}</strong>
+        </button>
+      </div>}
+    </div>
+  );
+}
+
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
-export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, design, keeping, run = 0 }: MapAppProps) {
+export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, own = false, design, keeping, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
   const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection, keeping?.opening?.state.view);
   const opened = state.phase === "ready" ? state.opened : null;
@@ -458,11 +501,19 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
   latest.current = { definition, connection, keeping };
   // As the page opens: saved since, the workspace is the one already here. One with nothing said waits for its map.
   const [earlier] = useState(() => (definition && !design && keeping?.opening?.conversation.entries.length ? earlierChat(definition, keeping.opening) : null));
+  const talks = !!definition && !design;
+  const startsOpen = own ? layoutKeys(definition?.layout).length === 0 : chatOpen;
+  const [shown, setShown] = useState(startsOpen);
+  /** What the chat's last entry was as it was folded: what fails after is said while it is. */
+  const [seen, setSeen] = useState<ChatEntry<SurfaceRuntime>>();
+  /** Its user opened or folded it in this run: from then on only what asks opens it. */
+  const byHand = useRef(false);
+  const openChat = () => { byHand.current = true; setShown(true); };
   // A Design view's surfaces are compiled by the app's catalogs: others are another Design view.
   const name = !definition ? "map" : design ? `design:${(definition.catalogs ?? []).join(",")}` : `run:${run}`;
   const stage = useStage<SurfaceRuntime, PageRun>(opened, name, !!definition && !design, (workspace) => {
     const { definition: app, keeping: keeps } = latest.current;
-    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review, keeps, earlier) : null;
+    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review, openChat, keeps, earlier) : null;
   });
   const { workspace } = stage;
   useEffect(() => () => earlier?.taken.dispose(), [earlier]);
@@ -499,17 +550,33 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
     reportLoadState.current?.(state.phase);
     if (opened) reportOpened.current?.(opened);
   }, [opened, state.phase]);
-  const [shown, setShown] = useState(chatOpen);
-  const talks = !!definition && !design;
   // Each run opens as it is told to.
-  useEffect(() => setShown(chatOpen), [talks, run, chatOpen]);
+  useEffect(() => { byHand.current = false; setSeen(undefined); setShown(startsOpen); }, [talks, run, startsOpen]);
+  const runner = stage.run?.kind === "chat" ? stage.run.runner : undefined;
+  const asked = useSyncExternalStore(runner?.subscribe ?? NEVER, () => runner?.getState().entries.some(({ kind }) => kind === "user") ?? false);
+  const foldChat = () => { byHand.current = true; setSeen(runner?.getState().entries.at(-1)); setShown(false); };
+  // With no panel to start on, the app's chat is what there is, unless its user has already said.
+  useEffect(() => {
+    if (!own) return;
+    let current = true;
+    const instead = () => { if (current && !byHand.current) setShown(true); };
+    if (stage.state === "failed") instead();
+    void runner?.noneOpened().then((none) => { if (none) instead(); });
+    return () => { current = false; };
+  }, [own, runner, stage.state]);
   const collapsed = !talks || !shown;
   const chatId = useId();
   const chat = useRef<HTMLElement>(null);
   // A drawer over the workspace, as the chat is on a narrow page (`styles.css`), gives way to the panel it shows.
   const showPanel = () => {
-    if (chat.current && getComputedStyle(chat.current).position === "absolute") setShown(false);
+    if (chat.current && getComputedStyle(chat.current).position === "absolute") foldChat();
   };
+  /** Opened to be typed in: its box has the focus. */
+  const typing = useRef(false);
+  useEffect(() => {
+    if (shown && typing.current) chat.current?.querySelector<HTMLInputElement>(".chat-composer input")?.focus();
+    typing.current = false;
+  }, [shown]);
   const designed = useDesign(stage);
   const reportStatus = useRef(design?.onStatus);
   reportStatus.current = design?.onStatus;
@@ -529,6 +596,8 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
 
   return (
     <div className={["map-app-body", collapsed && "is-chat-collapsed", design && "is-design"].filter(Boolean).join(" ")}>
+      {own && talks && !shown && <AskRow runner={runner} starters={definition.starters ?? []} ready={connection.ready} asked={asked} seen={seen} chatId={chatId}
+        onOpen={() => { typing.current = true; openChat(); }} onStarter={(text) => { openChat(); void runner?.ask(text); }} />}
       <WorkspaceView workspace={workspace} renderPanel={renderPanel} arranged={definition && design && view ? {
         layout: definition.layout,
         isSurface: (key) => definition.surfaces?.some((surface) => surface.key === key) ?? false,
@@ -544,8 +613,8 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
         )}
       </div>} />
       {/* Closed, a tab on the app's right edge opens it again, clear of the map's own controls. */}
-      {talks && !shown && (
-        <button type="button" className="map-app-chat-open a2ui-light" aria-expanded={false} aria-controls={chatId} aria-label="Open the conversation" title="Open the conversation" onClick={() => setShown(true)}>
+      {talks && !shown && (!own || asked) && (
+        <button type="button" className="map-app-chat-open a2ui-light" aria-expanded={false} aria-controls={chatId} aria-label="Open the conversation" title="Open the conversation" onClick={openChat}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg>
           <span>Conversation</span>
         </button>
@@ -554,7 +623,7 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
       <aside ref={chat} id={chatId} className="map-app-chat" aria-label="Conversation" hidden={collapsed}>
         {talks && <div className="map-app-chat-head a2ui-light">
           <span>Conversation</span>
-          <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the conversation" title="Close the conversation" onClick={() => setShown(false)}>
+          <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the conversation" title="Close the conversation" onClick={foldChat}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </button>
         </div>}
@@ -569,19 +638,18 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
 export interface AppPageProps {
   readonly definition: MapAppDefinition;
   readonly connection: ModelConnection;
-  /** Links in the masthead, e.g. to all apps. */
-  readonly links?: ReactNode;
   /** What the masthead draws for the title, where it does more than say it: a workspace's is renamed, and changes its map. The mark then stands without the product's name. */
   readonly heading?: (title: string) => ReactNode;
   /** What is done to the page, at the masthead's end, before the account: a workspace's Save. */
   readonly actions?: (title: string) => ReactNode;
   readonly onAsked?: () => void;
+  /** For a workspace; without it, this is an app's own page. */
   readonly keeping?: MapAppProps["keeping"];
   /** Said under the masthead, above the map. */
   readonly notice?: ReactNode;
 }
 
-export function AppPage({ definition, connection, links, heading, actions, onAsked, keeping, notice }: AppPageProps) {
+export function AppPage({ definition, connection, heading, actions, onAsked, keeping, notice }: AppPageProps) {
   const [mapTitle, setMapTitle] = useState<string | null>(null);
   const title = definition.title ?? mapTitle ?? definition.map.itemId;
   const mismatch = portalMismatch(definition.map.portal, connection.portal);
@@ -592,12 +660,11 @@ export function AppPage({ definition, connection, links, heading, actions, onAsk
       <header className="map-app-head">
         <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark /><span className={heading ? "visually-hidden" : undefined}>Agentic Experience</span></a>
         {heading ? heading(title) : <span className="stage-label">{title}</span>}
-        {links}
         {actions && <span className="masthead-actions">{actions(title)}</span>}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
       {notice}
-      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} onAsked={onAsked} keeping={keeping} />
+      <MapApp source={definition} connection={connection} onOpened={(map) => setMapTitle(map.title)} onAsked={onAsked} keeping={keeping} own={!keeping} />
     </main>
   );
 }

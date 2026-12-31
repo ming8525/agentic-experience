@@ -65,6 +65,10 @@ export function conditionsOf(data: readonly SurfaceData[], layers: readonly Laye
   })).values()];
 }
 
+/** The values those conditions compare with, as its words would say them. */
+export const valuesFixed = (data: readonly SurfaceData[], layers: readonly LayerInfo[]): string[] =>
+  [...new Set(data.flatMap(({ query }) => foundIn(query, layers)).flatMap(({ condition }) => condition.values))];
+
 /** The part of a query left to the surface agent: what in it must go, and the rest of its where clause, which stays. */
 interface OpenPart {
   readonly at: "where" | "spatial" | "inputs";

@@ -207,6 +207,7 @@ export function createConversationKeeping<S extends SurfaceRenderer>(options: {
           const { kind, text, replyTo, dialogueText } = entry;
           return [{ kind, text, ...(replyTo ? { replyTo: { question: replyTo.question, answer: replyTo.answer } } : {}), ...(dialogueText !== undefined ? { dialogueText } : {}) }];
         }
+        if (entry.kind === "note" || entry.kind === "error") return [{ kind: entry.kind, text: entry.text }];
         if (entry.kind !== "assistant") return [entry];
         const { kind, text, at, quote, conditions } = entry;
         const surface = entry.surface && surfaceOf(entry.surface);

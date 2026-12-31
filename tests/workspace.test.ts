@@ -10,7 +10,7 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
 import { checkKeptAnswers } from "@agentic-workspace/runtime/agent/kept-answers.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
-import { WRITE_TEXTS, writeAppTexts } from "@agentic-workspace/app-agent/app-texts.js";
+import { WRITE_TEXTS, writeAppTexts, type AppTexts } from "@agentic-workspace/app-agent/app-texts.js";
 import { makeSavedSurface } from "@agentic-workspace/app-agent/surface-maker.js";
 import { createAppAgent } from "@agentic-workspace/app-agent/app-agent.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
@@ -24,7 +24,7 @@ import { placeCandidate } from "@agentic-workspace/map/place-candidate.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
 import { createAutosave } from "@agentic-workspace/runtime/agent/autosave.js";
-import type { DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
+import type { AppDraft, DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import type { SurfaceRenderer } from "@agentic-workspace/runtime/agent/surface-panels.js";
 import { takeBack, type TakenBack } from "@agentic-workspace/runtime/agent/saved-conversation.js";
@@ -1094,7 +1094,7 @@ test("how a workspace is left is kept of none it cannot be: nothing asked in it,
 
 /** Until what a draft asks of the map and the model has come. */
 const drafted = () => new Promise((resolve) => setTimeout(resolve, 40));
-const APP = { title: "Station", map: MAP };
+const APP = { title: "Station", named: false, map: MAP };
 
 test("saved as an app, a panel is held to what a saved surface is: a fixed day is saved only once its author keeps it, a place found never, features by id never; what is left out leaves a valid layout; the app opens with no filter, holding nothing shown, set or asked, and the workspace is as it was", async () => {
   const one = room([
@@ -1228,7 +1228,7 @@ test("an app's texts are one request, told how its panels are made and never wha
   await one.runner.ask("two");
   const model = new ScriptedModel([{ calls: WRITE_TEXTS, args: {
     panels: [{ key: "cases", purpose: "Lists cases.", withFixed: "Lists the cases of 2015." }, { key: "others", purpose: "Lists the 59 cases." }],
-    intent: "Help with cases.", starters: ["Which types are there?", "Where are they?", " ", "What is new?", "One too many?"],
+    title: " Cases by type ", intent: "Help with cases.", starters: ["Which types are there?", "Where are they?", " ", "What is new?", "One too many?"],
   } }]);
   let send = () => {};
   const sent = new Promise<void>((resolve) => { send = resolve; });
@@ -1239,9 +1239,11 @@ test("an app's texts are one request, told how its panels are made and never wha
     await drafted();
     const purposes = () => draft.getState().panels.map(({ purpose }) => purpose);
     assert.deepEqual([draft.getState().texts, draft.getState().blocked, purposes()], ["writing", undefined, ["Cases", "Others"]], "it may be saved meanwhile");
+    assert.deepEqual([draft.getState().title, draft.getState().titled, draft.definition().title], ["Station", "map", "Station"]);
     send();
     await drafted();
     assert.equal(draft.getState().texts, "written");
+    assert.deepEqual([draft.getState().title, draft.getState().titled, draft.definition().title], ["Cases by type", "written", "Cases by type"]);
     assert.deepEqual(purposes(), ["Lists the cases of 2015.", "Others"], "a number no query asks is not saved");
     assert.deepEqual([draft.getState().intent, draft.getState().starters], ["My own.", ["Which types are there?", "Where are they?", "What is new?"]]);
     draft.setFilter("cases", "without");
@@ -1256,6 +1258,34 @@ test("an app's texts are one request, told how its panels are made and never wha
     assert.equal(model.calls, 1);
     assert.match(model.seen[0]!, /"title":"Cases","alsoFixed":"Year is 2015"/);
     for (const absent of ["SECRET-ROW", "SECRET-QUESTION", "Arrest"]) assert.ok(!model.seen[0]!.includes(absent), absent);
+  } finally {
+    writeTexts = NO_TEXTS;
+  }
+});
+
+test("an app's title is its author's, a box they emptied too, else the chat's name, else the one written, which says no condition or number, else the map's; one that comes late, or never, changes nothing they wrote and holds nothing up", async () => {
+  const one = room([query({ description: "Thefts", where: "Year = 2015 AND Primary_Ty = 'THEFT'" }), place("cases", "Cases", "r1")]);
+  await one.runner.ask("one");
+  const texts = (title?: string): AppTexts => ({ purposes: new Map(), starters: [], ...(title !== undefined ? { title } : {}) });
+  const titleOf = async (written: AppTexts | "failed" | "pending", named = false, by: (draft: AppDraft) => void = () => {}) => {
+    let send = () => {};
+    const sent = new Promise<void>((resolve) => { send = resolve; });
+    writeTexts = async () => { await sent; if (written === "failed") throw new Error("down"); return written as AppTexts; };
+    const draft = one.saved.draftApp({ ...APP, named });
+    by(draft);
+    if (written !== "pending") send();
+    await drafted();
+    const { title, titled, blocked } = draft.getState();
+    draft.dispose();
+    return [title, titled, blocked];
+  };
+  try {
+    assert.deepEqual(await titleOf(texts("Cases in the city")), ["Cases in the city", "written", undefined]);
+    assert.deepEqual(await titleOf(texts("Cases in the city"), true), ["Station", "author", undefined], "the chat's name");
+    assert.deepEqual(await titleOf(texts("Cases in the city"), false, (draft) => draft.setTitle("Mine")), ["Mine", "author", undefined]);
+    assert.deepEqual(await titleOf(texts("Cases in the city"), true, (draft) => draft.setTitle("")), ["", "author", "Give the app a title."], "emptied is changed");
+    for (const said of ["Theft cases", "Cases of 2015", "The 59 cases", undefined]) assert.deepEqual(await titleOf(texts(said)), ["Station", "map", undefined], said);
+    for (const none of ["failed", "pending"] as const) assert.deepEqual(await titleOf(none), ["Station", "map", undefined], none);
   } finally {
     writeTexts = NO_TEXTS;
   }

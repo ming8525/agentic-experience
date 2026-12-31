@@ -18,16 +18,19 @@
  * nor another panel's to move. What comes back after it was cancelled, left out or closed is let go. What its author wrote of
  * a change goes with it: discarded or undone, its purpose is what it was before the change was first asked for.
  *
- * What the panels answer, what the app is for and its starters are written by one model request as it begins; what the
- * author wrote is never replaced by it, and until it comes, or if it does not, each has a default to be saved with.
+ * What the panels answer, what the app is called and is for and its starters are written by one model request as it begins;
+ * what the author wrote is never replaced by it, and until it comes, or if it does not, each has a default to be saved with.
+ * The title is the author's, a box they emptied too, else the name they gave the chat, else the one written, else the map's.
+ * One written that says what a panel's conditions compare with, or a number no layer is named by, is not used: the
+ * author may change the conditions, and a title says nothing found.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { AppTexts, PanelToDescribe } from "@agentic-workspace/app-agent/app-texts.js";
-import { changeWords, conditionsOf, numbersOf, planChange, stillSaid, type ChangePlan, type ConditionChoice, type PanelCondition } from "@agentic-workspace/app-agent/surface-change.js";
+import { changeWords, conditionsOf, numbersOf, planChange, stillSaid, valuesFixed, valuesSaid, type ChangePlan, type ConditionChoice, type PanelCondition } from "@agentic-workspace/app-agent/surface-change.js";
 import type { SurfaceMade } from "@agentic-workspace/app-agent/surface-maker.js";
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
-import { captureSavedSurface, filtersSet, insideWritten, showsTheSame, surfaceAsHeld, withoutFilters, type DrawnSurface, type HeldSurface, type Problem } from "@agentic-workspace/app-agent/surface-kernel.js";
+import { captureSavedSurface, filtersSet, insideWritten, numbersIn, showsTheSame, surfaceAsHeld, withoutFilters, type DrawnSurface, type HeldSurface, type Problem } from "@agentic-workspace/app-agent/surface-kernel.js";
 import {
   DEFAULT_INTENT, MAX_OPEN_SURFACES, MAX_STARTERS, MAX_PANEL_TITLE, MAX_TITLE_CHARACTERS, parseDefinition, type LayoutNode, type MapAppDefinition, type SavedSurface, type SurfaceIcon,
 } from "@agentic-workspace/definition/app-definition.js";
@@ -138,6 +141,8 @@ export interface DraftPanel {
 
 export interface DraftState {
   readonly title: string;
+  /** Whose the title is: its author's, here or as the chat's name; written; or the map's, until or for want of one written. */
+  readonly titled: "author" | "written" | "map";
   readonly intent: string;
   /** Always `MAX_STARTERS`, a blank one not saved. */
   readonly starters: readonly string[];
@@ -238,8 +243,8 @@ export function createAppDraft(options: {
   readonly sendUi: SendUi;
   readonly panels: readonly PanelToSave[];
   readonly layout?: LayoutNode;
-  /** What of the app is the workspace's: its title, map and catalogs. */
-  readonly app: Pick<MapAppDefinition, "map" | "catalogs"> & { readonly title: string };
+  /** What of the app is the workspace's: its map and catalogs, and its title, `named` by its user or else the map's. */
+  readonly app: Pick<MapAppDefinition, "map" | "catalogs"> & { readonly title: string; readonly named: boolean };
   readonly by: DraftingWith;
 }): AppDraft {
   const { session, sendUi, layout, app, by } = options;
@@ -247,7 +252,8 @@ export function createAppDraft(options: {
   const layerOf = (id: string) => layers.find((layer) => layer.id === id)!;
   const life = new AbortController();
   const listeners = new Set<() => void>();
-  let title = app.title.slice(0, MAX_TITLE_CHARACTERS);
+  /** As its author wrote it here, emptied or not. */
+  let title: string | undefined;
   let intent: string | undefined;
   let starters: readonly string[] | undefined;
   let written: AppTexts | undefined;
@@ -459,17 +465,28 @@ export function createAppDraft(options: {
     };
   }
 
+  /** The title written, where it holds whatever its author makes of the panels' conditions. */
+  function titleWritten(): string | undefined {
+    const text = written?.title;
+    if (text === undefined) return undefined;
+    const values = held.flatMap((one) => (["without", "keep"] as const).flatMap((choice) => valuesFixed(surfaceNow(one, choice).data, layers)));
+    const named = new Set(layers.flatMap((layer) => numbersIn(layer.title)));
+    return valuesSaid(text, values).length > 0 || numbersIn(text).some((number) => !named.has(number)) ? undefined : text;
+  }
+
   function read(): DraftState {
     const panels = held.map(panelState);
     const saved = panels.filter(({ out }) => !out);
     const open = saved.filter((panel) => panel.open).map((panel) => `“${panel.title}”`);
+    const suggested = title === undefined && !app.named ? titleWritten() : undefined;
+    const called = title ?? suggested ?? app.title.slice(0, MAX_TITLE_CHARACTERS);
     const words = intent ?? written?.intent ?? DEFAULT_INTENT;
     const blocked = saved.length === 0 ? "Every panel is left out: an app of this chat needs at least one."
       : saved.length > MAX_OPEN_SURFACES ? `An app opens with at most ${MAX_OPEN_SURFACES} panels, and this has ${saved.length}: leave out ${saved.length - MAX_OPEN_SURFACES}.`
       : open.length > 0 ? `Still to settle: ${open.join(", ")}.`
-      : !title.trim() ? "Give the app a title." : !words.trim() ? "Say what the app is for." : undefined;
+      : !called.trim() ? "Give the app a title." : !words.trim() ? "Say what the app is for." : undefined;
     return {
-      title, intent: words, starters: Array.from({ length: MAX_STARTERS }, (_, index) => (starters ?? written?.starters ?? [])[index] ?? ""), panels, texts, touched, ...(blocked ? { blocked } : {}),
+      title: called, titled: title !== undefined || app.named ? "author" : suggested !== undefined ? "written" : "map", intent: words, starters: Array.from({ length: MAX_STARTERS }, (_, index) => (starters ?? written?.starters ?? [])[index] ?? ""), panels, texts, touched, ...(blocked ? { blocked } : {}),
     };
   }
 
@@ -626,7 +643,7 @@ export function createAppDraft(options: {
       const kept = surfacesKept({ surfaces, layout }, (key) => surfaces.some((surface) => surface.key === key));
       const asked = state.starters.map((text) => text.trim()).filter(Boolean);
       return parseDefinition({
-        title: title.trim(), map: app.map, intent: state.intent.trim(), ...(app.catalogs ? { catalogs: app.catalogs } : {}), ...(asked.length > 0 ? { starters: asked } : {}),
+        title: state.title.trim(), map: app.map, intent: state.intent.trim(), ...(app.catalogs ? { catalogs: app.catalogs } : {}), ...(asked.length > 0 ? { starters: asked } : {}),
         surfaces: kept.surfaces, ...(kept.layout ? { layout: kept.layout } : {}),
       });
     },

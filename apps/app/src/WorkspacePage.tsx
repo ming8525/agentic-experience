@@ -136,12 +136,13 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
         {saved && <Title title={saved.title} rename={rename} />}
         <MapChip title={title} current={definition.map.itemId} connection={connection} />
       </>}
-      actions={(title) => (
-        <span className="workspace-save">
+      actions={(title) => {
+        const name = saved && namedByHand(saved.title, workspace) ? saved.title : undefined;
+        return <span className="workspace-save">
           <Keeping keeping={keeping} onRetry={autosave.retry} />
-          <SaveAsApp title={saved && namedByHand(saved.title, workspace) ? saved.title : title} definition={definition} status={status} workspace={workspace} apps={apps} />
-        </span>
-      )}
+          <SaveAsApp title={name ?? title} named={name !== undefined} definition={definition} status={status} workspace={workspace} apps={apps} />
+        </span>;
+      }}
     />
   );
 }

@@ -2240,7 +2240,7 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
       { call: "send_ui", args: { ui: "row = Text($Case_Numbe)\nroot = List(_template($/results/r2/rows, row))", say: "All of them.", place: { key: "cases", title: "All cases", at: { side: "bottom", of: "map", share: 30 } } } },
       { call: "writeAppTexts", args: {
         panels: [{ key: "types", purpose: "Counts cases by type.", withFixed: "Counts the 2015 cases by type." }, { key: "cases", purpose: "Lists every case by its number." }],
-        intent: "Help its users explore cases by type.", starters: ["Which types are there?", "Where are the cases?"],
+        title: "Reported cases", intent: "Help its users explore cases by type.", starters: ["Which types are there?", "Where are the cases?"],
       } },
     ],
     // What the filter keeps, and what every feature is.
@@ -2266,7 +2266,7 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
 
   await saveAs.click();
   const dialog = page.getByRole("dialog", { name: "Save as app" });
-  await expect(dialog.getByRole("textbox", { name: "Title" }), "never a question of the conversation").toHaveValue("ChicagoCr");
+  await expect(dialog.getByRole("textbox", { name: "Title" }), "written, never a question of the conversation").toHaveValue("Reported cases");
   const card = (name: string) => dialog.getByRole("region", { name });
   const purpose = (name: string) => card(name).getByRole("textbox", { name: "What it answers" });
   await expect(purpose("Cases by type")).toHaveValue("Counts the 2015 cases by type.");
@@ -2323,6 +2323,179 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   await expect(recent).not.toContainText("panel");
 });
 
+/** An app opened by someone who never saw it made: a panel that asks, moves the map and runs, and one whose layer is gone. */
+const GIVEN = (() => {
+  const count = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
+  const surface = (key: string, title: string, query: Record<string, unknown>, ui: string) => ({ key, title, purpose: "Which types are most common.", mode: "live", data: [{ id: "d1", query }], ui });
+  const rows = "row = Row([Text($Primary_Ty), Text($count)])\nlist = List(_template($/results/d1/rows, row))\n";
+  return {
+    types: surface("types", "Cases by type", { ...count, inputs: { year: { field: "Year", operator: "is" } } }, `${rows}year = AttributeInput(name="year", label="Year", none="Any year")
+go = Run("Show")
+why = Button(Text("Why these?"), action=Event("ask", {text: "Why are these the most common?"}))
+all = Button(Text("Whole city"), action=Event("zoomTo", {layer: "${LAYER_ID}"}))
+root = Column([year, go, list, why, all])`),
+    plain: surface("plain", "Counts", count, `${rows}root = Column([list])`),
+    gone: surface("gone", "Old beats", { ...count, layer: "gone" }, `${rows}root = Column([list])`),
+  };
+})();
+const beside = (...tabs: string[]) => ({ split: "row", parts: [{ map: true, share: 60 }, { tabs, share: 40 }] });
+async function giveApp(page: Page, id: string, definition: object): Promise<void> {
+  await page.addInitScript(({ id, definition }) => localStorage.setItem(`agentic-workspace/app/${id}`, JSON.stringify({ id, savedAt: "2026-12-31T00:00:00Z", version: 1, definition })),
+    { id, definition: { title: "Reported cases", intent: "INTENT for the assistant.", map: { portal: PORTAL, itemId: ITEM_ID }, ...definition } });
+}
+
+test("an app with panels opens on them, its chat folded to a row that says one may ask: a starter or a panel's ask button opens the chat and asks, a map action or Run does not, and what fails meanwhile is said there until the chat is opened; nothing leads to the author's lists", async ({ page }, testInfo) => {
+  const stubs = await stub(page, { statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }, { Primary_Ty: "BATTERY", count: 4 }], model: [{ say: "By type, battery leads." }, { say: "They are reported most." }] });
+  await seedCredential(page);
+  let down = true;
+  await page.context().route((url) => url.href.startsWith(LAYER_URL), (route) => {
+    const extent = `${route.request().url()}&${route.request().postData() ?? ""}`.includes("returnExtentOnly=true");
+    return down && extent ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ error: { code: 400, message: "Extent is down" } }) }) : route.fallback();
+  });
+  const starters = ["Which type of case is most common?", "Where were the robberies reported in the last year?", "How do cases change over the months?"];
+  await giveApp(page, "given", { starters, surfaces: [GIVEN.types, GIVEN.gone], layout: beside("types", "gone") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?app=given");
+  const panel = page.locator('.workspace-panel[data-panel="types"]');
+  const chat = page.getByRole("complementary", { name: "Conversation" }), box = page.getByRole("textbox", { name: "Ask about this map" });
+  const row = page.getByRole("group", { name: "Ask", exact: true }), askButton = row.getByRole("button", { name: "Ask about this map" });
+  const said = page.locator(".map-app-failed"), tab = page.getByRole("button", { name: "Open the conversation" });
+  const press = (name: string) => panel.getByRole("button", { name }).click();
+  await expect(panel).toContainText("BATTERY");
+  await expect(row.getByRole("button")).toHaveText(["Ask about this map", ...starters]);
+  await expect(chat).toBeHidden();
+  await expect(tab).toHaveCount(0);
+  await expect(said).toHaveText(/^“Old beats” did not open\. "Cases per type" could not be asked: its layer is no longer in this mapDetails$/);
+  await expect(page.getByRole("link", { name: "All apps" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Agentic Experience" })).toHaveAttribute("href", "/");
+  await expect(page.getByText("INTENT for the assistant.")).toHaveCount(0);
+  // Over nothing: the map and its panels start under it.
+  const bottom = async (of: ReturnType<Page["locator"]>) => { const at = (await of.boundingBox())!; return at.y + at.height; };
+  expect((await page.locator(".workspace").boundingBox())!.y).toBeGreaterThanOrEqual(await bottom(page.locator(".map-app-ask")) - 1);
+  await page.screenshot({ path: testInfo.outputPath("app-1440x900.png") });
+
+  await press("Whole city");
+  await expect(said).toHaveText(/^The map did not move\. .*1 more$/);
+  const asked = stubs.queries.length;
+  await panel.getByRole("combobox", { name: "Year" }).or(panel.getByRole("spinbutton")).first().fill("2015");
+  await press("Show");
+  await expect.poll(() => stubs.queries.slice(asked).some((params) => params.get("where")?.includes("Year = 2015"))).toBe(true);
+  await expect(chat, "neither a map action nor Run opens it").toBeHidden();
+  await askButton.click();
+  await expect(box).toBeFocused();
+  await expect(row).toHaveCount(0);
+  await expect(chat.locator(".chat-note, .chat-error"), "the chat holds what was said").toHaveCount(2);
+  await page.getByRole("button", { name: "Close the conversation" }).click();
+  await expect(row).toBeVisible();
+  await expect(said, "seen in the chat").toHaveCount(0);
+
+  await row.getByRole("button", { name: starters[0]! }).click();
+  await expect(chat.locator(".chat-user")).toHaveText(starters[0]!);
+  await expect(chat.getByText("By type, battery leads.")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("app-asked-1440x900.png") });
+  // Folded again, it has the conversation to open, and says what fails since all the same.
+  await page.getByRole("button", { name: "Close the conversation" }).click();
+  await expect(tab).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(said).toHaveCount(0);
+  await press("Whole city");
+  await expect(said).toHaveText("The map did not move. Extent is downDetails");
+  await expect(tab).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("app-failed-1440x900.png") });
+  await said.click();
+  await expect(chat).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await page.getByRole("button", { name: "Close the conversation" }).click();
+  down = false;
+  await press("Whole city");
+  await press("Why these?");
+  await expect(chat.locator(".chat-user").last()).toContainText("Why are these the most common?");
+  await expect(chat.getByText("They are reported most.")).toBeVisible();
+  await expect(chat.locator(".chat-error"), "the last press moved the map").toHaveCount(2);
+
+  // Narrow, the same: the drawer starts folded, the row one line, its starters scrolling aside.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.reload();
+  await expect(panel).toContainText("BATTERY");
+  await expect(chat).toBeHidden();
+  expect((await row.boundingBox())!.height).toBeLessThan(60);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(600);
+  await page.screenshot({ path: testInfo.outputPath("app-600x900.png") });
+  await row.getByRole("button", { name: starters[2]! }).click();
+  await expect(chat.locator(".chat-user")).toHaveText(starters[2]!);
+  await page.screenshot({ path: testInfo.outputPath("app-asked-600x900.png") });
+
+  // The list tells an app by its panels, never by what its assistant is told.
+  await page.goto("/apps");
+  await expect(page.locator(".apps-list > li")).toContainText("Cases by type · Old beats");
+  await expect(page.locator(".apps-list > li")).not.toContainText("INTENT");
+});
+
+test("an app with no panel to open on opens on its chat, as does one whose every panel fails, unless its user opened or folded it before; one with no starters has the ask button alone", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await stub(page, { statistics: () => [], model: [] });
+  await seedCredential(page);
+  await giveApp(page, "demand", { surfaces: [GIVEN.plain] });
+  await giveApp(page, "broken", { surfaces: [GIVEN.gone], layout: beside("gone") });
+  await giveApp(page, "slow", { surfaces: [GIVEN.plain], layout: { map: true, controllers: [{ corner: "top-right", keys: ["plain"] }] } });
+  const chat = page.getByRole("complementary", { name: "Conversation" }), row = page.getByRole("group", { name: "Ask", exact: true });
+  await page.goto("/?app=demand");
+  await expect(chat, "its surface is on demand").toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.goto("/?app=broken");
+  await expect(chat.getByText(/The surface "Old beats" did not open/)).toBeVisible();
+
+  await page.context().route((url) => url.href.startsWith(LAYER_URL), async (route) => {
+    if (!`${route.request().url()}&${route.request().postData() ?? ""}`.includes("outStatistics=")) return route.fallback();
+    await held;
+    return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ error: { code: 400, message: "Counting is down" } }) });
+  });
+  await page.goto("/?app=slow");
+  await expect(row.getByRole("button"), "a launcher's panel is one to open on").toHaveText(["Ask about this map"]);
+  await expect(chat).toBeHidden();
+  await row.getByRole("button").click();
+  await page.getByRole("button", { name: "Close the conversation" }).click();
+  release();
+  await expect(page.locator(".map-app-failed")).toHaveText(/^“Counts” did not open\. .*Counting is down/);
+  await expect(chat, "its user folded it").toBeHidden();
+});
+
+test("a panel's ask button opens a chat folded beside it, in a chat and in the builder's Live, and there a map action does not", async ({ page }) => {
+  const stubs = await openMap(page, {
+    statistics: () => [{ Primary_Ty: "ROBBERY", count: 2 }],
+    model: [
+      { call: "queryFeatures", args: GIVEN.plain.data[0]!.query },
+      { call: "send_ui", args: { ui: GIVEN.types.ui.replace("/results/d1/", "/results/r1/").replace(/^(year|go) = .*\n/gm, "").replace("[year, go, ", "["), say: "By type.", place: { key: "types", title: "Cases by type" } } },
+      { say: "Here is why." }, { say: "And why in Live." },
+    ],
+  });
+  const chat = page.getByRole("complementary", { name: "Conversation" }), panel = page.locator('.workspace-panel[data-panel="types"]');
+  const foldedAsk = async (answer: string) => {
+    await page.getByRole("button", { name: "Close the conversation" }).click();
+    await panel.getByRole("button", { name: "Whole city" }).click();
+    await expect(chat).toBeHidden();
+    await expect(page.locator(".map-app-ask")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Why these?" }).click();
+    await expect(chat).toBeVisible();
+    await expect(chat.getByText(answer)).toBeVisible();
+  };
+  await ask(page, "Count them by type.");
+  await expect(panel).toContainText("ROBBERY");
+  await foldedAsk("Here is why.");
+  await giveApp(page, "lived", { starters: ["Which is most common?"], surfaces: [GIVEN.types], layout: beside("types") });
+  await expect(page.locator(".workspace-save > [role]")).toHaveText("Saved");
+  await page.goto("/build?app=lived");
+  await expect(panel).toContainText("ROBBERY");
+  await expect(page.locator(".map-app-ask"), "Design has none").toHaveCount(0);
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await expect(chat, "Live starts with it open").toBeVisible();
+  await expect(panel).toContainText("ROBBERY");
+  await foldedAsk("And why in Live.");
+  expect(stubs.modelRequests).toHaveLength(4);
+});
+
 test("a panel that cannot be saved is fixed for the app, and another's condition given to its users, each shown before it is used; closing with either asks first; the workspace's own panels stay; the app opens on the same numbers, and another value picked there shows its own, with no model", async ({ page }) => {
   const counts = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
   const cases = { layer: LAYER_ID, outFields: ["Case_Numbe"], zoom: false, select: "none" };
@@ -2359,7 +2532,8 @@ test("a panel that cannot be saved is fixed for the app, and another's condition
   const dialog = page.getByRole("dialog", { name: "Save as app" });
   const card = (name: string) => dialog.getByRole("region", { name });
   await expect(card("Those cases")).toContainText("Cannot be saved");
-  await expect(dialog.getByText(/were written from how the panels are made/)).toBeVisible();
+  await expect(dialog.getByText(/^What the app is for, .* were written from how the panels are made/)).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Title" }), "none was written: the map's").toHaveValue("ChicagoCr");
   await card("Those cases").getByRole("button", { name: "Fix" }).click();
   await expect(card("Those cases").getByRole("figure").getByText("HY290547")).toBeVisible();
   await expect(card("Those cases").getByRole("list", { name: "What changed" })).toContainText("Title: “Those cases” is now “Recent cases”.");
@@ -2623,6 +2797,7 @@ test("a layout that cannot be drawn with every part at its least size in the wor
   // The app's chat takes 440 px of 1040: the workspace has about 600.
   await page.setViewportSize({ width: 1040, height: 800 });
   await page.goto("/?app=crowded");
+  await page.getByRole("button", { name: "Ask about this map" }).click();
   const panelOf = (each: string) => page.locator(`.workspace-panel[data-panel="${each}"]`);
   await expect(panelOf("right")).toContainText("BATTERY");
   await expect(panelOf("below-1")).toContainText("BATTERY");
@@ -2873,6 +3048,7 @@ test("docks at the app's edges run its full height, the left at its far left and
   }, { key, map: { portal: PORTAL, itemId: ITEM_ID }, surfaces });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?app=edges");
+  await page.getByRole("button", { name: "Ask about this map" }).click();
 
   const dock = (name: RegExp) => page.locator(".workspace-pane").filter({ visible: true }).filter({ has: page.getByRole("button", { name }) });
   const left = dock(/Cases by type|Fewest types/);
@@ -2943,11 +3119,11 @@ test("docks at the app's edges run its full height, the left at its far left and
     expect(overlaps(bar, pane) || overlaps(opened, pane), "the controller clear of the docks").toBe(false);
   }
 
-  // The app's chat, open on its own page, closes: the right dock is then at the screen's edge; opened, the chat is back.
+  // The app's chat closes: the right dock is then at the screen's edge; opened, the chat is back.
   await page.getByRole("button", { name: "Close the conversation" }).click();
   await expect(page.locator(".map-app-chat")).toBeHidden();
   await expect.poll(async () => { const now = await box(right); return Math.round(now.x + now.width); }).toBe(Math.round(body.x + body.width));
-  await page.getByRole("button", { name: "Open the conversation" }).click();
+  await page.getByRole("button", { name: "Ask about this map" }).click();
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeVisible();
 });
 
@@ -3009,6 +3185,7 @@ test("the builder arranges surfaces into a new pane and a controller, saved as t
   // The app: its assistant places one answer in the controller, which opens it over the map, and one in the pane, shown.
   await page.getByRole("link", { name: "Open saved app" }).click(); await page.reload();
   await expect(controller.getByRole("button")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ask about this map" }).click();
   await page.getByRole("textbox", { name: "Ask about this map" }).fill("Count them again, out of the way.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(controller.getByRole("button")).toHaveCount(2);

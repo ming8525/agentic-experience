@@ -1,6 +1,6 @@
 /**
  * The words an app saved from a workspace needs and the workspace never held: what each surface answers, by which the
- * app's model chooses it, what the app is for, and the questions it opens with. One model request, from how the panels
+ * app's model chooses it, what the app is called and is for, and the questions it opens with. One model request, from how the panels
  * are made and what the fields they name mean; never what they show, the conversation, or what their user set. What it
  * gives is a start for the author, who may change any of it, and nothing waits on it.
  */
@@ -11,7 +11,7 @@ import { z } from "@agentic-workspace/a2ui/catalog.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import {
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_SURFACE_PURPOSE, type Surface,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_SURFACE_PURPOSE, MAX_TITLE_CHARACTERS, type Surface,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { describeLayer } from "@agentic-workspace/map/schema-index.js";
@@ -24,6 +24,7 @@ export const APP_TEXTS_PROMPT = [
   `For each panel, by its key, purpose: one sentence of at most ${MAX_SURFACE_PURPOSE} characters saying what the panel answers, as the app's assistant reads it to choose the panel for a question. Name what it counts, lists or compares, every condition its queries fix, such as a type, a period or an area, and what its user can set or click in it. A number stands in it only if a query holds it.`,
   "Where a panel is given alsoFixed, conditions its author may fix in its queries as well, write withFixed too: the same sentence with those conditions as the panel's own. purpose is then the panel without them, and does not mention them.",
   "The app opens with no filter on its map: never speak of the map's filter, an active or current one, or of a panel keeping to it or not, even where a title or a query's description does. Every condition is a panel's own.",
+  "title: what the app is called to someone who never saw it made: its subject alone, in a few words, as the name of a page. Name what the panels are about, never a condition they fix (a period, a type or value, an area), a filter, a number or a finding: its author may change any of those, and the title must still hold.",
   "intent: two to four sentences to the app's assistant, saying what the app is for, which questions its users come with and what of the map's data answers them. Give it no findings and no rules about formatting.",
   `starters: one to ${MAX_STARTERS} short questions a user of the app would ask first, which the map's data named here can answer, each different from the others and going further than reading a panel aloud.`,
   "Write everything in the language of the panels' titles, using what the fields mean rather than their technical names.",
@@ -40,12 +41,15 @@ export interface PanelToDescribe extends Pick<Surface, "data" | "ui"> {
 export interface AppTexts {
   /** By key: what the panel answers, and with its filter's conditions fixed in it; one not given, or too long, is absent. */
   readonly purposes: ReadonlyMap<string, { readonly purpose?: string; readonly inFilter?: string }>;
+  /** What the app is about; what it may not say is the draft's to refuse. */
+  readonly title?: string;
   readonly intent?: string;
   readonly starters: readonly string[];
 }
 
 const schema = z.object({
   panels: z.array(z.object({ key: z.string(), purpose: z.string(), withFixed: z.string().optional() })),
+  title: z.string().optional(),
   intent: z.string(),
   starters: z.array(z.string()),
 });
@@ -65,7 +69,7 @@ export async function writeAppTexts(
 ): Promise<AppTexts> {
   const model = turnModel(modelFor(given, connection, "an app's texts"), { conversation: "app", agent: "texts" });
   if (!model.bindTools) throw new Error("The selected model cannot write the app's texts.");
-  const tool = { name: WRITE_TEXTS, description: "The words of the app: each panel's purpose, the app's intent and its starters.", schema };
+  const tool = { name: WRITE_TEXTS, description: "The words of the app: each panel's purpose, the app's title, its intent and its starters.", schema };
   const reply = await model.bindTools([tool], { tool_choice: WRITE_TEXTS }).invoke([
     new SystemMessage(APP_TEXTS_PROMPT),
     new HumanMessage([
@@ -77,12 +81,14 @@ export async function writeAppTexts(
   const texts = schema.safeParse(call?.args);
   if (!texts.success) throw new Error("The model gave no texts this app can use.");
   const within = (text: string | undefined, most: number) => { const said = text?.trim() ?? ""; return said && said.length <= most ? said : undefined; };
+  const title = within(texts.data.title, MAX_TITLE_CHARACTERS);
   const intent = within(texts.data.intent, MAX_INTENT_CHARACTERS);
   return {
     purposes: new Map(texts.data.panels.map(({ key, purpose, withFixed }) => {
       const [plain, filtered] = [within(purpose, MAX_SURFACE_PURPOSE), within(withFixed, MAX_SURFACE_PURPOSE)];
       return [key, { ...(plain ? { purpose: plain } : {}), ...(filtered ? { inFilter: filtered } : {}) }];
     })),
+    ...(title ? { title } : {}),
     ...(intent ? { intent } : {}),
     starters: [...new Set(texts.data.starters.flatMap((text) => within(text, MAX_STARTER_CHARACTERS) ?? []))].slice(0, MAX_STARTERS),
   };

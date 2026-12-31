@@ -74,7 +74,7 @@ export function AppsPage({ store, connection }: { readonly store: AppStore; read
                 return (
                   <li key={entry.id}>
                     <a href={addressOf(`/?app=${entry.id}`)} onClick={followLink}><strong>{name}</strong></a>
-                    <span className="subtle">{definition.intent}</span>
+                    {definition.surfaces && <span className="subtle">{definition.surfaces.map(({ title }) => title).join(" · ")}</span>}
                     <span className="apps-actions">
                       <button type="button" className="link-button" onClick={() => exportApp(entry.app)}>Export</button>
                       <button type="button" className="link-button" onClick={() => remove(entry.id, name)}>Delete</button>
