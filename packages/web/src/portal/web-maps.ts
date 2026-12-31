@@ -136,16 +136,23 @@ async function found(search: WebMapSearch, rest: string, q: string, num: number,
 const THUMBNAIL = /^thumbnail\/[\w.\- ]+$/;
 
 export interface ThumbnailRequest extends Pick<WebMapSearch, "portal" | "token" | "fetch" | "signal"> {
-  readonly map: Pick<WebMapSummary, "id" | "thumbnail">;
+  readonly map: ThumbnailOf;
 }
 
-/** A web map's thumbnail as an image, fetched with the token in its header, for an object URL to draw; null if it has none. */
+/** The map a thumbnail is of; without `modified`, or with 0, when it was modified is not known. */
+export type ThumbnailOf = Pick<WebMapSummary, "id"> & Partial<Pick<WebMapSummary, "thumbnail" | "modified">>;
+
+/**
+ * A web map's thumbnail as an image, fetched with the token in its header, for an object URL to draw; null if it has none.
+ * Asked for as of the item's `modified` (`v`): the portal redirects a public item's to that address from any other, and a redirect is refused.
+ */
 export async function fetchThumbnail(thumbnail: ThumbnailRequest): Promise<Blob | null> {
   const { map } = thumbnail;
   if (!map.thumbnail || !THUMBNAIL.test(map.thumbnail) || !/^[0-9a-f]{32}$/i.test(map.id)) return null;
   const portal = normalizePortal(thumbnail.portal);
   if (!portal) throw new PortalSearchError(`"${thumbnail.portal}" is not a portal address.`);
   const url = new URL(`${portal.rest}/content/items/${map.id}/info/${map.thumbnail.split("/").map(encodeURIComponent).join("/")}`);
+  if (map.modified) url.searchParams.set("v", String(map.modified));
   const response = await request(thumbnail, url, "a thumbnail");
   const image = await response.blob();
   // Portal REST reports a refusal as JSON with HTTP 200; only an image is drawn.

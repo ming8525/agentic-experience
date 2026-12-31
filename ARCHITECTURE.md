@@ -499,7 +499,7 @@ ordinary link to `/?app=id` with `rel="opener"`: the browser copies the tab's `s
 
 Choosing a map (`web/portal/MapPicker.tsx`, `web-maps.ts`): a few cards on the home page (`MapCards`), or a modal from New chat, or the map chip in a workspace's or the Builder's
 header, the user's web maps newest first as cards, with a search and an item id for any other. A card's thumbnail is fetched like the search, the token in the `X-Esri-Authorization` header and redirects refused, and
-drawn from the image returned through an object URL; an `<img>` is never given a portal address, which a private item's thumbnail would need the token in.
+asked as of the item's `modified` (`?v=`), as the portal redirects a public item's to that address from any other. It is drawn from the image returned through an object URL; an `<img>` is never given a portal address, which a private item's thumbnail would need the token in.
 One without a thumbnail, or whose fetch fails, shows a plain placeholder.
 
 ## 4. What we took from Experience Builder

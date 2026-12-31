@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import type { ModelConnection } from "../model/ModelConnection.js";
-import { fetchThumbnail, searchMyWebMaps, type WebMapSummary } from "./web-maps.js";
+import { fetchThumbnail, searchMyWebMaps, type ThumbnailOf, type WebMapSummary } from "./web-maps.js";
 
 const ITEM_ID = /^[0-9a-f]{32}$/i;
 
@@ -179,7 +179,7 @@ export function MapPicker({ title = "Choose a web map", returnFocus, onClose, ..
 const ACCESS: Record<string, string> = { private: "Private", shared: "Shared", org: "Organization", public: "Public" };
 
 /** The map's thumbnail, from the image fetched with the header; a placeholder until then, or if there is none. */
-export function Thumbnail({ connection, map }: { readonly connection: ModelConnection; readonly map: Pick<WebMapSummary, "id" | "thumbnail"> }) {
+export function Thumbnail({ connection, map }: { readonly connection: ModelConnection; readonly map: ThumbnailOf }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     const settings = connection.read();
@@ -198,7 +198,7 @@ export function Thumbnail({ connection, map }: { readonly connection: ModelConne
       if (url) URL.revokeObjectURL(url);
       setSrc(null);
     };
-  }, [map.id, map.thumbnail, connection.portal]);
+  }, [map.id, map.thumbnail, map.modified, connection.portal]);
   return src
     ? <img className="map-card-thumbnail" src={src} alt="" />
     : <span className="map-card-thumbnail is-placeholder" aria-hidden="true" />;

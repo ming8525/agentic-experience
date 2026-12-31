@@ -11,7 +11,7 @@ import type { Page } from "@playwright/test";
 import { ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { serviceFailures, watchOutages } from "../support/live-builds.js";
 import { expect, test } from "../support/test.js";
-import { MODEL_URL, seedCredential, stub, STUB_TOKEN, THUMBNAIL_URL, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
+import { MODEL_URL, seedCredential, stub, STUB_TOKEN, THUMBNAIL_ELSEWHERE, THUMBNAIL_MODIFIED, THUMBNAIL_URL, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
   const stubs = await stub(page, options);
@@ -3514,6 +3514,9 @@ test("an author changes an app from one selected answer, retries its question an
 test("the builder's shell: Live puts the builder's chat away for the app's, which closes keeping its conversation; a referenced answer goes back to Design, in the builder's composer; a map is chosen in a modal of cards, a thumbnail drawn from an image fetched with the token in its header", async ({ page }) => {
   const key = "agentic-workspace/app/shell";
   const stubs = await stub(page, { model: [{ say: "Battery is the most common." }] });
+  const refused: string[] = [], elsewhere: string[] = [];
+  page.on("requestfailed", (request) => { refused.push(request.url()); });
+  page.on("request", (request) => { if (request.url().startsWith(THUMBNAIL_ELSEWHERE)) elsewhere.push(request.url()); });
   await seedCredential(page);
   await page.addInitScript(({ key, map }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
@@ -3580,12 +3583,18 @@ test("the builder's shell: Live puts the builder's chat away for the app's, whic
   await expect(cards.nth(0)).toContainText("Current map");
   await expect(cards.nth(1)).toContainText("ChicagoCr without arrests");
   await expect(cards.nth(1)).toContainText("Private");
-  // The thumbnail is the image the header fetched, drawn from an object URL; the other card, with none, a placeholder.
+  // The thumbnail is the image the header fetched, drawn from an object URL, asked as of when the item was modified, which the portal
+  // does not redirect; the other card's is redirected, which is refused, the token followed nowhere: a placeholder.
   await expect(cards.nth(0).locator("img.map-card-thumbnail")).toHaveAttribute("src", /^blob:/);
   await expect(cards.nth(1).locator(".map-card-thumbnail.is-placeholder")).toHaveCount(1);
   const thumbnails = stubs.requests.filter((request) => request.url.startsWith(THUMBNAIL_URL));
   expect(thumbnails.length).toBeGreaterThan(0);
-  for (const request of thumbnails) expect(request.headers["x-esri-authorization"]).toBe(`Bearer ${STUB_TOKEN}`);
+  for (const request of thumbnails) {
+    expect(request.headers["x-esri-authorization"]).toBe(`Bearer ${STUB_TOKEN}`);
+    expect(request.url).toBe(`${THUMBNAIL_URL}?v=${THUMBNAIL_MODIFIED}`);
+  }
+  await expect.poll(() => refused.filter((url) => url.includes("/info/thumbnail/other.png")).length, "asked, and its redirect refused").toBeGreaterThan(0);
+  expect(elsewhere).toEqual([]);
   for (const request of stubs.requests) expect(request.url, "the token is never in a URL").not.toContain(STUB_TOKEN);
   await picker.getByRole("button", { name: "Close" }).focus();
   await page.keyboard.press("Shift+Tab");
