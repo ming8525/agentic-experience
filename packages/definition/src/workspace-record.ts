@@ -7,6 +7,9 @@
  * Kept apart from the apps (`app-definition.ts`): nothing in it is held to what holds on any day, as a saved surface is,
  * nor to an app's limits. It is its user's alone, on their portal (`workspace-store.ts`).
  *
+ * How it was last left, where it was only looked at since it was saved, is kept beside it (`workspace-looks.ts`) and put in as
+ * it is opened (`withLook`).
+ *
  * Read back strictly: a record with anything missing, malformed or unknown is refused, saying what.
  */
 
@@ -21,7 +24,7 @@ import {
 } from "./app-definition.js";
 import { flag, list, number, once, only, optional, refuse, text } from "./record-reading.js";
 import { namedByEntries, savedConversation, type SavedConversation } from "./workspace-conversation.js";
-import { mapState, shape } from "./workspace-map-state.js";
+import { mapState, shape, viewpoint } from "./workspace-map-state.js";
 import { namedByResults, resultId } from "./workspace-results.js";
 import { layoutKeys } from "./layout.js";
 
@@ -55,7 +58,7 @@ export interface WorkspaceContent {
 
 /**
  * What the user's hand did to the open panels that their layout does not say, so they are drawn as they were: like the
- * view, kept each time the workspace is saved and never itself unsaved. Panels are named by key.
+ * view, kept with the workspace as it is saved or left, and never itself unsaved. Panels are named by key.
  */
 export interface WorkspaceHand {
   /** Put where they are by the hand, in the order they were put, as a turn is told. */
@@ -68,6 +71,21 @@ export interface WorkspaceHand {
   readonly shown: readonly string[];
   /** The launcher's panel open over the map. */
   readonly launcher?: string;
+}
+
+/** How a workspace is left: where the map looks and how the hand left the panels. Never a change of it. */
+export interface WorkspaceLook {
+  readonly view: SavedMapState["view"];
+  readonly hand: WorkspaceHand;
+}
+
+/** How the hand left the panels `open`: what it did to one that is not is left out, and a dock is known by the panels it has. */
+export function handOn({ put, focused, docks, shown, launcher }: WorkspaceHand, open: readonly string[]): WorkspaceHand {
+  const kept = (keys: readonly string[]) => keys.filter((key) => open.includes(key));
+  return {
+    put: kept(put), shown: kept(shown), docks: docks.map(({ panels, folded }) => ({ panels: kept(panels), folded })),
+    ...(focused !== undefined && open.includes(focused) ? { focused } : {}), ...(launcher !== undefined && open.includes(launcher) ? { launcher } : {}),
+  };
 }
 
 /** Whose a workspace is: a portal's account. */
@@ -183,4 +201,15 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRecord {
     portal: parsePortal(given["portal"]), username: text(given["username"], `${at}.username`),
     map: { portal: parsePortal(map["portal"]), itemId: itemId.toLowerCase() }, ...(catalogs?.length ? { catalogs } : {}), state, panels, closed, ...(layout ? { layout } : {}), hand, conversation,
   };
+}
+
+/** `record` as it was last left, `look` as it was stored: as it is where that cannot be read, which is worth no more than that. */
+export function withLook(record: WorkspaceRecord, look: unknown): WorkspaceRecord {
+  try {
+    const { view, hand } = only(look, "look", ["view", "hand"]);
+    const open = layoutKeys(record.layout);
+    return { ...record, state: { ...record.state, view: viewpoint(view, "look.view") }, hand: byHand(handOn(hand as WorkspaceHand, open), "look.hand", open) };
+  } catch {
+    return record;
+  }
 }

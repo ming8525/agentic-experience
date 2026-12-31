@@ -17,6 +17,7 @@ import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-
 import { DEFAULT_INTENT, parseDefinition } from "@agentic-workspace/definition/app-definition.js";
 import { layoutKeys } from "@agentic-workspace/definition/layout.js";
 import { parseWorkspaceRecord, type WorkspaceContent, type WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
+import { createWorkspaceLooks } from "@agentic-workspace/definition/workspace-looks.js";
 import { createWorkspaceStore, type RecordTable } from "@agentic-workspace/definition/workspace-store.js";
 import type { LayerInfo, PlaceCandidate } from "@agentic-workspace/map/port.js";
 import { placeCandidate } from "@agentic-workspace/map/place-candidate.js";
@@ -748,15 +749,26 @@ test("a record is its owner's, read strictly and refused with why; one saved or 
   assert.deepEqual((await store.list(OWNER)).map((entry) => [entry.id, "error" in entry]), [["bad", true]], "listed still, to be deleted");
 });
 
+/** What `localStorage` is to the looks; `full` refuses what is written. */
+function memoryStorage() {
+  const held = new Map<string, string>();
+  return {
+    held, full: false,
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem(key: string, value: string) { if (this.full) throw new DOMException("full", "QuotaExceededError"); held.set(key, value); },
+    removeItem: (key: string) => void held.delete(key),
+  };
+}
+
 /** A page keeping `one` in a store, as its page does: what it wrote, and what each write waits for or fails with. */
-function keeping(one: ReturnType<typeof room>, records = memoryRecords(), opened?: WorkspaceRecord) {
+function keeping(one: ReturnType<typeof room>, records = memoryRecords(), opened?: WorkspaceRecord, storage = memoryStorage()) {
   let second = 0;
-  const store = createWorkspaceStore(records.table, { now: () => new Date(Date.now() + (second += 1000)) });
+  const store = createWorkspaceStore(records.table, { looks: createWorkspaceLooks(storage), now: () => new Date(Date.now() + (second += 1000)) });
   const writes: { readonly as: object; readonly said: number }[] = [];
   const made: string[] = [];
   const gate = { before: async () => {} };
   const autosave = createAutosave<WorkspaceRecord>({
-    ...(opened ? { opened } : {}), delay: 20, titleFrom: (question) => question, onMade: ({ id }) => made.push(id),
+    ...(opened ? { opened } : {}), delay: 20, lookDelay: 5, onLeft: (record, look) => store.left(OWNER, record, look), titleFrom: (question) => question, onMade: ({ id }) => made.push(id),
     async save(content, as) {
       writes.push({ as, said: content.conversation.entries.filter(({ kind }) => kind === "user").length });
       await gate.before();
@@ -771,7 +783,7 @@ function keeping(one: ReturnType<typeof room>, records = memoryRecords(), opened
     await autosave.settle();
   };
   const listed = async () => (await store.list(OWNER)).map((entry) => ("workspace" in entry ? entry.workspace : assert.fail(entry.error)));
-  return { autosave, store, records, writes, made, gate, phase, quiet, listed };
+  return { autosave, store, storage, records, writes, made, gate, phase, quiet, listed };
 }
 /** Until a turn just asked is on its way. */
 async function answering(one: ReturnType<typeof room>) {
@@ -953,6 +965,124 @@ test("a workspace another tab changed or deleted is written no more, and goes on
   await kept.quiet();
   const again = (await kept.listed()).find(({ title }) => title === "Mine (copy)")!;
   assert.deepEqual([kept.writes.length, kept.phase(), again.conversation.entries.length, again.id !== copy.id], [before + 1, "saved", 8, true]);
+});
+
+test("how a workspace is left is kept beside its record, which stays as it is, and it is opened so: as it is left, and what came as the record was written with that one; not while it is opened, nor what the page drew, nor with a change in no record; one for an older record, damaged, of a panel gone or with no room for it harms nothing", async () => {
+  const one = await made();
+  const kept = keeping(one);
+  await one.runner.ask("hello");
+  await kept.quiet();
+  assert.deepEqual(kept.storage.held.size, 0, "it is as its record");
+  const [record] = await kept.listed();
+  const id = record!.id;
+  const before = structuredClone([...kept.records.held]);
+  const opened = async () => { const found = await kept.store.get(OWNER, id); assert.ok(found && "workspace" in found); return found.workspace; };
+  const at = (scale: number) => ({ ...one.map.at, scale });
+  const look = async (scale: number) => { await one.map.setViewpoint(at(scale)); one.map.moveView({ ...one.map.viewExtent() }); };
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 15));
+  const shows = (page: ReturnType<typeof room>, key: string) => { page.workspace.drawing.shown = [key]; page.workspace.drawnByHand(); };
+
+  // Looked at alone: the record as it was, nothing said, nothing asked as it is left.
+  await look(5000);
+  assert.deepEqual([kept.phase(), kept.autosave.pending(), kept.autosave.loses()], ["saved", false, undefined]);
+  await rest();
+  shows(one, "typed");
+  kept.autosave.keepLook();
+  assert.deepEqual([[...kept.records.held], kept.phase()], [before, "saved"]);
+  const left = await opened();
+  assert.deepEqual([left.state, left.hand.shown, left.savedAt], [{ ...record!.state, view: at(5000) }, ["typed"], record!.savedAt]);
+
+  // Moved as a change is being written, it is of the record written; a change not written yet keeps it waiting.
+  let release = () => {};
+  kept.gate.before = () => new Promise<void>((resolve) => { release = resolve; });
+  await show(one, true);
+  await look(6000);
+  kept.autosave.keepLook();
+  assert.equal((await opened()).state.view.scale, 5000);
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  await look(7000);
+  shows(one, "drawn");
+  await rest();
+  kept.gate.before = async () => {};
+  release();
+  await kept.quiet();
+  const [next] = await kept.listed();
+  assert.deepEqual([next!.state.view.scale, next!.savedAt > record!.savedAt], [6000, true]);
+  const newer = await opened();
+  assert.deepEqual([newer.state.view.scale, newer.hand.shown], [7000, ["drawn"]]);
+  // A tab still at the older record leaves this one's alone.
+  kept.store.left(OWNER, record!, { view: at(1), hand: record!.hand });
+  assert.equal((await opened()).state.view.scale, 7000);
+
+  // Opened, and drawn by the page as it can: nothing until its user's hand, or the view, is elsewhere than it was opened.
+  const stored = structuredClone([...kept.storage.held]);
+  const two = room([{ says: "Hello." }], newer);
+  const again = keeping(two, kept.records, newer, kept.storage);
+  two.map.moveView({ ...two.map.viewExtent(), xmin: -87.9 });
+  again.autosave.keepLook();
+  await settled(two);
+  assert.equal(two.map.at.scale, 7000);
+  two.workspace.drawing.shown = ["typed"];
+  two.map.moveView({ ...two.map.viewExtent(), xmin: -87.8 });
+  await rest();
+  again.autosave.keepLook();
+  assert.deepEqual([...again.storage.held], stored);
+  await two.map.setViewpoint(at(8000));
+  again.autosave.keepLook();
+  const viewed = await opened();
+  assert.deepEqual([viewed.state.view.scale, viewed.hand.shown], [8000, ["drawn"]], "the view its user moved, not the tab the page showed");
+
+  // Nothing of it is of a record it cannot be: older, damaged, or with a panel closed since, which alone is left out.
+  const key = [...kept.storage.held.keys()][0]!;
+  const put = (value: unknown) => kept.storage.held.set(key, typeof value === "string" ? value : JSON.stringify(value));
+  const { savedAt } = next!;
+  for (const bad of ["{", "null", { savedAt: record!.savedAt, look: { view: at(1), hand: next!.hand } }, { savedAt, look: { view: { ...at(1), scale: "near" }, hand: next!.hand } }, { savedAt, look: { view: at(1) } }]) {
+    put(bad);
+    assert.deepEqual(await opened(), next, JSON.stringify(bad));
+  }
+  put({ savedAt, look: { view: at(9000), hand: { put: ["gone", "typed"], focused: "gone", docks: [{ panels: ["gone", "drawn"], folded: true }], shown: ["gone"], launcher: "gone" } } });
+  assert.deepEqual([(await opened()).state.view.scale, (await opened()).hand], [9000, { put: ["typed"], docks: [{ panels: ["drawn"], folded: true }], shown: [] }]);
+
+  // No room for it: said to no one, and what is asked is saved all the same.
+  again.storage.full = true;
+  await two.map.setViewpoint(at(10_000));
+  again.autosave.keepLook();
+  assert.equal(again.phase(), "saved");
+  await two.runner.ask("hello");
+  await two.map.setViewpoint(at(11_000));
+  await again.quiet();
+  assert.deepEqual([again.phase(), again.writes.length], ["saved", 1]);
+  again.storage.full = false;
+  await again.store.remove(OWNER, id);
+  assert.equal(again.storage.held.size, 0, "gone with its record");
+});
+
+test("how a workspace is left is kept of none it cannot be: nothing asked in it, not opened whole, or changed in another tab since", async () => {
+  const one = room([{ says: "Hello." }, { says: "On." }]);
+  const kept = keeping(one);
+  const look = async (page: ReturnType<typeof room>, of: ReturnType<typeof keeping>, scale: number) => {
+    await page.map.setViewpoint({ ...page.map.at, scale });
+    of.autosave.keepLook();
+  };
+  await look(one, kept, 5000);
+  assert.equal(kept.storage.held.size, 0, "nothing was asked");
+  await one.runner.ask("hello");
+  await kept.autosave.settle();
+  const [record] = await kept.listed();
+  const broken = room([], { ...record!, state: { ...record!.state, layers: [{ layerId: "beats", title: "Beats", visible: false }] } });
+  broken.map.setVisible = () => { throw new Error("the map broke"); };
+  const never = keeping(broken, kept.records, record, kept.storage);
+  await settled(broken);
+  assert.ok(broken.saved.getStatus().failed);
+  await look(broken, never, 6000);
+  assert.equal(kept.storage.held.size, 0);
+  const { state, panels, closed, hand, conversation } = record!;
+  await kept.store.save(OWNER, { state, panels, closed, hand, conversation, map: MAP }, { id: record!.id, savedAt: "any" });
+  await show(one, false);
+  await kept.quiet();
+  assert.equal(kept.phase(), "elsewhere");
+  await look(one, kept, 7000);
+  assert.equal(kept.storage.held.size, 0);
 });
 
 /** Until what a draft asks of the map and the model has come. */

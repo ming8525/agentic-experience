@@ -512,6 +512,13 @@ export function sharedPaneAt(started: Map<string, string>, at: PanelAt, key: str
   return at;
 }
 
+/** The panels of each group of several, one shown at a time: tabs or a dock. */
+export function tabGroupsOf(layout: LayoutNode | undefined): (readonly string[])[] {
+  if (!layout || "map" in layout) return [];
+  if ("tabs" in layout) return layout.tabs.length > 1 ? [layout.tabs] : [];
+  return layout.parts.flatMap(tabGroupsOf);
+}
+
 /** The panes of a layout. */
 export function panesOf(layout: LayoutNode | undefined): LayoutTabs[] {
   if (!layout || "map" in layout) return [];

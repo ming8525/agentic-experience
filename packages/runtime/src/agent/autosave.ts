@@ -7,12 +7,15 @@
  * Not written: while something is being asked, as what it holds is about to change; what is as it was last written, so a
  * workspace only opened stays where it is listed; and one not opened whole, whose record stays as it was.
  *
+ * How it is left, where it is only looked at, is no change: it is kept beside the record as last written (`onLeft`), soon after it changes
+ * and as the page is left, and never while something here is in no record.
+ *
  * A write that failed is tried again as its user asks, or with the next change, never by the clock. One refused because
  * another tab saved or deleted the record since stops all writing until its user says what becomes of what is here, which
  * goes on meanwhile, not saved.
  */
 
-import type { WorkspaceContent } from "@agentic-workspace/definition/workspace-record.js";
+import type { WorkspaceContent, WorkspaceLook } from "@agentic-workspace/definition/workspace-record.js";
 import type { SavedWorkspace } from "./saved-workspace.js";
 
 /** The record written: which, as of when, and its name. */
@@ -56,6 +59,8 @@ export interface Autosave<R extends KeptRecord> {
   pending(): boolean;
   /** Settles once what can be written now was, or was not. */
   settle(): Promise<void>;
+  /** Keeps how it is left now, at once: with the record as last written, so not while something here is not in it. */
+  keepLook(): void;
   /** What leaving now loses, nothing more being written: an answer on its way, or what is in no record. */
   loses(): "answer" | "changes" | undefined;
   dispose(): void;
@@ -70,15 +75,20 @@ export interface AutosaveOptions<R extends KeptRecord> {
   titleFrom(question: string): string;
   /** A record was made, whose address the page takes. */
   onMade(record: R): void;
+  /** The record is left as `look`: to be kept beside it. */
+  onLeft?(record: R, look: WorkspaceLook): void;
   /** How long after the last change by hand it is written, in milliseconds. */
   readonly delay?: number;
+  /** The same, for how it is left. */
+  readonly lookDelay?: number;
 }
 
 const DELAY_MS = 1_000;
+const LOOK_DELAY_MS = 300;
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, onMade, delay = DELAY_MS }: AutosaveOptions<R>): Autosave<R> {
+export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, onMade, onLeft, delay = DELAY_MS, lookDelay = LOOK_DELAY_MS }: AutosaveOptions<R>): Autosave<R> {
   let record = opened;
   let workspace: SavedWorkspace | null = null;
   let unfollow = () => {};
@@ -92,6 +102,7 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
   let apart: string | undefined;
   let writing: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let looking: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   const listeners = new Set<() => void>();
@@ -128,6 +139,18 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
 
   const pending = () => !disposed && !elsewhere && (writing !== undefined || (due && unkept() && !workspace!.getStatus().busy));
 
+  function keepLook(): void {
+    clearTimeout(looking);
+    if (disposed || !record || elsewhere || writing || unkept()) return;
+    // Worth less than what goes on: a map being let go of has no view to read.
+    try {
+      const look = workspace?.left();
+      if (!look) return;
+      workspace!.keptLeft(look);
+      onLeft?.(record, look);
+    } catch { /* It opens as it was last kept. */ }
+  }
+
   /** Writes what is here, and again while it changed meanwhile; what comes while something is asked waits for its end. */
   function settle(): Promise<void> {
     if (writing) return writing.then(() => (pending() ? settle() : undefined));
@@ -155,6 +178,8 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
         failed = reasonOf(error);
       }
       writing = undefined;
+      // Left otherwise while it was written, it is as of this record.
+      keepLook();
       changed();
       if (made && !disposed) onMade(made);
     })();
@@ -194,12 +219,16 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
       if (next === workspace) return;
       unfollow();
       clearTimeout(timer);
+      clearTimeout(looking);
       workspace = next;
       due = false;
       begun = false;
       busy = true;
       if (next) {
-        const stops = [next.onEdited(onEdited), next.subscribe(onStatus)];
+        const stops = [next.onEdited(onEdited), next.subscribe(onStatus), next.onLeft(() => {
+          clearTimeout(looking);
+          looking = setTimeout(keepLook, lookDelay);
+        })];
         unfollow = () => stops.forEach((stop) => stop());
         onStatus();
       } else {
@@ -229,6 +258,7 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
     },
     pending,
     settle,
+    keepLook,
     loses() {
       if (disposed || !unkept()) return undefined;
       // An answer on its way is said first: what else there is to lose goes with it.
@@ -237,6 +267,7 @@ export function createAutosave<R extends KeptRecord>({ opened, save, titleFrom, 
     dispose() {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(looking);
       unfollow();
       listeners.clear();
     },

@@ -27,6 +27,8 @@ export interface LeaveGuard {
   /** Something is still to be written, and can be: leaving waits for `settle`. */
   pending(): boolean;
   settle(): Promise<void>;
+  /** Told as it is about to be left, or its document to go, whatever its user then answers: what can still be kept at once is. */
+  leaving(): void;
   /** What is lost by leaving now, in words to ask with; null while nothing is. */
   loses(): string | null;
 }
@@ -49,6 +51,7 @@ function show(): void {
 }
 
 function mayLeave(): boolean {
+  guard?.leaving();
   const words = guard?.loses() ?? null;
   return words === null || confirm(words);
 }
@@ -142,9 +145,11 @@ export function useLeaveGuard(next: LeaveGuard): void {
       event.preventDefault();
     };
     window.addEventListener("beforeunload", unload);
+    window.addEventListener("pagehide", next.leaving);
     return () => {
       guard = null;
       window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("pagehide", next.leaving);
     };
   }, [next]);
 }

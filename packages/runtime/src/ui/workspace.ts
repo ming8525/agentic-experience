@@ -133,6 +133,10 @@ export interface Workspace<S> {
    * `docks`, whether the hand last folded or expanded each dock, by `dockId`; `shown`, the panels their groups show now.
    */
   readonly drawing: { readonly docks: Map<string, boolean>; shown: readonly string[] };
+  /** The user's hand changed `drawing`: folded or expanded a dock, or showed another tab. */
+  drawnByHand(): void;
+  /** Tells `listener` each thing the user's hand did that changes only how the panels are left: `drawing`, the launcher's panel open, one shown again. */
+  onLeft(listener: () => void): () => void;
   /** Opens a launcher's panel over the map, or folds the one open. */
   openLauncher(key: string | undefined): void;
   /**
@@ -189,6 +193,8 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
   const drawing: Workspace<S>["drawing"] = { docks: new Map(), shown: [] };
   const listeners = new Set<() => void>();
   const focusListeners = new Set<(focus: PanelFocus) => void>();
+  const leftListeners = new Set<() => void>();
+  const left = () => { for (const listener of leftListeners) listener(); };
   const fittedListeners = new Set<(was: LayoutNode | undefined, now: LayoutNode | undefined) => void>();
   function update(next: WorkspaceState<S>, focus?: PanelFocus): void {
     if (!next.panels.some(({ key }) => key === launcher)) launcher = undefined;
@@ -231,6 +237,11 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       }, { key: panel.key });
     },
     drawing,
+    drawnByHand: left,
+    onLeft(listener) {
+      leftListeners.add(listener);
+      return () => { leftListeners.delete(listener); };
+    },
     hand() {
       const docks = panesOf(state.layout).flatMap(({ tabs }) => {
         const folded = drawing.docks.get(dockId(tabs));
@@ -246,6 +257,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
       if (key === state.launcher) return;
       launcher = key;
       update(state);
+      left();
     },
     open(given, layout, hand) {
       const panels = given.map((panel) => {
@@ -331,6 +343,7 @@ export function createWorkspace<S extends { dispose(): void }>(): Workspace<S> {
     show(key) {
       if (!state.panels.some((each) => each.key === key)) return;
       update(state, { key, shown: true });
+      left();
     },
     refreshed(key, changes) {
       if (!state.panels.some((each) => each.key === key)) return;

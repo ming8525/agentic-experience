@@ -18,12 +18,13 @@
  *
  * What is unsaved is told by comparing what the workspace holds with what was last kept: moving the view alone changes
  * nothing, nor does folding a dock or showing another tab, which are kept with it, nor does the page fitting the layout to the room it has,
- * nor a panel asked again on what it watches. The conversation is compared by how much of it there is, never whole.
+ * nor a panel asked again on what it watches. How it is left is told apart (`onLeft`, `left`), to be kept beside the record: the view, and
+ * what its user's hand did, never what the page did to fit its room. The conversation is compared by how much of it there is, never whole.
  */
 
 import type { SendUi } from "@agentic-workspace/a2ui/express.js";
 import type { Transcript } from "@agentic-workspace/chat/transcript.js";
-import type { WorkspaceContent, WorkspaceHand, WorkspacePanel, WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
+import { handOn, type WorkspaceContent, type WorkspaceLook, type WorkspacePanel, type WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { ClosedPanel, Panel, Workspace } from "../ui/workspace.js";
@@ -67,6 +68,11 @@ export interface SavedWorkspace {
   content(): WorkspaceContent;
   /** `content` was kept: what the workspace holds is unsaved only where it is not that. */
   kept(content: WorkspaceContent): void;
+  /** Told as the view comes to rest elsewhere, or its user's hand folds a dock, shows a tab or opens a launcher's panel, once it is set out. */
+  onLeft(listener: () => void): () => void;
+  /** How it is left now, where that is not how it was opened, last kept or last told kept (`keptLeft`). */
+  left(): WorkspaceLook | undefined;
+  keptLeft(look: WorkspaceLook): void;
   /** The first question asked in it, if any was. */
   firstAsked(): string | undefined;
   /** Tries something lost once more. */
@@ -95,13 +101,10 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
 /** What is told unsaved: all of it but the view, how the hand left the panels and which results they show; the layout apart, as the page may fit it; `said`, how much was said. */
 interface Compared { readonly held: string; readonly layout: string; readonly said: string }
 
-/** How the hand left the panels that opened: a dock is known by its panels, so one is without those that did not. */
-function handOn({ put, focused, docks, shown, launcher }: WorkspaceHand, open: readonly string[]): WorkspaceHand {
-  const kept = (keys: readonly string[]) => keys.filter((key) => open.includes(key));
-  return {
-    put: kept(put), shown: kept(shown), docks: docks.map(({ panels, folded }) => ({ panels: kept(panels), folded })),
-    ...(focused !== undefined && open.includes(focused) ? { focused } : {}), ...(launcher !== undefined && open.includes(launcher) ? { launcher } : {}),
-  };
+/** Whether two views are one, but for what putting one back rounds. */
+function sameView(one: WorkspaceLook["view"], other: WorkspaceLook["view"]): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+  return near(one.center.x, other.center.x) && near(one.center.y, other.center.y) && near(one.scale, other.scale) && near(one.rotation, other.rotation);
 }
 
 export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
@@ -182,6 +185,13 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   /** What the workspace held as each content was gathered: what is said while it is being written is not in it. */
   const gathered = new WeakMap<WorkspaceContent, Compared>();
   let latest: WorkspaceContent | undefined;
+  /** How its user's hand last left the panels: not as the page drew them since. */
+  let handLeft = workspace.hand();
+  let look: WorkspaceLook = { view: session.port.viewpoint(), hand: handLeft };
+  const leftListeners = new Set<() => void>();
+  function onLeft(): void {
+    if (!disposed && !settingOut) for (const listener of leftListeners) listener();
+  }
   const listeners = new Set<() => void>();
   const editedListeners = new Set<() => void>();
   const differs = (one: Compared, other: Compared) => one.held !== other.held || one.layout !== other.layout || one.said !== other.said;
@@ -262,6 +272,8 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       for (const { kind, title, reason } of lost()) conversation.sayOnce(`The ${kind} ${kind === "panel" ? `“${title}”` : `on ${title}`} was not put back: ${reason}.`);
       for (const note of session.saved.notes()) conversation.sayOnce(`Not put back as saved: ${note}.`);
       last = compared();
+      handLeft = workspace.hand();
+      look = { view: session.port.viewpoint(), hand: handLeft };
     } catch (error) {
       failure = reasonOf(error);
       if (!disposed) transcript.append({ kind: "error", text: `The workspace was not opened whole: ${failure}. What was saved is unchanged; open it again.` });
@@ -275,6 +287,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   const unfollow = [
     workspace.subscribe(() => { followInputs(); changed(); }), transcript.subscribe(changed), panels.onAsking(changed), session.saved.onChange(changed),
     session.onSelectionChange(changed), session.port.onFilterChange(changed), session.port.onVisibilityChange(changed), session.onMarksChange(changed),
+    session.port.onViewChange(onLeft), workspace.onLeft(() => { if (!settingOut) handLeft = workspace.hand(); onLeft(); }),
     // The page's own doing: what is compared moves with it, what is being written too.
     workspace.onFitted((was, now) => {
       const [before, after] = [JSON.stringify(was ?? null), JSON.stringify(now ?? null)];
@@ -304,12 +317,24 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       const content = { ...held(), conversation: conversation.capture([...open, ...closed].flatMap(({ shows }) => shows)) };
       gathered.set(content, compared());
       latest = content;
+      handLeft = content.hand;
       return content;
     },
     kept(given) {
       last = gathered.get(given)!;
+      look = { view: given.state.view, hand: given.hand };
       changed();
     },
+    onLeft(listener) {
+      leftListeners.add(listener);
+      return () => { leftListeners.delete(listener); };
+    },
+    left() {
+      if (disposed || settingOut || failure !== undefined) return undefined;
+      const now = { view: session.port.viewpoint(), hand: handLeft };
+      return sameView(now.view, look.view) && JSON.stringify(now.hand) === JSON.stringify(look.hand) ? undefined : now;
+    },
+    keptLeft(kept) { look = kept; },
     draftApp(app) {
       const { panels: open, layout } = workspace.getState();
       return createAppDraft({
@@ -332,6 +357,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       disposed = true;
       listeners.clear();
       editedListeners.clear();
+      leftListeners.clear();
       setIn.forEach((stop) => stop());
       unfollow.forEach((stop) => stop());
     },

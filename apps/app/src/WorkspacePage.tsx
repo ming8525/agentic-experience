@@ -102,13 +102,14 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
   const [autosave] = useState(() => createAutosave<WorkspaceRecord>({
     ...(record ? { opened: record } : {}),
     save: (content, as) => store.save(owner, { ...content, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }, as),
+    onLeft: (left, look) => store.left(owner, left, look),
     titleFrom,
     onMade: ({ id }) => navigate(`/workspace?id=${id}`, { replace: true }),
   }));
   useEffect(() => () => autosave.dispose(), [autosave]);
   const keeping = useSyncExternalStore(autosave.subscribe, autosave.getState);
   const { record: saved } = keeping;
-  const [guard] = useState<LeaveGuard>(() => ({ pending: autosave.pending, settle: autosave.settle, loses: () => lossOf(autosave) }));
+  const [guard] = useState<LeaveGuard>(() => ({ pending: autosave.pending, settle: autosave.settle, leaving: autosave.keepLook, loses: () => lossOf(autosave) }));
   useLeaveGuard(guard);
 
   /** Its name alone, at once: nothing else of it is saved. Why not, when it was not. */

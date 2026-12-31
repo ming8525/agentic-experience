@@ -39,7 +39,7 @@ import { DockviewDefaultTab, DockviewReact, themeLight, type DockviewApi, type I
 import "dockview-react/dist/styles/dockview.css";
 
 import { distinctIcons, type LayoutNode, type LayoutTabs, type SurfaceIcon } from "@agentic-workspace/definition/app-definition.js";
-import { controllersOf, fittedLayout, gridKeys, mapSideOf, normalLayout, offGridKeys, panesOf, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
+import { controllersOf, fittedLayout, gridKeys, mapSideOf, normalLayout, offGridKeys, panesOf, tabGroupsOf, sameLayout, withOffGrid } from "@agentic-workspace/definition/layout.js";
 import { CONTAINER_ICON_PATHS, SURFACE_ICON_PATHS } from "@agentic-workspace/app-agent/map-icons.js";
 import { dockviewLayout, layoutOf, MAP_PANEL, MIN_MAP } from "./ui/arrangement.js";
 import { dockId, type Workspace, type Panel } from "./ui/workspace.js";
@@ -224,7 +224,7 @@ function AnswerPanel({ params, containerApi }: IDockviewPanelProps<{ readonly ke
   };
   collapsing.current = collapse;
   // The user's hand: kept beside the layout, never in it.
-  const byHand = (collapsed: boolean) => { workspace.drawing.docks.set(id, collapsed); collapse(collapsed); };
+  const byHand = (collapsed: boolean) => { workspace.drawing.docks.set(id, collapsed); collapse(collapsed); workspace.drawnByHand(); };
   // Its rail on its outer side, away from the map: right of the map, on its right.
   const end = mapSideOf(state.drawn ?? state.layout, panel.key) === "right";
   return <div className="workspace-pane" data-collapsed={fold ? true : undefined} data-rail={end ? "end" : undefined}>
@@ -354,11 +354,16 @@ interface Synced {
 const shownLayout = (api: DockviewApi, workspace: Workspace<unknown>, folds: Folds) =>
   withOffGrid(layoutOf(unfolded(api.toJSON(), folds.get()), () => true), workspace.getState().layout);
 
-/** Tells the workspace which panel each group of several shows, once all its panels are drawn. */
+/**
+ * Tells the workspace which panel each group of several shows, once all its panels are drawn: one of the layout drawn in
+ * another's tab group for lack of room keeps the panel it showed, for when it is drawn as it is.
+ */
 function tellShown(api: DockviewApi, workspace: Workspace<unknown>): void {
   const { panels, layout } = workspace.getState();
   if (gridKeys(layout).some((key) => panels.some((panel) => panel.key === key) && !api.getPanel(key))) return;
-  workspace.drawing.shown = api.groups.flatMap(({ panels: held, activePanel }) => (held.length > 1 && activePanel ? [activePanel.id] : []));
+  const shown = api.groups.flatMap(({ panels: held, activePanel }) => (held.length > 1 && activePanel ? [activePanel.id] : []));
+  const kept = tabGroupsOf(layout).flatMap((keys) => (keys.some((key) => shown.includes(key)) ? [] : keys.find((key) => workspace.drawing.shown.includes(key)) ?? []));
+  workspace.drawing.shown = [...shown, ...kept];
 }
 
 /** What the workspace's layout is drawn as in the room it has now, and whether that is other than the layout: folded. */
@@ -396,12 +401,12 @@ function sync(api: DockviewApi, workspace: Workspace<unknown>, synced: Synced): 
         // Each group keeps the tab it shows; the map is moved, never mounted again.
         // The first set out, as in a saved workspace, shows those it was left with.
         const first = api.panels.every((panel) => panel.id === MAP_PANEL);
-        const active = new Set([...api.groups.flatMap((group) => group.activePanel?.id ?? []), ...(first ? workspace.drawing.shown : [])]);
+        const active = [...new Set([...api.groups.flatMap((group) => group.activePanel?.id ?? []), ...(first ? workspace.drawing.shown : [])])];
         const keep = (node: typeof laid.grid.root): void => {
           if (node.type === "branch") (node.data as (typeof laid.grid.root)[]).forEach(keep);
           else {
             const group = node.data as { views: string[]; activeView?: string };
-            group.activeView = group.views.find((view) => active.has(view)) ?? group.activeView;
+            group.activeView = active.find((view) => group.views.includes(view)) ?? group.activeView;
           }
         };
         keep(laid.grid.root);
@@ -485,7 +490,7 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       frame = requestAnimationFrame(() => sync(api, room, synced.current));
     });
     if (box) resized.observe(box);
-    const active = api.onDidActivePanelChange(() => { if (!synced.current.arranging) tellShown(api, room); });
+    const active = api.onDidActivePanelChange(() => { if (!synced.current.arranging) { tellShown(api, room); room.drawnByHand(); } });
     return () => { unfocus(); unsubscribe(); active.dispose(); resized.disconnect(); cancelAnimationFrame(frame); };
   }, [api, workspace, folds]);
 
@@ -525,9 +530,10 @@ export function WorkspaceView<S>({ workspace, map, renderPanel, arranged }: {
       const size = { width: api.width, height: api.height };
       if (!sameLayout(layout, watching.layout) && !sameLayout(layout, fittedLayout(normalLayout(watching.layout, watching.isSurface), size))) watching.onChange(layout);
     });
-    // A hand inside a panel or the map uses what it shows; the arrangement is moved by tabs, edges and sashes.
+    // A sash alone resizes by a press; a move, a drop and a close are told below. A dock folded gives its room to the map,
+    // so what is beside the map then has another share of it: no resize of its user's.
     const touch = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest(".workspace-panel, .workspace-map"))) touched = true;
+      if (event.target instanceof Element && event.target.closest(".dv-sash")) touched = true;
     };
     const settle = () => { if (touched) { touched = false; read(); } };
     // A drag names the panel it moved: only that one is put where it is by the hand.

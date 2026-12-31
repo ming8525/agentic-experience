@@ -100,6 +100,12 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
   asked meanwhile is done, then or later. The conversation goes on in it, drawn once and staying where it is read (`takeBack`).
 - Its divider, and what an opening could not put back, are said once, made anew each opening and never saved.
 - What it is opened with is never a change, nor is the layout fitted to its room, the view, a dock folded, a tab shown or a panel asked again, each kept with it as it is saved.
+- How it was left since, the view and what its user's hand did to a dock, a tab or a launcher, is kept beside the record, never in it, and is no change: the record, its
+  `savedAt` and its place in the list stay, nothing is said or asked, and no other tab finds it changed. The record is what counts: a look is only an addition, opened with
+  only while its `savedAt` is the record's, what it says of a panel gone left out, and ignored where it cannot be read or written. It is written soon after it changes
+  and as the page goes, only where its user left it otherwise than it opened, never as the page drew it for its room; not where nothing was asked, it was
+  not opened whole, another tab changed it, or something here is in no record, and again for the new `savedAt` where it changed while the record was written. The map opens on it, nowhere
+  else first (`definition/src/workspace-looks.ts`).
 - It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or
   unknown, and listed and opened only for the portal and username it was saved under. That name comes with the token and is kept
   with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never

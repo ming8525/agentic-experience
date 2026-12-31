@@ -1930,6 +1930,151 @@ test("a workspace opened and only looked at is not written and stays where it is
   await expect(titles).toHaveText(["What is there?", "A newer one"]);
 });
 
+test("a workspace only looked at since it was saved is opened as it was left, however it is left: the view, a dock folded, the tab shown and the launcher's panel open, its record and its place in the list as they were, nothing asked or said to be saving, another tab finding no change; the map opens there and nowhere before, a panel on the view asked nowhere else; and as a small window drew it is not how it was left", async ({ page }) => {
+  const asks = { layer: LAYER_ID, ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" };
+  const placed = (key: string, index: number, at: object, more: object = {}, watch?: string[]) => [
+    { call: "queryFeatures", args: { ...asks, ...more, description: key } },
+    { call: "send_ui", args: { ui: `row = Text($Case_Numbe)\nroot = List(_template($/results/r${index}/rows, row))`, say: `Placed ${key}.`, place: { key, title: `Cases ${key}`, at, ...(watch ? { watch } : {}) } } },
+  ];
+  const stubs = await openMap(page, {
+    model: [
+      ...placed("docked", 1, { edge: "left" }), ...placed("launched", 2, { controller: "top-right" }),
+      ...placed("first", 3, { side: "bottom", of: "map", share: 30 }), ...placed("second", 4, { tabWith: "first" }),
+      ...placed("seen", 5, { side: "right", of: "map", share: 25 }, { spatial: { view: true } }, ["view"]),
+      { say: "Newer." }, { say: "Theirs." },
+    ],
+  });
+  const asked: string[] = [];
+  const answerDialogs = (of: Page) => of.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+  answerDialogs(page);
+  for (const [index, text] of ["dock", "launcher", "below", "with it", "in view"].entries()) {
+    await ask(page, text);
+    await expect(page.locator(".chat-user")).toHaveCount(index + 1);
+    await expect(page.getByTestId("chat-pending")).toBeHidden();
+  }
+  await expect(page.locator(".chat-log").getByRole("alert")).toHaveCount(0);
+  await page.waitForTimeout(1_200);
+  await expect(saidOf(page)).toHaveText("Saved");
+  const address = page.url();
+  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await ask(page, "A newer one");
+  await expect(page.getByText("Newer.")).toBeVisible();
+  await expect(saidOf(page)).toHaveText("Saved");
+  const records = JSON.stringify(await recordsOf(page));
+
+  const parts = (of: Page) => ({
+    dock: of.locator(".workspace-pane"), launched: of.locator(".map-controller-panel"),
+    icon: of.getByRole("toolbar", { name: "Launcher, top right" }).getByRole("button", { name: "Cases launched" }),
+    tab: (title: string) => of.locator(".dv-tab", { hasText: title }), panel: (key: string) => of.locator(`.workspace-panel[data-panel="${key}"]`),
+  });
+  const ready = async (of: Page) => {
+    await expect(saidOf(of)).toHaveText("Saved");
+    await expect(parts(of).icon).toBeVisible();
+    await of.waitForTimeout(600);
+  };
+  /** Where each query on the view looked, by its middle. */
+  const middles = () => stubs.queries.flatMap((params) => {
+    const geometry = params.get("geometryType") === "esriGeometryEnvelope" || params.get("geometry")?.includes("xmin") ? JSON.parse(params.get("geometry")!) as { xmin: number; xmax: number; ymin: number; ymax: number } : undefined;
+    return geometry && params.get("outFields")?.includes("Case_Numbe") ? [[(geometry.xmin + geometry.xmax) / 2, (geometry.ymin + geometry.ymax) / 2]] : [];
+  });
+  /** Pans the map, folds or unfolds the dock and the launcher, and shows the other tab: how it is then. */
+  const look = async (of: Page, { folded, launched, shown }: { readonly folded: boolean; readonly launched: boolean; readonly shown: string }) => {
+    const { dock, icon, tab, launched: open } = parts(of);
+    // Nothing is said of it as it is done, nor after.
+    await saidOf(of).evaluate((element) => {
+      const seen = (window as unknown as { seen: string[] }).seen = [element.textContent ?? ""];
+      new MutationObserver(() => seen.push(element.textContent ?? "")).observe(element, { childList: true, characterData: true, subtree: true });
+    });
+    if ((await dock.getAttribute("data-collapsed") === "true") !== folded) await dock.getByRole("button", { name: folded ? "Collapse the dock" : /^Expand / }).first().click();
+    await tab(`Cases ${shown}`).click();
+    const box = (await of.locator(".map-app-map").boundingBox())!;
+    const before = middles().length;
+    await of.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.3);
+    await of.mouse.down();
+    await of.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.45, { steps: 6 });
+    await of.waitForTimeout(150);
+    await of.mouse.up();
+    await expect.poll(() => middles().length).toBeGreaterThan(before);
+    // Last, so what is left at once is not kept yet.
+    if (await open.count() > 0 !== launched) await icon.click();
+    return middles().at(-1)!;
+  };
+  const isAs = async (of: Page, left: { readonly folded: boolean; readonly launched: boolean; readonly shown: string }, middle: readonly number[], before: number) => {
+    const { dock, launched, panel } = parts(of);
+    await ready(of);
+    await expect(panel(left.shown)).toBeVisible();
+    expect(await dock.getAttribute("data-collapsed") === "true").toBe(left.folded);
+    await expect(launched).toHaveCount(left.launched ? 1 : 0);
+    const since = middles().slice(before);
+    for (const each of since) for (const axis of [0, 1]) expect(Math.abs(each[axis]! - middle[axis]!), "it opens there, and nowhere before").toBeLessThan(20);
+    // As any workspace is opened: on the whole map, and again once its panels have narrowed it.
+    expect(since.length).toBeLessThanOrEqual(2);
+    expect(JSON.stringify(await recordsOf(of))).toBe(records);
+  };
+
+  await page.goto(address);
+  await ready(page);
+  /** The workspace in a tab of its own, signed in as `from` is. */
+  const inTab = async (from: Page) => {
+    const opening = from.context().waitForEvent("page");
+    await from.evaluate((to) => { window.open(to); }, address);
+    const tab = await opening;
+    answerDialogs(tab);
+    return tab;
+  };
+  // Open all along, it finds no change.
+  const other = await inTab(page);
+  await ready(other);
+  await page.bringToFront();
+
+  // By a link, where it is listed as it was.
+  let left = { folded: true, launched: false, shown: "first" };
+  let middle = await look(page, left);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["Saved"]);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  const titles = page.locator(".workspace-cards .map-card-title");
+  await expect(titles).toHaveText(["A newer one", "dock"]);
+  let before = middles().length;
+  await titles.last().click();
+  await isAs(page, left, middle, before);
+
+  // Reloaded at once.
+  left = { folded: false, launched: true, shown: "second" };
+  middle = await look(page, left);
+  before = middles().length;
+  await page.reload();
+  await isAs(page, left, middle, before);
+
+  // Closed at once.
+  left = { folded: true, launched: false, shown: "first" };
+  middle = await look(page, left);
+  before = middles().length;
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  const third = await inTab(other);
+  await isAs(third, left, middle, before);
+
+  // Drawn by a small window as tabs of one, and only its map moved: the tab shown is the one left, not the one drawn.
+  const wide = third.viewportSize()!;
+  await third.setViewportSize({ width: 700, height: 560 });
+  await third.waitForTimeout(600);
+  await third.getByRole("button", { name: "Zoom in" }).click();
+  await third.waitForTimeout(1_000);
+  await third.setViewportSize(wide);
+  await third.waitForTimeout(600);
+  await third.reload();
+  await ready(third);
+  await expect(parts(third).panel("first")).toBeVisible();
+  await expect(parts(third).dock).toHaveAttribute("data-collapsed", "true");
+  await expect(parts(third).launched).toHaveCount(0);
+
+  await ask(other, "Anything else?");
+  await expect(other.getByText("Theirs.")).toBeVisible();
+  await expect(saidOf(other)).toHaveText("Saved");
+  await expect(other.locator(".workspace-lost")).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
 test("a workspace changed in another tab since is written no more here, and says so on the page: it goes on, and is kept as a copy, saved from then on, or let go of for the latest; one deleted there is saved as new, or left", async ({ page }) => {
   const stubs = await openMap(page, { model: ["One.", "Theirs.", "Mine.", "Copied.", "Theirs again.", "Lost.", "Alone."].map((say) => ({ say })) });
   const dialogs: string[] = [];

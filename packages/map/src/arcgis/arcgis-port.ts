@@ -48,6 +48,7 @@ import { fetchUpTo } from "../paging.js";
 import { placeCandidate } from "../place-candidate.js";
 import type {
   Condition, DrawnShape, DrawTool, MapPort, PlaceCandidate, PlacePoint, ViewExtent, WebMapBinding,
+  Viewpoint,
 } from "../port.js";
 import { zoomScale } from "../zoom.js";
 import { compileArcade } from "./arcade.js";
@@ -98,6 +99,8 @@ const FIT_MARGIN = 1.3;
 export interface OpenMapOptions {
   readonly readCredential: () => PortalCredential;
   readonly signal: AbortSignal;
+  /** Where the map looks as it opens, else where the web map does. */
+  readonly view?: Viewpoint;
 }
 
 /** A failed load owns its half-open map too; it must not survive a retry or a map switch. */
@@ -150,7 +153,8 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
       })));
       if (problem) throw new Error(problem);
       // Do not require loadAll: a failed basemap need not stop a usable feature layer.
-      view = new MapView({ container, map });
+      const { view: at } = options;
+      view = new MapView({ container, map, ...(at ? { center: Point.fromJSON(at.center), scale: at.scale, rotation: at.rotation } : {}) });
       await view.when();
       signal.throwIfAborted();
       return { map, view, layers, destroy, title: map.portalItem?.title ?? binding.itemId, snippet: map.portalItem?.snippet?.trim() || undefined };
@@ -176,7 +180,7 @@ export async function openWebMap(container: HTMLDivElement, binding: WebMapBindi
   const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
   addMapTools(view);
   /** Where the web map opens, for a conversation that starts over. */
-  const start = view.viewpoint.clone();
+  const start = ((options.view && map.initialViewProperties?.viewpoint) || view.viewpoint).clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   /** Each layer's legend, drawn once: no tool changes a renderer. */
   const legends = new Map(await Promise.all(layers.map(async (layer) => [layer.id, await legendOf(layer)] as const)));
