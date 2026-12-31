@@ -58,6 +58,8 @@ export interface SavedWorkspace {
   content(): WorkspaceContent;
   /** `content` was kept: what the workspace holds is unsaved only where it is not that. */
   kept(content: WorkspaceContent): void;
+  /** The first question asked in it, if any was. */
+  firstAsked(): string | undefined;
   /** The titles of panels holding something their user set or drew and has not asked with, which is not kept. */
   unsent(): string[];
   /** Tries something lost once more. */
@@ -279,6 +281,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
         }),
       });
     },
+    firstAsked: () => transcript.getState().entries.find((entry) => entry.kind === "user")?.text,
     unsent: () => workspace.getState().panels.filter((panel) => panels.hasUnsent(panel)).map(({ title }) => title),
     reopen,
     during,

@@ -13,7 +13,7 @@
  * setting beside the work.
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CALLBACK_PATH, MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
 import { mayLeave } from "../navigation.js";
@@ -31,14 +31,21 @@ export function useModelConnection(onChange: (notice: string) => void) {
 export type ModelConnection = ReturnType<typeof useModelConnection>;
 
 /**
- * Signing out, in the masthead. It is here because it is the one thing
- * someone looks for and would otherwise have to reload to find. It leaves the
- * page shown, so a page that would lose something asks first.
+ * The account signed in, at the masthead's end: its initial, which opens who it is, on which portal, and Sign out. In a
+ * menu, so that Sign out is not beside a page's Save. It leaves the page shown, so a page that would lose something asks first.
  */
 export function ConnectionBadge({ connection }: { readonly connection: ModelConnection }) {
+  const menu = useId();
+  const name = connection.username ?? "";
   return (
     <span className="connection-badge">
-      <button type="button" className="link-button" onClick={() => { if (mayLeave()) connection.disconnect(); }}>Sign out</button>
+      <button type="button" className="account-button" popoverTarget={menu} aria-label={`Account: ${name}`} title={name}>{[...name][0]?.toUpperCase()}</button>
+      {/* A popover: over the map and its panels, closed by Esc or a click elsewhere. */}
+      <div id={menu} popover="auto" className="account-menu">
+        <strong>{name}</strong>
+        {connection.portal && <span className="subtle">{new URL(connection.portal).host}</span>}
+        <button type="button" className="secondary-button" popoverTarget={menu} popoverTargetAction="hide" onClick={() => { if (mayLeave()) connection.disconnect(); }}>Sign out</button>
+      </div>
     </span>
   );
 }

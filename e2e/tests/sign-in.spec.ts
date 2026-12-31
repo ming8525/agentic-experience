@@ -14,7 +14,7 @@ test("a stored credential opens a private web map and its private layers without
 
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/workspace");
 
   await page.reload();
@@ -95,14 +95,14 @@ test("a failed private map or layer ends loading without signing out; retry work
   await page.getByRole("textbox", { name: "App title" }).fill("Changed before the map loaded");
   await expect(page.getByRole("button", { name: /^Map: Could not load/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Save \(/ })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
   expect(await page.evaluate((key) => sessionStorage.getItem(key), CREDENTIAL_KEY)).not.toBeNull();
 
   denyItem = false;
   denyLayer = true;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(error).toContainText("Check its service, your access to it");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
 
   denyLayer = false;
   await error.getByRole("button", { name: "Retry", exact: true }).click();
@@ -145,6 +145,7 @@ test("a failed private map or layer ends loading without signing out; retry work
   await choose(ITEM_ID);
   const signingOut = await signingOutItem;
   const stopped = page.waitForEvent("requestfailed", (request) => request === signingOut);
+  await page.getByRole("button", { name: /^Account: / }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await stopped;
   release();
@@ -208,6 +209,7 @@ test("a Portal 498 refreshes a locally unexpired credential once; a second rejec
   await page.reload();
   const pending = await pendingRefresh;
   const stopped = page.waitForEvent("requestfailed", (request) => request === pending);
+  await page.getByRole("button", { name: /^Account: / }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await stopped;
   release();
@@ -265,7 +267,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
     link.remove();
   });
   const other = await opened;
-  await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(other.getByRole("button", { name: /^Account: / })).toBeVisible();
   expect(new URL(other.url()).pathname).toBe("/apps");
 
   await context.clock.fastForward(3_545_000);
@@ -278,7 +280,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(again, "there is no going on without it").toBeVisible();
-  await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(other.getByRole("button", { name: /^Account: / })).toBeVisible();
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(APP);
 
   await again.getByRole("button", { name: "Sign in to ArcGIS" }).click();
@@ -300,6 +302,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
   expect([...new Set(stubs.modelRequests.slice(before.model).map((request) => request.headers["x-esri-authorization"]))]).toEqual([`Bearer ${SIGNED_IN_AGAIN}`]);
 
   // Signing out of one leaves the other.
+  await other.getByRole("button", { name: /^Account: / }).click();
   await other.getByRole("button", { name: "Sign out" }).click();
   await expect(other.getByRole("button", { name: "Sign in to ArcGIS" })).toBeVisible();
   await expect(composer).toBeEnabled();

@@ -30,6 +30,7 @@ import type { MapPort, WebMapBinding } from "@agentic-workspace/map/port.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
+import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
@@ -565,15 +566,17 @@ export interface AppPageProps {
   readonly connection: ModelConnection;
   /** Links in the masthead, e.g. to all apps. */
   readonly links?: ReactNode;
-  /** What the masthead draws for the title, where it does more than say it: a workspace's changes its map. */
+  /** What the masthead draws for the title, where it does more than say it: a workspace's is renamed, and changes its map. The mark then stands without the product's name. */
   readonly heading?: (title: string) => ReactNode;
+  /** What is done to the page, at the masthead's end, before the account: a workspace's Save. */
+  readonly actions?: (title: string) => ReactNode;
   readonly onAsked?: () => void;
   readonly keeping?: MapAppProps["keeping"];
   /** Said under the masthead, above the map. */
   readonly notice?: ReactNode;
 }
 
-export function AppPage({ definition, connection, links, heading, onAsked, keeping, notice }: AppPageProps) {
+export function AppPage({ definition, connection, links, heading, actions, onAsked, keeping, notice }: AppPageProps) {
   const [mapTitle, setMapTitle] = useState<string | null>(null);
   const title = definition.title ?? mapTitle ?? definition.map.itemId;
   const mismatch = portalMismatch(definition.map.portal, connection.portal);
@@ -582,9 +585,10 @@ export function AppPage({ definition, connection, links, heading, onAsked, keepi
   return (
     <main className="map-app">
       <header className="map-app-head">
-        <a className="wordmark" href={addressOf("/")} onClick={followLink}><span className="brand-mark" aria-hidden="true">ax</span>Agentic Experience</a>
+        <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark /><span className={heading ? "visually-hidden" : undefined}>Agentic Experience</span></a>
         {heading ? heading(title) : <span className="stage-label">{title}</span>}
         {links}
+        {actions && <span className="masthead-actions">{actions(title)}</span>}
         {connection.ready && <ConnectionBadge connection={connection} />}
       </header>
       {notice}

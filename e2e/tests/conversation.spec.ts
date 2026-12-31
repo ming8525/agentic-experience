@@ -1354,6 +1354,7 @@ test("New workspace chooses a map with no model call; once something is asked, e
   await page.getByRole("button", { name: /^Map: / }).click();
   await page.locator('.map-card:not([aria-current="true"])').first().click();
   await stays(3, "confirm");
+  await page.getByRole("button", { name: "Account: stub_user" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await stays(4, "confirm");
   await page.evaluate(() => location.reload());
@@ -1417,7 +1418,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
 
   await save.click();
   const naming = page.getByRole("dialog", { name: "Save the workspace" });
-  await expect(naming.getByLabel("Title")).toHaveValue("ChicagoCr");
+  await expect(naming.getByLabel("Title"), "its first question, to begin from").toHaveValue("Let me pick a type.");
   await expect(naming).toContainText("Its map, panels, layout and conversation are saved in this browser.");
   await expect(naming).toContainText("“Cases by type” has an input set but not run");
   await naming.getByLabel("Title").fill("By the station");
@@ -1460,17 +1461,35 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
   await page.waitForTimeout(500);
   await expect(said, "opened, nothing is unsaved").toHaveText("");
+  // Renamed from its title, at once, and nothing of it unsaved.
+  await expect(save, "nothing to save").toHaveClass("secondary-button");
+  await page.locator(".workspace-title").click();
+  await page.getByRole("dialog", { name: "Rename the workspace" }).getByLabel("Title").fill("Near the station");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.locator(".workspace-title")).toHaveText("Near the station");
+  await expect(said).toHaveText("");
   // Its button is on what the panel shows now.
   const zooms = stubs.queries.length;
   await panel.getByRole("button", { name: "Zoom to all" }).click();
   await expect.poll(() => stubs.queries.slice(zooms).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
 
-  // A change is unsaved, and leaving asks; saved, it is not.
+  // A change is unsaved, and leaving asks; saved, it is not, and it keeps its new name.
   await held.getByRole("button", { name: /^Clear the filter/ }).click();
   await expect(said).toHaveText("Unsaved changes");
+  await expect(save).toHaveClass("primary-button");
+  // On a narrow page the title gives way, and Save stays whole beside the account.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 600, height: wide.height });
+  const [saveBox, account] = [(await save.boundingBox())!, (await page.getByRole("button", { name: "Account: stub_user" }).boundingBox())!];
+  const chip = (await page.locator(".map-chip").boundingBox())!;
+  expect(saveBox.x + saveBox.width).toBeLessThan(account.x);
+  expect(chip.x + chip.width).toBeLessThan((await page.getByRole("button", { name: "Save as app" }).boundingBox())!.x);
+  expect(account.x + account.width).toBeLessThanOrEqual(600);
+  await page.setViewportSize(wide);
   dialogs.length = 0;
   await save.click();
   await expect(said).toHaveText("Saved.");
+  await expect(page.locator(".workspace-title")).toHaveText("Near the station");
   await expect(page).toHaveURL(address);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Workspaces" }).click();
