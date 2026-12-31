@@ -8,7 +8,8 @@
  */
 
 import { AppDefinitionError, type AppCatalogName } from "./app-definition.js";
-import { checkWorkspaceTitle, parseWorkspaceRecord, WORKSPACE_VERSION, type WorkspaceContent, type WorkspaceOwner, type WorkspaceRecord } from "./workspace-record.js";
+import type { WorkspaceLooks } from "./workspace-looks.js";
+import { checkWorkspaceTitle, parseWorkspaceRecord, withLook, WORKSPACE_VERSION, type WorkspaceContent, type WorkspaceLook, type WorkspaceOwner, type WorkspaceRecord } from "./workspace-record.js";
 import type { WebMapBinding } from "@agentic-workspace/map/port.js";
 
 /** One owner's records, by id, as the store keeps them. */
@@ -34,13 +35,15 @@ export interface Replacing { readonly id: string; readonly savedAt: string | "an
 export interface WorkspaceStore {
   /** The owner's workspaces, newest first; one that cannot be read is listed with why. */
   list(owner: WorkspaceOwner): Promise<StoredWorkspace[]>;
-  /** Null when the owner has none with this id. */
+  /** As it was last left, since it was saved too. Null when the owner has none with this id. */
   get(owner: WorkspaceOwner, id: string): Promise<StoredWorkspace | null>;
   /**
    * Saves a new workspace under `title`, or in place of one, which keeps its own title. Nothing is written when the one to
    * replace was saved since (`newer`) or is gone (`deleted`).
    */
   save(owner: WorkspaceOwner, content: WorkspaceToSave, as: { readonly title: string } | Replacing): Promise<{ readonly saved: WorkspaceRecord } | { readonly refused: "newer" | "deleted" }>;
+  /** Keeps how the record saved at `savedAt` is left, at once and beside it: the record stays as it is. */
+  left(owner: WorkspaceOwner, record: { readonly id: string; readonly savedAt: string }, look: WorkspaceLook): void;
   /** Throws when it is gone or cannot be read. */
   rename(owner: WorkspaceOwner, id: string, title: string): Promise<void>;
   remove(owner: WorkspaceOwner, id: string): Promise<void>;
@@ -61,6 +64,8 @@ function readWith(parse: Parse, owner: WorkspaceOwner, id: string, value: unknow
 export interface WorkspaceStoreOptions {
   readonly now?: () => Date;
   readonly newId?: () => string;
+  /** How each was last left, beside the records. */
+  readonly looks?: WorkspaceLooks;
   /** What only who draws a workspace's answers can check of a record, read or to be written: throws what is wrong with it. */
   readonly check?: (record: WorkspaceRecord) => void;
 }
@@ -80,10 +85,13 @@ export function createWorkspaceStore(table: RecordTable, options: WorkspaceStore
       return (await table.all(owner)).map(({ id, value }) => read(owner, id, value)).sort((a, b) => savedAt(b).localeCompare(savedAt(a)));
     },
     async get(owner, id) {
-      let found: StoredWorkspace | null = null;
-      await table.change(owner, id, (held) => { found = held === undefined ? null : read(owner, id, held); return undefined; });
-      return found;
+      let held: unknown;
+      await table.change(owner, id, (value) => { held = value; return undefined; });
+      if (held === undefined) return null;
+      const found = read(owner, id, held);
+      return "error" in found ? found : { id, workspace: withLook(found.workspace, options.looks?.of(owner, id, found.workspace.savedAt)) };
     },
+    left: (owner, { id, savedAt }, look) => options.looks?.keep(owner, id, savedAt, look),
     async save(owner, content, as) {
       const id = "id" in as ? as.id : newId();
       let refused: "newer" | "deleted" | undefined;
@@ -115,7 +123,10 @@ export function createWorkspaceStore(table: RecordTable, options: WorkspaceStore
         return { ...found.workspace, title: next };
       });
     },
-    remove: (owner, id) => table.remove(owner, id),
+    async remove(owner, id) {
+      await table.remove(owner, id);
+      options.looks?.remove(owner, id);
+    },
   };
   return store;
 }

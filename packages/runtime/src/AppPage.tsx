@@ -26,7 +26,7 @@ import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcr
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
-import type { MapPort, WebMapBinding } from "@agentic-workspace/map/port.js";
+import type { MapPort, Viewpoint, WebMapBinding } from "@agentic-workspace/map/port.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
@@ -55,13 +55,16 @@ type MapState =
   | { readonly phase: "ready"; readonly opened: OpenedMap }
   | { readonly phase: "failed"; readonly error: string };
 
-function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
+/** `view`: where a map opened now looks, for one a saved workspace is opened on, which is then nowhere else first. */
+function useWebMap(binding: WebMapBinding, connection: ModelConnection, view?: Viewpoint) {
   // The map's element is drawn inside the workspace's layout, once that is ready.
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [state, setState] = useState<MapState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const currentConnection = useRef(connection);
   currentConnection.current = connection;
+  const currentView = useRef(view);
+  currentView.current = view;
   useEffect(() => {
     if (!container) return;
     let opened: OpenedMap | undefined;
@@ -69,6 +72,7 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
     setState({ phase: "loading" });
     openWebMap(container, binding, {
       signal: abort.signal,
+      ...(currentView.current ? { view: currentView.current } : {}),
       readCredential: () => {
         const current = currentConnection.current;
         const settings = current.portal === binding.portal ? current.read() : null;
@@ -448,7 +452,7 @@ function MapHeld({ session }: { readonly session: MapSession }) {
 /** The app itself: its map, and the conversation beside it. The builder previews exactly this. */
 export function MapApp({ source, connection, onOpened, onAsked, onLoadState, review, chatOpen = true, design, keeping, run = 0 }: MapAppProps) {
   const definition = "map" in source ? source : null;
-  const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection);
+  const { container, state, retry } = useWebMap("map" in source ? source.map : source, connection, keeping?.opening?.state.view);
   const opened = state.phase === "ready" ? state.opened : null;
   const latest = useRef({ definition, connection, keeping });
   latest.current = { definition, connection, keeping };

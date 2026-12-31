@@ -21,7 +21,7 @@ function point(value: unknown, at: string): PlacePoint {
   return { x: number(given["x"], `${at}.x`), y: number(given["y"], `${at}.y`), spatialReference: reference(given["spatialReference"], `${at}.spatialReference`) };
 }
 
-function viewpoint(value: unknown, at: string): Viewpoint {
+export function viewpoint(value: unknown, at: string): Viewpoint {
   const { center, scale, rotation } = only(value, at, ["center", "scale", "rotation"]);
   return { center: point(center, `${at}.center`), scale: number(scale, `${at}.scale`), rotation: number(rotation, `${at}.rotation`) };
 }
